@@ -378,8 +378,8 @@ impl Builder {
         self.claim_always(Aabb::new(Vec3::new(-0.8, y, -0.8), Vec3::new(0.8, -NODE_R, 0.8)));
 
         // navigation lights at the ends: red to port (-X), green to starboard
-        self.light(Vec3::new(-half - 0.4, y, 0.0), [6.0, 0.3, 0.2], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
-        self.light(Vec3::new(half + 0.4, y, 0.0), [0.3, 6.0, 0.6], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
+        self.light(Vec3::new(-half - 0.4, y, 0.0), [1.8, 0.1, 0.06], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
+        self.light(Vec3::new(half + 0.4, y, 0.0), [0.1, 1.8, 0.2], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
 
         // solar wings near the ends, one or two a side
         let per_side = (1.0 + self.size * 2.4 + self.f(0.0, 0.6)).floor().min(((half - 1.0) / 14.0).floor()) as i32;
@@ -720,12 +720,12 @@ impl Builder {
             for k in 0..n {
                 let a = k as f32 / n as f32 * TAU;
                 let p = t.transform_point(Vec3::new(a.cos() * 1.35, a.sin() * 1.35, 1.0));
-                self.light(p, [1.5, 4.0, 7.0], 0.18, Some(Blink { period: 1.2, phase: k as f32 / n as f32, duty: 0.25 }));
+                self.light(p, [0.35, 0.9, 1.6], 0.18, Some(Blink { period: 1.2, phase: k as f32 / n as f32, duty: 0.25 }));
             }
         } else {
             let p = t.transform_point(Vec3::new(1.15, 0.0, 1.1));
             let phase = self.f(0.0, 1.0);
-            self.light(p, [6.0, 6.0, 5.0], 0.12, Some(Blink { period: 2.5, phase, duty: 0.06 }));
+            self.light(p, [1.6, 1.6, 1.4], 0.12, Some(Blink { period: 2.5, phase, duty: 0.06 }));
         }
         true
     }

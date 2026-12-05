@@ -727,18 +727,27 @@ pub fn hyperspace(
     mut clock: ResMut<SimClock>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
+    mut seq: ResMut<crate::jump_fx::JumpSeq>,
     mut commands: Commands,
     old: Query<Entity, With<SystemEntity>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    // the fall is complete: jump, and start unfolding in the new system
+    if let Some(dest) = seq.ready() {
+        let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut images);
+        *model = new;
+        seq.stage = crate::jump_fx::Stage::Emerge;
+        seq.t = 0.0;
+        return;
+    }
     let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
     if keys.just_pressed(KeyCode::KeyN) && !near.is_empty() {
         let cur = near.iter().position(|n| Some(n.0) == ship.jump_dest);
         ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
     }
-    if !keys.just_pressed(KeyCode::KeyJ) {
+    if !keys.just_pressed(KeyCode::KeyJ) || seq.busy() {
         return;
     }
     let t = clock.t;
@@ -771,18 +780,35 @@ pub fn hyperspace(
         msg.show(format!("Not enough fuel ({fuel:.1} t needed)."));
         return;
     }
-    ship.fuel -= fuel;
+    // the drive winds up; the jump happens when the fall is complete
+    ship.autopilot = None;
+    ship.docking = None;
+    clock.wanted = 0;
+    seq.stage = crate::jump_fx::Stage::Collapse(dest);
+    seq.t = 0.0;
+    msg.show(format!("Jump drive engaged: {}.", galaxy.systems[dest].name));
+}
 
-    let new = world::load_system(
-        &mut commands,
-        &galaxy,
-        dest,
-        &old,
-        &mut meshes,
-        &mut materials,
-        &mut images,
-    );
-    // arrive near the inhabited planet, facing it
+/// Jump to system `dest`: pay the fuel, load the system, and arrive near
+/// its inhabited planet, facing it.
+#[allow(clippy::too_many_arguments)]
+fn jump(
+    galaxy: &Galaxy,
+    model: &SystemModel,
+    dest: usize,
+    ship: &mut Ship,
+    clock: &mut SimClock,
+    msg: &mut Message,
+    commands: &mut Commands,
+    old: &Query<Entity, With<SystemEntity>>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> SystemModel {
+    let t = clock.t;
+    let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
+    ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
+    let new = world::load_system(commands, galaxy, dest, old, meshes, materials, images);
     let parent = new.bodies[new.station].orbit.unwrap().parent;
     let (pp, pv) = new.state(parent, t);
     let from_star = pp.normalize();
@@ -800,14 +826,8 @@ pub fn hyperspace(
     ship.target = Some(new.station);
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);
-    msg.show(
-        format!(
-            "Arrived in {} ({}).",
-            galaxy.systems[dest].name,
-            new.info.star.class.label()
-        ),
-    );
-    *model = new;
+    msg.show(format!("Arrived in {} ({}).", galaxy.systems[dest].name, new.info.star.class.label()));
+    new
 }
 
 /// Floating origin: put every visual at its position relative to the ship.

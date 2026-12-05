@@ -1,6 +1,5 @@
-//! The player's ship model, built in code for its class (ships.rs): the
-//! capsule (an Apollo-style command and service module from lathe
-//! profiles), or a cargo ship from its design numbers. In metres; the nose
+//! The player's ship model, built in code for its class (ships.rs) from
+//! its design numbers. In metres; the nose
 //! points along -Z, like the ship's forward direction. The model is rebuilt
 //! when the class changes.
 //!
@@ -41,12 +40,6 @@ pub struct RcsPuff {
     size: f32,
 }
 
-/// service module radius
-const R: f32 = 1.96;
-/// where the attitude quads sit along the service module
-const QUAD_Z: f32 = 1.3;
-/// where the engine bell ends
-const BELL_EXIT_Z: f32 = 8.2;
 
 /// A surface of revolution around the Z axis. `profile` is (radius, z)
 /// along the outside, from nose to tail; each segment of it becomes a band
@@ -219,12 +212,6 @@ fn mat(materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, r
     })
 }
 
-/// A transform that places a part on the side of the ship at angle `a`
-/// (around Z), radius `r`, depth `z`, with its local +Y facing outwards.
-fn on_side(a: f32, r: f32, z: f32) -> Transform {
-    let out = Vec3::new(a.cos(), a.sin(), 0.0);
-    Transform::from_translation(out * r + Vec3::Z * z).with_rotation(Quat::from_rotation_arc(Vec3::Y, out))
-}
 
 /// The model's root; its parts are built by `rebuild` for the ship's class.
 pub fn spawn(mut commands: Commands) {
@@ -254,7 +241,6 @@ pub fn rebuild(
     commands.entity(root).despawn_related::<Children>();
     let class = &CLASSES[ship.class];
     match &class.design {
-        Design::Capsule => build_capsule(&mut commands, root, &mut meshes, &mut materials, &mut images),
         Design::Freighter(f) => build_freighter(&mut commands, root, &mut meshes, &mut materials, &mut images, f, shown),
     }
     // the outside view backs off to fit a new ship
@@ -384,136 +370,6 @@ fn add_quad(
     }
 }
 
-fn build_capsule(
-    commands: &mut Commands,
-    root: Entity,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    images: &mut Assets<Image>,
-) {
-    let (mut commands, mut meshes, mut materials) = (commands, meshes, materials);
-    // capsule: docking probe, tunnel, a rounded shoulder into the cone, the
-    // heat shield on the back
-    let capsule = meshes.add(lathe(
-        &[
-            (0.0, -3.62),
-            (0.30, -3.62),
-            (0.42, -3.50),
-            (0.42, -3.05),
-            (0.62, -3.05),
-            (0.70, -2.95),
-            (1.90, -0.25),
-            (1.96, -0.12),
-            (1.96, 0.0),
-            (1.70, 0.12),
-            (0.0, 0.28),
-        ],
-        64,
-    ));
-    // docking probe
-    let probe = meshes.add(lathe(&[(0.0, -4.35), (0.05, -4.3), (0.05, -3.9), (0.22, -3.65), (0.22, -3.62)], 16));
-    // service module: a cylinder with a sloped aft bulkhead
-    let sm = meshes.add(lathe(
-        &[(0.0, 0.32), (R, 0.32), (R, 5.3), (1.55, 5.55), (0.55, 5.6), (0.0, 5.6)],
-        64,
-    ));
-    // engine bell: a flared curve from throat to exit
-    let bell_profile: Vec<(f32, f32)> = (0..=16)
-        .map(|i| {
-            let s = i as f32 / 16.0;
-            (0.32 + 0.98 * s.powf(0.6), 5.5 + (BELL_EXIT_Z - 5.5) * s)
-        })
-        .collect();
-    let bell = meshes.add(lathe(&bell_profile, 48));
-    let band = meshes.add(lathe(&[(R + 0.015, 0.0), (R + 0.015, 0.18)], 64));
-
-    let capsule_mat = mat(&mut materials, [0.86, 0.87, 0.9], 0.7, 0.28);
-    let sm_mat = mat(&mut materials, [0.82, 0.83, 0.85], 0.25, 0.45);
-    let dark_mat = mat(&mut materials, [0.18, 0.18, 0.2], 0.3, 0.6);
-    let radiator_mat = mat(&mut materials, [0.94, 0.95, 0.96], 0.0, 0.7);
-    let quad_mat = mat(&mut materials, [0.55, 0.56, 0.58], 0.6, 0.4);
-    let window_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.05, 0.07, 0.1),
-        metallic: 0.0,
-        perceptual_roughness: 0.08,
-        reflectance: 0.9,
-        ..default()
-    });
-    let bell_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.32, 0.31, 0.33),
-        metallic: 0.8,
-        perceptual_roughness: 0.4,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    let flame_mat = flame_material(materials);
-
-    let cuboid = |meshes: &mut Assets<Mesh>, x: f32, y: f32, z: f32| meshes.add(Cuboid::new(x, y, z));
-    let window = cuboid(&mut meshes, 0.32, 0.03, 0.4);
-    let hatch = cuboid(&mut meshes, 0.75, 0.03, 0.8);
-    let radiator = cuboid(&mut meshes, 1.3, 0.04, 2.6);
-    let boom = cuboid(&mut meshes, 0.1, 1.4, 0.1);
-    let dish = meshes.add(Cylinder::new(0.4, 0.06));
-    let flame = meshes.add(flame(true));
-
-    let part = |commands: &mut Commands, mesh: &Handle<Mesh>, m: &Handle<StandardMaterial>, t: Transform| {
-        let e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), t, NotShadowCaster)).id();
-        commands.entity(root).add_child(e);
-        e
-    };
-
-    part(&mut commands, &capsule, &capsule_mat, Transform::default());
-    part(&mut commands, &probe, &dark_mat, Transform::default());
-    part(&mut commands, &sm, &sm_mat, Transform::default());
-    part(&mut commands, &bell, &bell_mat, Transform::default());
-    for z in [0.32, 2.6, 5.12] {
-        part(&mut commands, &band, &dark_mat, Transform::from_xyz(0.0, 0.0, z));
-    }
-
-    // windows and the hatch on the cone; the cone's slope tilts them
-    let slope = (1.90f32 - 0.70).atan2(2.7);
-    let on_cone = |a: f32, z: f32| {
-        let r = 0.70 + (z + 2.95) / 2.7 * 1.20 + 0.01;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let n = (out * slope.cos() - Vec3::Z * slope.sin()).normalize();
-        let up = (Vec3::Z - n * n.z).normalize(); // along the slope
-        let rot = Quat::from_mat3(&Mat3::from_cols(n.cross(up), n, up));
-        Transform::from_translation(out * r + Vec3::Z * z).with_rotation(rot)
-    };
-    for a in [-0.75f32, 0.75] {
-        part(&mut commands, &window, &window_mat, on_cone(FRAC_PI_2 + a, -1.55));
-    }
-    part(&mut commands, &hatch, &dark_mat, on_cone(FRAC_PI_2, -1.1));
-    for a in [FRAC_PI_2 + 1.6, FRAC_PI_2 - 1.6] {
-        part(&mut commands, &window, &window_mat, on_cone(a, -1.0));
-    }
-
-    // radiator panels on the service module
-    for a in [0.25f32, 0.25 + std::f32::consts::PI] {
-        part(&mut commands, &radiator, &radiator_mat, on_side(a, R + 0.02, 3.6));
-    }
-
-    // high-gain antenna on a boom by the engine
-    let a = -2.3f32;
-    let out = Vec3::new(a.cos(), a.sin(), 0.0);
-    part(&mut commands, &boom, &dark_mat, Transform::from_translation(out * (R + 0.7) + Vec3::Z * 5.2).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)));
-    for (dx, dy) in [(-0.45, -0.45), (0.45, -0.45), (-0.45, 0.45), (0.45, 0.45)] {
-        let side = Vec3::new(-out.y, out.x, 0.0);
-        let p = out * (R + 1.4) + Vec3::Z * 5.2 + side * dx + Vec3::Z * dy;
-        part(&mut commands, &dish, &dark_mat, Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Y, Vec3::Z)));
-    }
-
-    add_drive_glow(commands, root, meshes, materials, images, Vec3::Z * BELL_EXIT_Z, 1.3);
-
-    // four attitude quads, each with nozzles fore, aft and to both sides
-    for k in 0..4 {
-        let a = k as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let centre = out * (R + 0.15) + Vec3::Z * QUAD_Z;
-        add_quad(commands, root, meshes, &quad_mat, &dark_mat, &flame_mat, &flame, centre, out, 1.0);
-    }
-}
 
 /// A box from `a` to `b` (a beam), `t` thick.
 fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {

@@ -1,4 +1,4 @@
-//! Ship classes: the old Apollo-style capsule, and ten cargo ships in the
+//! Ship classes: ten cargo ships in the
 //! manner of real modern spacecraft (original designs). Each cargo ship is
 //! a crew capsule at the nose (a blunt cone with a nose cap, windows and
 //! thruster pods), a trunk with body-mounted solar cells, then for the
@@ -163,7 +163,6 @@ impl Freighter {
 
 #[derive(Clone, Debug)]
 pub enum Design {
-    Capsule,
     Freighter(Freighter),
 }
 
@@ -182,12 +181,12 @@ pub struct ShipClass {
 }
 
 impl ShipClass {
-    /// How many containers ride on the spine with `tonnes` aboard: the
-    /// trunk fills first, then a container for every 8 t or part of it.
+    /// How many containers ride on the spine with `tonnes` aboard: one for
+    /// every 8 t or part of it, so any cargo shows; the trunk's 4 t is the
+    /// last to fill, once the racks are full.
     pub fn containers_loaded(&self, tonnes: u32) -> usize {
         match &self.design {
-            Design::Capsule => 0,
-            Design::Freighter(f) => (tonnes.saturating_sub(TRUNK_T).div_ceil(CONTAINER_T) as usize).min(f.containers()),
+            Design::Freighter(f) => (tonnes.div_ceil(CONTAINER_T) as usize).min(f.containers()),
         }
     }
 }
@@ -231,15 +230,6 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         accent: [0.1, 0.1, 0.12],
     };
     vec![
-        ShipClass {
-            name: "Capsule",
-            role: "command and service module",
-            design: Design::Capsule,
-            capacity: 20,
-            nose: 4.3,
-            spheres: vec![(-3.3, 1.0), (0.0, 2.1), (3.0, 2.05), (6.6, 1.4)],
-            length: 12.6,
-        },
         freighter("Skiff", "light cargo runner", Freighter { capsule: CapsuleKind::Blunt, capsule_r: 1.9, trunk_len: 3.4, ..base.clone() }),
         freighter("Mule", "small freighter", Freighter { capsule: CapsuleKind::Tall, layers: 1, tanks: 2, ..base.clone() }),
         freighter("Dart", "fast courier", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 1.9, layers: 1, tanks: 4, engines: 4, accent: [0.75, 0.2, 0.1], ..base.clone() }),

@@ -109,6 +109,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
         bevy::post_process::bloom::Bloom::NATURAL,
         Transform::default(),
+        crate::jump_fx::JumpLens::default(),
         ShipCamera,
     ));
 

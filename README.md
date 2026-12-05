@@ -42,9 +42,8 @@ them to a system whose economy pays more, sell, repeat.
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
 
-There are eleven ships: the capsule, modelled on the Apollo command and
-service module, and ten cargo ships in the manner of real modern
-spacecraft (original designs), from an 11 m runner carrying 4 t to a
+There are ten ships, cargo ships in the manner of real modern spacecraft
+(original designs), from an 11 m runner carrying 4 t to a
 51 m super freighter carrying 324 t. Each is a crew capsule (in one of
 four styles: a blunt cone under a nose cap, a tall cone with a docking
 tunnel, a cylindrical module with a domed nose and a ring of windows, or
@@ -52,9 +51,10 @@ a faceted frustum) with windows and thruster pods, a trunk with solar
 cells, and for the
 bigger ones an open truss spine carrying shipping containers (2 x 2 or a
 ring of eight per layer), then propellant tanks round the spine and a
-cluster of one to six engines. The hold takes 4 t in the trunk and 8 t a container, and the containers
-aboard follow the load: buy cargo and they appear on the racks, front
-layer first and balanced side to side; sell it and the racks empty. Each is
+cluster of one to six engines. The hold takes 8 t a container and 4 t more in the trunk, and the
+containers aboard follow the load: any cargo shows a container, and one
+more for every 8 t, on the racks front layer first and balanced side to
+side; sell it and the racks empty. Each is
 built in code from a few numbers (ships.rs), which also give its cargo
 capacity, docking probe and collision shape. In the
 outside view you can watch the main engine burn and the attitude
@@ -114,6 +114,18 @@ touching one gently stops the ship, hitting it at more than 3 m/s wrecks
 it (you are rescued, minus 200 credits and the cargo). The market panel shows the population and the number of
 ports.
 
+A jump takes a few seconds to wind up: space round the ship falls in on
+itself as the drive bends it, like the view near a black hole. Stars swirl
+in towards the middle of the view (space is wound round it, more the
+closer in, as round a spinning black hole), stretched round a ring of
+light, a black
+horizon opens, and everything is drawn into that point until it whites
+out; the ship jumps behind the flash, and in the new system space unfolds
+out of the point again. It is a full-screen shader
+(assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
+middle of the screen, with spiral streaks towards it; the picture is
+mirrored at its edges as it is drawn in, so the screen stays full.
+
 Prices depend on a station's economy (agricultural, industrial, mining,
 high-tech). Jumps cost fuel by distance (0.45 t a light year, 8 ly at
 most).
@@ -152,6 +164,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `ship_model.rs`: the ship's model for its class, the engine glow and
   thruster puffs.
 - `camera.rs`: the cockpit and outside views.
+- `jump_fx.rs`: the jump's black-hole lens, and its timing.
 - `map.rs`: the star map, drawn with gizmos by a second camera over the
   scene, with UI for names and panels.
 - `station.rs`: stations, assembled from a seed; every part claims a box

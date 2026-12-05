@@ -6,6 +6,7 @@ mod devscript;
 mod docking;
 mod galaxy;
 mod hud;
+mod jump_fx;
 mod map;
 mod market;
 mod player;
@@ -30,6 +31,8 @@ fn main() {
             ..default()
         }))
         .add_plugins(devscript::DevScriptPlugin)
+        .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
+        .init_resource::<jump_fx::JumpSeq>()
         .init_resource::<camera::View>()
         .init_resource::<map::MapState>()
         .init_gizmo_group::<map::MapGizmos>()
@@ -51,6 +54,7 @@ fn main() {
                 ship_model::animate,
                 world::spin,
                 hud::update,
+                jump_fx::animate,
                 map::draw,
             )
                 .chain(),
