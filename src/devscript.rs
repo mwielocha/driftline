@@ -6,7 +6,8 @@
 //! Actions: `tap KEY`, `hold KEY`, `rel KEY` (KEY: a letter, a digit,
 //! Tab, Shift, Up/Down/Left/Right, F1), `click X Y` (left click at a window
 //! position), `lhold` / `lrel` (left button), `drag DX DY` (mouse motion
-//! this frame), `scroll LINES`, `shot PATH` (screenshot) and `quit`.
+//! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
+//! on the line it is on, at rest relative to it), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -83,6 +84,9 @@ fn run(
     mut windows: Query<&mut Window>,
     mut motion: ResMut<AccumulatedMouseMotion>,
     mut scroll: ResMut<AccumulatedMouseScroll>,
+    mut ship: ResMut<crate::player::Ship>,
+    model: Res<crate::world::SystemModel>,
+    clock: Res<crate::player::SimClock>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -147,6 +151,16 @@ fn run(
                 if let Ok(n) = arg.trim().parse::<f32>() {
                     scroll.unit = MouseScrollUnit::Line;
                     scroll.delta = Vec2::new(0.0, n);
+                }
+            }
+            "warp" => {
+                if let (Ok(d), Some(t)) = (arg.trim().parse::<f64>(), ship.target) {
+                    let (tp, tv) = model.state(t, clock.t);
+                    let from = (ship.pos - tp).try_normalize().unwrap_or(bevy::math::DVec3::Y);
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = tp + from * d;
+                    ship.vel = tv;
                 }
             }
             "quit" => {

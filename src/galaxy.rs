@@ -102,6 +102,30 @@ pub struct StationInfo {
     pub phase: f64,
     pub economy: Economy,
     pub seed: u64,
+    /// people on the planet the station orbits
+    pub population: f64,
+}
+
+impl StationInfo {
+    /// how big the station is, 0 to 1, from the population: from ten
+    /// thousand people (an outpost) to ten billion (a city in orbit)
+    pub fn size(&self) -> f32 {
+        ((self.population.log10() - 4.0) / 6.0).clamp(0.0, 1.0) as f32
+    }
+}
+
+/// e.g. "3.2 million"
+pub fn fmt_population(p: f64) -> String {
+    let (v, unit) = if p >= 1e9 {
+        (p / 1e9, " billion")
+    } else if p >= 1e6 {
+        (p / 1e6, " million")
+    } else if p >= 1e3 {
+        (p / 1e3, " thousand")
+    } else {
+        (p, "")
+    };
+    if v < 10.0 { format!("{v:.1}{unit}") } else { format!("{v:.0}{unit}") }
 }
 
 pub struct SystemInfo {
@@ -288,6 +312,15 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         }
     };
     let suffix = *rng.pick(&["Station", "Port", "Orbital", "Hub", "Spire", "Gate"]);
+    // population, log-uniform in a range set by how habitable the world is;
+    // drawn from its own generator so the rest of the galaxy stays the same
+    let mut prng = Rng::new(rng.clone().next_u64() ^ 0x9090_5EED);
+    let (lo, hi) = match planets[planet].kind {
+        PlanetKind::Ocean => (8.0, 10.3),
+        PlanetKind::Rocky => (5.5, 9.7),
+        _ => (4.0, 8.0),
+    };
+    let population = 10f64.powf(prng.range(lo, hi));
     let station = StationInfo {
         name: format!("{} {}", make_name(&mut rng), suffix),
         planet,
@@ -295,6 +328,7 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         phase: rng.range(0.0, std::f64::consts::TAU),
         economy,
         seed: rng.next_u64(),
+        population,
     };
 
     SystemInfo {

@@ -40,7 +40,7 @@ const BELL_EXIT_Z: f32 = 8.2;
 /// A surface of revolution around the Z axis. `profile` is (radius, z)
 /// along the outside, from nose to tail; each segment of it becomes a band
 /// with its own normals, so corners in the profile stay sharp.
-fn lathe(profile: &[(f32, f32)], sides: usize) -> Mesh {
+pub(crate) fn lathe(profile: &[(f32, f32)], sides: usize) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut nrm: Vec<[f32; 3]> = Vec::new();
     let mut uv: Vec<[f32; 2]> = Vec::new();

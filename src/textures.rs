@@ -38,7 +38,7 @@ fn linear_to_srgb(c: f32) -> u8 {
 /// An image with a full mipmap chain (2x2 averages, in linear light), and
 /// trilinear, anisotropic filtering that wraps around in longitude: without
 /// mipmaps a detailed texture shimmers when seen small or edge on.
-fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
+pub(crate) fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
     let lut: Vec<f32> = (0..=255u8).map(srgb_to_linear).collect();
     let mut data = rgba.clone();
     let mut level = rgba;
@@ -82,6 +82,52 @@ fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
         ..Default::default()
     });
     img
+}
+
+/// Solar cells for station arrays: a tile of 4 x 4 dark blue cells with
+/// thin bright gaps, repeating both ways.
+pub fn solar_cells() -> Image {
+    const N: u32 = 64;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            let (cx, cy) = (x % 16, y % 16);
+            let gap = cx == 0 || cy == 0;
+            let h = (hash2((x / 16) as u64, (y / 16) as u64) % 1000) as f32 / 1000.0;
+            let shade = 1.0 - 0.25 * ((cx + cy) as f32 / 30.0) + 0.1 * h;
+            let c = if gap {
+                [120, 112, 92]
+            } else {
+                [(14.0 * shade) as u8, (22.0 * shade) as u8, (60.0 * shade) as u8]
+            };
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    let mut img = image_with_mips(N, N, px);
+    if let ImageSampler::Descriptor(d) = &mut img.sampler {
+        d.address_mode_v = ImageAddressMode::Repeat;
+    }
+    img
+}
+
+/// Corrugated container sides: grey ribs (tinted by the material's
+/// colour), a darker frame round the edge and a little grime.
+pub fn container_ribs() -> Image {
+    const N: u32 = 64;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            let rib = 0.82 + 0.18 * ((x as f32 / N as f32) * 12.0 * std::f32::consts::TAU).sin().abs();
+            let edge = x < 3 || y < 3 || x >= N - 3 || y >= N - 3;
+            let grime = 0.92 + 0.08 * (hash2(x as u64 / 4, y as u64 / 4) % 100) as f32 / 100.0;
+            let v = if edge { 0.55 } else { rib * grime };
+            let c = (v * 235.0) as u8;
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    image_with_mips(N, N, px)
 }
 
 /// Fill a w x h RGBA image row by row, the rows spread over all cores.

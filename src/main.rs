@@ -8,6 +8,7 @@ mod market;
 mod player;
 mod rng;
 mod ship_model;
+mod station;
 mod textures;
 mod world;
 
@@ -38,6 +39,7 @@ fn main() {
                 player::physics,
                 player::place_visuals,
                 camera::place,
+                station::animate,
                 ship_model::animate,
                 world::spin,
                 hud::update,

@@ -5,7 +5,7 @@
 use crate::galaxy::{self, Galaxy, PlanetKind, SystemInfo};
 use crate::textures;
 use bevy::light::NotShadowCaster;
-use bevy::math::DVec3;
+use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14,6 +14,9 @@ pub enum BodyKind {
     Planet,
     Station,
 }
+
+/// how far the ship's docking probe sticks out ahead of its centre, m
+pub const NOSE: f64 = 4.3;
 
 /// A circular orbit around another body.
 #[derive(Clone, Copy)]
@@ -41,6 +44,8 @@ pub struct SystemModel {
     /// star first, then planets, then the station; parents before children
     pub bodies: Vec<Body>,
     pub station: usize,
+    /// the station's docking ports, filled in when its visuals are built
+    pub ports: Vec<crate::station::DockPort>,
 }
 
 impl SystemModel {
@@ -87,7 +92,32 @@ impl SystemModel {
             info,
             bodies,
             station,
+            ports: Vec::new(),
         }
+    }
+
+    /// The station's position, velocity and attitude at time `t`: its +Y
+    /// points away from its planet.
+    pub fn station_frame(&self, t: f64) -> (DVec3, DVec3, DQuat) {
+        let (p, v) = self.state(self.station, t);
+        let parent = self.bodies[self.station].orbit.unwrap().parent;
+        let out = (p - self.state(parent, t).0).normalize();
+        (p, v, DQuat::from_rotation_arc(DVec3::Y, out))
+    }
+
+    /// Where a ship docked at port `i` is: its nose (the docking probe,
+    /// NOSE metres ahead of its centre) in the port, facing the station.
+    pub fn docked_pose(&self, i: usize, t: f64) -> (DVec3, DVec3, DQuat) {
+        let (p, v, q) = self.station_frame(t);
+        let Some(port) = self.ports.get(i) else {
+            return (p, v, q);
+        };
+        let dir = port.dir.as_dvec3();
+        let face = p + q * port.pos.as_dvec3();
+        let pos = face + q * dir * NOSE;
+        // the ship's forward is -Z; it points into the port
+        let rot = q * DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
+        (pos, v, rot)
     }
 
     /// position and velocity of body `i` at time `t` (relative to the star)
@@ -175,12 +205,13 @@ pub fn setup_sky(
 /// Spawn the meshes for the current system.
 pub fn spawn_system_visuals(
     commands: &mut Commands,
-    model: &SystemModel,
+    model: &mut SystemModel,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) {
     let sphere = meshes.add(Sphere::new(1.0).mesh().uv(192, 96));
+    let mut ports = Vec::new();
     for (i, b) in model.bodies.iter().enumerate() {
         match b.kind {
             BodyKind::Star => {
@@ -219,77 +250,20 @@ pub fn spawn_system_visuals(
                     SystemEntity,
                 ));
             }
-            BodyKind::Station => spawn_station(commands, i, meshes, materials),
+            BodyKind::Station => {
+                ports = crate::station::spawn(
+                    commands,
+                    i,
+                    model.info.station.seed,
+                    model.info.station.size(),
+                    meshes,
+                    materials,
+                    images,
+                );
+            }
         }
     }
-}
-
-/// A ring station: a hub, a spinning habitat ring on spokes and a lit
-/// docking bay on the hub's face.
-fn spawn_station(
-    commands: &mut Commands,
-    index: usize,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let hull = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.62, 0.64, 0.68),
-        perceptual_roughness: 0.5,
-        metallic: 0.6,
-        ..default()
-    });
-    let dark = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.2, 0.21, 0.24),
-        perceptual_roughness: 0.7,
-        ..default()
-    });
-    let lights = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.6, 0.9, 1.0),
-        emissive: LinearRgba::rgb(2.0, 6.0, 9.0),
-        ..default()
-    });
-    let ring = meshes.add(Torus::new(230.0, 270.0));
-    let hub = meshes.add(Cylinder::new(60.0, 260.0));
-    let spoke = meshes.add(Cuboid::new(16.0, 16.0, 460.0));
-    let bay = meshes.add(Cuboid::new(70.0, 30.0, 6.0));
-    let beacon = meshes.add(Sphere::new(6.0).mesh().ico(2).unwrap());
-
-    commands
-        .spawn((
-            Transform::default(),
-            Visibility::default(),
-            BodyVisual(index),
-            SystemEntity,
-        ))
-        .with_children(|s| {
-            // the hub's axis is the station's Y; the bay faces +Y
-            s.spawn((Mesh3d(hub), MeshMaterial3d(hull.clone()), Transform::default()));
-            s.spawn((
-                Mesh3d(bay),
-                MeshMaterial3d(lights.clone()),
-                Transform::from_xyz(0.0, 131.0, 0.0)
-                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
-            ));
-            for y in [-150.0, 150.0] {
-                s.spawn((
-                    Mesh3d(beacon.clone()),
-                    MeshMaterial3d(lights.clone()),
-                    Transform::from_xyz(0.0, y, 0.0),
-                ));
-            }
-            s.spawn((Transform::default(), Visibility::default(), Spin(0.05)))
-                .with_children(|r| {
-                    r.spawn((Mesh3d(ring), MeshMaterial3d(hull.clone()), Transform::default()));
-                    for k in 0..3 {
-                        let a = k as f32 * std::f32::consts::TAU / 6.0;
-                        r.spawn((
-                            Mesh3d(spoke.clone()),
-                            MeshMaterial3d(dark.clone()),
-                            Transform::from_rotation(Quat::from_rotation_y(a)),
-                        ));
-                    }
-                });
-        });
+    model.ports = ports;
 }
 
 /// Despawn the current system's entities and spawn system `index`.
@@ -305,8 +279,8 @@ pub fn load_system(
     for e in old.iter() {
         commands.entity(e).despawn();
     }
-    let model = SystemModel::new(galaxy, index);
-    spawn_system_visuals(commands, &model, meshes, materials, images);
+    let mut model = SystemModel::new(galaxy, index);
+    spawn_system_visuals(commands, &mut model, meshes, materials, images);
     model
 }
 

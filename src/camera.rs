@@ -22,6 +22,10 @@ pub struct View {
     dist: f32,
     /// how far the pointer has moved since the left button went down
     pub drag: f32,
+    /// docking switches to the outside view (to see the ship on its port),
+    /// and undocking back, if docking was what switched it
+    was_docked: bool,
+    auto: bool,
 }
 
 impl Default for View {
@@ -32,6 +36,8 @@ impl Default for View {
             pitch: -0.25,
             dist: 26.0,
             drag: 0.0,
+            was_docked: false,
+            auto: false,
         }
     }
 }
@@ -69,13 +75,29 @@ pub fn controls(
     ship: Res<Ship>,
     mut view: ResMut<View>,
 ) {
+    let behind = |view: &mut View| {
+        // behind the ship and a little above it
+        let back = (ship.rot.as_quat() * Vec3::new(0.0, 0.3, 1.0)).normalize();
+        view.yaw = back.x.atan2(back.z);
+        view.pitch = -back.y.asin();
+    };
     if keys.just_pressed(KeyCode::KeyC) {
         view.external = !view.external;
+        view.auto = false;
         if view.external {
-            // start behind the ship and a little above it
-            let back = (ship.rot.as_quat() * Vec3::new(0.0, 0.3, 1.0)).normalize();
-            view.yaw = back.x.atan2(back.z);
-            view.pitch = -back.y.asin();
+            behind(&mut view);
+        }
+    }
+    if ship.docked != view.was_docked {
+        view.was_docked = ship.docked;
+        if ship.docked && !view.external {
+            view.external = true;
+            view.auto = true;
+            view.dist = view.dist.max(40.0);
+            behind(&mut view);
+        } else if !ship.docked && view.auto {
+            view.external = false;
+            view.auto = false;
         }
     }
     if mouse.just_pressed(MouseButton::Left) {

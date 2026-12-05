@@ -53,7 +53,7 @@ const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
         T (hold): face target   V (hold): match velocity with target   Tab: next target   Z X: time -/+
         left click: select target   C: outside view (left drag: look around, scroll: zoom)
-STATION L: dock (within 5 km, under 150 m/s) / launch   1-4 buy   shift+1-4 sell   R refuel
+STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
 JUMP    N: next destination   J: jump (away from planets)   F1: this help";
 
 fn text(size: f32, color: Color) -> (TextFont, TextColor) {
@@ -357,7 +357,13 @@ pub fn update(
     let mut p = String::new();
     if ship.docked {
         let st = &model.info.station;
-        p += &format!("{}\n{} economy\n\n", st.name, st.economy.label());
+        p += &format!(
+            "{}\n{} economy\n{} below, {} docking ports\n\n",
+            st.name,
+            st.economy.label(),
+            galaxy::fmt_population(st.population),
+            model.ports.len()
+        );
         p += "     good         buy   sell  hold\n";
         let prices = market::prices(st.economy, st.seed);
         for (i, g) in market::GOODS.iter().enumerate() {

@@ -1,0 +1,916 @@
+//! Space stations in the style of the ISS, assembled procedurally from a
+//! seed, so each station is a little different.
+//!
+//! A central node sits under a long lattice truss carrying solar array
+//! wings and radiators. Pressurised modules grow from the node in a tree:
+//! each module may end in another node, whose ports grow more modules,
+//! docking ports (with latches), a cupola (glass viewports), an antenna or
+//! a closed hatch, or a storage rack of cargo containers. Modules get windows, ridges, antennas and sometimes
+//! their own small solar wings. Every part claims a box of space, and a part
+//! that would hit another is left out, so nothing overlaps.
+//!
+//! How big and busy a station is follows its planet's population (`size`,
+//! 0 to 1): the number of modules, the truss length, the solar wings, the
+//! storage racks and the docking ports a station must have.
+//!
+//! The station's +Y is "out" (away from its planet); the main docking port
+//! is there, ringed with lights. Every docking port is listed (`DockPort`)
+//! with room in front of it for a ship. The solar arrays turn to face the
+//! star.
+
+use crate::player::SimClock;
+use crate::rng::Rng;
+use crate::ship_model::lathe;
+use crate::textures;
+use crate::world::SystemModel;
+use bevy::asset::RenderAssetUsages;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::prelude::*;
+use std::collections::HashMap;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+/// The station's root entity.
+#[derive(Component)]
+pub struct StationRoot;
+
+/// A solar wing that turns about `axis` (in its own frame) to face the star.
+/// Its panels face its local +Z before turning.
+#[derive(Component)]
+pub struct SolarWing {
+    base: Quat,
+    axis: Vec3,
+}
+
+/// A light that flashes: on for `duty` of each `period` seconds.
+#[derive(Component)]
+pub struct Blink {
+    period: f32,
+    phase: f32,
+    duty: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Mat {
+    White,
+    Beige,
+    Metal,
+    Dark,
+    Gold,
+    Radiator,
+    Glass,
+    LitGlass,
+    /// a cargo container, in one of the CONTAINER colours
+    Container(u8),
+}
+
+const CONTAINER: [[f32; 3]; 7] = [
+    [0.85, 0.40, 0.12],
+    [0.14, 0.30, 0.58],
+    [0.60, 0.13, 0.10],
+    [0.20, 0.44, 0.24],
+    [0.86, 0.68, 0.14],
+    [0.55, 0.56, 0.58],
+    [0.88, 0.88, 0.86],
+];
+
+/// A docking port, in the station's frame: the centre of its face, and the
+/// way it faces. A docked ship's nose touches the face.
+#[derive(Clone, Copy, Debug)]
+pub struct DockPort {
+    pub pos: Vec3,
+    pub dir: Vec3,
+}
+
+/// room left in front of a docking port for a docked ship, m
+const SHIP_ROOM: f32 = 13.0;
+
+const AXES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
+
+/// module radius
+const MOD_R: f32 = 2.1;
+/// node radius and length
+const NODE_R: f32 = 2.3;
+const NODE_L: f32 = 4.8;
+/// how far below the core node the truss runs
+const TRUSS_Y: f32 = 9.0;
+/// half the truss cross-section (height, depth)
+const TRUSS_HY: f32 = 1.6;
+const TRUSS_HZ: f32 = 2.2;
+/// truss solar wings: how far the blankets reach from the truss, their width
+const WING_REACH: f32 = 32.0;
+const BLANKET_W: f32 = 4.6;
+/// size of a solar cell tile in metres (the texture holds 4 x 4 cells)
+const CELL_TILE: f32 = 2.4;
+
+#[derive(Clone, Copy)]
+struct Aabb {
+    min: Vec3,
+    max: Vec3,
+}
+
+impl Aabb {
+    fn new(a: Vec3, b: Vec3) -> Self {
+        Aabb {
+            min: a.min(b),
+            max: a.max(b),
+        }
+    }
+    fn hits(&self, o: &Aabb) -> bool {
+        self.min.cmplt(o.max).all() && o.min.cmplt(self.max).all()
+    }
+}
+
+/// the box around a cylinder from `at` along axis `dir`, slightly shrunk at
+/// its base so it may touch what it is attached to
+fn cyl_box(at: Vec3, dir: Vec3, len: f32, r: f32) -> Aabb {
+    let a = at + dir * 0.3;
+    let b = at + dir * len;
+    let side = Vec3::ONE - dir.abs();
+    Aabb::new(a - side * r, b + side * r)
+}
+
+fn perp(dir: Vec3) -> impl Iterator<Item = Vec3> {
+    AXES.into_iter().filter(move |a| a.dot(dir).abs() < 0.5)
+}
+
+fn empty_mesh() -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, Vec::<[f32; 3]>::new())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, Vec::<[f32; 2]>::new())
+        .with_inserted_indices(Indices::U32(Vec::new()))
+}
+
+/// a box from `a` to `b` (a beam), `t` thick
+fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {
+    let d = b - a;
+    (
+        Mesh::from(Cuboid::new(t, d.length(), t)),
+        Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize())),
+    )
+}
+
+/// a thin solar blanket, `w` x `l` in its XY plane, its cells tiled at
+/// their real size
+fn blanket(w: f32, l: f32) -> Mesh {
+    let mut m = Mesh::from(Cuboid::new(w, l, 0.06));
+    if let Some(VertexAttributeValues::Float32x2(uv)) = m.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
+        for t in uv.iter_mut() {
+            t[0] *= w / CELL_TILE;
+            t[1] *= l / CELL_TILE;
+        }
+    }
+    m
+}
+
+struct Wing {
+    pos: Vec3,
+    base: Quat,
+    axis: Vec3,
+    panels: Mesh,
+    frame: Mesh,
+}
+
+struct LightSpec {
+    pos: Vec3,
+    color: [f32; 3],
+    size: f32,
+    blink: Option<Blink>,
+}
+
+struct Builder {
+    rng: Rng,
+    parts: HashMap<Mat, Mesh>,
+    claimed: Vec<Aabb>,
+    wings: Vec<Wing>,
+    lights: Vec<LightSpec>,
+    modules: u32,
+    max_modules: u32,
+    /// share of modules in the beige finish
+    beige: f64,
+    /// 0 (a small outpost) to 1 (a big city in orbit)
+    size: f32,
+    ports: Vec<DockPort>,
+    min_ports: usize,
+    racks: u32,
+    min_racks: u32,
+    /// free ports not used yet: (where, facing); closed with hatches at the end
+    spare: Vec<(Vec3, Vec3)>,
+}
+
+impl Builder {
+    fn f(&mut self, lo: f32, hi: f32) -> f32 {
+        self.rng.range(lo as f64, hi as f64) as f32
+    }
+    fn chance(&mut self, p: f64) -> bool {
+        self.rng.f64() < p
+    }
+
+    fn add(&mut self, m: Mat, mesh: Mesh, t: Transform) {
+        let mesh = mesh.transformed_by(t);
+        let _ = self.parts.entry(m).or_insert_with(empty_mesh).merge(&mesh);
+    }
+    fn add_beam(&mut self, m: Mat, a: Vec3, b: Vec3, t: f32) {
+        let (mesh, tr) = beam(a, b, t);
+        self.add(m, mesh, tr);
+    }
+
+    fn fits(&self, b: &Aabb) -> bool {
+        !self.claimed.iter().any(|c| c.hits(b))
+    }
+    /// claim `b` if it is free
+    fn claim(&mut self, b: Aabb) -> bool {
+        if self.fits(&b) {
+            self.claimed.push(b);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn light(&mut self, pos: Vec3, color: [f32; 3], size: f32, blink: Option<Blink>) {
+        self.lights.push(LightSpec { pos, color, size, blink });
+    }
+
+    // ---- the truss ----
+
+    fn truss(&mut self) {
+        let half = (30.0 + 42.0 * self.size + self.f(0.0, 8.0)).round();
+        let y = -TRUSS_Y;
+        self.claimed.push(Aabb::new(
+            Vec3::new(-half, y - TRUSS_HY, -TRUSS_HZ),
+            Vec3::new(half, y + TRUSS_HY, TRUSS_HZ),
+        ));
+        // four longerons, and frames and diagonals every 5 m
+        for (sy, sz) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let o = Vec3::new(0.0, y + sy * TRUSS_HY, sz * TRUSS_HZ);
+            self.add_beam(Mat::Metal, o - Vec3::X * half, o + Vec3::X * half, 0.32);
+        }
+        let n = (half * 2.0 / 5.0).round() as i32;
+        let step = half * 2.0 / n as f32;
+        let corner = |x: f32, sy: f32, sz: f32| Vec3::new(x, y + sy * TRUSS_HY, sz * TRUSS_HZ);
+        for i in 0..=n {
+            let x = -half + i as f32 * step;
+            let c = [corner(x, -1.0, -1.0), corner(x, -1.0, 1.0), corner(x, 1.0, 1.0), corner(x, 1.0, -1.0)];
+            for k in 0..4 {
+                self.add_beam(Mat::Metal, c[k], c[(k + 1) % 4], 0.22);
+            }
+            if i < n {
+                let x2 = x + step;
+                // a diagonal across each face, zigzagging along the truss
+                let faces = [((1.0, -1.0), (1.0, 1.0)), ((-1.0, -1.0), (-1.0, 1.0)), ((-1.0, 1.0), (1.0, 1.0)), ((-1.0, -1.0), (1.0, -1.0))];
+                for (e0, e1) in faces {
+                    let (e0, e1) = if i % 2 == 0 { (e0, e1) } else { (e1, e0) };
+                    self.add_beam(Mat::Metal, corner(x, e0.0, e0.1), corner(x2, e1.0, e1.1), 0.16);
+                }
+            }
+        }
+        // the centre segment, and the strut up to the core node
+        self.add(
+            Mat::White,
+            Mesh::from(Cuboid::new(7.0, TRUSS_HY * 2.2, TRUSS_HZ * 2.2)),
+            Transform::from_xyz(0.0, y, 0.0),
+        );
+        self.add_beam(Mat::Metal, Vec3::new(0.0, y + TRUSS_HY, 0.0), Vec3::new(0.0, -NODE_R + 0.2, 0.0), 1.3);
+        self.claimed.push(Aabb::new(Vec3::new(-0.8, y, -0.8), Vec3::new(0.8, -NODE_R, 0.8)));
+
+        // navigation lights at the ends: red to port (-X), green to starboard
+        self.light(Vec3::new(-half - 0.4, y, 0.0), [6.0, 0.3, 0.2], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
+        self.light(Vec3::new(half + 0.4, y, 0.0), [0.3, 6.0, 0.6], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
+
+        // solar wings near the ends, one or two a side
+        let per_side = (1.0 + self.size * 2.4 + self.f(0.0, 0.6)).floor().min(((half - 1.0) / 14.0).floor()) as i32;
+        for s in [-1.0f32, 1.0] {
+            for k in 0..per_side {
+                let x = s * (half - 7.0 - 14.0 * k as f32);
+                self.truss_wing(Vec3::new(x, y, 0.0));
+            }
+        }
+        // radiators hanging under the truss, either side of the centre
+        let rx = self.f(9.0, 12.0);
+        let panels = self.rng.int(2, 4);
+        let pairs = 1 + (self.size * 2.5) as i32;
+        for k in 0..pairs {
+            for s in [-1.0f32, 1.0] {
+                self.radiator(Vec3::new(s * (rx + 6.0 * k as f32), y - TRUSS_HY, 0.0), panels as usize);
+            }
+        }
+        // a few antennas on the truss
+        for _ in 0..self.rng.int(1, 3) {
+            let x = self.f(-half + 3.0, half - 3.0);
+            let up = if self.chance(0.5) { Vec3::Z } else { Vec3::NEG_Z };
+            let at = Vec3::new(x, y, up.z * TRUSS_HZ);
+            self.antenna(at, up);
+        }
+    }
+
+    /// A pair of long blankets either side of a mast, turning about the
+    /// truss (X).
+    fn truss_wing(&mut self, pos: Vec3) {
+        self.claimed.push(Aabb::new(
+            pos - Vec3::new(BLANKET_W + 1.0, WING_REACH + 1.0, WING_REACH + 1.0),
+            pos + Vec3::new(BLANKET_W + 1.0, WING_REACH + 1.0, WING_REACH + 1.0),
+        ));
+        let mut panels = empty_mesh();
+        let mut frame = empty_mesh();
+        let len = WING_REACH - 2.4;
+        for s in [-1.0f32, 1.0] {
+            let mid = s * (2.4 + len * 0.5);
+            for x in [-(BLANKET_W * 0.5 + 0.25), BLANKET_W * 0.5 + 0.25] {
+                let _ = panels.merge(&blanket(BLANKET_W, len).translated_by(Vec3::new(x, mid, 0.0)));
+                // a box at the blanket's tip, and one at its root
+                for yy in [s * 2.2, s * (WING_REACH + 0.2)] {
+                    let _ = frame.merge(&Mesh::from(Cuboid::new(BLANKET_W, 0.4, 0.5)).translated_by(Vec3::new(x, yy, 0.0)));
+                }
+            }
+            let (m, t) = beam(Vec3::ZERO, Vec3::new(0.0, s * (WING_REACH + 0.2), 0.0), 0.3);
+            let _ = frame.merge(&m.transformed_by(t));
+        }
+        let _ = frame.merge(&Mesh::from(Cuboid::new(1.4, 1.8, 1.8)));
+        self.wings.push(Wing {
+            pos,
+            base: Quat::IDENTITY,
+            axis: Vec3::X,
+            panels,
+            frame,
+        });
+    }
+
+    fn radiator(&mut self, top: Vec3, panels: usize) {
+        let (w, h, gap) = (3.6, 4.2, 0.35);
+        let depth = panels as f32 * (h + gap) + 0.5;
+        if !self.claim(Aabb::new(top - Vec3::new(w * 0.5 + 0.3, depth, 0.4), top + Vec3::new(w * 0.5 + 0.3, 0.0, 0.4))) {
+            return;
+        }
+        self.add_beam(Mat::Metal, top, top - Vec3::Y * depth, 0.25);
+        for i in 0..panels {
+            let c = top - Vec3::Y * (0.5 + gap + h * 0.5 + i as f32 * (h + gap));
+            self.add(Mat::Radiator, Mesh::from(Cuboid::new(w, h, 0.1)), Transform::from_translation(c));
+        }
+    }
+
+    // ---- pressurised parts ----
+
+    fn node(&mut self, at: Vec3, dir: Vec3, hull: Mat) -> Vec3 {
+        let h = NODE_L * 0.5;
+        let prof = [(1.3, 0.0), (1.3, 0.2), (NODE_R - 0.3, 0.3), (NODE_R, 0.6), (NODE_R, NODE_L - 0.6), (NODE_R - 0.3, NODE_L - 0.3), (1.3, NODE_L - 0.2), (1.3, NODE_L), (0.0, NODE_L)];
+        self.add(hull, lathe(&prof, 40), Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)));
+        at + dir * h
+    }
+
+    /// A module from `at` along `dir`; grows on from its end.
+    fn grow(&mut self, at: Vec3, dir: Vec3, depth: u32) {
+        if depth == 0 || self.modules >= self.max_modules {
+            self.end_fitting(at, dir);
+            return;
+        }
+        let hull = if self.chance(self.beige) { Mat::Beige } else { Mat::White };
+        let mut len = self.f(7.0, 14.0);
+        if !self.claim(cyl_box(at, dir, len, MOD_R + 0.15)) {
+            len = 5.0;
+            if !self.claim(cyl_box(at, dir, len, MOD_R + 0.15)) {
+                self.end_fitting(at, dir);
+                return;
+            }
+        }
+        self.modules += 1;
+        self.module(at, dir, len, hull);
+        let end = at + dir * len;
+        if depth > 1 && self.chance(0.6) && self.claim(cyl_box(end, dir, NODE_L, NODE_R + 0.1)) {
+            let hull = if self.chance(0.5) { hull } else { Mat::White };
+            let c = self.node(end, dir, hull);
+            let mut ports = vec![(c + dir * NODE_L * 0.5, dir)];
+            ports.extend(perp(dir).map(|p| (c + p * NODE_R, p)));
+            for (pa, pd) in ports {
+                self.port(pa, pd, depth - 1);
+            }
+        } else {
+            self.end_fitting(end, dir);
+        }
+    }
+
+    /// what goes on a free port of a node
+    fn port(&mut self, at: Vec3, dir: Vec3, depth: u32) {
+        let r = self.rng.f64();
+        let done = if r < 0.48 {
+            self.grow(at, dir, depth);
+            true
+        } else if r < 0.63 {
+            self.storage(at, dir)
+        } else if r < 0.75 {
+            self.docking_port(at, dir, 1.0, false)
+        } else if r < 0.82 && dir.y > -0.5 {
+            self.cupola(at, dir)
+        } else if r < 0.88 {
+            self.antenna(at, dir)
+        } else {
+            false
+        };
+        if !done {
+            self.spare.push((at, dir));
+        }
+    }
+
+    fn end_fitting(&mut self, at: Vec3, dir: Vec3) {
+        let r = self.rng.f64();
+        let done = if r < 0.4 {
+            self.docking_port(at, dir, 1.0, false)
+        } else if r < 0.65 {
+            self.storage(at, dir)
+        } else {
+            false
+        };
+        if !done {
+            self.spare.push((at, dir));
+        }
+    }
+
+    /// A storage rack: cargo containers stacked round a spine in frames,
+    /// two by two or three by three, a few layers long, some slots empty.
+    fn storage(&mut self, at: Vec3, dir: Vec3) -> bool {
+        let big = self.chance(0.25 + 0.5 * self.size as f64);
+        let (cw, cl, gap) = (2.5, 6.1, 0.5);
+        let half = if big { cw * 1.5 + 0.15 } else { cw + 0.1 };
+        let layers = self.rng.int(2, if big { 5 } else { 4 }) as usize;
+        let start = 1.6;
+        let len = start + layers as f32 * (cl + gap);
+        if !self.claim(cyl_box(at, dir, len + 0.3, half + 0.3)) {
+            return false;
+        }
+        self.racks += 1;
+        let q = Quat::from_rotation_arc(Vec3::Z, dir);
+        let t = Transform::from_translation(at).with_rotation(q);
+        // the adapter from the port, and the spine
+        self.add(Mat::Metal, lathe(&[(1.0, 0.0), (1.0, 0.8), (0.6, start), (0.0, start)], 24), t);
+        self.add_beam(Mat::Metal, at, at + dir * len, 0.7);
+        let slots: Vec<(f32, f32)> = if big {
+            let o = [-cw - 0.05, 0.0, cw + 0.05];
+            o.iter().flat_map(|&a| o.iter().map(move |&b| (a, b))).filter(|&(a, b)| a != 0.0 || b != 0.0).collect()
+        } else {
+            let o = [-(cw * 0.5 + 0.05), cw * 0.5 + 0.05];
+            o.iter().flat_map(|&a| o.iter().map(move |&b| (a, b))).collect()
+        };
+        // a rack mostly in one or two colours, with odd ones in between
+        let main = self.rng.int(0, CONTAINER.len() as i64 - 1) as u8;
+        let second = self.rng.int(0, CONTAINER.len() as i64 - 1) as u8;
+        let corner = |x: f32, y: f32, z: f32| t.transform_point(Vec3::new(x, y, z));
+        for l in 0..=layers {
+            let z = start + l as f32 * (cl + gap) - gap * 0.5;
+            // a square frame between layers
+            let c = [corner(-half, -half, z), corner(half, -half, z), corner(half, half, z), corner(-half, half, z)];
+            for k in 0..4 {
+                self.add_beam(Mat::Metal, c[k], c[(k + 1) % 4], 0.22);
+            }
+            if l == layers {
+                break;
+            }
+            for &(a, b) in &slots {
+                if self.chance(0.12) {
+                    continue;
+                }
+                let r = self.rng.f64();
+                let colour = if r < 0.55 { main } else if r < 0.85 { second } else { self.rng.int(0, CONTAINER.len() as i64 - 1) as u8 };
+                let local = Transform::from_xyz(a, b, z + gap * 0.5 + cl * 0.5);
+                self.add(Mat::Container(colour), Mesh::from(Cuboid::new(cw, cw, cl)), t.mul_transform(local));
+            }
+        }
+        // corner rails the length of the rack
+        for (x, y) in [(-half, -half), (half, -half), (half, half), (-half, half)] {
+            let z0 = start - gap * 0.5;
+            self.add_beam(Mat::Metal, corner(x, y, z0), corner(x, y, len - gap * 0.5), 0.2);
+        }
+        true
+    }
+
+    fn hatch(&mut self, at: Vec3, dir: Vec3) {
+        self.add(
+            Mat::Dark,
+            Mesh::from(Cylinder::new(1.0, 0.16)),
+            Transform::from_translation(at + dir * 0.06).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)),
+        );
+    }
+
+    fn module(&mut self, at: Vec3, dir: Vec3, len: f32, hull: Mat) {
+        let q = Quat::from_rotation_arc(Vec3::Z, dir);
+        let t = Transform::from_translation(at).with_rotation(q);
+        let prof = [(1.25, 0.0), (1.25, 0.35), (MOD_R, 0.85), (MOD_R, len - 0.85), (1.25, len - 0.35), (1.25, len)];
+        self.add(hull, lathe(&prof, 40), t);
+        // ridges round the hull
+        let ridges = 2 + (len / 4.0) as usize;
+        for i in 0..ridges {
+            let z = 0.85 + (len - 1.95) * i as f32 / (ridges - 1) as f32;
+            self.add(Mat::Dark, lathe(&[(MOD_R + 0.05, z), (MOD_R + 0.05, z + 0.25)], 40), t);
+        }
+        // a lengthwise strip of a darker panel, sometimes
+        if self.chance(0.5) {
+            let a = self.f(0.0, TAU);
+            let local = Transform::from_translation(Vec3::new(a.cos(), a.sin(), 0.0) * (MOD_R + 0.02) + Vec3::Z * len * 0.5)
+                .with_rotation(Quat::from_rotation_z(a - FRAC_PI_2));
+            self.add(Mat::Gold, Mesh::from(Cuboid::new(1.4, 0.06, len - 2.4)), t.mul_transform(local));
+        }
+        // windows, some lit from inside
+        for _ in 0..self.rng.int(0, 3) {
+            let a = self.f(0.0, TAU);
+            let z = self.f(1.4, len - 1.4);
+            let n = Vec3::new(a.cos(), a.sin(), 0.0);
+            let rot = Quat::from_rotation_arc(Vec3::Y, n);
+            let glass = if self.chance(0.6) { Mat::LitGlass } else { Mat::Glass };
+            let frame = Transform::from_translation(n * MOD_R + Vec3::Z * z).with_rotation(rot);
+            self.add(Mat::Dark, Mesh::from(Cylinder::new(0.42, 0.08)), t.mul_transform(frame));
+            let pane = Transform::from_translation(n * (MOD_R + 0.04) + Vec3::Z * z).with_rotation(rot);
+            self.add(glass, Mesh::from(Cylinder::new(0.3, 0.06)), t.mul_transform(pane));
+        }
+        // antennas out to the side
+        let sides: Vec<Vec3> = perp(dir).collect();
+        if self.chance(0.45) {
+            let p = *self.rng.pick(&sides);
+            let z = self.f(1.5, len - 1.5);
+            self.antenna(at + dir * z + p * MOD_R, p);
+        }
+        // a pair of small solar wings
+        if len > 7.5 && self.chance(0.35) {
+            let p = *self.rng.pick(&sides);
+            let reach = self.f(7.0, 11.0);
+            for s in [p, -p] {
+                let root = at + dir * (len * 0.5) + s * MOD_R;
+                let sweep = 1.9;
+                let side = Vec3::ONE - s.abs();
+                let b = Aabb::new(root + s * 0.2 - side * sweep, root + s * (reach + 0.6) + side * sweep);
+                if self.claim(b) {
+                    self.module_wing(root, s, reach);
+                }
+            }
+        }
+    }
+
+    /// A small wing from a module's side, turning about its own length.
+    fn module_wing(&mut self, root: Vec3, out: Vec3, reach: f32) {
+        let w = 3.2;
+        let mut panels = empty_mesh();
+        let _ = panels.merge(&blanket(w, reach - 0.8).translated_by(Vec3::new(0.0, 0.8 + (reach - 0.8) * 0.5, 0.0)));
+        let mut frame = empty_mesh();
+        let (m, t) = beam(Vec3::ZERO, Vec3::Y * (reach + 0.1), 0.18);
+        let _ = frame.merge(&m.transformed_by(t));
+        let _ = frame.merge(&Mesh::from(Cuboid::new(0.6, 0.8, 0.6)).translated_by(Vec3::Y * 0.4));
+        self.wings.push(Wing {
+            pos: root,
+            base: Quat::from_rotation_arc(Vec3::Y, out),
+            axis: Vec3::Y,
+            panels,
+            frame,
+        });
+    }
+
+    /// A docking port: a tunnel, a flange with latches round its rim and
+    /// guide petals. The main one is bigger and ringed with lights.
+    fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
+        // the port, and the room a docked ship takes in front of it
+        if !self.claim(cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, 2.6)) {
+            return false;
+        }
+        self.ports.push(DockPort { pos: at + dir * 1.32 * scale, dir });
+        let t = Transform::from_translation(at)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Z, dir))
+            .with_scale(Vec3::splat(scale));
+        self.add(Mat::Gold, lathe(&[(0.8, 0.0), (0.8, 0.9)], 32), t);
+        self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.0, 1.3)], 32), t);
+        // latches round the rim
+        let latches = if main { 12 } else { 8 };
+        for k in 0..latches {
+            let a = k as f32 / latches as f32 * TAU;
+            let local = Transform::from_translation(Vec3::new(a.cos() * 0.98, a.sin() * 0.98, 1.42))
+                .with_rotation(Quat::from_rotation_z(a));
+            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.26, 0.14, 0.26)), t.mul_transform(local));
+        }
+        // three guide petals, leaning in
+        for k in 0..3 {
+            let a = k as f32 / 3.0 * TAU + 0.5;
+            let local = Transform::from_translation(Vec3::new(a.cos() * 0.62, a.sin() * 0.62, 1.6))
+                .with_rotation(Quat::from_rotation_z(a) * Quat::from_rotation_y(-0.5));
+            self.add(Mat::Metal, Mesh::from(Cuboid::new(0.07, 0.5, 0.6)), t.mul_transform(local));
+        }
+        // a cross on the face to line up with
+        for r in [0.0, FRAC_PI_2] {
+            let local = Transform::from_xyz(0.0, 0.0, 1.32).with_rotation(Quat::from_rotation_z(r));
+            self.add(Mat::Dark, Mesh::from(Cuboid::new(1.2, 0.08, 0.03)), t.mul_transform(local));
+        }
+        if main {
+            // approach lights round the port, flashing in a chase
+            let n = 8;
+            for k in 0..n {
+                let a = k as f32 / n as f32 * TAU;
+                let p = t.transform_point(Vec3::new(a.cos() * 1.35, a.sin() * 1.35, 1.0));
+                self.light(p, [1.5, 4.0, 7.0], 0.18, Some(Blink { period: 1.2, phase: k as f32 / n as f32, duty: 0.25 }));
+            }
+        } else {
+            let p = t.transform_point(Vec3::new(1.15, 0.0, 1.1));
+            let phase = self.f(0.0, 1.0);
+            self.light(p, [6.0, 6.0, 5.0], 0.12, Some(Blink { period: 2.5, phase, duty: 0.06 }));
+        }
+        true
+    }
+
+    /// A cupola: a six-sided dome of windows, with a round one on top.
+    fn cupola(&mut self, at: Vec3, dir: Vec3) -> bool {
+        if !self.claim(cyl_box(at, dir, 1.9, 1.7)) {
+            return false;
+        }
+        let t = Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir));
+        let (r0, z0, r1, z1) = (1.35, 0.55, 0.75, 1.45);
+        self.add(Mat::White, lathe(&[(1.45, 0.0), (1.45, 0.5), (r0, z0), (r1, z1), (0.0, 1.5)], 6), t);
+        let slope = Vec2::new(r1 - r0, z1 - z0);
+        let len = slope.length();
+        let (nr, nz) = (slope.y / len, -slope.x / len);
+        let lit = self.chance(0.5);
+        for j in 0..6 {
+            let a = (j as f32 + 0.5) / 6.0 * TAU;
+            let (s, c) = a.sin_cos();
+            let mid_r = (r0 + r1) * 0.5 * (PI / 6.0).cos() + 0.02;
+            let n = Vec3::new(nr * c, nr * s, nz);
+            let up = Vec3::new(slope.x / len * c, slope.x / len * s, slope.y / len);
+            let rot = Quat::from_mat3(&Mat3::from_cols(n.cross(up), n, up));
+            let local = Transform::from_translation(Vec3::new(mid_r * c, mid_r * s, (z0 + z1) * 0.5)).with_rotation(rot);
+            self.add(if lit { Mat::LitGlass } else { Mat::Glass }, Mesh::from(Cuboid::new(0.62, 0.04, len * 0.75)), t.mul_transform(local));
+        }
+        let top = Transform::from_xyz(0.0, 0.0, 1.52).with_rotation(Quat::from_rotation_arc(Vec3::Y, Vec3::Z));
+        self.add(Mat::Glass, Mesh::from(Cylinder::new(0.5, 0.04)), t.mul_transform(top));
+        true
+    }
+
+    /// An antenna standing out from `at` along `dir`: a whip, or a dish on a
+    /// boom. False if there is no room.
+    fn antenna(&mut self, at: Vec3, dir: Vec3) -> bool {
+        if self.chance(0.5) {
+            let len = self.f(3.0, 7.0);
+            if !self.claim(cyl_box(at, dir, len, 0.3)) {
+                return false;
+            }
+            self.add_beam(Mat::Metal, at, at + dir * len, 0.07);
+            self.add_beam(Mat::Dark, at, at + dir * 0.5, 0.3);
+        } else {
+            let boom = self.f(1.5, 3.0);
+            let r = self.f(0.7, 1.3);
+            if !self.claim(cyl_box(at, dir, boom + r, r + 0.3)) {
+                return false;
+            }
+            self.add_beam(Mat::Metal, at, at + dir * boom, 0.14);
+            // the dish faces a random way across the boom
+            let side: Vec<Vec3> = perp(dir).collect();
+            let face = (*self.rng.pick(&side) + dir).normalize();
+            let prof: Vec<(f32, f32)> = (0..=6).map(|i| {
+                let x = i as f32 / 6.0;
+                (x * r, x * x * r * 0.35)
+            }).collect();
+            self.add(
+                Mat::White,
+                lathe(&prof, 24),
+                Transform::from_translation(at + dir * boom).with_rotation(Quat::from_rotation_arc(Vec3::Z, face)),
+            );
+        }
+        true
+    }
+
+    fn build(seed: u64, size: f32) -> Self {
+        let mut rng = Rng::new(seed ^ 0x57A7_1011);
+        let max_modules = (5.0 + 30.0 * size + rng.range(0.0, 4.0) as f32) as u32;
+        let beige = rng.range(0.0, 0.6);
+        let mut b = Builder {
+            rng,
+            parts: HashMap::new(),
+            claimed: Vec::new(),
+            wings: Vec::new(),
+            lights: Vec::new(),
+            modules: 0,
+            max_modules,
+            beige,
+            size,
+            ports: Vec::new(),
+            min_ports: 1 + (size * 5.0).round() as usize,
+            racks: 0,
+            min_racks: 1 + (size * 5.0).round() as u32,
+            spare: Vec::new(),
+        };
+        b.truss();
+        // the core node, along Z, and the main docking port on top (+Y)
+        b.claimed.push(cyl_box(Vec3::new(0.0, 0.0, -NODE_L * 0.5), Vec3::Z, NODE_L, NODE_R + 0.1));
+        b.node(Vec3::new(0.0, 0.0, -NODE_L * 0.5), Vec3::Z, Mat::White);
+        let up = Vec3::Y * NODE_R;
+        b.claimed.push(cyl_box(up, Vec3::Y, 3.0, 1.6));
+        b.add(Mat::White, lathe(&[(1.5, 0.0), (1.5, 3.0)], 32), Transform::from_translation(up).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::Y)));
+        b.docking_port(up + Vec3::Y * 3.0, Vec3::Y, 1.6, true);
+        // the spine fore and aft, and branches to the sides
+        let depth = 2 + (size * 3.0).round() as i64;
+        for d in [Vec3::Z, Vec3::NEG_Z] {
+            let depth = b.rng.int(depth, depth + 1) as u32;
+            b.grow(d * NODE_L * 0.5, d, depth);
+        }
+        for d in [Vec3::X, Vec3::NEG_X] {
+            if b.chance(0.35 + 0.5 * size as f64) {
+                b.grow(d * NODE_R, d, 1 + (size * 3.0).round() as u32);
+            } else {
+                b.port(d * NODE_R, d, 1);
+            }
+        }
+        // Every station needs its docking ports and storage: use free
+        // ports for any that are missing (the ones furthest out first, as
+        // they have the most room), and close the rest with hatches.
+        b.spare.sort_by(|x, y| y.0.length().partial_cmp(&x.0.length()).unwrap());
+        let mut left = Vec::new();
+        for (at, dir) in std::mem::take(&mut b.spare) {
+            let used = (b.ports.len() < b.min_ports && b.docking_port(at, dir, 1.0, false))
+                || (b.racks < b.min_racks && b.storage(at, dir));
+            if !used {
+                left.push((at, dir));
+            }
+        }
+        for (at, dir) in left {
+            b.hatch(at, dir);
+        }
+        b
+    }
+}
+
+/// Spawn station `index` of the system, built from `seed`.
+pub fn spawn(
+    commands: &mut Commands,
+    index: usize,
+    seed: u64,
+    size: f32,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> Vec<DockPort> {
+    let b = Builder::build(seed, size);
+    let ports = b.ports.clone();
+    let surface = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
+            metallic,
+            perceptual_roughness: rough,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        })
+    };
+    let ribs = images.add(textures::container_ribs());
+    let mut mats: HashMap<Mat, Handle<StandardMaterial>> = HashMap::new();
+    let mut keys: Vec<Mat> = b.parts.keys().copied().collect();
+    keys.push(Mat::Metal);
+    for m in keys {
+        let h = match m {
+            Mat::White => surface(materials, [0.86, 0.86, 0.84], 0.05, 0.6),
+            Mat::Beige => surface(materials, [0.8, 0.76, 0.64], 0.05, 0.65),
+            Mat::Metal => surface(materials, [0.62, 0.63, 0.66], 0.7, 0.4),
+            Mat::Dark => surface(materials, [0.16, 0.16, 0.18], 0.3, 0.6),
+            Mat::Gold => surface(materials, [0.85, 0.66, 0.3], 0.9, 0.35),
+            Mat::Radiator => surface(materials, [0.95, 0.95, 0.96], 0.0, 0.8),
+            Mat::Glass => materials.add(StandardMaterial {
+                base_color: Color::srgb(0.03, 0.05, 0.08),
+                perceptual_roughness: 0.05,
+                reflectance: 1.0,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
+            Mat::LitGlass => materials.add(StandardMaterial {
+                base_color: Color::srgb(0.9, 0.75, 0.5),
+                emissive: LinearRgba::rgb(5.0, 3.6, 1.8),
+                perceptual_roughness: 0.1,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
+            Mat::Container(i) => {
+                let c = CONTAINER[i as usize];
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(c[0], c[1], c[2]),
+                    base_color_texture: Some(ribs.clone()),
+                    metallic: 0.2,
+                    perceptual_roughness: 0.6,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                })
+            }
+        };
+        mats.insert(m, h);
+    }
+    let solar = materials.add(StandardMaterial {
+        base_color_texture: Some(images.add(textures::solar_cells())),
+        metallic: 0.0,
+        perceptual_roughness: 0.4,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+
+    let root = commands
+        .spawn((
+            Transform::default(),
+            Visibility::default(),
+            crate::world::BodyVisual(index),
+            crate::world::SystemEntity,
+            StationRoot,
+        ))
+        .id();
+    let mut children = Vec::new();
+    for (m, mesh) in b.parts {
+        children.push(
+            commands
+                .spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mats[&m].clone()), Transform::default(), NotShadowCaster))
+                .id(),
+        );
+    }
+    for w in b.wings {
+        let frame = commands
+            .spawn((Mesh3d(meshes.add(w.frame)), MeshMaterial3d(mats[&Mat::Metal].clone()), Transform::default(), NotShadowCaster))
+            .id();
+        let wing = commands
+            .spawn((
+                Mesh3d(meshes.add(w.panels)),
+                MeshMaterial3d(solar.clone()),
+                Transform::from_translation(w.pos).with_rotation(w.base),
+                NotShadowCaster,
+                SolarWing { base: w.base, axis: w.axis },
+            ))
+            .add_child(frame)
+            .id();
+        children.push(wing);
+    }
+    let bulb = meshes.add(Sphere::new(1.0).mesh().ico(1).unwrap());
+    for l in b.lights {
+        let mat = materials.add(StandardMaterial {
+            base_color: Color::linear_rgb(l.color[0], l.color[1], l.color[2]),
+            unlit: true,
+            ..default()
+        });
+        let mut e = commands.spawn((
+            Mesh3d(bulb.clone()),
+            MeshMaterial3d(mat),
+            Transform::from_translation(l.pos).with_scale(Vec3::splat(l.size)),
+            Visibility::default(),
+            NotShadowCaster,
+        ));
+        if let Some(bl) = l.blink {
+            e.insert(bl);
+        }
+        children.push(e.id());
+    }
+    commands.entity(root).add_children(&children);
+    ports
+}
+
+/// Turn the solar wings to face the star, and flash the lights.
+pub fn animate(
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    time: Res<Time>,
+    root: Query<&Transform, (With<StationRoot>, Without<SolarWing>)>,
+    mut wings: Query<(&SolarWing, &mut Transform)>,
+    mut lights: Query<(&Blink, &mut Visibility)>,
+) {
+    if let Ok(rt) = root.single() {
+        let p = model.state(model.station, clock.t).0;
+        let sun = (-p).normalize_or_zero().as_vec3();
+        let local = rt.rotation.inverse() * sun;
+        for (w, mut t) in wings.iter_mut() {
+            // the star in the wing's own frame, across its axis
+            let s = w.base.inverse() * local;
+            let mut across = s - w.axis * s.dot(w.axis);
+            if across.length_squared() < 1e-6 {
+                continue;
+            }
+            across = across.normalize();
+            // the blankets work from both sides: turn the shorter way
+            if across.z < 0.0 {
+                across = -across;
+            }
+            t.rotation = w.base * Quat::from_rotation_arc(Vec3::Z, across);
+        }
+    }
+    let now = time.elapsed_secs();
+    for (b, mut vis) in lights.iter_mut() {
+        let f = (now / b.period + b.phase).fract();
+        *vis = if f < b.duty { Visibility::Inherited } else { Visibility::Hidden };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Stations differ from seed to seed, and none comes out bare.
+    #[test]
+    fn stations_vary() {
+        let mut shapes = std::collections::HashSet::new();
+        for seed in 0..200u64 {
+            let size = (seed % 11) as f32 / 10.0;
+            let b = Builder::build(seed, size);
+            assert!(b.modules >= 2, "seed {seed}: {} modules", b.modules);
+            assert!(!b.ports.is_empty(), "seed {seed}: no docking port");
+            shapes.insert((b.modules, b.wings.len(), b.lights.len(), b.claimed.len()));
+        }
+        assert!(shapes.len() > 50, "only {} different layouts", shapes.len());
+    }
+}

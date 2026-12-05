@@ -23,6 +23,8 @@ const ANG_ACCEL: f64 = 3.5;
 /// how close and how slow you must be to dock, m and m/s
 const DOCK_RANGE: f64 = 5_000.0;
 const DOCK_SPEED: f64 = 150.0;
+/// how fast the docking springs push a ship off, m/s
+const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
 pub const CARGO_CAPACITY: u32 = 20;
 /// tonnes of fuel per light year
@@ -48,6 +50,8 @@ pub struct Ship {
     /// what the attitude thrusters are doing this frame, -1..1 per axis
     pub torque: DVec3,
     pub docked: bool,
+    /// the station docking port the ship is attached to, while docked
+    pub port: Option<usize>,
     /// navigation target: a body index of the current system
     pub target: Option<usize>,
     /// hyperspace destination: a system index
@@ -90,19 +94,20 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
-    let model = SystemModel::new(&galaxy, galaxy.start);
-    world::spawn_system_visuals(&mut commands, &model, &mut meshes, &mut materials, &mut images);
-    let (pos, vel) = model.state(model.station, 0.0);
+    let mut model = SystemModel::new(&galaxy, galaxy.start);
+    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut images);
+    let (pos, vel, rot) = model.docked_pose(0, 0.0);
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
         .map(|n| n.0);
     commands.insert_resource(Ship {
         pos,
         vel,
-        rot: DQuat::IDENTITY,
+        rot,
         spin: DVec3::ZERO,
         torque: DVec3::ZERO,
         docked: true,
+        port: Some(0),
         target: Some(model.station),
         jump_dest: dest,
         credits: 1_000,
@@ -119,7 +124,7 @@ pub fn setup(
         wanted: 0,
     });
     let mut msg = Message::default();
-    msg.show("Docked. Press L to launch, F1 for help.");
+    msg.show("Docked. Press L to undock, F1 for help.");
     commands.insert_resource(msg);
 }
 
@@ -256,9 +261,11 @@ pub fn physics(
         clock.t += h;
         let t = clock.t;
         if ship.docked {
-            let (p, v) = model.state(model.station, t);
+            // held by the docking latches, moving with the station
+            let (p, v, q) = model.docked_pose(ship.port.unwrap_or(0), t);
             ship.pos = p;
             ship.vel = v;
+            ship.rot = q;
             continue;
         }
         let mut a = model.gravity(ship.pos, t);
@@ -288,6 +295,7 @@ pub fn physics(
                 // a crash puts you back at the station, minus your cargo
                 let name = b.name.clone();
                 ship.docked = true;
+                ship.port = Some(0);
                 ship.cargo = [0; 4];
                 ship.credits = (ship.credits - 200).max(0);
                 msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
@@ -300,7 +308,7 @@ pub fn physics(
     }
 }
 
-/// L: dock with the target station, or launch.
+/// L: dock at the nearest port of the station, or undock.
 pub fn docking(
     keys: Res<ButtonInput<KeyCode>>,
     model: Res<SystemModel>,
@@ -312,18 +320,16 @@ pub fn docking(
         return;
     }
     let t = clock.t;
-    let (sp, sv) = model.state(model.station, t);
+    let (sp, sv, q) = model.station_frame(t);
     let name = model.bodies[model.station].name.clone();
     if ship.docked {
-        // launch out of the bay, which faces away from the planet
-        let parent = model.bodies[model.station].orbit.unwrap().parent;
-        let out = (sp - model.state(parent, t).0).normalize();
+        // the latches let go and springs push the ship gently back
+        let port = model.ports[ship.port.unwrap_or(0)];
         ship.docked = false;
-        ship.pos = sp + out * 600.0;
-        ship.vel = sv + out * 40.0;
-        ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, out);
+        ship.port = None;
+        ship.vel = sv + q * port.dir.as_dvec3() * UNDOCK_SPEED;
         ship.spin = DVec3::ZERO;
-        msg.show(format!("Launched from {name}."));
+        msg.show(format!("Undocked from {name}."));
         return;
     }
     let d = (sp - ship.pos).length();
@@ -332,10 +338,22 @@ pub fn docking(
         msg.show(format!("Too far from {name} to dock ({:.1} km).", d / 1000.0));
     } else if s > DOCK_SPEED {
         msg.show(format!("Too fast to dock ({s:.0} m/s). Hold V to match speed."));
+    } else if model.ports.is_empty() {
+        msg.show(format!("{name} has no free docking port."));
     } else {
+        // the nearest port takes the ship in
+        let near = (0..model.ports.len())
+            .min_by(|&a, &b| {
+                let da = (model.docked_pose(a, t).0 - ship.pos).length();
+                let db = (model.docked_pose(b, t).0 - ship.pos).length();
+                da.partial_cmp(&db).unwrap()
+            })
+            .unwrap_or(0);
         ship.docked = true;
+        ship.port = Some(near);
         ship.target = Some(model.station);
-        msg.show(format!("Docked at {name}."));
+        let n = model.ports.len();
+        msg.show(format!("Docked at {name}, port {} of {n}.", near + 1));
     }
 }
 
@@ -492,12 +510,8 @@ pub fn place_visuals(
         let (p, _) = model.state(bv.0, t);
         tr.translation = (p - ship.pos).as_vec3();
         if model.bodies[bv.0].kind == BodyKind::Station {
-            // docked, we are inside it
-            *vis = if ship.docked { Visibility::Hidden } else { Visibility::Inherited };
-            // the hub points away from the planet, so the bay faces out
-            let parent = model.bodies[bv.0].orbit.unwrap().parent;
-            let out = (p - model.state(parent, t).0).normalize().as_vec3();
-            tr.rotation = Quat::from_rotation_arc(Vec3::Y, out);
+            *vis = Visibility::Inherited;
+            tr.rotation = model.station_frame(t).2.as_quat();
         }
     }
     // sunlight from the star (at the origin of the system)
