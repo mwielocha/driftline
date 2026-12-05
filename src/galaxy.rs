@@ -141,7 +141,7 @@ const SYLLABLES: &[&str] = &[
     "gor", "un", "lis", "bek", "ora", "phe", "ny", "kas",
 ];
 
-fn make_name(rng: &mut Rng) -> String {
+pub fn make_name(rng: &mut Rng) -> String {
     let n = rng.int(2, 3);
     let mut s = String::new();
     for _ in 0..n {

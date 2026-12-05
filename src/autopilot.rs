@@ -20,10 +20,12 @@ use bevy::math::DVec3;
 const BRAKE_SHARE: f64 = 0.6;
 /// seconds the ship takes to turn round (in real time at x1, in game time
 /// faster, when the autopilot turns it in the physics steps)
+#[cfg_attr(not(test), allow(dead_code))]
 const FLIP_SECS: f64 = 3.5;
 /// how quickly it closes the gap to the wanted velocity, s
 const TAU: f64 = 2.0;
 /// the retro thrusters (pushing against the nose), m/s^2
+#[cfg_attr(not(test), allow(dead_code))]
 const RETRO: f64 = 3.0;
 /// how gently it settles on the stopping point: the last stretch is
 /// closed at (distance left) / SETTLE, s
@@ -102,7 +104,7 @@ pub fn command(
     pos: DVec3,
     vel: DVec3,
     t: f64,
-    _time_accel: f64,
+    flip_secs: f64,
     main_accel: f64,
 ) -> Command {
     let (tp, tv) = model.state(ap.target, t);
@@ -132,7 +134,7 @@ pub fn command(
                 v.signum() * v.abs().min(d.abs() / SETTLE)
             };
             // the fastest it may go to still turn round and stop in time
-            let with_turn = curve(FLIP_SECS);
+            let with_turn = curve(flip_secs);
             let closing = v.dot(u);
             // it turns round once at that speed, and only turns back if it
             // ends up much slower than that (pushed off course, say)
@@ -156,14 +158,14 @@ pub fn command(
                 accel.normalize_or_zero()
             };
             if braking && f > 0.0 {
-                accel += u * (f.min(RETRO * 0.8) - f);
+                accel += u * (f.min(main_accel * 0.1 * 0.8) - f);
             }
             let done = d.abs() < (stop * 0.002).max(30.0) && v.length() < (stop * 2e-6).max(2.0);
             Command {
                 accel,
                 aim,
                 braking,
-                time_to_go: (d.abs() / closing).min(2.0 * (d.abs() / a).sqrt() + FLIP_SECS),
+                time_to_go: (d.abs() / closing).min(2.0 * (d.abs() / a).sqrt() + flip_secs),
                 done,
             }
         }
@@ -203,7 +205,21 @@ mod tests {
     /// goes along the nose. Returns the autopilot's state at the end, the
     /// ship's distance from the target and its speed relative to it.
     fn fly(model: &SystemModel, target: usize, pos: DVec3, vel: DVec3, secs: f64) -> (Option<Autopilot>, f64, f64, f64) {
-        let main: f64 = 30.0;
+        fly_as(model, target, pos, vel, secs, 30.0, RETRO, 1.2, FLIP_SECS)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fly_as(
+        model: &SystemModel,
+        target: usize,
+        pos: DVec3,
+        vel: DVec3,
+        secs: f64,
+        main: f64,
+        retro: f64,
+        turn: f64,
+        flip: f64,
+    ) -> (Option<Autopilot>, f64, f64, f64) {
         let mut ap = Some(Autopilot::new(target));
         let (mut p, mut v) = (pos, vel);
         let mut nose = DVec3::Z;
@@ -212,14 +228,14 @@ mod tests {
         let mut min_alt = f64::MAX;
         while t < secs {
             let Some(mut a) = ap else { break };
-            let cmd = command(model, &a, p, v, t, 1.0, main);
+            let cmd = command(model, &a, p, v, t, flip, main);
             let want = cmd.accel.length();
             a.braking = cmd.braking;
             ap = Some(a);
             if want > 0.05 && cmd.aim != DVec3::ZERO {
                 let d = cmd.aim;
                 let ang = nose.angle_between(d);
-                let step = (1.2 * h).min(ang);
+                let step = (turn * h).min(ang);
                 if ang > 1e-9 {
                     let axis = nose.cross(d).try_normalize().unwrap_or(DVec3::Y);
                     nose = bevy::math::DQuat::from_axis_angle(axis, step) * nose;
@@ -229,8 +245,8 @@ mod tests {
             let gimbal = 0.14f64.cos() * want;
             let push = if want > 1e-6 && along > gimbal {
                 cmd.accel * (main / want).min(1.0)
-            } else if want > 1e-6 && along < -gimbal && want < 2.0 * RETRO {
-                cmd.accel * (RETRO / want).min(1.0)
+            } else if want > 1e-6 && along < -gimbal && want < 2.0 * retro {
+                cmd.accel * (retro / want).min(1.0)
             } else {
                 DVec3::ZERO
             };
@@ -263,6 +279,22 @@ mod tests {
         let (ap, dist, speed, _) = fly(&model, model.station, start, sv + DVec3::new(0.0, 0.0, 200.0), 400.0);
         assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
         assert!((dist - STATION_STOP).abs() < 60.0, "stopped {dist} m away");
+        assert!(speed < 3.0, "still moving at {speed} m/s");
+    }
+
+    /// the heaviest ship, full: slow to push and slow to turn
+    #[test]
+    fn heavy_freighter_flies_to_a_station() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let (sp, sv) = model.state(model.station, 0.0);
+        let c = crate::ships::CLASSES.last().unwrap();
+        let p = c.perf(c.capacity);
+        let start = sp + DVec3::new(60_000.0, 0.0, 50_000.0);
+        let flip = crate::player::flip_secs(p);
+        let (ap, dist, speed, _) = fly_as(&model, model.station, start, sv + DVec3::new(0.0, 0.0, 200.0), 900.0, p.main, p.retro, p.turn_rate.min(1.0), flip);
+        assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
+        assert!((dist - STATION_STOP).abs() < 80.0, "stopped {dist} m away");
         assert!(speed < 3.0, "still moving at {speed} m/s");
     }
 

@@ -562,8 +562,9 @@ fn pick_body(i: usize) -> impl FnMut(On<PointerClick>, ResMut<Ship>, Res<SystemM
 }
 
 fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
-    if ship.target != Some(i) {
+    if ship.target != Some(i) || ship.target_ship.is_some() {
         ship.target = Some(i);
+        ship.target_ship = None;
         msg.show(format!("Target: {}", model.bodies[i].name));
     }
 }

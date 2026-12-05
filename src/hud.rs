@@ -17,6 +17,9 @@ pub struct PanelText;
 pub struct MessageText;
 #[derive(Component)]
 pub struct HelpText;
+/// the target window
+#[derive(Component)]
+pub struct TargetText;
 /// label for body `.0`
 #[derive(Component)]
 pub struct Label(pub usize);
@@ -85,8 +88,8 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 
 const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
-        T (hold): face target   B: rear view   V (hold): match velocity   Tab: next target   P: autopilot   Z X: time -/+
-        left click: select target   K: next ship   C: outside view (left drag: look around, scroll: zoom)
+        T (hold): face target   B: rear view   V (hold): match velocity   Tab / shift+Tab: next / previous target   P: autopilot   Z X: time -/+
+        left click: select target (bodies, ships)   K: next ship   C: outside view   F: target view (left drag: look around, scroll: zoom)
 STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
 JUMP    N: next destination   J: jump (away from planets)   M: star map (F2 galaxy, F3 system, F4 profile)   F1: this help";
 
@@ -149,6 +152,22 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         },
         TextLayout::justify(Justify::Center),
         MessageText,
+    ));
+    commands.spawn((
+        Text::new(""),
+        text(14.0, AMBER),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(110.0),
+            right: Val::Px(14.0),
+            padding: UiRect::all(Val::Px(8.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            display: Display::None,
+            ..default()
+        },
+        BorderColor::all(Color::srgba(1.0, 0.8, 0.4, 0.5)),
+        BackgroundColor(Color::srgba(0.05, 0.03, 0.0, 0.6)),
+        TargetText,
     ));
     commands.spawn((
         Text::new(HELP),
@@ -359,6 +378,8 @@ pub fn update(
     mut message: Single<&mut Text, (With<MessageText>, Without<FlightText>, Without<PanelText>)>,
     mut help: Single<&mut Visibility, With<HelpText>>,
     mut ship_button: Single<&mut Text, (With<ShipButtonText>, Without<FlightText>, Without<PanelText>, Without<MessageText>)>,
+    mut target_box: Single<(&mut Text, &mut Node), (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<MessageText>, Without<ShipButtonText>)>,
+    fleet: Res<crate::npc::Fleet>,
 ) {
     let t = clock.t;
     if keys.just_pressed(KeyCode::F1) {
@@ -422,37 +443,28 @@ pub fn update(
             s += &format!("DOCKING at port {}: {}\n", d.port + 1, d.status());
         }
     }
-    if let Some(ti) = ship.target {
-        let (tp, tv) = model.state(ti, t);
-        let d = tp - ship.pos;
-        let rel = ship.vel - tv;
-        let closing = if d.length() > 0.0 { rel.dot(d.normalize()) } else { 0.0 };
-        let surface = if model.bodies[ti].kind == BodyKind::Station {
-            d.length()
-        } else {
-            d.length() - model.bodies[ti].radius
-        };
-        s += &format!(
-            "\nTARGET {}\ndistance {}\nrel. speed {}\nclosing {}\n",
-            model.bodies[ti].name,
-            fmt_dist(surface),
-            fmt_speed(rel.length()),
-            fmt_speed(closing)
-        );
-        if closing > 1.0 {
-            s += &format!("arrival in {}\n", fmt_eta(surface / closing));
-        }
-    }
+    let c = &crate::ships::CLASSES[ship.class];
+    let perf = ship.perf();
     s += &format!(
-        "\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\n",
+        "\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\n",
         ship.credits,
         ship.fuel,
         FUEL_CAPACITY,
         ship.cargo_used(),
-        ship.capacity()
+        ship.capacity(),
+        c.mass(ship.cargo_used()),
+        perf.main / 9.81,
+        perf.turn_rate.to_degrees()
     );
+    let (ref mut ttext, ref mut tnode) = *target_box;
+    match target_window(&model, &galaxy, &fleet, &ship, t) {
+        Some(w) => {
+            tnode.display = Display::Flex;
+            ttext.0 = w;
+        }
+        None => tnode.display = Display::None,
+    }
     flight.0 = s;
-    let c = &crate::ships::CLASSES[ship.class];
     ship_button.0 = format!("ship: {} ({}, {} t)   K: next", c.name, c.role, c.capacity);
 
     // market when docked, otherwise jump info
@@ -496,6 +508,72 @@ pub fn update(
     message.0 = if msg.remaining > 0.0 { msg.text.clone() } else { String::new() };
 }
 
+/// The target window: what the target is, and how it moves relative to us.
+fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> Option<String> {
+    let (tp, tv) = crate::player::target_state(model, fleet, ship, t)?;
+    let mut s;
+    // how far to its surface
+    let mut surface = (tp - ship.pos).length();
+    if let Some(id) = ship.target_ship {
+        let n = fleet.npc(id)?;
+        let c = &crate::ships::CLASSES[n.class];
+        let load: u32 = n.cargo.iter().sum();
+        s = format!("TARGET  {}\n{}, {}, {:.0} m\n", n.name, c.name, c.role, c.length);
+        s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
+        if let Some((what, bound)) = fleet.activity(id) {
+            s += &format!("{what}\n");
+            match bound {
+                Some(to) => {
+                    let ly = galaxy.systems[to].pos.distance(galaxy.systems[model.index].pos);
+                    s += &format!("bound for {} ({ly:.1} ly)\n", galaxy.systems[to].name);
+                }
+                None if !fleet.is_docked(id) => s += &format!("bound for {}\n", model.info.station.name),
+                None => {}
+            }
+        }
+        let goods: Vec<String> = (0..4).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
+        s += &if goods.is_empty() { "hold empty\n".to_string() } else { format!("cargo {}\n", goods.join(", ")) };
+    } else {
+        let i = ship.target?;
+        let b = &model.bodies[i];
+        s = format!("TARGET  {}\n", b.name);
+        match b.kind {
+            BodyKind::Station => {
+                let st = &model.info.station;
+                let free = (0..model.ports.len())
+                    .filter(|&p| model.occupied.get(p).is_some_and(|o| o.is_none()) && !(ship.docked && ship.port == Some(p)))
+                    .count();
+                s += &format!(
+                    "station, {} economy\n{} below\ndocking ports: {} of {} free\n",
+                    st.economy.label(),
+                    galaxy::fmt_population(st.population),
+                    free,
+                    model.ports.len()
+                );
+            }
+            BodyKind::Planet => {
+                surface -= b.radius;
+                s += &format!("planet, radius {}\n", fmt_dist(b.radius));
+            }
+            BodyKind::Star => {
+                surface -= b.radius;
+                s += &format!("{}, radius {}\n", model.info.star.class.label(), fmt_dist(b.radius));
+            }
+        }
+    }
+    if ship.docked && (ship.target == Some(model.station) && ship.target_ship.is_none()) {
+        return Some(s.trim_end().to_string());
+    }
+    let d = tp - ship.pos;
+    let rel = ship.vel - tv;
+    let closing = if d.length() > 0.0 { rel.dot(d.normalize()) } else { 0.0 };
+    s += &format!("\ndistance {}\nrel. speed {}\nclosing {}", fmt_dist(surface), fmt_speed(rel.length()), fmt_speed(closing));
+    if closing > 1.0 {
+        s += &format!("\narrival in {}", fmt_eta(surface.max(0.0) / closing));
+    }
+    Some(s)
+}
+
 fn fmt_eta(s: f64) -> String {
     if s < 120.0 {
         format!("{s:.0} s")
@@ -525,6 +603,7 @@ pub fn velocity_markers(
     mut speed: Single<(&mut Node, &mut Text, &mut TextColor), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>, Without<ProgradeArrow>)>,
     mut crosshair: Query<&mut BackgroundColor, (With<Crosshair>, Without<ProgradeDot>)>,
     mut brake_hint: Single<&mut Visibility, With<BrakeHint>>,
+    fleet: Res<crate::npc::Fleet>,
 ) {
     let (cam, cam_gt) = *camera;
     let t = clock.t;
@@ -555,8 +634,11 @@ pub fn velocity_markers(
             break 'markers;
         }
         // velocity relative to the target, or the nearest body
-        let frame = crate::player::velocity_frame(&model, &ship, t);
-        let rel = ship.vel - model.state(frame, t).1;
+        let frame_vel = match crate::player::target_state(&model, &fleet, &ship, t) {
+            Some((_, v)) => v,
+            None => model.state(crate::player::velocity_frame(&model, &ship, t), t).1,
+        };
+        let rel = ship.vel - frame_vel;
         let v = rel.length();
         if v < 0.5 {
             break 'markers;
@@ -633,6 +715,7 @@ pub fn click_select(
     view: Res<crate::camera::View>,
     camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
     map: Res<crate::map::MapState>,
+    fleet: Res<crate::npc::Fleet>,
 ) {
     if map.open {
         return;
@@ -660,7 +743,7 @@ pub fn click_select(
     // Hits: near a body's centre or on its label first (the nearest centre
     // wins), then anywhere on a body's disc (the body in front wins, as it
     // hides the others there).
-    let mut best: Option<(usize, (u8, f32))> = None;
+    let mut best: Option<(Result<usize, u32>, (u8, f32))> = None;
     for (i, b) in model.bodies.iter().enumerate() {
         if ship.docked && i == model.station {
             continue;
@@ -692,12 +775,37 @@ pub fn click_select(
             continue;
         };
         if best.is_none_or(|(_, s)| score < s) {
-            best = Some((i, score));
+            best = Some((Ok(i), score));
         }
     }
-    if let Some((i, _)) = best {
-        if ship.target != Some(i) {
+    // ships in sensor range: on them, or on their label
+    for (id, p) in fleet.positions() {
+        let rel = p - ship.pos;
+        if rel.length() > crate::npc::SENSOR_RANGE || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
+            continue;
+        }
+        let rel_cam = rel - cam_gt.translation().as_dvec3();
+        if rel_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
+            continue;
+        }
+        let Ok(v) = cam.world_to_viewport(cam_gt, rel.as_vec3()) else {
+            continue;
+        };
+        let centre = (cursor - v).length();
+        let on_label = cursor.x >= v.x + 6.0 && cursor.x <= v.x + 300.0 && (cursor.y - (v.y + 14.0)).abs() <= 10.0;
+        if centre <= 20.0 || on_label {
+            let score = (0, centre);
+            if best.is_none_or(|(_, s)| score < s) {
+                best = Some((Err(id), score));
+            }
+        }
+    }
+    if let Some((Err(id), _)) = best {
+        crate::player::select_ship(&mut ship, &fleet, id, &mut msg);
+    } else if let Some((Ok(i), _)) = best {
+        if ship.target != Some(i) || ship.target_ship.is_some() {
             ship.target = Some(i);
+            ship.target_ship = None;
             msg.show(format!("Target: {}", model.bodies[i].name));
         }
     }
@@ -767,7 +875,7 @@ pub fn labels(
         node.left = Val::Px(v.x + 8.0);
         node.top = Val::Px(v.y - 8.0);
         text.0 = format!("{}  {}", model.bodies[l.0].name, fmt_dist(d));
-        color.0 = if Some(l.0) == ship.target {
+        color.0 = if Some(l.0) == ship.target && ship.target_ship.is_none() {
             AMBER
         } else {
             Color::srgba(0.55, 1.0, 0.65, 0.75)

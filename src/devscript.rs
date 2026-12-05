@@ -92,6 +92,7 @@ fn run(
     mut ship: ResMut<crate::player::Ship>,
     model: Res<crate::world::SystemModel>,
     clock: Res<crate::player::SimClock>,
+    mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -185,6 +186,18 @@ fn run(
                     ship.port = None;
                     ship.pos = tp + from * d;
                     ship.vel = tv;
+                }
+            }
+            // NPC traffic: the docked ships leave now; the arriving ones are
+            // brought to the station
+            "npcgo" => {
+                if let Some(f) = fleet.as_mut() {
+                    f.dev_hurry(clock.t);
+                }
+            }
+            "npcin" => {
+                if let Some(f) = fleet.as_mut() {
+                    f.dev_bring_in(&model, clock.t);
                 }
             }
             "quit" => {

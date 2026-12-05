@@ -9,6 +9,7 @@ mod hud;
 mod jump_fx;
 mod map;
 mod market;
+mod npc;
 mod player;
 mod rng;
 mod ship_model;
@@ -36,7 +37,7 @@ fn main() {
         .init_resource::<camera::View>()
         .init_resource::<map::MapState>()
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud).chain())
+        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud).chain())
         .add_systems(
             Update,
             (
@@ -47,10 +48,13 @@ fn main() {
                 player::trading,
                 player::hyperspace,
                 player::physics,
+                npc::simulate,
                 player::place_visuals,
                 camera::place,
+                npc::place,
                 station::animate,
                 ship_model::rebuild,
+                ship_model::sync_player,
                 ship_model::animate,
                 world::spin,
                 hud::update,

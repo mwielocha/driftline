@@ -18,7 +18,7 @@ them to a system whose economy pays more, sell, repeat.
 
 | Keys | |
 |---|---|
-| W / S | main engine (30 m/s²) / retro thrusters (3 m/s²) |
+| W / S | main engine / retro thrusters (a tenth of the main engine) |
 | arrows, A / D | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -26,11 +26,12 @@ them to a system whose economy pays more, sell, repeat.
 | B | rear view: look back past the engine, to line up a braking burn |
 | V (hold) | match velocity with the target |
 | P | autopilot to the target (P again, or any flying by hand, to stop) |
-| left click | select the body under the pointer (its disc, marker or label) as target |
+| left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
+| F | target view: the outside view round the targeted ship or station |
 | K (or the ship button) | next ship (until ships can be bought) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
-| Tab | next navigation target |
+| Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | 1-4, shift+1-4 | buy / sell a tonne of a good (docked) |
@@ -41,6 +42,16 @@ them to a system whose economy pays more, sell, repeat.
 
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
+
+Ships fly by their mass. Each class has an empty mass (from about 19 t for
+the smallest to some 430 t for the biggest) and engines and thrusters of
+fixed strength, so what you feel is force over mass: empty, the smallest
+pulls about 3 g and turns 70 degrees a second, the biggest under 1.5 g and
+a few times slower. Cargo adds its tonnes, and everything goes slower in
+proportion: accelerating, braking, starting a turn and stopping it, and
+the docking computer's moves. The flight panel shows the ship's mass, its
+acceleration and its turn rate. The autopilot plans for its ship's
+engines and turning time, and the NPC ships fly by the same rules.
 
 There are ten ships, cargo ships in the manner of real modern spacecraft
 (original designs), from an 11 m runner carrying 4 t to a
@@ -114,6 +125,34 @@ touching one gently stops the ship, hitting it at more than 3 m/s wrecks
 it (you are rescued, minus 200 credits and the cargo). The market panel shows the population and the number of
 ports.
 
+Other freighters ply the trade routes. Each system has its own fleet, one
+ship for an outpost and up to eight for a big world (bigger worlds see
+bigger ships), in the same ten designs. A ship docks at a free port,
+unloads, loads for its next run (a neighbouring system in jump range, with
+the good that pays best there, its hold mostly full, so its containers
+show), and leaves 5 to 25 minutes after docking: it backs out of the
+port, burns clear of the planet and jumps. Ships jump in where you do,
+some 30 planet radii out, and fly in to the station with the same
+autopilot and docking computer as yours. When every port is taken they
+hold near the station until one frees up, and so must you: the docking
+computer says so, and the autopilot stops short and switches off. Ships
+in other systems run on a timetable, so the traffic carries on while you
+are away; jumping in brings them to life where the timetable has them.
+Their names show next to them within 100 km (docked ones only up close).
+
+Ships can be targeted: click one (or its label), or Tab through everything
+in range. The target window (bottom right) shows any target: for a ship
+its class, its mass (empty plus cargo), what it is doing (docked and
+unloading, waiting for cargo, undocking, leaving, inbound, holding for a
+free port, docking), where it is bound, its cargo, and its distance, speed
+relative to you and closing speed; for the station its economy and free
+docking ports; for a planet or star its size. T turns to face a targeted
+ship and V matches its velocity; the autopilot only flies to planets and
+stations. F switches to the target view, the outside view orbiting the
+target (drag to look round, scroll to zoom), so you can watch a freighter
+dock, or follow one out until it jumps. When a targeted ship jumps out of
+the system, the target is cleared.
+
 A jump takes a few seconds to wind up: space round the ship falls in on
 itself as the drive bends it, like the view near a black hole. Stars swirl
 in towards the middle of the view (space is wound round it, more the
@@ -161,8 +200,10 @@ and go back to now; each body trails a tenth of its orbit behind it.
   and planets, thrust), so time acceleration stays stable. Docking,
   trading and jumps.
 - `ships.rs`: the ship classes.
-- `ship_model.rs`: the ship's model for its class, the engine glow and
+- `ship_model.rs`: ship models for their class, the engine glow and
   thruster puffs.
+- `npc.rs`: the other freighters: route planning, the timetable for ships
+  away from the player, and real flight for those in the player's system.
 - `camera.rs`: the cockpit and outside views.
 - `jump_fx.rs`: the jump's black-hole lens, and its timing.
 - `map.rs`: the star map, drawn with gizmos by a second camera over the
@@ -172,4 +213,6 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `hud.rs`: flight data, labels, market and jump panel.
 - `textures.rs`: planet surfaces and the starfield, generated in code.
 - `devscript.rs`: for testing without a keyboard, e.g.
-  `DRIFTLINE_SCRIPT="60:tap L,90:hold W,200:rel W,201:shot out.png,202:quit" cargo run`.
+  `DRIFTLINE_SCRIPT="60:tap L,90:hold W,200:rel W,201:shot out.png,202:quit" cargo run`
+  (`npcgo` sends the docked NPC ships off, `npcin` brings the arriving
+  ones to the station).

@@ -178,9 +178,49 @@ pub struct ShipClass {
     /// spheres along its length (z, radius), for collisions
     pub spheres: Vec<(f64, f32)>,
     pub length: f32,
+    /// tonnes empty
+    pub dry_t: f64,
+    /// what the engines and thrusters do for the ship empty; the forces are
+    /// fixed, so with cargo aboard it all goes in proportion slower
+    empty: Perf,
+}
+
+/// How a ship flies: its accelerations at its present mass.
+#[derive(Clone, Copy, Debug)]
+pub struct Perf {
+    /// main engine, and retro thrusters, m/s^2
+    pub main: f64,
+    pub retro: f64,
+    /// the attitude thrusters' push sideways (docking), m/s^2
+    pub rcs: f64,
+    /// angular acceleration, rad/s^2, and the turn rate the pilot allows
+    pub ang: f64,
+    pub turn_rate: f64,
 }
 
 impl ShipClass {
+    /// How the ship flies with `cargo_t` tonnes aboard. Force over mass:
+    /// thrust and the thrusters' torque are fixed, the mass (and with it the
+    /// moment of inertia, the cargo riding along the ship) grows with the
+    /// load. The turn rate allowed is what the thrusters can stop in a
+    /// third of a radian.
+    pub fn perf(&self, cargo_t: u32) -> Perf {
+        let k = self.dry_t / (self.dry_t + cargo_t as f64);
+        let ang = self.empty.ang * k;
+        Perf {
+            main: self.empty.main * k,
+            retro: self.empty.retro * k,
+            rcs: self.empty.rcs * k,
+            ang,
+            turn_rate: (2.0 * ang * 0.35).sqrt().min(1.2),
+        }
+    }
+
+    /// tonnes, with `cargo_t` aboard
+    pub fn mass(&self, cargo_t: u32) -> f64 {
+        self.dry_t + cargo_t as f64
+    }
+
     /// How many containers ride on the spine with `tonnes` aboard: one for
     /// every 8 t or part of it, so any cargo shows; the trunk's 4 t is the
     /// last to fill, once the racks are full.
@@ -202,9 +242,26 @@ fn freighter(name: &'static str, role: &'static str, f: Freighter) -> ShipClass 
             (z as f64, r)
         })
         .collect();
+    // Empty mass grows with the square of the length (a hull of the same
+    // build, scaled up), from about 20 t for an 11 m runner. Bigger ships
+    // have bigger engines and thrusters, but not quite in proportion: empty,
+    // the smallest pulls 3 g, the biggest a bit under 1.5 g, and turns
+    // five times more slowly.
+    let s = ((lay.length - 11.0) / 40.0).clamp(0.0, 1.0) as f64;
+    let dry_t = (20.0 * (lay.length as f64 / 11.0).powi(2)).round();
+    let main = 30.0 - 16.0 * s;
+    let empty = Perf {
+        main,
+        retro: main * 0.1,
+        rcs: 2.5 - 1.3 * s,
+        ang: 3.5 * (1.0 - 0.8 * s),
+        turn_rate: 1.2,
+    };
     ShipClass {
         name,
         role,
+        dry_t,
+        empty,
         capacity: TRUNK_T + f.containers() as u32 * CONTAINER_T,
         nose: (lay.length * 0.5 + probe) as f64,
         spheres,

@@ -16,6 +16,7 @@ use crate::world::SystemModel;
 use bevy::math::{DQuat, DVec3};
 
 /// what the attitude thrusters can push the ship sideways with, m/s^2
+#[cfg_attr(not(test), allow(dead_code))]
 pub const RCS_ACCEL: f64 = 2.5;
 /// how far out on the port's axis it lines up (from the nose to the port)
 const LINE_UP: f64 = 40.0;
@@ -68,8 +69,8 @@ pub struct Command {
 
 /// Steer towards velocity `want` relative to the station, within what the
 /// thrusters can do.
-fn chase(want: DVec3, v: DVec3) -> DVec3 {
-    ((want - v) / 1.5).clamp_length_max(RCS_ACCEL)
+fn chase(want: DVec3, v: DVec3, rcs: f64) -> DVec3 {
+    ((want - v) / 1.5).clamp_length_max(rcs)
 }
 
 /// fastest it may go `d` metres from a stop, braking at most `a`, capped
@@ -79,7 +80,7 @@ fn stop_speed(d: f64, a: f64, cap: f64) -> f64 {
 
 /// The command for a ship at `pos` moving at `vel`, its nose along `fwd`,
 /// its docking probe `nose` metres ahead of its centre.
-pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DVec3, t: f64, nose_len: f64) -> Command {
+pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DVec3, t: f64, nose_len: f64, rcs: f64) -> Command {
     #[allow(non_snake_case)]
     let NOSE = nose_len;
     let (sp, sv, _) = model.station_frame(t);
@@ -88,7 +89,7 @@ pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DV
     let nose = pos + fwd * NOSE;
     let gap = (nose - face).dot(dir);
     let aim = -dir;
-    let brake = RCS_ACCEL * 0.6;
+    let brake = rcs * 0.6;
     let mut phase = d.phase;
 
     // where the ship's centre should be lined up: on the axis, out from the
@@ -117,7 +118,7 @@ pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DV
             let waypoint = sp + ahead * r_out;
             let to = waypoint - pos;
             let want = to.normalize_or_zero() * stop_speed(to.length(), brake, AROUND_SPEED).max(8.0);
-            chase(want, v)
+            chase(want, v, rcs)
         }
         Phase::LineUp => {
             // first onto the port's axis, keeping this far out; then in
@@ -132,7 +133,7 @@ pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DV
             if to_line_up.length() < 1.5 && v.length() < 0.5 && fwd.angle_between(aim) < 0.03 {
                 phase = Phase::CloseIn;
             }
-            chase(want, v)
+            chase(want, v, rcs)
         }
         Phase::CloseIn => {
             // along the axis, slower as the gap closes, keeping on it
@@ -143,7 +144,7 @@ pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DV
                 rel - dir * rel.dot(dir)
             };
             let want = -dir * speed - off_axis / 3.0;
-            chase(want, v)
+            chase(want, v, rcs)
         }
     };
     Command {
@@ -191,7 +192,7 @@ mod tests {
             let mut latched = false;
             let mut touches = 0;
             while t < 1_500.0 {
-                let cmd = command(&model, &d, p, v, fwd, t, crate::ships::CLASSES[0].nose);
+                let cmd = command(&model, &d, p, v, fwd, t, crate::ships::CLASSES[0].nose, RCS_ACCEL);
                 // the nose turns at 1 rad/s
                 let ang = fwd.angle_between(cmd.aim);
                 if ang > 1e-6 {

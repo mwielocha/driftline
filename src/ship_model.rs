@@ -1,7 +1,7 @@
-//! The player's ship model, built in code for its class (ships.rs) from
-//! its design numbers. In metres; the nose
-//! points along -Z, like the ship's forward direction. The model is rebuilt
-//! when the class changes.
+//! Ship models, built in code for their class (ships.rs) from the design
+//! numbers: the player's, and the NPC ships'. In metres; the nose points
+//! along -Z, like a ship's forward direction. The player's model is rebuilt
+//! when its class or load changes.
 //!
 //! The main engine shows an exhaust plume while thrusting; each attitude
 //! nozzle shows a puff when it fires, worked out from the turn being made
@@ -15,19 +15,31 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// The ship model's root; at the origin (the floating origin is the ship).
+/// The player's ship model's root; at the origin (the floating origin is
+/// the ship).
 #[derive(Component)]
 pub struct ShipModel;
 
-/// The glowing disc in the main drive's nozzle, `size` times the capsule's.
+/// What a ship model's engines are doing, on its root: the main engine
+/// (-1 retro .. 1), the attitude thrusters' turn (-1..1 per axis) and push.
+#[derive(Component, Default, Clone, Copy)]
+pub struct Drives {
+    pub thrust: f32,
+    pub torque: Vec3,
+    pub rcs: Vec3,
+}
+
+/// The glowing disc in the main drive's nozzle, `size` times the base one.
 #[derive(Component)]
 pub struct MainPlume {
+    owner: Entity,
     size: f32,
 }
 
 /// A glow sprite behind the main engine, `size` metres across.
 #[derive(Component)]
 pub struct Glow {
+    owner: Entity,
     size: f32,
 }
 
@@ -35,6 +47,7 @@ pub struct Glow {
 /// ship's frame.
 #[derive(Component)]
 pub struct RcsPuff {
+    owner: Entity,
     pos: Vec3,
     exhaust: Vec3,
     size: f32,
@@ -215,7 +228,23 @@ fn mat(materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, r
 
 /// The model's root; its parts are built by `rebuild` for the ship's class.
 pub fn spawn(mut commands: Commands) {
-    commands.spawn((Transform::default(), Visibility::Hidden, ShipModel));
+    commands.spawn((Transform::default(), Visibility::Hidden, ShipModel, Drives::default()));
+}
+
+/// Build the parts of ship class `class` under `root`, with `shown`
+/// containers aboard.
+pub fn build_ship(
+    commands: &mut Commands,
+    root: Entity,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    class: usize,
+    shown: usize,
+) {
+    match &CLASSES[class].design {
+        Design::Freighter(f) => build_freighter(commands, root, meshes, materials, images, f, shown),
+    }
 }
 
 /// Build the model again when the ship's class changes.
@@ -240,9 +269,7 @@ pub fn rebuild(
     let root = *root;
     commands.entity(root).despawn_related::<Children>();
     let class = &CLASSES[ship.class];
-    match &class.design {
-        Design::Freighter(f) => build_freighter(&mut commands, root, &mut meshes, &mut materials, &mut images, f, shown),
-    }
+    build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, ship.class, shown);
     // the outside view backs off to fit a new ship
     if new_class {
         view.fit(class.length);
@@ -282,7 +309,7 @@ fn add_drive_glow(
             Transform::from_xyz(exit.x, exit.y, exit_z - 0.35 * k),
             Visibility::Hidden,
             NotShadowCaster,
-            MainPlume { size: k },
+            MainPlume { owner: root, size: k },
         ))
         .id();
     commands.entity(root).add_child(plume);
@@ -311,7 +338,7 @@ fn add_drive_glow(
                 Transform::from_xyz(exit.x, exit.y, exit_z + z * k),
                 Visibility::Hidden,
                 NotShadowCaster,
-                Glow { size: size * k },
+                Glow { owner: root, size: size * k },
             ))
             .id();
         commands.entity(root).add_child(e);
@@ -363,7 +390,7 @@ fn add_quad(
                 Transform::from_translation(tip).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)),
                 Visibility::Hidden,
                 NotShadowCaster,
-                RcsPuff { pos: tip, exhaust: dir, size: 0.09 * k },
+                RcsPuff { owner: root, pos: tip, exhaust: dir, size: 0.09 * k },
             ))
             .id();
         commands.entity(root).add_child(e);
@@ -848,25 +875,38 @@ fn build_freighter(
     }
 }
 
-/// Follow the ship's attitude, and show the engines that are firing.
-pub fn animate(
+/// The player's model follows the ship's attitude and engines.
+pub fn sync_player(
     ship: Res<Ship>,
-    time: Res<Time>,
     view: Res<crate::camera::View>,
-    mut root: Single<(&mut Transform, &mut Visibility), (With<ShipModel>, Without<MainPlume>, Without<RcsPuff>, Without<Glow>, Without<ShipCamera>)>,
-    mut plume: Query<(&MainPlume, &mut Transform, &mut Visibility), (Without<RcsPuff>, Without<Glow>, Without<ShipCamera>)>,
-    mut puffs: Query<(&RcsPuff, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<Glow>, Without<ShipCamera>)>,
-    mut glows: Query<(&Glow, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<RcsPuff>, Without<ShipModel>, Without<ShipCamera>)>,
-    camera: Single<&Transform, With<ShipCamera>>,
+    mut root: Single<(&mut Transform, &mut Visibility, &mut Drives), With<ShipModel>>,
 ) {
-    *root.1 = if view.external { Visibility::Inherited } else { Visibility::Hidden };
-    root.0.translation = Vec3::ZERO;
-    root.0.rotation = ship.rot.as_quat();
+    let (ref mut t, ref mut vis, ref mut drives) = *root;
+    **vis = if view.external { Visibility::Inherited } else { Visibility::Hidden };
+    t.translation = Vec3::ZERO;
+    t.rotation = ship.rot.as_quat();
+    **drives = Drives {
+        thrust: ship.thrust as f32,
+        torque: ship.torque.as_vec3(),
+        rcs: ship.rcs.as_vec3(),
+    };
+}
 
+/// Show the engines that are firing, on every ship model.
+#[allow(clippy::type_complexity)]
+pub fn animate(
+    time: Res<Time>,
+    owners: Query<(&Drives, &Transform), (Without<MainPlume>, Without<RcsPuff>, Without<Glow>)>,
+    mut plume: Query<(&MainPlume, &mut Transform, &mut Visibility), (Without<RcsPuff>, Without<Glow>, Without<ShipCamera>, Without<Drives>)>,
+    mut puffs: Query<(&RcsPuff, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<Glow>, Without<ShipCamera>, Without<Drives>)>,
+    mut glows: Query<(&Glow, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<RcsPuff>, Without<ShipCamera>, Without<Drives>)>,
+    camera: Single<&Transform, (With<ShipCamera>, Without<Drives>, Without<MainPlume>, Without<RcsPuff>, Without<Glow>)>,
+) {
     // a little flicker so the flames look alive
     let flicker = 1.0 + 0.08 * (time.elapsed_secs() * 47.0).sin() * (time.elapsed_secs() * 31.0).cos();
     for (p, mut t, mut vis) in plume.iter_mut() {
-        if ship.thrust > 0.0 {
+        let Ok((d, _)) = owners.get(p.owner) else { continue };
+        if d.thrust > 0.0 {
             *vis = Visibility::Inherited;
             t.scale = Vec3::splat(flicker * p.size);
         } else {
@@ -874,23 +914,23 @@ pub fn animate(
         }
     }
     // the glow sprites face the camera
-    let facing = ship.rot.as_quat().inverse() * camera.rotation;
     for (g, mut t, mut vis) in glows.iter_mut() {
-        *vis = if ship.thrust > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
-        t.rotation = facing;
-        t.scale = Vec3::splat(g.size * (0.9 + 0.1 * flicker) * ship.thrust.max(0.3) as f32);
+        let Ok((d, owner)) = owners.get(g.owner) else { continue };
+        *vis = if d.thrust > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        t.rotation = owner.rotation.inverse() * camera.rotation;
+        t.scale = Vec3::splat(g.size * (0.9 + 0.1 * flicker) * d.thrust.max(0.3));
     }
 
     // which nozzles fire: those whose push turns the ship the way the
-    // thrusters are working, and the forward-facing ones for retro thrust
-    let torque = ship.torque.as_vec3();
-    let retro = if ship.thrust < 0.0 { 1.0 } else { 0.0 };
+    // thrusters are working, the forward-facing ones for retro thrust, and
+    // those pushing the ship the way the docking computer moves it
     for (p, mut t, mut vis) in puffs.iter_mut() {
+        let Ok((d, _)) = owners.get(p.owner) else { continue };
         let force = -p.exhaust;
-        let turn = p.pos.cross(force).normalize_or_zero().dot(torque).max(0.0);
+        let turn = p.pos.cross(force).normalize_or_zero().dot(d.torque).max(0.0);
+        let retro = if d.thrust < 0.0 { 1.0 } else { 0.0 };
         let back = force.dot(Vec3::Z).max(0.0) * retro;
-        // and those pushing the ship the way the docking computer moves it
-        let slide = force.dot(ship.rcs.as_vec3()).max(0.0);
+        let slide = force.dot(d.rcs).max(0.0);
         let s = (turn + back + slide).min(1.0);
         if s > 0.05 {
             *vis = Visibility::Inherited;

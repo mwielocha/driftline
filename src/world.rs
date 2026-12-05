@@ -45,6 +45,8 @@ pub struct SystemModel {
     pub ports: Vec<crate::station::DockPort>,
     /// the station's solid parts, filled in with its visuals
     pub shape: crate::station::StationShape,
+    /// which NPC ship (by id) holds each docking port, docked or docking
+    pub occupied: Vec<Option<u32>>,
 }
 
 impl SystemModel {
@@ -93,6 +95,7 @@ impl SystemModel {
             station,
             ports: Vec::new(),
             shape: Default::default(),
+            occupied: Vec::new(),
         }
     }
 
@@ -278,6 +281,7 @@ pub fn spawn_system_visuals(
             }
         }
     }
+    model.occupied = vec![None; ports.len()];
     model.ports = ports;
     model.shape = shape;
 }
