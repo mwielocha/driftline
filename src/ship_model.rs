@@ -416,7 +416,9 @@ pub fn animate(
         let force = -p.exhaust;
         let turn = p.pos.cross(force).normalize_or_zero().dot(torque).max(0.0);
         let back = force.dot(Vec3::Z).max(0.0) * retro;
-        let s = (turn + back).min(1.0);
+        // and those pushing the ship the way the docking computer moves it
+        let slide = force.dot(ship.rcs.as_vec3()).max(0.0);
+        let s = (turn + back + slide).min(1.0);
         if s > 0.05 {
             *vis = Visibility::Inherited;
             t.scale = Vec3::splat(0.09 * s.sqrt() * flicker);

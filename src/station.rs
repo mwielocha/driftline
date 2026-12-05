@@ -82,8 +82,99 @@ pub struct DockPort {
     pub dir: Vec3,
 }
 
-/// room left in front of a docking port for a docked ship, m
-const SHIP_ROOM: f32 = 13.0;
+/// a clear corridor in front of each docking port, for a ship to come in
+/// along and sit in while docked, m
+const SHIP_ROOM: f32 = 60.0;
+const CORRIDOR_R: f32 = 3.2;
+
+/// A solar wing's collision box, turning with the wing.
+#[derive(Clone, Copy, Debug)]
+pub struct WingShape {
+    pos: Vec3,
+    base: Quat,
+    axis: Vec3,
+    centre: Vec3,
+    half: Vec3,
+}
+
+/// What a ship can bump into: boxes in the station's frame (the parts,
+/// not the empty room reserved round them), the solar wings, and a sphere
+/// round it all.
+#[derive(Clone, Default, Debug)]
+pub struct StationShape {
+    pub radius: f32,
+    boxes: Vec<(Vec3, Vec3)>,
+    wings: Vec<WingShape>,
+}
+
+/// How a solar wing is turned, with the star in direction `sun` (station
+/// frame): its blankets face the star across its axis.
+fn wing_rotation(base: Quat, axis: Vec3, sun: Vec3) -> Option<Quat> {
+    let s = base.inverse() * sun;
+    let across = s - axis * s.dot(axis);
+    if across.length_squared() < 1e-6 {
+        return None;
+    }
+    let mut across = across.normalize();
+    // the blankets work from both sides: turn the shorter way
+    if across.z < 0.0 {
+        across = -across;
+    }
+    Some(base * Quat::from_rotation_arc(Vec3::Z, across))
+}
+
+/// a sphere at `p` of radius `r` against a box: the way out and how deep
+fn sphere_box(p: Vec3, r: f32, min: Vec3, max: Vec3) -> Option<(Vec3, f32)> {
+    let closest = p.clamp(min, max);
+    let d = p - closest;
+    let dist = d.length();
+    if dist > r {
+        return None;
+    }
+    if dist > 1e-4 {
+        return Some((d / dist, r - dist));
+    }
+    // the centre is inside: out through the nearest face
+    let to_min = p - min;
+    let to_max = max - p;
+    let faces = [
+        (to_min.x, Vec3::NEG_X),
+        (to_max.x, Vec3::X),
+        (to_min.y, Vec3::NEG_Y),
+        (to_max.y, Vec3::Y),
+        (to_min.z, Vec3::NEG_Z),
+        (to_max.z, Vec3::Z),
+    ];
+    let (depth, n) = faces.into_iter().min_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).unwrap();
+    Some((n, depth + r))
+}
+
+impl StationShape {
+    /// A sphere at `p` (station frame) of radius `r` against the station,
+    /// with the star in direction `sun`: the way out and how deep it is in.
+    pub fn contact(&self, p: Vec3, r: f32, sun: Vec3) -> Option<(Vec3, f32)> {
+        if p.length() > self.radius + r {
+            return None;
+        }
+        let mut deepest: Option<(Vec3, f32)> = None;
+        let mut take = |hit: Option<(Vec3, f32)>| {
+            if let Some(h) = hit {
+                if deepest.is_none_or(|d| h.1 > d.1) {
+                    deepest = Some(h);
+                }
+            }
+        };
+        for &(min, max) in &self.boxes {
+            take(sphere_box(p, r, min, max));
+        }
+        for w in &self.wings {
+            let rot = wing_rotation(w.base, w.axis, sun).unwrap_or(w.base);
+            let local = rot.inverse() * (p - w.pos);
+            take(sphere_box(local, r, w.centre - w.half, w.centre + w.half).map(|(n, d)| (rot * n, d)));
+        }
+        deepest
+    }
+}
 
 const AXES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
 
@@ -183,6 +274,9 @@ struct Builder {
     rng: Rng,
     parts: HashMap<Mat, Mesh>,
     claimed: Vec<Aabb>,
+    /// the parts themselves, for collisions
+    solids: Vec<Aabb>,
+    wing_shapes: Vec<WingShape>,
     wings: Vec<Wing>,
     lights: Vec<LightSpec>,
     modules: u32,
@@ -216,13 +310,21 @@ impl Builder {
         self.add(m, mesh, tr);
     }
 
+    /// claim `b` for a part, whether free or not
+    fn claim_always(&mut self, b: Aabb) {
+        self.claimed.push(b);
+        self.solids.push(b);
+    }
+
     fn fits(&self, b: &Aabb) -> bool {
         !self.claimed.iter().any(|c| c.hits(b))
     }
     /// claim `b` if it is free
+    /// claim `b` for a part (solid) if it is free
     fn claim(&mut self, b: Aabb) -> bool {
         if self.fits(&b) {
             self.claimed.push(b);
+            self.solids.push(b);
             true
         } else {
             false
@@ -238,7 +340,7 @@ impl Builder {
     fn truss(&mut self) {
         let half = (30.0 + 42.0 * self.size + self.f(0.0, 8.0)).round();
         let y = -TRUSS_Y;
-        self.claimed.push(Aabb::new(
+        self.claim_always(Aabb::new(
             Vec3::new(-half, y - TRUSS_HY, -TRUSS_HZ),
             Vec3::new(half, y + TRUSS_HY, TRUSS_HZ),
         ));
@@ -273,7 +375,7 @@ impl Builder {
             Transform::from_xyz(0.0, y, 0.0),
         );
         self.add_beam(Mat::Metal, Vec3::new(0.0, y + TRUSS_HY, 0.0), Vec3::new(0.0, -NODE_R + 0.2, 0.0), 1.3);
-        self.claimed.push(Aabb::new(Vec3::new(-0.8, y, -0.8), Vec3::new(0.8, -NODE_R, 0.8)));
+        self.claim_always(Aabb::new(Vec3::new(-0.8, y, -0.8), Vec3::new(0.8, -NODE_R, 0.8)));
 
         // navigation lights at the ends: red to port (-X), green to starboard
         self.light(Vec3::new(-half - 0.4, y, 0.0), [6.0, 0.3, 0.2], 0.35, Some(Blink { period: 1.6, phase: 0.0, duty: 0.15 }));
@@ -328,6 +430,13 @@ impl Builder {
             let _ = frame.merge(&m.transformed_by(t));
         }
         let _ = frame.merge(&Mesh::from(Cuboid::new(1.4, 1.8, 1.8)));
+        self.wing_shapes.push(WingShape {
+            pos,
+            base: Quat::IDENTITY,
+            axis: Vec3::X,
+            centre: Vec3::ZERO,
+            half: Vec3::new(BLANKET_W + 0.8, WING_REACH + 0.5, 0.5),
+        });
         self.wings.push(Wing {
             pos,
             base: Quat::IDENTITY,
@@ -553,6 +662,13 @@ impl Builder {
         let (m, t) = beam(Vec3::ZERO, Vec3::Y * (reach + 0.1), 0.18);
         let _ = frame.merge(&m.transformed_by(t));
         let _ = frame.merge(&Mesh::from(Cuboid::new(0.6, 0.8, 0.6)).translated_by(Vec3::Y * 0.4));
+        self.wing_shapes.push(WingShape {
+            pos: root,
+            base: Quat::from_rotation_arc(Vec3::Y, out),
+            axis: Vec3::Y,
+            centre: Vec3::Y * (reach * 0.5 + 0.2),
+            half: Vec3::new(1.8, reach * 0.5 + 0.4, 0.4),
+        });
         self.wings.push(Wing {
             pos: root,
             base: Quat::from_rotation_arc(Vec3::Y, out),
@@ -565,10 +681,13 @@ impl Builder {
     /// A docking port: a tunnel, a flange with latches round its rim and
     /// guide petals. The main one is bigger and ringed with lights.
     fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
-        // the port, and the room a docked ship takes in front of it
-        if !self.claim(cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, 2.6)) {
+        // the port, and the corridor a ship comes in along, kept clear
+        let corridor = cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, CORRIDOR_R);
+        if !self.fits(&corridor) {
             return false;
         }
+        self.claimed.push(corridor);
+        self.solids.push(cyl_box(at, dir, 1.9 * scale, 1.15 * scale));
         self.ports.push(DockPort { pos: at + dir * 1.32 * scale, dir });
         let t = Transform::from_translation(at)
             .with_rotation(Quat::from_rotation_arc(Vec3::Z, dir))
@@ -679,6 +798,8 @@ impl Builder {
             rng,
             parts: HashMap::new(),
             claimed: Vec::new(),
+            solids: Vec::new(),
+            wing_shapes: Vec::new(),
             wings: Vec::new(),
             lights: Vec::new(),
             modules: 0,
@@ -693,10 +814,10 @@ impl Builder {
         };
         b.truss();
         // the core node, along Z, and the main docking port on top (+Y)
-        b.claimed.push(cyl_box(Vec3::new(0.0, 0.0, -NODE_L * 0.5), Vec3::Z, NODE_L, NODE_R + 0.1));
+        b.claim_always(cyl_box(Vec3::new(0.0, 0.0, -NODE_L * 0.5), Vec3::Z, NODE_L, NODE_R + 0.1));
         b.node(Vec3::new(0.0, 0.0, -NODE_L * 0.5), Vec3::Z, Mat::White);
         let up = Vec3::Y * NODE_R;
-        b.claimed.push(cyl_box(up, Vec3::Y, 3.0, 1.6));
+        b.claim_always(cyl_box(up, Vec3::Y, 3.0, 1.6));
         b.add(Mat::White, lathe(&[(1.5, 0.0), (1.5, 3.0)], 32), Transform::from_translation(up).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::Y)));
         b.docking_port(up + Vec3::Y * 3.0, Vec3::Y, 1.6, true);
         // the spine fore and aft, and branches to the sides
@@ -729,6 +850,28 @@ impl Builder {
         }
         b
     }
+
+    fn shape(&self) -> StationShape {
+        let mut radius: f32 = 0.0;
+        for s in &self.solids {
+            radius = radius.max(s.min.abs().max(s.max.abs()).length());
+        }
+        for w in &self.wing_shapes {
+            radius = radius.max(w.pos.length() + w.centre.length() + w.half.length());
+        }
+        StationShape {
+            radius: radius + 1.0,
+            boxes: self.solids.iter().map(|b| (b.min, b.max)).collect(),
+            wings: self.wing_shapes.clone(),
+        }
+    }
+}
+
+/// The docking ports and solid shape of the station built from `seed`.
+#[cfg(test)]
+pub fn layout(seed: u64, size: f32) -> (Vec<DockPort>, StationShape) {
+    let b = Builder::build(seed, size);
+    (b.ports.clone(), b.shape())
 }
 
 /// Spawn station `index` of the system, built from `seed`.
@@ -740,9 +883,10 @@ pub fn spawn(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
-) -> Vec<DockPort> {
+) -> (Vec<DockPort>, StationShape) {
     let b = Builder::build(seed, size);
     let ports = b.ports.clone();
+    let shape = b.shape();
     let surface = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial {
             base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
@@ -858,7 +1002,7 @@ pub fn spawn(
         children.push(e.id());
     }
     commands.entity(root).add_children(&children);
-    ports
+    (ports, shape)
 }
 
 /// Turn the solar wings to face the star, and flash the lights.
@@ -875,18 +1019,9 @@ pub fn animate(
         let sun = (-p).normalize_or_zero().as_vec3();
         let local = rt.rotation.inverse() * sun;
         for (w, mut t) in wings.iter_mut() {
-            // the star in the wing's own frame, across its axis
-            let s = w.base.inverse() * local;
-            let mut across = s - w.axis * s.dot(w.axis);
-            if across.length_squared() < 1e-6 {
-                continue;
+            if let Some(r) = wing_rotation(w.base, w.axis, local) {
+                t.rotation = r;
             }
-            across = across.normalize();
-            // the blankets work from both sides: turn the shorter way
-            if across.z < 0.0 {
-                across = -across;
-            }
-            t.rotation = w.base * Quat::from_rotation_arc(Vec3::Z, across);
         }
     }
     let now = time.elapsed_secs();

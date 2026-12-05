@@ -389,6 +389,9 @@ pub fn update(
         if let Some(ap) = ship.autopilot {
             s += &format!("AUTOPILOT to {}: {}\n", model.bodies[ap.target].name, ap.status);
         }
+        if let Some(d) = ship.docking {
+            s += &format!("DOCKING at port {}: {}\n", d.port + 1, d.status());
+        }
     }
     if let Some(ti) = ship.target {
         let (tp, tv) = model.state(ti, t);

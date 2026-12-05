@@ -18,7 +18,8 @@ use bevy::math::DVec3;
 /// the share of the main engine the braking curve plans on, leaving the
 /// rest for corrections
 const BRAKE_SHARE: f64 = 0.6;
-/// real seconds the ship takes to turn round
+/// seconds the ship takes to turn round (in real time at x1, in game time
+/// faster, when the autopilot turns it in the physics steps)
 const FLIP_SECS: f64 = 3.5;
 /// how quickly it closes the gap to the wanted velocity, s
 const TAU: f64 = 2.0;
@@ -86,6 +87,7 @@ pub struct Command {
     /// whether it is (now) in the braking part of the approach
     pub braking: bool,
     /// game seconds to go, roughly
+    #[allow(dead_code)]
     pub time_to_go: f64,
     /// arrived: the approach or the orbit is done
     pub done: bool,
@@ -100,7 +102,7 @@ pub fn command(
     pos: DVec3,
     vel: DVec3,
     t: f64,
-    time_accel: f64,
+    _time_accel: f64,
     main_accel: f64,
 ) -> Command {
     let (tp, tv) = model.state(ap.target, t);
@@ -130,7 +132,7 @@ pub fn command(
                 v.signum() * v.abs().min(d.abs() / SETTLE)
             };
             // the fastest it may go to still turn round and stop in time
-            let with_turn = curve(FLIP_SECS * time_accel);
+            let with_turn = curve(FLIP_SECS);
             let closing = v.dot(u);
             // it turns round once at that speed, and only turns back if it
             // ends up much slower than that (pushed off course, say)
@@ -161,7 +163,7 @@ pub fn command(
                 accel,
                 aim,
                 braking,
-                time_to_go: (d.abs() / closing).min(2.0 * (d.abs() / a).sqrt() + FLIP_SECS * time_accel),
+                time_to_go: (d.abs() / closing).min(2.0 * (d.abs() / a).sqrt() + FLIP_SECS),
                 done,
             }
         }

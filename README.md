@@ -31,7 +31,7 @@ them to a system whose economy pays more, sell, repeat.
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab | next navigation target |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
-| L | dock (within 5 km of the station, under 150 m/s) at the nearest port, or undock |
+| L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | 1-4, shift+1-4 | buy / sell a tonne of a good (docked) |
 | R | refuel (docked) |
 | N / J | next hyperspace destination / jump (not too close to planets) |
@@ -65,9 +65,13 @@ The autopilot (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
 At a station it stops within docking range and docks; at a planet it
 stops at a quarter of the planet's radius above the surface and burns
-sideways into a circular orbit (a star: a few radii out). It holds time
-acceleration down while it needs to turn, so a turn never takes too long
-in game time; the HUD shows what it is doing.
+sideways into a circular orbit (a star: a few radii out). Engaging it
+runs time as fast as it may go (Z slows it): flying itself, the ship
+turns and thrusts in the physics steps, so any rate is safe, and only
+being near a planet or station holds it down. Leaving a station, it first
+slides clear on the thrusters if the station is in the way; arriving at
+one, it hands over to the docking computer. The HUD shows what it is
+doing.
 
 A typical approach by hand: Tab to the station, T to face it, X to speed time up,
 W to burn towards it, then turn round until the green ring sits in the
@@ -85,9 +89,14 @@ a big one dozens of modules, long trusses, many racks and up to six
 ports. The main docking port, ringed with blue lights, faces away from
 the planet.
 
-Docking (L) attaches the ship to the nearest port, nose in the latches,
-and switches to the outside view; L again undocks, and springs push the
-ship gently off. The market panel shows the population and the number of
+Docking (L) hands the ship to the docking computer, which flies it on the
+attitude thrusters: round the station if the port faces away (outside
+the station's reach), onto the port's axis, in along it more and more
+slowly, until the probe touches and the latches close (each port keeps a
+clear corridor in front of it). It then switches to the outside view; L
+again undocks, and springs push the ship gently off. Stations are solid:
+touching one gently stops the ship, hitting it at more than 3 m/s wrecks
+it (you are rescued, minus 200 credits and the cargo). The market panel shows the population and the number of
 ports.
 
 Prices depend on a station's economy (agricultural, industrial, mining,

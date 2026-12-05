@@ -46,6 +46,8 @@ pub struct SystemModel {
     pub station: usize,
     /// the station's docking ports, filled in when its visuals are built
     pub ports: Vec<crate::station::DockPort>,
+    /// the station's solid parts, filled in with its visuals
+    pub shape: crate::station::StationShape,
 }
 
 impl SystemModel {
@@ -93,6 +95,7 @@ impl SystemModel {
             bodies,
             station,
             ports: Vec::new(),
+            shape: Default::default(),
         }
     }
 
@@ -103,6 +106,20 @@ impl SystemModel {
         let parent = self.bodies[self.station].orbit.unwrap().parent;
         let out = (p - self.state(parent, t).0).normalize();
         (p, v, DQuat::from_rotation_arc(DVec3::Y, out))
+    }
+
+    /// The direction of the star, in the station's frame, at time `t`.
+    pub fn sun_at_station(&self, t: f64) -> Vec3 {
+        let (p, _, q) = self.station_frame(t);
+        (q.inverse() * -p).normalize_or_zero().as_vec3()
+    }
+
+    /// Where the nose of a ship at port `i` touches, and the way the port
+    /// faces (system frame), at time `t`.
+    pub fn port_frame(&self, i: usize, t: f64) -> (DVec3, DVec3) {
+        let (p, _, q) = self.station_frame(t);
+        let port = self.ports[i];
+        (p + q * port.pos.as_dvec3(), q * port.dir.as_dvec3())
     }
 
     /// Where a ship docked at port `i` is: its nose (the docking probe,
@@ -212,6 +229,7 @@ pub fn spawn_system_visuals(
 ) {
     let sphere = meshes.add(Sphere::new(1.0).mesh().uv(192, 96));
     let mut ports = Vec::new();
+    let mut shape = Default::default();
     for (i, b) in model.bodies.iter().enumerate() {
         match b.kind {
             BodyKind::Star => {
@@ -251,7 +269,7 @@ pub fn spawn_system_visuals(
                 ));
             }
             BodyKind::Station => {
-                ports = crate::station::spawn(
+                (ports, shape) = crate::station::spawn(
                     commands,
                     i,
                     model.info.station.seed,
@@ -264,6 +282,7 @@ pub fn spawn_system_visuals(
         }
     }
     model.ports = ports;
+    model.shape = shape;
 }
 
 /// Despawn the current system's entities and spawn system `index`.

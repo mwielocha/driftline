@@ -16,7 +16,7 @@
 //! scroll wheel, about the pointer. Lines are drawn with gizmos by a second
 //! camera over the scene; names, tabs and panels are UI on top.
 
-use crate::autopilot::{self, Autopilot};
+use crate::autopilot;
 use crate::galaxy::{self, Galaxy, JUMP_RANGE, PlanetKind, StarClass};
 use crate::player::{Message, SimClock, Ship};
 use crate::world::{BodyKind, SystemModel};
@@ -285,9 +285,11 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
                 AutopilotButton,
             ))
             .observe(
-                |_: On<PointerClick>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>| {
-                    engage(&mut ship, &model, &mut msg)
-                },
+                |_: On<PointerClick>,
+                 mut ship: ResMut<Ship>,
+                 mut clock: ResMut<SimClock>,
+                 model: Res<SystemModel>,
+                 mut msg: ResMut<Message>| { engage(&mut ship, &mut clock, &model, &mut msg) },
             )
             .with_children(|b| {
                 b.spawn((Text::new("Autopilot (P)"), text(14.0, AMBER)));
@@ -566,11 +568,11 @@ fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
     }
 }
 
-fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
+fn engage(ship: &mut Ship, clock: &mut SimClock, model: &SystemModel, msg: &mut Message) {
     if ship.docked {
         msg.show("Undock first (L).");
     } else if let Some(t) = ship.target {
-        ship.autopilot = Some(Autopilot::new(t));
+        crate::player::engage_autopilot(ship, clock, t);
         msg.show(format!("Autopilot: flying to {}.", model.bodies[t].name));
     }
 }

@@ -3,6 +3,7 @@
 mod autopilot;
 mod camera;
 mod devscript;
+mod docking;
 mod galaxy;
 mod hud;
 mod map;
