@@ -1,9 +1,11 @@
 //! Driftline: space trading in a procedural galaxy, with Newtonian flight.
 
+mod autopilot;
 mod camera;
 mod devscript;
 mod galaxy;
 mod hud;
+mod map;
 mod market;
 mod player;
 mod rng;
@@ -27,10 +29,13 @@ fn main() {
         }))
         .add_plugins(devscript::DevScriptPlugin)
         .init_resource::<camera::View>()
-        .add_systems(Startup, (world::setup_sky, player::setup, hud::setup, ship_model::spawn, camera::setup))
+        .init_resource::<map::MapState>()
+        .init_gizmo_group::<map::MapGizmos>()
+        .add_systems(Startup, (world::setup_sky, player::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud).chain())
         .add_systems(
             Update,
             (
+                map::input,
                 camera::controls,
                 player::controls,
                 player::docking,
@@ -43,6 +48,7 @@ fn main() {
                 ship_model::animate,
                 world::spin,
                 hud::update,
+                map::draw,
             )
                 .chain(),
         )

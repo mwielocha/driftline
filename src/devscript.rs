@@ -54,6 +54,10 @@ fn key(name: &str) -> Option<KeyCode> {
         "Left" => KeyCode::ArrowLeft,
         "Right" => KeyCode::ArrowRight,
         "F1" => KeyCode::F1,
+        "F2" => KeyCode::F2,
+        "F3" => KeyCode::F3,
+        "F4" => KeyCode::F4,
+        "Esc" => KeyCode::Escape,
         _ => {
             let c = name.chars().next()?;
             if name.len() != 1 {
@@ -81,7 +85,8 @@ fn run(
     mut script: ResMut<Script>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
-    mut windows: Query<&mut Window>,
+    mut windows: Query<(Entity, &mut Window)>,
+    mut window_events: MessageWriter<bevy::window::WindowEvent>,
     mut motion: ResMut<AccumulatedMouseMotion>,
     mut scroll: ResMut<AccumulatedMouseScroll>,
     mut ship: ResMut<crate::player::Ship>,
@@ -97,6 +102,14 @@ fn run(
     }
     if std::mem::take(&mut script.release_mouse) {
         mouse.release(MouseButton::Left);
+        // and as a window event, for UI picking
+        for (e, _) in windows.iter() {
+            window_events.write(bevy::window::WindowEvent::MouseButtonInput(bevy::input::mouse::MouseButtonInput {
+                button: MouseButton::Left,
+                state: bevy::input::ButtonState::Released,
+                window: e,
+            }));
+        }
     }
     let due: Vec<String> = script
         .steps
@@ -132,8 +145,19 @@ fn run(
                 // left click at window position "X Y" (logical pixels)
                 let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
                 if let (Some(x), Some(y)) = (it.next(), it.next()) {
-                    for mut w in windows.iter_mut() {
+                    for (e, mut w) in windows.iter_mut() {
                         w.set_cursor_position(Some(Vec2::new(x, y)));
+                        // as window events too, which UI picking listens to
+                        window_events.write(bevy::window::WindowEvent::CursorMoved(bevy::window::CursorMoved {
+                            window: e,
+                            position: Vec2::new(x, y),
+                            delta: None,
+                        }));
+                        window_events.write(bevy::window::WindowEvent::MouseButtonInput(bevy::input::mouse::MouseButtonInput {
+                            button: MouseButton::Left,
+                            state: bevy::input::ButtonState::Pressed,
+                            window: e,
+                        }));
                     }
                     mouse.press(MouseButton::Left);
                     script.release_mouse = true;

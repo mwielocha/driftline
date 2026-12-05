@@ -1,0 +1,282 @@
+//! The autopilot (P): flies to the target and stops there.
+//!
+//! It steers by the velocity it wants relative to the target: straight at
+//! the stopping point, as fast as the ship can still brake from in the
+//! distance left, allowing for the time it takes to turn round. Far out
+//! that is faster than the ship is going, so it burns towards the target;
+//! once the ship is as fast as the braking curve allows, the wanted
+//! acceleration flips, the ship turns round mid-way and brakes along the
+//! curve. It allows for gravity throughout.
+//!
+//! Where it stops depends on the target: a station within docking range,
+//! and then it docks; a planet at a low orbit, and then it burns sideways
+//! into a circular orbit; a star at a few radii, also into orbit.
+
+use crate::world::{BodyKind, SystemModel};
+use bevy::math::DVec3;
+
+/// the share of the main engine the braking curve plans on, leaving the
+/// rest for corrections
+const BRAKE_SHARE: f64 = 0.6;
+/// real seconds the ship takes to turn round
+const FLIP_SECS: f64 = 3.5;
+/// how quickly it closes the gap to the wanted velocity, s
+const TAU: f64 = 2.0;
+/// the retro thrusters (pushing against the nose), m/s^2
+const RETRO: f64 = 3.0;
+/// how gently it settles on the stopping point: the last stretch is
+/// closed at (distance left) / SETTLE, s
+const SETTLE: f64 = 5.0;
+/// where it stops short of a station, m
+pub const STATION_STOP: f64 = 1_000.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    /// flying to the stopping point
+    Approach,
+    /// at the stopping point of a planet or star: burning into orbit
+    Orbit,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Autopilot {
+    pub target: usize,
+    pub phase: Phase,
+    /// turned round and braking: from then on the nose stays on the
+    /// braking side, and the braking curve no longer allows for a turn
+    pub braking: bool,
+    /// what it is doing, for the HUD
+    pub status: &'static str,
+}
+
+impl Autopilot {
+    pub fn new(target: usize) -> Self {
+        Autopilot {
+            target,
+            phase: Phase::Approach,
+            braking: false,
+            status: "turning to target",
+        }
+    }
+}
+
+/// How far from body `i`'s centre the autopilot stops: docking range of a
+/// station, a low orbit round a planet, a few radii from a star.
+pub fn stop_distance(model: &SystemModel, i: usize) -> f64 {
+    let b = &model.bodies[i];
+    match b.kind {
+        BodyKind::Station => STATION_STOP,
+        BodyKind::Planet => b.radius * 1.25,
+        BodyKind::Star => b.radius * 4.0,
+    }
+}
+
+/// the acceleration of body `i` at time `t` (it moves on its orbit)
+fn body_accel(model: &SystemModel, i: usize, t: f64) -> DVec3 {
+    let h = 1.0;
+    (model.state(i, t + h).1 - model.state(i, t - h).1) / (2.0 * h)
+}
+
+/// What the autopilot wants this moment.
+pub struct Command {
+    /// the acceleration it wants (not counting gravity), m/s^2
+    pub accel: DVec3,
+    /// where it wants the nose
+    pub aim: DVec3,
+    /// whether it is (now) in the braking part of the approach
+    pub braking: bool,
+    /// game seconds to go, roughly
+    pub time_to_go: f64,
+    /// arrived: the approach or the orbit is done
+    pub done: bool,
+}
+
+/// The command for a ship at `pos` moving at `vel`, at time `t`, with time
+/// running `time_accel` times faster than real time (the ship turns in real
+/// time, so in game time a turn takes longer at higher rates).
+pub fn command(
+    model: &SystemModel,
+    ap: &Autopilot,
+    pos: DVec3,
+    vel: DVec3,
+    t: f64,
+    time_accel: f64,
+    main_accel: f64,
+) -> Command {
+    let (tp, tv) = model.state(ap.target, t);
+    let r = tp - pos;
+    let dist = r.length().max(1e-3);
+    let v = vel - tv;
+    let stop = stop_distance(model, ap.target);
+    let mu = model.bodies[ap.target].mu;
+    // gravity relative to the target, which falls along its orbit too
+    let g_rel = model.gravity(pos, t) - body_accel(model, ap.target, t);
+
+    match ap.phase {
+        Phase::Approach => {
+            let u = r / dist;
+            let d = dist - stop;
+            // the target's own pull at the stopping point eats into braking
+            let a = (main_accel * BRAKE_SHARE - mu / (stop * stop)).max(main_accel * 0.2);
+            let curve = |turn: f64| {
+                let v = if d >= 0.0 {
+                    // coasting while turning, then braking: v*turn + v^2/2a = d
+                    -a * turn + ((a * turn).powi(2) + 2.0 * a * d).sqrt()
+                } else {
+                    -(2.0 * a * -d).sqrt()
+                };
+                // the last stretch eases in, so it settles without
+                // overshooting the stopping point
+                v.signum() * v.abs().min(d.abs() / SETTLE)
+            };
+            // the fastest it may go to still turn round and stop in time
+            let with_turn = curve(FLIP_SECS * time_accel);
+            let closing = v.dot(u);
+            // it turns round once at that speed, and only turns back if it
+            // ends up much slower than that (pushed off course, say)
+            let braking = if ap.braking {
+                // close in, the retros make up any shortfall instead
+                closing > 0.3 * with_turn || with_turn < 50.0
+            } else {
+                d > 0.0 && closing >= with_turn
+            };
+            let speed = if braking { curve(0.0) } else { with_turn };
+            let want = u * speed;
+            let mut accel = (want - v) / TAU - g_rel;
+            let closing = closing.max(1.0);
+            // braking, the nose stays on the braking side: going slower than
+            // the curve, it speeds up only as much as the retros (which push
+            // against the nose) can, rather than turn round again
+            let f = accel.dot(u);
+            let aim = if braking && (f > 0.0 || accel.length() < 0.05) {
+                -u
+            } else {
+                accel.normalize_or_zero()
+            };
+            if braking && f > 0.0 {
+                accel += u * (f.min(RETRO * 0.8) - f);
+            }
+            let done = d.abs() < (stop * 0.002).max(30.0) && v.length() < (stop * 2e-6).max(2.0);
+            Command {
+                accel,
+                aim,
+                braking,
+                time_to_go: (d.abs() / closing).min(2.0 * (d.abs() / a).sqrt() + FLIP_SECS * time_accel),
+                done,
+            }
+        }
+        Phase::Orbit => {
+            // circular orbit: sideways at orbital speed, plus a gentle push
+            // back to the orbit's radius. Gravity is cancelled except for
+            // the part that already bends the ship's sideways speed round
+            // the planet, so it holds its height while it speeds up.
+            let out = -r / dist;
+            let mut side = DVec3::Y.cross(out);
+            if side.length_squared() < 1e-6 {
+                side = DVec3::X.cross(out);
+            }
+            let side = side.normalize();
+            let want = side * (mu / dist).sqrt() + out * (stop - dist) / 100.0;
+            let err = want - v;
+            let v_side = v - out * v.dot(out);
+            let bend = -out * (v_side.length_squared() / dist);
+            Command {
+                accel: err / TAU - g_rel + bend,
+                aim: err.normalize_or_zero(),
+                braking: false,
+                time_to_go: err.length() / main_accel,
+                done: err.length() < 3.0 && (dist - stop).abs() < stop * 0.01,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::galaxy;
+
+    /// Fly with the autopilot in a simple stand-in for the game: the nose
+    /// turns towards the wanted acceleration at a limited rate, and thrust
+    /// goes along the nose. Returns the autopilot's state at the end, the
+    /// ship's distance from the target and its speed relative to it.
+    fn fly(model: &SystemModel, target: usize, pos: DVec3, vel: DVec3, secs: f64) -> (Option<Autopilot>, f64, f64, f64) {
+        let main: f64 = 30.0;
+        let mut ap = Some(Autopilot::new(target));
+        let (mut p, mut v) = (pos, vel);
+        let mut nose = DVec3::Z;
+        let mut t = 0.0;
+        let h: f64 = 1.0 / 60.0;
+        let mut min_alt = f64::MAX;
+        while t < secs {
+            let Some(mut a) = ap else { break };
+            let cmd = command(model, &a, p, v, t, 1.0, main);
+            let want = cmd.accel.length();
+            a.braking = cmd.braking;
+            ap = Some(a);
+            if want > 0.05 && cmd.aim != DVec3::ZERO {
+                let d = cmd.aim;
+                let ang = nose.angle_between(d);
+                let step = (1.2 * h).min(ang);
+                if ang > 1e-9 {
+                    let axis = nose.cross(d).try_normalize().unwrap_or(DVec3::Y);
+                    nose = bevy::math::DQuat::from_axis_angle(axis, step) * nose;
+                }
+            }
+            let along = cmd.accel.dot(nose);
+            let gimbal = 0.14f64.cos() * want;
+            let push = if want > 1e-6 && along > gimbal {
+                cmd.accel * (main / want).min(1.0)
+            } else if want > 1e-6 && along < -gimbal && want < 2.0 * RETRO {
+                cmd.accel * (RETRO / want).min(1.0)
+            } else {
+                DVec3::ZERO
+            };
+            v += (model.gravity(p, t) + push) * h;
+            p += v * h;
+            t += h;
+            let (tp, _) = model.state(target, t);
+            min_alt = min_alt.min((tp - p).length() - model.bodies[target].radius);
+            if cmd.done {
+                match a.phase {
+                    Phase::Approach if model.bodies[target].kind != BodyKind::Station => {
+                        a.phase = Phase::Orbit;
+                        ap = Some(a);
+                    }
+                    _ => ap = None,
+                }
+            }
+        }
+        let (tp, tv) = model.state(target, t);
+        ((ap), (tp - p).length(), (v - tv).length(), min_alt)
+    }
+
+    #[test]
+    fn flies_to_a_station_and_stops() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let (sp, sv) = model.state(model.station, 0.0);
+        // 80 km out, drifting sideways
+        let start = sp + DVec3::new(60_000.0, 0.0, 50_000.0);
+        let (ap, dist, speed, _) = fly(&model, model.station, start, sv + DVec3::new(0.0, 0.0, 200.0), 400.0);
+        assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
+        assert!((dist - STATION_STOP).abs() < 60.0, "stopped {dist} m away");
+        assert!(speed < 3.0, "still moving at {speed} m/s");
+    }
+
+    #[test]
+    fn flies_to_a_planet_and_orbits() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let planet = model.bodies[model.station].orbit.unwrap().parent;
+        let (pp, pv) = model.state(planet, 0.0);
+        let r = model.bodies[planet].radius;
+        let start = pp + DVec3::new(r * 6.0, 0.0, r * 2.0);
+        let (ap, dist, speed, min_alt) = fly(&model, planet, start, pv, 20_000.0);
+        assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
+        assert!(min_alt > 0.0, "hit the planet");
+        let circular = (model.bodies[planet].mu / dist).sqrt();
+        assert!((dist / (r * 1.25) - 1.0).abs() < 0.02, "orbit at {} radii", dist / r);
+        assert!((speed / circular - 1.0).abs() < 0.01, "speed {speed}, circular {circular}");
+    }
+}

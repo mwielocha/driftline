@@ -1,0 +1,956 @@
+//! The star maps (M), in three views:
+//!
+//! - Galaxy (F2): every system on a grid in light years. A circle shows how
+//!   far the ship can jump (the drive's range or the fuel, whichever is
+//!   less); systems inside it are bright and named. Click a system for its
+//!   details; one in reach becomes the jump destination (J jumps).
+//! - System (F3): the current system from above, every body on its orbit
+//!   round the star (and the station on its orbit round its planet), and
+//!   the ship. Click a body to make it the target; the Autopilot button (or
+//!   P) flies there.
+//! - Profile (F4): the bodies in a row, left to right by distance from the
+//!   star, sized by their real size (on a compressed scale), the station
+//!   beside its planet. Click one to select it, as in the system view.
+//!
+//! The galaxy and system views pan with a left drag and zoom with the
+//! scroll wheel, about the pointer. Lines are drawn with gizmos by a second
+//! camera over the scene; names, tabs and panels are UI on top.
+
+use crate::autopilot::{self, Autopilot};
+use crate::galaxy::{self, Galaxy, JUMP_RANGE, PlanetKind, StarClass};
+use crate::player::{Message, SimClock, Ship};
+use crate::world::{BodyKind, SystemModel};
+use bevy::camera::visibility::RenderLayers;
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::math::DVec2;
+use bevy::picking::events::PointerClick;
+use bevy::prelude::*;
+use bevy::ui::IsDefaultUiCamera;
+use bevy::window::PrimaryWindow;
+
+/// tonnes of fuel per light year (as in player.rs)
+const FUEL_PER_LY: f64 = 0.45;
+const BG: Color = Color::srgb(0.01, 0.015, 0.03);
+const GRID: Color = Color::srgba(0.3, 0.6, 0.45, 0.18);
+const GRID_TEXT: Color = Color::srgba(0.45, 0.8, 0.6, 0.6);
+const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+const DIM: Color = Color::srgba(0.6, 0.7, 0.75, 0.45);
+const ORBIT: Color = Color::srgba(0.5, 0.75, 0.9, 0.3);
+
+#[derive(Default, Reflect, GizmoConfigGroup)]
+pub struct MapGizmos;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MapMode {
+    Galaxy,
+    System,
+    Profile,
+}
+
+#[derive(Resource)]
+pub struct MapState {
+    pub open: bool,
+    pub mode: MapMode,
+    /// galaxy view: light years at the middle of the screen, pixels per ly
+    g_centre: DVec2,
+    g_scale: f64,
+    /// the galaxy system picked for details
+    g_pick: Option<usize>,
+    /// system view: metres (x, z) at the middle, pixels per metre; fitted
+    /// afresh for each system
+    s_centre: DVec2,
+    s_scale: f64,
+    s_fitted: Option<usize>,
+    /// how far the pointer moved since the left button went down
+    drag: f32,
+    /// the profile row was built for this system
+    profile_for: Option<usize>,
+    /// star colours, worked out once
+    star_colours: Vec<[f32; 3]>,
+}
+
+impl Default for MapState {
+    fn default() -> Self {
+        MapState {
+            open: false,
+            mode: MapMode::Galaxy,
+            g_centre: DVec2::ZERO,
+            g_scale: 0.0,
+            g_pick: None,
+            s_centre: DVec2::ZERO,
+            s_scale: 0.0,
+            s_fitted: None,
+            drag: 0.0,
+            profile_for: None,
+            star_colours: Vec::new(),
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct MapCamera;
+#[derive(Component)]
+pub struct MapRoot;
+#[derive(Component)]
+pub struct MapTitle;
+#[derive(Component)]
+pub struct MapInfo;
+#[derive(Component)]
+pub struct MapInfoText;
+#[derive(Component)]
+pub struct AutopilotButton;
+#[derive(Component)]
+pub struct MapTab(MapMode);
+/// the layer the per-frame labels go in
+#[derive(Component)]
+pub struct MapLabels;
+#[derive(Component)]
+pub struct MapLabel;
+/// the row of bodies in the profile view
+#[derive(Component)]
+pub struct ProfileRow;
+/// a body in the profile view; clicking selects it
+#[derive(Component)]
+pub struct ProfileBody(usize);
+#[derive(Component)]
+pub struct MapHelp;
+
+fn text(size: f32, color: Color) -> (TextFont, TextColor) {
+    (TextFont::from_font_size(size), TextColor(color))
+}
+
+pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>) {
+    gizmo_config.config_mut::<MapGizmos>().0.render_layers = RenderLayers::layer(1);
+    gizmo_config.config_mut::<MapGizmos>().0.line.width = 1.5;
+    // over the 3D view; it draws the map when open, and the UI always
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            ..default()
+        },
+        RenderLayers::layer(1),
+        IsDefaultUiCamera,
+        MapCamera,
+    ));
+
+    let root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            GlobalZIndex(5),
+            Visibility::Hidden,
+            MapRoot,
+        ))
+        .id();
+    commands.entity(root).with_children(|r| {
+        r.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            MapLabels,
+        ));
+        // the profile row, filled in when shown
+        r.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Percent(28.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(44.0),
+                justify_content: JustifyContent::SpaceEvenly,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+            ProfileRow,
+        ));
+        // title, top left
+        r.spawn((
+            Text::new(""),
+            text(16.0, GREEN),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(14.0),
+                top: Val::Px(12.0),
+                ..default()
+            },
+            MapTitle,
+        ));
+        // tabs, top right
+        r.spawn(Node {
+            position_type: PositionType::Absolute,
+            right: Val::Px(14.0),
+            top: Val::Px(10.0),
+            column_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|t| {
+            for (mode, label) in [
+                (MapMode::Galaxy, "F2 galaxy"),
+                (MapMode::System, "F3 system"),
+                (MapMode::Profile, "F4 profile"),
+            ] {
+                t.spawn((
+                    Node {
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(GREEN),
+                    BackgroundColor(Color::NONE),
+                    MapTab(mode),
+                ))
+                .observe(move |_: On<PointerClick>, mut map: ResMut<MapState>| map.mode = mode)
+                .with_children(|b| {
+                    b.spawn((Text::new(label), text(14.0, GREEN)));
+                });
+            }
+        });
+        // details of the picked object, bottom right
+        r.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(14.0),
+                bottom: Val::Px(14.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(8.0),
+                padding: UiRect::all(Val::Px(10.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                display: Display::None,
+                ..default()
+            },
+            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
+            BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.85)),
+            MapInfo,
+        ))
+        .with_children(|p| {
+            p.spawn((Text::new(""), text(14.0, GREEN), MapInfoText));
+            p.spawn((
+                Node {
+                    padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BorderColor::all(AMBER),
+                BackgroundColor(Color::srgba(0.3, 0.2, 0.0, 0.5)),
+                AutopilotButton,
+            ))
+            .observe(
+                |_: On<PointerClick>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>| {
+                    engage(&mut ship, &model, &mut msg)
+                },
+            )
+            .with_children(|b| {
+                b.spawn((Text::new("Autopilot (P)"), text(14.0, AMBER)));
+            });
+        });
+        r.spawn((
+            Text::new(""),
+            text(13.0, Color::srgb(0.7, 0.8, 0.75)),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(14.0),
+                bottom: Val::Px(12.0),
+                ..default()
+            },
+            MapHelp,
+        ));
+    });
+}
+
+/// screen position (logical px, top left origin) to gizmo coordinates
+fn to_gizmo(p: Vec2, size: Vec2) -> Vec2 {
+    Vec2::new(p.x - size.x * 0.5, size.y * 0.5 - p.y)
+}
+
+fn star_colour(class: StarClass) -> [f32; 3] {
+    match class {
+        StarClass::M => [1.0, 0.55, 0.4],
+        StarClass::K => [1.0, 0.75, 0.5],
+        StarClass::G => [1.0, 0.95, 0.75],
+        StarClass::F => [0.95, 0.97, 1.0],
+        StarClass::A => [0.75, 0.85, 1.0],
+    }
+}
+
+fn kind_name(kind: PlanetKind) -> &'static str {
+    match kind {
+        PlanetKind::Rocky => "rocky",
+        PlanetKind::Ocean => "ocean",
+        PlanetKind::Ice => "ice",
+        PlanetKind::Gas => "gas giant",
+    }
+}
+
+fn planet_colour(kind: PlanetKind) -> Color {
+    match kind {
+        PlanetKind::Rocky => Color::srgb(0.62, 0.5, 0.4),
+        PlanetKind::Ocean => Color::srgb(0.3, 0.55, 0.85),
+        PlanetKind::Ice => Color::srgb(0.82, 0.9, 0.97),
+        PlanetKind::Gas => Color::srgb(0.85, 0.68, 0.48),
+    }
+}
+
+/// how far the ship can jump now: the drive's range, or the fuel's
+fn reach(ship: &Ship) -> f64 {
+    JUMP_RANGE.min(ship.fuel as f64 / FUEL_PER_LY)
+}
+
+/// M opens and closes the map, F2-F4 pick a view; the pointer pans, zooms
+/// and picks.
+#[allow(clippy::too_many_arguments)]
+pub fn input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    galaxy: Res<Galaxy>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    mut ship: ResMut<Ship>,
+    mut map: ResMut<MapState>,
+    mut msg: ResMut<Message>,
+) {
+    if keys.just_pressed(KeyCode::KeyM) {
+        map.open = !map.open;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        map.open = false;
+    }
+    for (key, mode) in [(KeyCode::F2, MapMode::Galaxy), (KeyCode::F3, MapMode::System), (KeyCode::F4, MapMode::Profile)] {
+        if keys.just_pressed(key) {
+            map.open = true;
+            map.mode = mode;
+        }
+    }
+    if !map.open {
+        return;
+    }
+
+    let size = window.size();
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    // the panels and tabs take their own clicks
+    let over_ui = cursor.y < 44.0 || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
+    if mouse.just_pressed(MouseButton::Left) {
+        map.drag = 0.0;
+    }
+    let lines = match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / 24.0,
+    } as f64;
+    let zoom = (lines * 0.15).exp();
+    let drag = if mouse.pressed(MouseButton::Left) && !over_ui { motion.delta } else { Vec2::ZERO };
+    map.drag += drag.length();
+    let clicked = mouse.just_released(MouseButton::Left) && map.drag <= 4.0 && !over_ui;
+    let from_mid = (cursor - size * 0.5).as_dvec2();
+
+    match map.mode {
+        MapMode::Galaxy => {
+            fit_galaxy(&mut map, &galaxy, &model, size);
+            // pan, and zoom keeping the point under the pointer still
+            let k = map.g_scale;
+            map.g_centre -= DVec2::new(drag.x as f64, -drag.y as f64) / k;
+            if zoom != 1.0 {
+                let under = map.g_centre + DVec2::new(from_mid.x, -from_mid.y) / map.g_scale;
+                map.g_scale = (map.g_scale * zoom).clamp(3.0, 400.0);
+                map.g_centre = under - DVec2::new(from_mid.x, -from_mid.y) / map.g_scale;
+            }
+            if clicked {
+                let near = galaxy
+                    .systems
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (i, galaxy_screen(&map, s.pos, size).distance(cursor)))
+                    .filter(|(_, d)| *d < 14.0)
+                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+                map.g_pick = near.map(|n| n.0);
+                if let Some(i) = map.g_pick {
+                    let ly = galaxy.systems[i].pos.distance(galaxy.systems[model.index].pos);
+                    if i != model.index && ly <= reach(&ship) {
+                        ship.jump_dest = Some(i);
+                        msg.show(format!("Jump destination: {} (J to jump).", galaxy.systems[i].name));
+                    }
+                }
+            }
+        }
+        MapMode::System => {
+            fit_system(&mut map, &model, size);
+            let k = map.s_scale;
+            map.s_centre -= DVec2::new(drag.x as f64, drag.y as f64) / k;
+            if zoom != 1.0 {
+                let under = map.s_centre + from_mid / map.s_scale;
+                map.s_scale = (map.s_scale * zoom).clamp(1e-12, 1e-2);
+                map.s_centre = under - from_mid / map.s_scale;
+            }
+            if clicked {
+                let spots = system_spots(&map, &model, &ship, clock.t, size);
+                let near = spots
+                    .iter()
+                    .map(|(i, p, _)| (*i, p.distance(cursor)))
+                    .filter(|(_, d)| *d < 16.0)
+                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+                if let Some((i, _)) = near {
+                    select(&mut ship, &model, i, &mut msg);
+                }
+            }
+        }
+        MapMode::Profile => {}
+    }
+}
+
+/// clicking a body in the profile view selects it
+fn pick_body(i: usize) -> impl FnMut(On<PointerClick>, ResMut<Ship>, Res<SystemModel>, ResMut<Message>) {
+    move |_, mut ship, model, mut msg| select(&mut ship, &model, i, &mut msg)
+}
+
+fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
+    if ship.target != Some(i) {
+        ship.target = Some(i);
+        msg.show(format!("Target: {}", model.bodies[i].name));
+    }
+}
+
+fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
+    if ship.docked {
+        msg.show("Undock first (L).");
+    } else if let Some(t) = ship.target {
+        ship.autopilot = Some(Autopilot::new(t));
+        msg.show(format!("Autopilot: flying to {}.", model.bodies[t].name));
+    }
+}
+
+fn fit_galaxy(map: &mut MapState, galaxy: &Galaxy, model: &SystemModel, size: Vec2) {
+    if map.g_scale == 0.0 {
+        // centred on where the ship is, the jump range filling a good part
+        // of the screen
+        let _ = galaxy;
+        map.g_scale = size.y.min(size.x) as f64 * 0.33 / JUMP_RANGE;
+        map.g_centre = galaxy.systems[model.index].pos;
+    }
+}
+
+fn galaxy_screen(map: &MapState, p: DVec2, size: Vec2) -> Vec2 {
+    let d = (p - map.g_centre) * map.g_scale;
+    size * 0.5 + Vec2::new(d.x as f32, -d.y as f32)
+}
+
+fn fit_system(map: &mut MapState, model: &SystemModel, size: Vec2) {
+    if map.s_fitted != Some(model.index) {
+        let extent = model
+            .bodies
+            .iter()
+            .filter_map(|b| b.orbit.filter(|o| o.parent == 0).map(|o| o.radius))
+            .fold(1.0e9, f64::max);
+        map.s_scale = size.y.min(size.x) as f64 * 0.46 / extent;
+        map.s_centre = DVec2::ZERO;
+        map.s_fitted = Some(model.index);
+    }
+}
+
+/// a system position (x, z in metres) on the screen; seen from above
+fn system_screen(map: &MapState, x: f64, z: f64, size: Vec2) -> Vec2 {
+    let d = (DVec2::new(x, z) - map.s_centre) * map.s_scale;
+    size * 0.5 + Vec2::new(d.x as f32, d.y as f32)
+}
+
+/// Where each body is drawn in the system view, and its drawn radius. A
+/// station too close to its planet to see apart is drawn just beside it.
+fn system_spots(map: &MapState, model: &SystemModel, ship: &Ship, t: f64, size: Vec2) -> Vec<(usize, Vec2, f32)> {
+    let _ = ship;
+    let mut spots: Vec<(usize, Vec2, f32)> = Vec::new();
+    for (i, b) in model.bodies.iter().enumerate() {
+        let (p, _) = model.state(i, t);
+        let mut s = system_screen(map, p.x, p.z, size);
+        let r = match b.kind {
+            BodyKind::Star => (b.radius * map.s_scale).max(8.0) as f32,
+            BodyKind::Planet => (b.radius * map.s_scale).max(4.0) as f32,
+            BodyKind::Station => 3.0,
+        };
+        if b.kind == BodyKind::Station {
+            let parent = b.orbit.unwrap().parent;
+            if let Some(&(_, ps, pr)) = spots.iter().find(|(j, _, _)| *j == parent) {
+                if s.distance(ps) < pr + 10.0 {
+                    s = ps + Vec2::new(pr + 9.0, -(pr + 9.0)) * std::f32::consts::FRAC_1_SQRT_2;
+                }
+            }
+        }
+        spots.push((i, s, r));
+    }
+    spots
+}
+
+/// The map's UI pieces.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct MapUi<'w, 's> {
+    root: Single<'w, 's, &'static mut Visibility, With<MapRoot>>,
+    hud: Single<'w, 's, &'static mut Visibility, (With<crate::hud::HudRoot>, Without<MapRoot>)>,
+    labels_layer: Single<'w, 's, Entity, With<MapLabels>>,
+    old_labels: Query<'w, 's, Entity, With<MapLabel>>,
+    title: Single<'w, 's, &'static mut Text, (With<MapTitle>, Without<MapInfoText>, Without<MapHelp>)>,
+    help: Single<'w, 's, &'static mut Text, (With<MapHelp>, Without<MapInfoText>, Without<MapTitle>)>,
+    info: Single<'w, 's, &'static mut Node, (With<MapInfo>, Without<ProfileRow>, Without<AutopilotButton>)>,
+    info_text: Single<'w, 's, &'static mut Text, (With<MapInfoText>, Without<MapTitle>, Without<MapHelp>)>,
+    ap_button: Single<'w, 's, &'static mut Node, (With<AutopilotButton>, Without<MapInfo>, Without<ProfileRow>)>,
+    tabs: Query<'w, 's, (&'static MapTab, &'static mut BackgroundColor)>,
+    row: Single<'w, 's, (Entity, &'static mut Node), (With<ProfileRow>, Without<MapInfo>, Without<AutopilotButton>)>,
+    profile_bodies: Query<'w, 's, (&'static ProfileBody, &'static mut BorderColor)>,
+}
+
+/// Draw the open map: lines, labels, the title, the details panel.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    mut commands: Commands,
+    mut gizmos: Gizmos<MapGizmos>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    galaxy: Res<Galaxy>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    mut map: ResMut<MapState>,
+    mut camera: Single<&mut Camera, With<MapCamera>>,
+    ui: MapUi,
+) {
+    let MapUi {
+        mut root,
+        mut hud,
+        labels_layer,
+        old_labels,
+        mut title,
+        mut help,
+        mut info,
+        mut info_text,
+        mut ap_button,
+        mut tabs,
+        mut row,
+        mut profile_bodies,
+    } = ui;
+    for e in old_labels.iter() {
+        commands.entity(e).despawn();
+    }
+    // closed, it clears to transparent: it has an image of its own, laid
+    // over the scene, which would otherwise keep showing the last map
+    camera.clear_color = ClearColorConfig::Custom(if map.open { BG } else { Color::NONE });
+    **root = if map.open { Visibility::Inherited } else { Visibility::Hidden };
+    **hud = if map.open { Visibility::Hidden } else { Visibility::Inherited };
+    if !map.open {
+        return;
+    }
+    if map.star_colours.len() != galaxy.systems.len() {
+        map.star_colours = galaxy
+            .systems
+            .iter()
+            .map(|s| star_colour(galaxy::generate_system(s).star.class))
+            .collect();
+    }
+    for (tab, mut bg) in tabs.iter_mut() {
+        bg.0 = if tab.0 == map.mode { Color::srgba(0.55, 1.0, 0.65, 0.25) } else { Color::NONE };
+    }
+    let size = window.size();
+    let t = clock.t;
+    let layer = *labels_layer;
+    let label = |commands: &mut Commands, at: Vec2, s: String, size: f32, color: Color| {
+        let e = commands
+            .spawn((
+                Text::new(s),
+                text(size, color),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(at.x),
+                    top: Val::Px(at.y),
+                    ..default()
+                },
+                MapLabel,
+            ))
+            .id();
+        commands.entity(layer).add_child(e);
+    };
+    row.1.display = if map.mode == MapMode::Profile { Display::Flex } else { Display::None };
+
+    let mut details: Option<String> = None;
+    let mut can_fly = false;
+    match map.mode {
+        MapMode::Galaxy => {
+            fit_galaxy(&mut map, &galaxy, &model, size);
+            help.0 = "drag: pan   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
+            let here = galaxy.systems[model.index].pos;
+            let reach = reach(&ship);
+            // the grid, at a spacing that keeps lines 50+ px apart
+            let step = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
+                .into_iter()
+                .find(|s| s * map.g_scale >= 50.0)
+                .unwrap_or(100.0);
+            let half = (size.as_dvec2() * 0.5) / map.g_scale;
+            let (x0, x1) = (map.g_centre.x - half.x, map.g_centre.x + half.x);
+            let (y0, y1) = (map.g_centre.y - half.y, map.g_centre.y + half.y);
+            let mut x = (x0 / step).ceil() * step;
+            while x <= x1 {
+                let a = galaxy_screen(&map, DVec2::new(x, y0), size);
+                let b = galaxy_screen(&map, DVec2::new(x, y1), size);
+                gizmos.line_2d(to_gizmo(a, size), to_gizmo(b, size), GRID);
+                label(&mut commands, Vec2::new(a.x + 3.0, 46.0), format!("{x:.0}"), 11.0, GRID_TEXT);
+                x += step;
+            }
+            let mut y = (y0 / step).ceil() * step;
+            while y <= y1 {
+                let a = galaxy_screen(&map, DVec2::new(x0, y), size);
+                let b = galaxy_screen(&map, DVec2::new(x1, y), size);
+                gizmos.line_2d(to_gizmo(a, size), to_gizmo(b, size), GRID);
+                label(&mut commands, Vec2::new(4.0, a.y - 14.0), format!("{y:.0}"), 11.0, GRID_TEXT);
+                y += step;
+            }
+            // how far the ship can jump; the drive's limit too, if the fuel
+            // is what holds it back
+            let hs = galaxy_screen(&map, here, size);
+            gizmos
+                .circle_2d(to_gizmo(hs, size), (reach * map.g_scale) as f32, GREEN)
+                .resolution(96);
+            if reach < JUMP_RANGE {
+                gizmos
+                    .circle_2d(to_gizmo(hs, size), (JUMP_RANGE * map.g_scale) as f32, Color::srgba(0.55, 1.0, 0.65, 0.25))
+                    .resolution(96);
+            }
+            label(&mut commands, hs + Vec2::new(-30.0, -(reach * map.g_scale) as f32 - 18.0), format!("reach {reach:.1} ly"), 12.0, GREEN);
+            if let Some(d) = ship.jump_dest {
+                let ds = galaxy_screen(&map, galaxy.systems[d].pos, size);
+                gizmos.line_2d(to_gizmo(hs, size), to_gizmo(ds, size), AMBER);
+                gizmos.circle_2d(to_gizmo(ds, size), 9.0, AMBER);
+            }
+            for (i, s) in galaxy.systems.iter().enumerate() {
+                let p = galaxy_screen(&map, s.pos, size);
+                if p.x < -20.0 || p.y < -20.0 || p.x > size.x + 20.0 || p.y > size.y + 20.0 {
+                    continue;
+                }
+                let ly = s.pos.distance(here);
+                let in_reach = ly <= reach || i == model.index;
+                let c = map.star_colours[i];
+                let alpha = if in_reach { 1.0 } else { 0.45 };
+                let col = Color::srgba(c[0], c[1], c[2], alpha);
+                let r = if in_reach { 3.5 } else { 2.5 };
+                for k in 0..3 {
+                    gizmos.circle_2d(to_gizmo(p, size), r - k as f32, col).resolution(12);
+                }
+                if i == model.index {
+                    gizmos.circle_2d(to_gizmo(p, size), 7.0, GREEN);
+                }
+                if map.g_pick == Some(i) {
+                    gizmos.rect_2d(to_gizmo(p, size), Vec2::splat(18.0), Color::WHITE);
+                }
+                if in_reach || map.g_scale > 18.0 || map.g_pick == Some(i) {
+                    let color = if i == model.index {
+                        GREEN
+                    } else if Some(i) == ship.jump_dest {
+                        AMBER
+                    } else if in_reach {
+                        Color::srgb(0.85, 0.95, 0.9)
+                    } else {
+                        DIM
+                    };
+                    let name = if i == model.index { format!("{} (here)", s.name) } else { s.name.clone() };
+                    label(&mut commands, p + Vec2::new(7.0, -7.0), name, 12.0, color);
+                }
+            }
+            title.0 = format!(
+                "GALAXY   {} systems   you are at {}   fuel {:.1} t: reach {:.1} ly",
+                galaxy.systems.len(),
+                galaxy.systems[model.index].name,
+                ship.fuel,
+                reach
+            );
+            if let Some(i) = map.g_pick {
+                let s = &galaxy.systems[i];
+                let info = galaxy::generate_system(s);
+                let ly = s.pos.distance(here);
+                let mut d = format!(
+                    "{}\n{} at ({:.1}, {:.1})\n{} planets, {} economy\n{} people\nstation: {}\n",
+                    s.name,
+                    info.star.class.label(),
+                    s.pos.x,
+                    s.pos.y,
+                    info.planets.len(),
+                    info.station.economy.label(),
+                    galaxy::fmt_population(info.station.population),
+                    info.station.name
+                );
+                if i == model.index {
+                    d += "\nyou are here";
+                } else {
+                    d += &format!("\n{ly:.1} ly away, {:.1} t of fuel\n", ly * FUEL_PER_LY);
+                    d += if ly <= reach {
+                        if Some(i) == ship.jump_dest { "jump destination: J to jump" } else { "in reach" }
+                    } else if ly <= JUMP_RANGE {
+                        "not enough fuel"
+                    } else {
+                        "out of the drive's range"
+                    };
+                }
+                details = Some(d);
+            }
+        }
+        MapMode::System => {
+            fit_system(&mut map, &model, size);
+            help.0 = "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   M: close".into();
+            let spots = system_spots(&map, &model, &ship, t, size);
+            // orbits
+            for (i, b) in model.bodies.iter().enumerate() {
+                if let Some(o) = b.orbit {
+                    let (pp, _) = model.state(o.parent, t);
+                    let c = system_screen(&map, pp.x, pp.z, size);
+                    let r = (o.radius * map.s_scale) as f32;
+                    if b.kind == BodyKind::Station && r < 6.0 {
+                        continue;
+                    }
+                    let col = if Some(i) == ship.target { Color::srgba(1.0, 0.8, 0.4, 0.5) } else { ORBIT };
+                    gizmos.circle_2d(to_gizmo(c, size), r, col).resolution(160);
+                }
+            }
+            for &(i, s, r) in &spots {
+                let b = &model.bodies[i];
+                let col = match b.kind {
+                    BodyKind::Star => {
+                        let c = model.info.star.color;
+                        Color::srgb(c[0], c[1], c[2])
+                    }
+                    BodyKind::Planet => planet_colour(model.info.planets[i - 1].kind),
+                    BodyKind::Station => Color::srgb(0.6, 0.95, 1.0),
+                };
+                if b.kind == BodyKind::Station {
+                    gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(6.0), col);
+                    gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(3.0), col);
+                } else {
+                    let rings = (r.min(40.0) as i32).max(1);
+                    for k in 0..rings {
+                        gizmos.circle_2d(to_gizmo(s, size), r - k as f32, col).resolution(48);
+                    }
+                }
+                if Some(i) == ship.target {
+                    gizmos.circle_2d(to_gizmo(s, size), r + 6.0, AMBER);
+                }
+                let color = if Some(i) == ship.target { AMBER } else { Color::srgb(0.85, 0.95, 0.9) };
+                label(&mut commands, s + Vec2::new(r + 5.0, -7.0), b.name.clone(), 12.0, color);
+            }
+            // the ship, and a line to its target
+            let ss = system_screen(&map, ship.pos.x, ship.pos.z, size);
+            let g = to_gizmo(ss, size);
+            gizmos.line_2d(g + Vec2::new(-6.0, 0.0), g + Vec2::new(6.0, 0.0), GREEN);
+            gizmos.line_2d(g + Vec2::new(0.0, -6.0), g + Vec2::new(0.0, 6.0), GREEN);
+            label(&mut commands, ss + Vec2::new(6.0, 4.0), "you".into(), 11.0, GREEN);
+            if let Some(ti) = ship.target {
+                if let Some(&(_, ts, _)) = spots.iter().find(|(j, _, _)| *j == ti) {
+                    gizmos.line_2d(g, to_gizmo(ts, size), Color::srgba(1.0, 0.8, 0.4, 0.4));
+                }
+            }
+            // a scale bar
+            let bar_m = nice_length(120.0 / map.s_scale);
+            let bar_px = (bar_m * map.s_scale) as f32;
+            let a = Vec2::new(16.0, size.y - 40.0);
+            gizmos.line_2d(to_gizmo(a, size), to_gizmo(a + Vec2::new(bar_px, 0.0), size), GREEN);
+            label(&mut commands, a + Vec2::new(0.0, -18.0), crate::hud::fmt_dist(bar_m), 11.0, GREEN);
+            title.0 = format!(
+                "SYSTEM   {}   {}   {} planets",
+                galaxy.systems[model.index].name,
+                model.info.star.class.label(),
+                model.info.planets.len()
+            );
+        }
+        MapMode::Profile => {
+            help.0 = "click: select a target   P or the button: autopilot   M: close".into();
+            title.0 = format!(
+                "PROFILE   {}   bodies by distance from the star",
+                galaxy.systems[model.index].name
+            );
+            if map.profile_for != Some(model.index) {
+                build_profile(&mut commands, row.0, &model);
+                map.profile_for = Some(model.index);
+            }
+            for (b, mut border) in profile_bodies.iter_mut() {
+                let c = if Some(b.0) == ship.target { AMBER } else { Color::NONE };
+                *border = BorderColor::all(c);
+            }
+        }
+    }
+    if map.mode != MapMode::Galaxy {
+        if let Some(ti) = ship.target {
+            details = Some(body_details(&model, &ship, ti, t));
+            can_fly = !ship.docked;
+        }
+    }
+    info.display = if details.is_some() { Display::Flex } else { Display::None };
+    info_text.0 = details.unwrap_or_default();
+    ap_button.display = if can_fly { Display::Flex } else { Display::None };
+}
+
+/// a round length for a scale bar about `m` long
+fn nice_length(m: f64) -> f64 {
+    let p = 10f64.powf(m.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].into_iter().map(|k| k * p).filter(|v| *v <= m).fold(p, f64::max)
+}
+
+/// The profile row: the star at the left edge, then each planet (with its
+/// station beside it) in order of distance, sized on a compressed scale.
+fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
+    commands.entity(row).despawn_related::<Children>();
+    let size_px = |r: f64| -> f32 { (6.0 * (r / 1.0e6).max(0.3).powf(0.45)).clamp(10.0, 120.0) as f32 };
+    let star = model.info.star.color;
+    let mut planets: Vec<usize> = (0..model.bodies.len())
+        .filter(|&i| model.bodies[i].kind == BodyKind::Planet)
+        .collect();
+    planets.sort_by(|&a, &b| {
+        let ra = model.bodies[a].orbit.unwrap().radius;
+        let rb = model.bodies[b].orbit.unwrap().radius;
+        ra.partial_cmp(&rb).unwrap()
+    });
+    let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, station: Option<usize>| {
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|col| {
+            // the station, above its planet
+            if let Some(s) = station {
+                col.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::all(Val::Px(3.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(Color::NONE),
+                    ProfileBody(s),
+                ))
+                .observe(pick_body(s))
+                .with_children(|st| {
+                    st.spawn((Text::new(model.bodies[s].name.clone()), text(11.0, Color::srgb(0.6, 0.95, 1.0))));
+                    st.spawn((
+                        Node {
+                            width: Val::Px(9.0),
+                            height: Val::Px(9.0),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.6, 0.95, 1.0)),
+                    ));
+                });
+            }
+            col.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(6.0),
+                    padding: UiRect::all(Val::Px(4.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                },
+                BorderColor::all(Color::NONE),
+                ProfileBody(i),
+            ))
+            .observe(pick_body(i))
+            .with_children(|b| {
+                b.spawn((
+                    Node {
+                        width: Val::Px(disc),
+                        height: Val::Px(disc),
+                        border_radius: BorderRadius::all(Val::Px(disc * 0.5)),
+                        ..default()
+                    },
+                    BackgroundColor(colour),
+                ));
+                b.spawn((Text::new(model.bodies[i].name.clone()), text(12.0, Color::srgb(0.85, 0.95, 0.9))));
+                b.spawn((Text::new(under), text(11.0, GRID_TEXT)));
+            });
+        });
+    };
+    commands.entity(row).with_children(|r| {
+        column(
+            r,
+            0,
+            150.0,
+            Color::srgb(star[0], star[1], star[2]),
+            model.info.star.class.label().to_string(),
+            None,
+        );
+        for &p in &planets {
+            let b = &model.bodies[p];
+            let station = (model.bodies[model.station].orbit.unwrap().parent == p).then_some(model.station);
+            column(
+                r,
+                p,
+                size_px(b.radius),
+                planet_colour(model.info.planets[p - 1].kind),
+                format!("{:.2} AU", b.orbit.unwrap().radius / galaxy::AU),
+                station,
+            );
+        }
+    });
+}
+
+/// A few lines about body `i`.
+fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64) -> String {
+    let b = &model.bodies[i];
+    let (p, _) = model.state(i, t);
+    let dist = (p - ship.pos).length();
+    let mut s = format!("{}\n", b.name);
+    match b.kind {
+        BodyKind::Star => {
+            s += &format!(
+                "{}\nradius {:.2} suns\n",
+                model.info.star.class.label(),
+                b.radius / 6.96e8
+            );
+        }
+        BodyKind::Planet => {
+            let info = &model.info.planets[i - 1];
+            let o = b.orbit.unwrap();
+            let g = b.mu / (b.radius * b.radius) / 9.81;
+            s += &format!(
+                "{} world, radius {:.0} km\nsurface gravity {:.2} g\norbit {:.2} AU, year {:.0} days\n",
+                kind_name(info.kind),
+                b.radius / 1000.0,
+                g,
+                o.radius / galaxy::AU,
+                std::f64::consts::TAU / o.omega / 86_400.0
+            );
+            if model.bodies[model.station].orbit.unwrap().parent == i {
+                s += &format!(
+                    "{} people\nstation: {}\n",
+                    galaxy::fmt_population(model.info.station.population),
+                    model.bodies[model.station].name
+                );
+            }
+        }
+        BodyKind::Station => {
+            let st = &model.info.station;
+            let o = b.orbit.unwrap();
+            let parent = &model.bodies[o.parent];
+            s += &format!(
+                "station, {} economy\n{} docking ports\norbits {} at {:.0} km\n{} people below\n",
+                st.economy.label(),
+                model.ports.len(),
+                parent.name,
+                (o.radius - parent.radius) / 1000.0,
+                galaxy::fmt_population(st.population)
+            );
+        }
+    }
+    s += &format!("\n{} from you\n", crate::hud::fmt_dist(dist));
+    s += &format!("autopilot stops {}", match b.kind {
+        BodyKind::Station => "at docking range and docks".to_string(),
+        _ => format!("in orbit {} up", crate::hud::fmt_dist(autopilot::stop_distance(model, i) - b.radius)),
+    });
+    s
+}

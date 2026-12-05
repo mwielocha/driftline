@@ -18,12 +18,14 @@ them to a system whose economy pays more, sell, repeat.
 
 | Keys | |
 |---|---|
-| W / S | main engine / retro thrusters |
+| W / S | main engine (30 m/s²) / retro thrusters (3 m/s²) |
 | arrows, A / D | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
 | T (hold) | turn to face the target |
+| B | rear view: look back past the engine, to line up a braking burn |
 | V (hold) | match velocity with the target |
+| P | autopilot to the target (P again, or any flying by hand, to stop) |
 | left click | select the body under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
@@ -33,6 +35,7 @@ them to a system whose economy pays more, sell, repeat.
 | 1-4, shift+1-4 | buy / sell a tonne of a good (docked) |
 | R | refuel (docked) |
 | N / J | next hyperspace destination / jump (not too close to planets) |
+| M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | hide / show help |
 
 Turning works through attitude thrusters: the ship takes a moment to
@@ -52,9 +55,23 @@ When the direction of travel is off screen, a green arrow at the edge
 points the way to turn. When the nose lines up with the direction of travel,
 the crosshair and the ring turn yellow.
 
-A typical approach: Tab to the station, T to face it, X to speed time up,
-W to burn towards it, then turn round onto the amber x (or use S) and
-burn to slow down; close in, hold V until the relative speed is zero,
+B switches the cockpit view to look back past the engine; a banner across
+the top says so. The middle of the screen is then where the tail points,
+and the controls move the view the same way as looking forward. Turn until
+the green ring sits in the middle: everything turns yellow and a hint
+says the ship is lined up to brake, so a burn on W slows it down.
+
+The autopilot (P) flies to the target: it burns towards it, turns round
+mid-way and brakes, allowing for gravity and for the time a turn takes.
+At a station it stops within docking range and docks; at a planet it
+stops at a quarter of the planet's radius above the surface and burns
+sideways into a circular orbit (a star: a few radii out). It holds time
+acceleration down while it needs to turn, so a turn never takes too long
+in game time; the HUD shows what it is doing.
+
+A typical approach by hand: Tab to the station, T to face it, X to speed time up,
+W to burn towards it, then turn round until the green ring sits in the
+middle of the rear view (B) and burn to slow down (S only trims small speeds); close in, hold V until the relative speed is zero,
 and press L.
 
 Stations are assembled from parts in the style of the ISS, differently
@@ -74,8 +91,19 @@ ship gently off. The market panel shows the population and the number of
 ports.
 
 Prices depend on a station's economy (agricultural, industrial, mining,
-high-tech). Jumps cost fuel by distance; the right panel lists the
-systems in range.
+high-tech). Jumps cost fuel by distance (0.45 t a light year, 8 ly at
+most).
+
+The star map (M) has three views. The galaxy view shows every system on a
+grid in light years, with a circle for how far the ship can jump (the
+drive's range, or less if fuel is short); systems inside it are named.
+Click a system for its details; one in reach becomes the jump destination.
+The system view shows the current system from above, every body on its
+orbit and the ship; the profile view shows the bodies in a row by distance
+from the star, with the station beside its planet. In either, click a body
+to make it the target, see a few lines about it, and press P or the
+Autopilot button to fly there. The galaxy and system views pan with a
+left drag and zoom with the scroll wheel.
 
 ## How it works
 
@@ -91,6 +119,8 @@ systems in range.
 - `ship_model.rs`: the ship's mesh, built from lathe profiles, with the
   engine plume and thruster puffs.
 - `camera.rs`: the cockpit and outside views.
+- `map.rs`: the star map, drawn with gizmos by a second camera over the
+  scene, with UI for names and panels.
 - `station.rs`: stations, assembled from a seed; every part claims a box
   of space so nothing overlaps.
 - `hud.rs`: flight data, labels, market and jump panel.

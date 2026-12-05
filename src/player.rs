@@ -2,6 +2,7 @@
 //! docking, trading and hyperspace jumps.
 
 use crate::galaxy::{self, Galaxy, JUMP_RANGE};
+use crate::autopilot::{self, Autopilot, Phase};
 use crate::market;
 use crate::world::{self, BodyKind, BodyVisual, StarLight, SystemEntity, SystemModel};
 use bevy::input::mouse::AccumulatedMouseMotion;
@@ -9,9 +10,13 @@ use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions};
 
-/// main engine and retro thrusters, m/s^2
+/// main engine and retro thrusters, m/s^2: the retros are the small
+/// attitude thrusters firing forward, a tenth of the main engine, so to
+/// slow down properly you turn round and burn the main engine
 const MAIN_ACCEL: f64 = 30.0;
-const RETRO_ACCEL: f64 = 15.0;
+const RETRO_ACCEL: f64 = 3.0;
+/// how far the engines can swivel off the nose, for the autopilot, rad
+const GIMBAL: f64 = 0.14;
 /// turn rate the keys ask for, rad/s
 const TURN_RATE: f64 = 1.2;
 /// mouse steering: rad per pixel of movement, and its highest turn rate
@@ -38,6 +43,8 @@ pub struct SimClock {
     pub accel: f64,
     /// what the player asked for (the actual rate may be capped)
     pub wanted: usize,
+    /// the autopilot is what holds the rate down
+    pub autopilot_cap: bool,
 }
 
 #[derive(Resource)]
@@ -62,6 +69,8 @@ pub struct Ship {
     // this frame's controls
     pub thrust: f64,
     pub match_velocity: bool,
+    /// P: flying itself to a target
+    pub autopilot: Option<Autopilot>,
 }
 
 impl Ship {
@@ -115,6 +124,7 @@ pub fn setup(
         fuel: FUEL_CAPACITY,
         thrust: 0.0,
         match_velocity: false,
+        autopilot: None,
     });
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
@@ -122,6 +132,7 @@ pub fn setup(
         t: 0.0,
         accel: 1.0,
         wanted: 0,
+        autopilot_cap: false,
     });
     let mut msg = Message::default();
     msg.show("Docked. Press L to undock, F1 for help.");
@@ -138,6 +149,8 @@ pub fn controls(
     mut ship: ResMut<Ship>,
     mut clock: ResMut<SimClock>,
     mut cursor: Single<&mut CursorOptions>,
+    view: Res<crate::camera::View>,
+    mut msg: ResMut<Message>,
 ) {
     let dt = time.delta_secs();
     if mouse.just_pressed(MouseButton::Right) {
@@ -161,6 +174,19 @@ pub fn controls(
             Some(t) => (t + 1) % n,
             None => model.station,
         });
+    }
+
+    if keys.just_pressed(KeyCode::KeyP) {
+        if ship.autopilot.take().is_some() {
+            msg.show("Autopilot off.");
+        } else if ship.docked {
+            msg.show("Undock first (L).");
+        } else if let Some(target) = ship.target {
+            ship.autopilot = Some(Autopilot::new(target));
+            msg.show(format!("Autopilot: flying to {}.", model.bodies[target].name));
+        } else {
+            msg.show("Select a target first.");
+        }
     }
 
     if ship.docked {
@@ -187,18 +213,36 @@ pub fn controls(
         let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
         want += m.clamp_length_max(MOUSE_MAX_RATE);
     }
+    // looking back, the controls move the view the way they do looking
+    // forward: yaw already does (the tail swings opposite to the nose,
+    // and the view faces the other way), pitch and roll are flipped
+    if view.looking_back() {
+        want.x = -want.x;
+        want.z = -want.z;
+    }
 
-    // T: swing the nose towards the target, braking in time to stop on it
+    // flying by hand switches the autopilot off
+    let manual = want != DVec3::ZERO
+        || [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyV]
+            .iter()
+            .any(|k| keys.pressed(*k));
+    if manual && ship.autopilot.take().is_some() {
+        msg.show("Autopilot off.");
+    }
+    // the autopilot points the nose where it wants to thrust
+    if let Some(ap) = ship.autopilot {
+        let cmd = autopilot::command(&model, &ap, ship.pos, ship.vel, clock.t, clock.accel, MAIN_ACCEL);
+        if cmd.accel.length() > 0.05 && cmd.aim != DVec3::ZERO {
+            want = aim(&ship, cmd.aim);
+        }
+    }
+
+    // T: swing the nose towards the target
     if keys.pressed(KeyCode::KeyT) {
         if let Some(target) = ship.target {
             let to = (model.state(target, clock.t).0 - ship.pos).normalize_or_zero();
-            let fwd = ship.rot * DVec3::NEG_Z;
             if to != DVec3::ZERO {
-                let (axis, angle) = DQuat::from_rotation_arc(fwd, to).to_axis_angle();
-                if angle > 1e-4 {
-                    let rate = (TURN_RATE * 1.5).min((2.0 * ANG_ACCEL * angle).sqrt() * 0.8);
-                    want = ship.rot.inverse() * axis * rate;
-                }
+                want = aim(&ship, to);
             }
         }
     }
@@ -214,6 +258,11 @@ pub fn controls(
         ship.rot = (ship.rot * DQuat::from_scaled_axis(spin * dt)).normalize();
     }
 
+    if ship.autopilot.is_some() {
+        // the autopilot sets the thrust in the physics steps
+        ship.match_velocity = false;
+        return;
+    }
     ship.thrust = if keys.pressed(KeyCode::KeyW) {
         1.0
     } else if keys.pressed(KeyCode::KeyS) {
@@ -222,6 +271,32 @@ pub fn controls(
         0.0
     };
     ship.match_velocity = keys.pressed(KeyCode::KeyV) && ship.target.is_some();
+}
+
+/// The turn rate (ship frame) that swings the nose onto direction `to`,
+/// braking in time to stop on it.
+fn aim(ship: &Ship, to: DVec3) -> DVec3 {
+    let fwd = ship.rot * DVec3::NEG_Z;
+    let (axis, angle) = DQuat::from_rotation_arc(fwd, to).to_axis_angle();
+    if angle <= 1e-4 {
+        return DVec3::ZERO;
+    }
+    let rate = (TURN_RATE * 1.5).min((2.0 * ANG_ACCEL * angle).sqrt() * 0.8);
+    ship.rot.inverse() * axis * rate
+}
+
+/// The body that speeds and directions of travel are measured against:
+/// the target, or else the nearest body (relative to its size).
+pub fn velocity_frame(model: &SystemModel, ship: &Ship, t: f64) -> usize {
+    ship.target.unwrap_or_else(|| {
+        (0..model.bodies.len())
+            .min_by(|&a, &b| {
+                let da = (model.state(a, t).0 - ship.pos).length() / model.bodies[a].radius;
+                let db = (model.state(b, t).0 - ship.pos).length() / model.bodies[b].radius;
+                da.partial_cmp(&db).unwrap()
+            })
+            .unwrap_or(0)
+    })
 }
 
 /// Lower the time acceleration near stations and planets.
@@ -249,7 +324,24 @@ pub fn physics(
     mut clock: ResMut<SimClock>,
     mut msg: ResMut<Message>,
 ) {
-    let cap = time_cap(&model, &ship, clock.t);
+    let mut cap = time_cap(&model, &ship, clock.t);
+    // the autopilot turns the ship in real time, which at a high rate is a
+    // long time in the game: keep a turn short against the time to go
+    clock.autopilot_cap = false;
+    if let Some(ap) = ship.autopilot {
+        let cmd = autopilot::command(&model, &ap, ship.pos, ship.vel, clock.t, clock.accel, MAIN_ACCEL);
+        // (once braking, the nose stays put and the steps can be longer)
+        let limit = match ap.phase {
+            Phase::Orbit => 10.0,
+            _ if ap.braking => (cmd.time_to_go / 4.0).max(1.0),
+            _ => (cmd.time_to_go / 12.0).max(1.0),
+        };
+        let fit = TIME_STEPS.iter().copied().filter(|&s| s <= limit).fold(1.0, f64::max);
+        if fit < cap {
+            cap = fit;
+            clock.autopilot_cap = true;
+        }
+    }
     clock.accel = TIME_STEPS[clock.wanted].min(cap);
 
     let span = (time.delta_secs() as f64).min(0.1) * clock.accel;
@@ -269,7 +361,65 @@ pub fn physics(
             continue;
         }
         let mut a = model.gravity(ship.pos, t);
-        if ship.thrust > 0.0 {
+        let mut steered = false;
+        if let Some(mut ap) = ship.autopilot {
+            // Thrust once the nose points the way wanted, the engines
+            // gimballing the last few degrees: the main engine forwards, the
+            // retros for small corrections.
+            // (the ship's position is still the one from the start of the step)
+            let cmd = autopilot::command(&model, &ap, ship.pos, ship.vel, t - h, clock.accel, MAIN_ACCEL);
+            ap.braking = cmd.braking;
+            let want = cmd.accel.length();
+            let along = cmd.accel.dot(forward);
+            let gimbal = GIMBAL.cos() * want;
+            ship.thrust = if want > 1e-6 && along > gimbal {
+                a += cmd.accel * (MAIN_ACCEL / want).min(1.0);
+                want.min(MAIN_ACCEL) / MAIN_ACCEL
+            } else if want > 1e-6 && along < -gimbal && want < RETRO_ACCEL * 2.0 {
+                a += cmd.accel * (RETRO_ACCEL / want).min(1.0);
+                -want.min(RETRO_ACCEL) / RETRO_ACCEL
+            } else {
+                0.0
+            };
+            steered = true;
+            let to_target = model.state(ap.target, t).0 - ship.pos;
+            ap.status = match ap.phase {
+                Phase::Orbit => "entering orbit",
+                _ if ship.thrust == 0.0 && want > 0.05 => "turning",
+                _ if ship.thrust == 0.0 => "coasting",
+                _ if cmd.accel.dot(to_target) > 0.0 => "accelerating",
+                _ => "braking",
+            };
+            ship.autopilot = Some(ap);
+            if cmd.done {
+                let name = model.bodies[ap.target].name.clone();
+                match (ap.phase, model.bodies[ap.target].kind) {
+                    (Phase::Approach, BodyKind::Station) => {
+                        ship.autopilot = None;
+                        ship.thrust = 0.0;
+                        if model.ports.is_empty() {
+                            msg.show(format!("Autopilot: arrived at {name}."));
+                        } else {
+                            let port = dock_nearest(&model, &mut ship, t);
+                            msg.show(format!("Autopilot: docked at {name}, port {} of {}.", port + 1, model.ports.len()));
+                            continue;
+                        }
+                    }
+                    (Phase::Approach, _) => {
+                        ap.phase = Phase::Orbit;
+                        ship.autopilot = Some(ap);
+                    }
+                    (Phase::Orbit, _) => {
+                        ship.autopilot = None;
+                        ship.thrust = 0.0;
+                        msg.show(format!("Autopilot: in orbit round {name}."));
+                    }
+                }
+            }
+        }
+        if steered {
+            // the autopilot has thrust already
+        } else if ship.thrust > 0.0 {
             a += forward * MAIN_ACCEL * ship.thrust;
         } else if ship.thrust < 0.0 {
             a += forward * RETRO_ACCEL * ship.thrust;
@@ -296,6 +446,7 @@ pub fn physics(
                 let name = b.name.clone();
                 ship.docked = true;
                 ship.port = Some(0);
+                ship.autopilot = None;
                 ship.cargo = [0; 4];
                 ship.credits = (ship.credits - 200).max(0);
                 msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
@@ -341,20 +492,27 @@ pub fn docking(
     } else if model.ports.is_empty() {
         msg.show(format!("{name} has no free docking port."));
     } else {
-        // the nearest port takes the ship in
-        let near = (0..model.ports.len())
-            .min_by(|&a, &b| {
-                let da = (model.docked_pose(a, t).0 - ship.pos).length();
-                let db = (model.docked_pose(b, t).0 - ship.pos).length();
-                da.partial_cmp(&db).unwrap()
-            })
-            .unwrap_or(0);
-        ship.docked = true;
-        ship.port = Some(near);
-        ship.target = Some(model.station);
+        let near = dock_nearest(&model, &mut ship, t);
         let n = model.ports.len();
         msg.show(format!("Docked at {name}, port {} of {n}.", near + 1));
     }
+}
+
+/// Dock at the station port nearest the ship; returns the port.
+fn dock_nearest(model: &SystemModel, ship: &mut Ship, t: f64) -> usize {
+    let near = (0..model.ports.len())
+        .min_by(|&a, &b| {
+            let da = (model.docked_pose(a, t).0 - ship.pos).length();
+            let db = (model.docked_pose(b, t).0 - ship.pos).length();
+            da.partial_cmp(&db).unwrap()
+        })
+        .unwrap_or(0);
+    ship.docked = true;
+    ship.port = Some(near);
+    ship.target = Some(model.station);
+    ship.autopilot = None;
+    ship.thrust = 0.0;
+    near
 }
 
 /// While docked: 1-4 buy a tonne, shift+1-4 sell one, R refuels.
@@ -452,6 +610,10 @@ pub fn hyperspace(
         }
     }
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
+    if ly > JUMP_RANGE {
+        msg.show(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
+        return;
+    }
     let fuel = (ly * FUEL_PER_LY) as f32;
     if fuel > ship.fuel {
         msg.show(format!("Not enough fuel ({fuel:.1} t needed)."));
@@ -478,6 +640,7 @@ pub fn hyperspace(
     ship.vel = pv;
     ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
     ship.spin = DVec3::ZERO;
+    ship.autopilot = None;
     ship.target = Some(new.station);
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);

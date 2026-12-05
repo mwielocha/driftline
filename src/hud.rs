@@ -1,7 +1,7 @@
 //! Heads-up display: flight data, target, labels on bodies, the station
 //! market and the jump panel, messages and help.
 
-use crate::galaxy::{self, Galaxy, JUMP_RANGE};
+use crate::galaxy::{self, Galaxy};
 use crate::market;
 use crate::player::{
     CARGO_CAPACITY, FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
@@ -34,9 +34,39 @@ pub struct ProgradeDot;
 /// screen
 #[derive(Component)]
 pub struct ProgradeArrow;
+/// The flight display's root, hidden while the map is open.
+#[derive(Component)]
+pub struct HudRoot;
+
+/// Put the flight display's nodes under one root (all but the messages,
+/// which show over the map too).
+pub fn parent_hud(
+    mut commands: Commands,
+    nodes: Query<Entity, (With<Node>, Without<ChildOf>, Without<MessageText>, Without<crate::map::MapRoot>)>,
+) {
+    let root = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            HudRoot,
+        ))
+        .id();
+    for e in nodes.iter() {
+        commands.entity(root).add_child(e);
+    }
+}
+
 /// where the nose points (the middle of the screen)
 #[derive(Component)]
 pub struct Crosshair;
+/// looking back with the direction of travel centred: the engine faces
+/// along it, so a burn brakes
+#[derive(Component)]
+pub struct BrakeHint;
 
 const MARKER: f32 = 26.0;
 const ARROW: f32 = 24.0;
@@ -51,10 +81,10 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 
 const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
-        T (hold): face target   V (hold): match velocity with target   Tab: next target   Z X: time -/+
+        T (hold): face target   B: rear view   V (hold): match velocity   Tab: next target   P: autopilot   Z X: time -/+
         left click: select target   C: outside view (left drag: look around, scroll: zoom)
 STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
-JUMP    N: next destination   J: jump (away from planets)   F1: this help";
+JUMP    N: next destination   J: jump (away from planets)   M: star map (F2 galaxy, F3 system, F4 profile)   F1: this help";
 
 fn text(size: f32, color: Color) -> (TextFont, TextColor) {
     (TextFont::from_font_size(size), TextColor(color))
@@ -186,6 +216,37 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         ProgradeSpeed,
     ));
 
+    // looking back: a banner, and a hint when lined up for a braking burn
+    commands.spawn((
+        Text::new("REAR VIEW  -  the middle is behind the engine  (B: forward)"),
+        text(16.0, AMBER),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+        Visibility::Hidden,
+        crate::camera::RearLabel,
+    ));
+    commands.spawn((
+        Text::new("lined up to brake: burn W"),
+        text(14.0, YELLOW),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Percent(50.0),
+            margin: UiRect::top(Val::Px(CROSSHAIR * 0.5 + 10.0)),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+        Visibility::Hidden,
+        BrakeHint,
+    ));
+
     // the crosshair: four bars around a gap, in the middle of the screen
     commands
         .spawn((
@@ -289,7 +350,11 @@ pub fn update(
     let wanted = TIME_STEPS[clock.wanted];
     s += &format!("time x{:.0}", clock.accel);
     if clock.accel < wanted {
-        s += &format!(" (x{wanted:.0} too close)");
+        if clock.autopilot_cap {
+            s += &format!(" (x{wanted:.0}: autopilot slows it to turn)");
+        } else {
+            s += &format!(" (x{wanted:.0} too close)");
+        }
     }
     s += "\n\n";
     if ship.docked {
@@ -320,6 +385,9 @@ pub fn update(
         }
         if ship.match_velocity {
             s += "MATCHING VELOCITY\n";
+        }
+        if let Some(ap) = ship.autopilot {
+            s += &format!("AUTOPILOT to {}: {}\n", model.bodies[ap.target].name, ap.status);
         }
     }
     if let Some(ti) = ship.target {
@@ -379,20 +447,14 @@ pub fn update(
         p += &format!("\n  R  fuel   {} cr / t\n", market::FUEL_PRICE);
     } else {
         p += "HYPERSPACE\n";
-        let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
-        if near.is_empty() {
-            p += "no systems in range\n";
+        match ship.jump_dest {
+            Some(j) => {
+                let d = galaxy.systems[j].pos.distance(galaxy.systems[model.index].pos);
+                p += &format!("> {}  {:.1} ly  {:.1} t\n", galaxy.systems[j].name, d, d * 0.45);
+            }
+            None => p += "no destination\n",
         }
-        for (j, d) in near.iter().take(8) {
-            let mark = if Some(*j) == ship.jump_dest { ">" } else { " " };
-            p += &format!(
-                "{} {:<12} {:>4.1} ly  {:.1} t\n",
-                mark,
-                galaxy.systems[*j].name,
-                d,
-                d * 0.45
-            );
-        }
+        p += "M: star map";
     }
     panel.0 = p;
 
@@ -428,6 +490,7 @@ pub fn velocity_markers(
     mut retro: Single<&mut Node, (With<Retrograde>, Without<Prograde>, Without<ProgradeSpeed>, Without<ProgradeArrow>)>,
     mut speed: Single<(&mut Node, &mut Text, &mut TextColor), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>, Without<ProgradeArrow>)>,
     mut crosshair: Query<&mut BackgroundColor, (With<Crosshair>, Without<ProgradeDot>)>,
+    mut brake_hint: Single<&mut Visibility, With<BrakeHint>>,
 ) {
     let (cam, cam_gt) = *camera;
     let t = clock.t;
@@ -452,20 +515,13 @@ pub fn velocity_markers(
     };
 
     'markers: {
-        // the markers are about where the nose points: cockpit view only
+        // the markers are about where the nose (or the tail, looking back)
+        // points: cockpit view only
         if ship.docked || view.external {
             break 'markers;
         }
         // velocity relative to the target, or the nearest body
-        let frame = ship.target.unwrap_or_else(|| {
-            (0..model.bodies.len())
-                .min_by(|&a, &b| {
-                    let da = (model.state(a, t).0 - ship.pos).length() / model.bodies[a].radius;
-                    let db = (model.state(b, t).0 - ship.pos).length() / model.bodies[b].radius;
-                    da.partial_cmp(&db).unwrap()
-                })
-                .unwrap_or(0)
-        });
+        let frame = crate::player::velocity_frame(&model, &ship, t);
         let rel = ship.vel - model.state(frame, t).1;
         let v = rel.length();
         if v < 0.5 {
@@ -528,6 +584,7 @@ pub fn velocity_markers(
         }
     }
     set_colours(aligned, &mut pro.1, &mut dot, &mut crosshair, &mut speed.2);
+    **brake_hint = if aligned && view.looking_back() { Visibility::Inherited } else { Visibility::Hidden };
 }
 
 /// Left click on a body (its disc, a small area around it, or its label)
@@ -541,7 +598,11 @@ pub fn click_select(
     mut msg: ResMut<Message>,
     view: Res<crate::camera::View>,
     camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
+    map: Res<crate::map::MapState>,
 ) {
+    if map.open {
+        return;
+    }
     // outside, left drag turns the camera: select on a release that did not drag
     let clicked = if view.external {
         mouse.just_released(MouseButton::Left) && view.drag <= crate::camera::CLICK_SLOP
@@ -616,6 +677,7 @@ pub fn labels(
     ship: Res<Ship>,
     camera: Single<(&Camera, &GlobalTransform), With<ShipCamera>>,
     mut q: Query<(Entity, &Label, &mut Text, &mut Node, &mut TextColor)>,
+    root: Single<Entity, With<HudRoot>>,
 ) {
     let (cam, cam_gt) = *camera;
     let t = clock.t;
@@ -679,16 +741,19 @@ pub fn labels(
     }
     for (i, s) in seen.iter().enumerate() {
         if !s {
-            commands.spawn((
-                Text::new(""),
-                text(13.0, GREEN),
-                Node {
-                    position_type: PositionType::Absolute,
-                    display: Display::None,
-                    ..default()
-                },
-                Label(i),
-            ));
+            let e = commands
+                .spawn((
+                    Text::new(""),
+                    text(13.0, GREEN),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        display: Display::None,
+                        ..default()
+                    },
+                    Label(i),
+                ))
+                .id();
+            commands.entity(*root).add_child(e);
         }
     }
 }

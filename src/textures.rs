@@ -130,6 +130,25 @@ pub fn container_ribs() -> Image {
     image_with_mips(N, N, px)
 }
 
+/// A soft round glow: bright in the middle, falling smoothly to nothing
+/// at the edge, for additive sprites.
+pub fn glow() -> Image {
+    const N: u32 = 128;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            let dx = (x as f32 + 0.5) / N as f32 * 2.0 - 1.0;
+            let dy = (y as f32 + 0.5) / N as f32 * 2.0 - 1.0;
+            let r = (dx * dx + dy * dy).sqrt().min(1.0);
+            let v = (-(r / 0.38).powi(2)).exp() * 0.85 + (1.0 - r).powi(3) * 0.15;
+            let c = linear_to_srgb(v);
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    image_with_mips(N, N, px)
+}
+
 /// Fill a w x h RGBA image row by row, the rows spread over all cores.
 fn par_rows(w: u32, h: u32, row: impl Fn(u32, &mut [u8]) + Sync) -> Vec<u8> {
     let mut px = vec![0u8; (w * h * 4) as usize];

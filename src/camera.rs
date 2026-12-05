@@ -1,4 +1,5 @@
-//! The cockpit view and the outside view. C switches between them. Outside,
+//! The cockpit view (forward, or with B looking back past the engine) and
+//! the outside view. C switches between them. Outside,
 //! the camera orbits the ship: hold the left mouse button and drag to go
 //! round it, scroll to zoom. The orbit is fixed to the stars, not to the
 //! ship, so you see the ship turn.
@@ -17,6 +18,8 @@ pub const CLICK_SLOP: f32 = 4.0;
 #[derive(Resource)]
 pub struct View {
     pub external: bool,
+    /// B: the cockpit view looks back
+    pub rear: bool,
     yaw: f32,
     pitch: f32,
     dist: f32,
@@ -32,6 +35,7 @@ impl Default for View {
     fn default() -> Self {
         View {
             external: false,
+            rear: false,
             yaw: 0.0,
             pitch: -0.25,
             dist: 26.0,
@@ -41,6 +45,17 @@ impl Default for View {
         }
     }
 }
+
+impl View {
+    /// in the cockpit, looking back
+    pub fn looking_back(&self) -> bool {
+        self.rear && !self.external
+    }
+}
+
+/// "REAR VIEW" across the top of the screen, while looking back.
+#[derive(Component)]
+pub struct RearLabel;
 
 /// The crosshair's root node, hidden in the outside view.
 #[derive(Component)]
@@ -74,6 +89,7 @@ pub fn controls(
     scroll: Res<AccumulatedMouseScroll>,
     ship: Res<Ship>,
     mut view: ResMut<View>,
+    map: Res<crate::map::MapState>,
 ) {
     let behind = |view: &mut View| {
         // behind the ship and a little above it
@@ -100,10 +116,18 @@ pub fn controls(
             view.auto = false;
         }
     }
+    if keys.just_pressed(KeyCode::KeyB) {
+        view.rear = !view.rear;
+        if view.external {
+            view.external = false;
+            view.auto = false;
+            view.rear = true;
+        }
+    }
     if mouse.just_pressed(MouseButton::Left) {
         view.drag = 0.0;
     }
-    if !view.external {
+    if !view.external || map.open {
         return;
     }
     if mouse.pressed(MouseButton::Left) {
@@ -126,9 +150,11 @@ pub fn place(
     ship: Res<Ship>,
     view: Res<View>,
     mut camera: Single<&mut Transform, (With<ShipCamera>, Without<FillLight>)>,
-    mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>)>,
-    mut crosshair: Single<&mut Visibility, With<CrosshairRoot>>,
+    mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
+    mut crosshair: Single<&mut Visibility, (With<CrosshairRoot>, Without<RearLabel>)>,
+    mut rear_label: Single<&mut Visibility, (With<RearLabel>, Without<CrosshairRoot>, Without<FillLight>)>,
 ) {
+    **rear_label = if view.looking_back() { Visibility::Inherited } else { Visibility::Hidden };
     if view.external {
         let rot = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
         camera.translation = rot * Vec3::new(0.0, 0.0, view.dist);
@@ -144,6 +170,9 @@ pub fn place(
         *fill.2 = Visibility::Hidden;
         camera.translation = Vec3::ZERO;
         camera.rotation = ship.rot.as_quat();
+        if view.rear {
+            camera.rotation *= Quat::from_rotation_y(std::f32::consts::PI);
+        }
         **crosshair = Visibility::Inherited;
     }
 }

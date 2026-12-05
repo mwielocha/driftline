@@ -8,7 +8,7 @@
 //! nozzle shows a puff when it fires, worked out from the turn being made
 //! and the retro thrust.
 
-use crate::player::Ship;
+use crate::player::{Ship, ShipCamera};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -21,6 +21,12 @@ pub struct ShipModel;
 
 #[derive(Component)]
 pub struct MainPlume;
+
+/// A glow sprite behind the main engine, `size` metres across.
+#[derive(Component)]
+pub struct Glow {
+    size: f32,
+}
 
 /// An attitude nozzle: where it is and which way its exhaust goes, in the
 /// ship's frame.
@@ -86,46 +92,64 @@ pub(crate) fn lathe(profile: &[(f32, f32)], sides: usize) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-/// An exhaust plume along +Z, base at z = 0 (radius about 1), fading out
-/// by z = 1: nested open cylinders, each faint, so they add up to a bright
-/// core with soft sides. The colour is in the vertices and fades along the
-/// length (the outer layers sooner), so with additive blending the plume
-/// thins out instead of ending in a hard edge.
-fn flame() -> Mesh {
-    const LAYERS: usize = 8;
-    // enough rings along the length for a smooth fade
-    let profiles: Vec<Vec<(f32, f32)>> = (0..LAYERS)
-        .map(|i| {
-            let r = 0.25 + 0.95 * i as f32 / (LAYERS - 1) as f32;
-            (0..=12).map(|k| (k as f32 / 12.0, k as f32 / 12.0)).map(|(t, z)| (r * (1.0 + 0.12 * t), z)).collect()
-        })
-        .collect();
-    let layers: Vec<(&[(f32, f32)], [f32; 3], f32)> = profiles
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let t = i as f32 / (LAYERS - 1) as f32;
-            (&p[..], [0.1, 0.1, 0.096], 1.0 - 0.55 * t)
-        })
-        .collect();
+/// An ion-drive glow along +Z, base at z = 0 (radius about 1), gone by
+/// z = 1: a blazing white disc filling the nozzle, brighter in a ring,
+/// inside a short bulb of blue light, white at its heart and deep blue at
+/// its edges. Nested shells, each faint, add up to the bright core and soft
+/// sides; the colour is in the vertices and fades along the length, so
+/// with additive blending and bloom it glows rather than looks solid.
+fn flame(shells: bool) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut col: Vec<[f32; 4]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
-    for (profile, c, fade) in layers {
-        let m = lathe(profile, 32);
+    let mut add = |profile: &[(f32, f32)], colour: &dyn Fn(f32, f32) -> [f32; 3]| {
+        let m = lathe(profile, 40);
         let base = pos.len() as u32;
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
-            continue;
+            return;
         };
         for v in p {
-            let k = (1.0 - v[2] / fade).clamp(0.0, 1.0).powf(1.6);
-            col.push([c[0] * k, c[1] * k, c[2] * k, 1.0]);
+            let c = colour((v[0] * v[0] + v[1] * v[1]).sqrt(), v[2]);
+            col.push([c[0], c[1], c[2], 1.0]);
             pos.push(*v);
         }
         if let Some(Indices::U32(i)) = m.indices() {
             idx.extend(i.iter().map(|i| i + base));
         }
+    };
+
+    // the glow: nested half-ellipsoids, round domes of light hanging off
+    // the nozzle, small and white inside, wide, dim and blue outside
+    const SHELLS: usize = 10;
+    for i in 0..if shells { SHELLS } else { 0 } {
+        let t = i as f32 / (SHELLS - 1) as f32;
+        let r0 = 0.35 + 1.65 * t;
+        let len = 0.25 + 0.75 * t;
+        let profile: Vec<(f32, f32)> = (0..=16)
+            .map(|k| {
+                let a = k as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+                (r0 * a.cos(), len * a.sin())
+            })
+            .collect();
+        let white = [0.9, 0.95, 1.0];
+        let blue = [0.1, 0.3, 1.0];
+        let c: [f32; 3] = std::array::from_fn(|j| white[j] + (blue[j] - white[j]) * t.powf(0.5));
+        let bright = 0.16 * (1.0 - 0.6 * t);
+        add(&profile, &move |_, z| {
+            let k = (1.0 - 0.6 * z / len).clamp(0.0, 1.0);
+            [c[0] * bright * k, c[1] * bright * k, c[2] * bright * k]
+        });
     }
+
+    // the disc in the nozzle: white-hot, a bright ring round a slightly
+    // dimmer middle, fading at the rim
+    let disc: Vec<(f32, f32)> = (0..=24).map(|k| (k as f32 / 24.0 * 1.05, 0.02)).collect();
+    add(&disc, &|r, _| {
+        let ring = (-((r - 0.62) / 0.14).powi(2)).exp();
+        let v = (0.75 + 0.9 * ring) * (1.0 - (r / 1.05).powi(6)).max(0.0);
+        [0.8 * v, 0.9 * v, 1.0 * v]
+    });
+
     let n = pos.len();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
@@ -155,6 +179,7 @@ pub fn spawn(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     // capsule: docking probe, tunnel, a rounded shoulder into the cone, the
     // heat shield on the back
@@ -229,7 +254,8 @@ pub fn spawn(
     let radiator = cuboid(&mut meshes, 1.3, 0.04, 2.6);
     let boom = cuboid(&mut meshes, 0.1, 1.4, 0.1);
     let dish = meshes.add(Cylinder::new(0.4, 0.06));
-    let flame = meshes.add(flame());
+    let nozzle_disc = meshes.add(flame(false));
+    let flame = meshes.add(flame(true));
 
     let root = commands
         .spawn((Transform::default(), Visibility::Hidden, ShipModel))
@@ -284,15 +310,45 @@ pub fn spawn(
     // main engine plume
     let plume = commands
         .spawn((
-            Mesh3d(flame.clone()),
+            Mesh3d(nozzle_disc),
             MeshMaterial3d(flame_mat.clone()),
-            Transform::from_xyz(0.0, 0.0, BELL_EXIT_Z - 0.5),
+            Transform::from_xyz(0.0, 0.0, BELL_EXIT_Z - 0.35),
             Visibility::Hidden,
             NotShadowCaster,
             MainPlume,
         ))
         .id();
     commands.entity(root).add_child(plume);
+    // and its glow: soft sprites that always face the camera, a white-hot
+    // core, a pale blue middle and a wide deep-blue halo
+    let glow_tex = images.add(crate::textures::glow());
+    let sprite = meshes.add(Rectangle::new(1.0, 1.0));
+    for (z, size, rgb) in [
+        (1.8, 12.0, [0.12, 0.3, 1.2]),
+        (1.3, 7.5, [0.35, 0.65, 1.6]),
+        (0.9, 4.6, [2.0, 2.4, 3.2]),
+        (0.5, 2.8, [4.0, 4.3, 4.8]),
+    ] {
+        let mat = materials.add(StandardMaterial {
+            base_color: Color::linear_rgb(rgb[0], rgb[1], rgb[2]),
+            base_color_texture: Some(glow_tex.clone()),
+            unlit: true,
+            alpha_mode: AlphaMode::Add,
+            cull_mode: None,
+            ..default()
+        });
+        let e = commands
+            .spawn((
+                Mesh3d(sprite.clone()),
+                MeshMaterial3d(mat),
+                Transform::from_xyz(0.0, 0.0, BELL_EXIT_Z + z),
+                Visibility::Hidden,
+                NotShadowCaster,
+                Glow { size },
+            ))
+            .id();
+        commands.entity(root).add_child(e);
+    }
 
     // four attitude quads, each with nozzles fore, aft and to both sides
     for k in 0..4 {
@@ -325,9 +381,11 @@ pub fn animate(
     ship: Res<Ship>,
     time: Res<Time>,
     view: Res<crate::camera::View>,
-    mut root: Single<(&mut Transform, &mut Visibility), (With<ShipModel>, Without<MainPlume>, Without<RcsPuff>)>,
-    mut plume: Single<(&mut Transform, &mut Visibility), (With<MainPlume>, Without<RcsPuff>)>,
-    mut puffs: Query<(&RcsPuff, &mut Transform, &mut Visibility), Without<MainPlume>>,
+    mut root: Single<(&mut Transform, &mut Visibility), (With<ShipModel>, Without<MainPlume>, Without<RcsPuff>, Without<Glow>, Without<ShipCamera>)>,
+    mut plume: Single<(&mut Transform, &mut Visibility), (With<MainPlume>, Without<RcsPuff>, Without<Glow>, Without<ShipCamera>)>,
+    mut puffs: Query<(&RcsPuff, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<Glow>, Without<ShipCamera>)>,
+    mut glows: Query<(&Glow, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<RcsPuff>, Without<ShipModel>, Without<ShipCamera>)>,
+    camera: Single<&Transform, With<ShipCamera>>,
 ) {
     *root.1 = if view.external { Visibility::Inherited } else { Visibility::Hidden };
     root.0.translation = Vec3::ZERO;
@@ -338,9 +396,16 @@ pub fn animate(
     if ship.thrust > 0.0 {
         *plume.1 = Visibility::Inherited;
         // from inside the bell, burning aft
-        plume.0.scale = Vec3::new(1.05, 1.05, 11.0 * flicker);
+        plume.0.scale = Vec3::splat(flicker);
     } else {
         *plume.1 = Visibility::Hidden;
+    }
+    // the glow sprites face the camera
+    let facing = ship.rot.as_quat().inverse() * camera.rotation;
+    for (g, mut t, mut vis) in glows.iter_mut() {
+        *vis = if ship.thrust > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        t.rotation = facing;
+        t.scale = Vec3::splat(g.size * (0.9 + 0.1 * flicker) * ship.thrust.max(0.3) as f32);
     }
 
     // which nozzles fire: those whose push turns the ship the way the
@@ -354,7 +419,7 @@ pub fn animate(
         let s = (turn + back).min(1.0);
         if s > 0.05 {
             *vis = Visibility::Inherited;
-            t.scale = Vec3::new(0.07, 0.07, 0.9 * s.sqrt() * flicker);
+            t.scale = Vec3::splat(0.09 * s.sqrt() * flicker);
         } else {
             *vis = Visibility::Hidden;
         }
