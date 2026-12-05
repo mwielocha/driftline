@@ -68,6 +68,11 @@ pub struct MapState {
     profile_for: Option<usize>,
     /// star colours, worked out once
     star_colours: Vec<[f32; 3]>,
+    /// the system picked on the galaxy map, when it is not the one the
+    /// ship is in: the system and profile views show it
+    remote: Option<SystemModel>,
+    /// the body picked in that system, for its details
+    remote_pick: Option<usize>,
 }
 
 impl Default for MapState {
@@ -84,6 +89,8 @@ impl Default for MapState {
             drag: 0.0,
             profile_for: None,
             star_colours: Vec::new(),
+            remote: None,
+            remote_pick: None,
         }
     }
 }
@@ -269,6 +276,19 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
     });
 }
 
+/// Keep `map.remote` in step with the system picked on the galaxy map.
+fn ensure_remote(map: &mut MapState, galaxy: &Galaxy, model: &SystemModel) {
+    match map.g_pick.filter(|&i| i != model.index) {
+        None => map.remote = None,
+        Some(i) => {
+            if map.remote.as_ref().map(|r| r.index) != Some(i) {
+                map.remote = Some(SystemModel::new(galaxy, i));
+                map.remote_pick = None;
+            }
+        }
+    }
+}
+
 /// screen position (logical px, top left origin) to gizmo coordinates
 fn to_gizmo(p: Vec2, size: Vec2) -> Vec2 {
     Vec2::new(p.x - size.x * 0.5, size.y * 0.5 - p.y)
@@ -388,7 +408,10 @@ pub fn input(
             }
         }
         MapMode::System => {
-            fit_system(&mut map, &model, size);
+            ensure_remote(&mut map, &galaxy, &model);
+            let remote = map.remote.take();
+            let shown = remote.as_ref().unwrap_or(&*model);
+            fit_system(&mut map, shown, size);
             let k = map.s_scale;
             map.s_centre -= DVec2::new(drag.x as f64, drag.y as f64) / k;
             if zoom != 1.0 {
@@ -397,24 +420,36 @@ pub fn input(
                 map.s_centre = under - from_mid / map.s_scale;
             }
             if clicked {
-                let spots = system_spots(&map, &model, &ship, clock.t, size);
+                let spots = system_spots(&map, shown, &ship, clock.t, size);
                 let near = spots
                     .iter()
                     .map(|(i, p, _)| (*i, p.distance(cursor)))
                     .filter(|(_, d)| *d < 16.0)
                     .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
                 if let Some((i, _)) = near {
-                    select(&mut ship, &model, i, &mut msg);
+                    if remote.is_some() {
+                        map.remote_pick = Some(i);
+                    } else {
+                        select(&mut ship, &model, i, &mut msg);
+                    }
                 }
             }
+            map.remote = remote;
         }
         MapMode::Profile => {}
     }
 }
 
-/// clicking a body in the profile view selects it
-fn pick_body(i: usize) -> impl FnMut(On<PointerClick>, ResMut<Ship>, Res<SystemModel>, ResMut<Message>) {
-    move |_, mut ship, model, mut msg| select(&mut ship, &model, i, &mut msg)
+/// clicking a body in the profile view selects it (or, in a system the
+/// ship is not in, just shows its details)
+fn pick_body(i: usize) -> impl FnMut(On<PointerClick>, ResMut<Ship>, Res<SystemModel>, ResMut<Message>, ResMut<MapState>) {
+    move |_, mut ship, model, mut msg, mut map| {
+        if map.remote.is_some() {
+            map.remote_pick = Some(i);
+        } else {
+            select(&mut ship, &model, i, &mut msg)
+        }
+    }
 }
 
 fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
@@ -579,6 +614,18 @@ pub fn draw(
         commands.entity(layer).add_child(e);
     };
     row.1.display = if map.mode == MapMode::Profile { Display::Flex } else { Display::None };
+    // the system and profile views show the system picked on the galaxy
+    // map, or the ship's own
+    ensure_remote(&mut map, &galaxy, &model);
+    let remote = map.remote.take();
+    let shown: &SystemModel = remote.as_ref().unwrap_or(&*model);
+    let picked = if remote.is_some() { map.remote_pick } else { ship.target };
+    let away = if remote.is_some() {
+        let ly = galaxy.systems[shown.index].pos.distance(galaxy.systems[model.index].pos);
+        format!("   {ly:.1} ly away: jump there to fly to these")
+    } else {
+        String::new()
+    };
 
     let mut details: Option<String> = None;
     let mut can_fly = false;
@@ -701,30 +748,30 @@ pub fn draw(
             }
         }
         MapMode::System => {
-            fit_system(&mut map, &model, size);
-            help.0 = "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   M: close".into();
-            let spots = system_spots(&map, &model, &ship, t, size);
+            fit_system(&mut map, shown, size);
+            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   F2: back to the galaxy   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   M: close".into() };
+            let spots = system_spots(&map, shown, &ship, t, size);
             // orbits
-            for (i, b) in model.bodies.iter().enumerate() {
+            for (i, b) in shown.bodies.iter().enumerate() {
                 if let Some(o) = b.orbit {
-                    let (pp, _) = model.state(o.parent, t);
+                    let (pp, _) = shown.state(o.parent, t);
                     let c = system_screen(&map, pp.x, pp.z, size);
                     let r = (o.radius * map.s_scale) as f32;
                     if b.kind == BodyKind::Station && r < 6.0 {
                         continue;
                     }
-                    let col = if Some(i) == ship.target { Color::srgba(1.0, 0.8, 0.4, 0.5) } else { ORBIT };
+                    let col = if Some(i) == picked { Color::srgba(1.0, 0.8, 0.4, 0.5) } else { ORBIT };
                     gizmos.circle_2d(to_gizmo(c, size), r, col).resolution(160);
                 }
             }
             for &(i, s, r) in &spots {
-                let b = &model.bodies[i];
+                let b = &shown.bodies[i];
                 let col = match b.kind {
                     BodyKind::Star => {
-                        let c = model.info.star.color;
+                        let c = shown.info.star.color;
                         Color::srgb(c[0], c[1], c[2])
                     }
-                    BodyKind::Planet => planet_colour(model.info.planets[i - 1].kind),
+                    BodyKind::Planet => planet_colour(shown.info.planets[i - 1].kind),
                     BodyKind::Station => Color::srgb(0.6, 0.95, 1.0),
                 };
                 if b.kind == BodyKind::Station {
@@ -736,13 +783,14 @@ pub fn draw(
                         gizmos.circle_2d(to_gizmo(s, size), r - k as f32, col).resolution(48);
                     }
                 }
-                if Some(i) == ship.target {
+                if Some(i) == picked {
                     gizmos.circle_2d(to_gizmo(s, size), r + 6.0, AMBER);
                 }
-                let color = if Some(i) == ship.target { AMBER } else { Color::srgb(0.85, 0.95, 0.9) };
+                let color = if Some(i) == picked { AMBER } else { Color::srgb(0.85, 0.95, 0.9) };
                 label(&mut commands, s + Vec2::new(r + 5.0, -7.0), b.name.clone(), 12.0, color);
             }
             // the ship, and a line to its target
+            if remote.is_none() {
             let ss = system_screen(&map, ship.pos.x, ship.pos.z, size);
             let g = to_gizmo(ss, size);
             gizmos.line_2d(g + Vec2::new(-6.0, 0.0), g + Vec2::new(6.0, 0.0), GREEN);
@@ -753,6 +801,7 @@ pub fn draw(
                     gizmos.line_2d(g, to_gizmo(ts, size), Color::srgba(1.0, 0.8, 0.4, 0.4));
                 }
             }
+            }
             // a scale bar
             let bar_m = nice_length(120.0 / map.s_scale);
             let bar_px = (bar_m * map.s_scale) as f32;
@@ -760,34 +809,37 @@ pub fn draw(
             gizmos.line_2d(to_gizmo(a, size), to_gizmo(a + Vec2::new(bar_px, 0.0), size), GREEN);
             label(&mut commands, a + Vec2::new(0.0, -18.0), crate::hud::fmt_dist(bar_m), 11.0, GREEN);
             title.0 = format!(
-                "SYSTEM   {}   {}   {} planets",
-                galaxy.systems[model.index].name,
-                model.info.star.class.label(),
-                model.info.planets.len()
+                "SYSTEM   {}   {}   {} planets{}",
+                galaxy.systems[shown.index].name,
+                shown.info.star.class.label(),
+                shown.info.planets.len(),
+                away
             );
         }
         MapMode::Profile => {
-            help.0 = "click: select a target   P or the button: autopilot   M: close".into();
+            help.0 = if remote.is_some() { "click: details   (jump here to fly to these)   F2: back to the galaxy   M: close".into() } else { "click: select a target   P or the button: autopilot   M: close".into() };
             title.0 = format!(
-                "PROFILE   {}   bodies by distance from the star",
-                galaxy.systems[model.index].name
+                "PROFILE   {}   bodies by distance from the star{}",
+                galaxy.systems[shown.index].name,
+                away
             );
-            if map.profile_for != Some(model.index) {
-                build_profile(&mut commands, row.0, &model);
-                map.profile_for = Some(model.index);
+            if map.profile_for != Some(shown.index) {
+                build_profile(&mut commands, row.0, shown);
+                map.profile_for = Some(shown.index);
             }
             for (b, mut border) in profile_bodies.iter_mut() {
-                let c = if Some(b.0) == ship.target { AMBER } else { Color::NONE };
+                let c = if Some(b.0) == picked { AMBER } else { Color::NONE };
                 *border = BorderColor::all(c);
             }
         }
     }
     if map.mode != MapMode::Galaxy {
-        if let Some(ti) = ship.target {
-            details = Some(body_details(&model, &ship, ti, t));
-            can_fly = !ship.docked;
+        if let Some(ti) = picked {
+            details = Some(body_details(shown, &ship, ti, t, remote.is_none()));
+            can_fly = !ship.docked && remote.is_none();
         }
     }
+    map.remote = remote;
     info.display = if details.is_some() { Display::Flex } else { Display::None };
     info_text.0 = details.unwrap_or_default();
     ap_button.display = if can_fly { Display::Flex } else { Display::None };
@@ -900,7 +952,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
 }
 
 /// A few lines about body `i`.
-fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64) -> String {
+fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) -> String {
     let b = &model.bodies[i];
     let (p, _) = model.state(i, t);
     let dist = (p - ship.pos).length();
@@ -937,15 +989,19 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64) -> String {
             let st = &model.info.station;
             let o = b.orbit.unwrap();
             let parent = &model.bodies[o.parent];
+            let ports = if here { format!("{} docking ports", model.ports.len()) } else { "docking ports: go and see".into() };
             s += &format!(
-                "station, {} economy\n{} docking ports\norbits {} at {:.0} km\n{} people below\n",
+                "station, {} economy\n{}\norbits {} at {:.0} km\n{} people below\n",
                 st.economy.label(),
-                model.ports.len(),
+                ports,
                 parent.name,
                 (o.radius - parent.radius) / 1000.0,
                 galaxy::fmt_population(st.population)
             );
         }
+    }
+    if !here {
+        return s;
     }
     s += &format!("\n{} from you\n", crate::hud::fmt_dist(dist));
     s += &format!("autopilot stops {}", match b.kind {

@@ -98,7 +98,10 @@ The star map (M) has three views. The galaxy view shows every system on a
 grid in light years, with a circle for how far the ship can jump (the
 drive's range, or less if fuel is short); systems inside it are named.
 Click a system for its details; one in reach becomes the jump destination.
-The system view shows the current system from above, every body on its
+The system and profile views show the system picked in the galaxy
+view (or the ship's own, until another is picked); for a system the ship
+is not in they show details only, as there is nothing to fly to until
+you jump there. The system view shows the system from above, every body on its
 orbit and the ship; the profile view shows the bodies in a row by distance
 from the star, with the station beside its planet. In either, click a body
 to make it the target, see a few lines about it, and press P or the
