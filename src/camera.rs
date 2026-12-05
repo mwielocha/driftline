@@ -47,6 +47,11 @@ impl Default for View {
 }
 
 impl View {
+    /// back off to fit a ship `length` metres long
+    pub fn fit(&mut self, length: f32) {
+        self.dist = (length * 1.5).max(26.0);
+    }
+
     /// in the cockpit, looking back
     pub fn looking_back(&self) -> bool {
         self.rear && !self.external

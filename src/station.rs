@@ -85,7 +85,7 @@ pub struct DockPort {
 /// a clear corridor in front of each docking port, for a ship to come in
 /// along and sit in while docked, m
 const SHIP_ROOM: f32 = 60.0;
-const CORRIDOR_R: f32 = 3.2;
+const CORRIDOR_R: f32 = 4.4;
 
 /// A solar wing's collision box, turning with the wing.
 #[derive(Clone, Copy, Debug)]

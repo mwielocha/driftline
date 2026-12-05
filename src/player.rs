@@ -5,6 +5,7 @@ use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::autopilot::{self, Autopilot, Phase};
 use crate::docking::{self, Docking, RCS_ACCEL};
 use crate::market;
+use crate::ships::CLASSES;
 use crate::world::{self, BodyKind, BodyVisual, StarLight, SystemEntity, SystemModel};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::math::{DQuat, DVec3};
@@ -23,10 +24,6 @@ const GIMBAL: f64 = 0.14;
 const AP_SLEW: f64 = 1.0;
 /// hitting a station faster than this (towards it) is a crash, m/s
 const CRASH_SPEED: f64 = 3.0;
-/// the ship as spheres along its length (z in its frame, radius), for
-/// bumping into stations: probe and capsule, the joint, the service
-/// module, the engine bell
-const SHIP_SPHERES: [(f64, f32); 4] = [(-3.3, 1.0), (0.0, 2.1), (3.0, 2.05), (6.6, 1.4)];
 
 /// Engage the autopilot to `target`, with time running as fast as it
 /// allows (Z brings it down).
@@ -34,6 +31,13 @@ pub fn engage_autopilot(ship: &mut Ship, clock: &mut SimClock, target: usize) {
     ship.autopilot = Some(Autopilot::new(target));
     ship.docking = None;
     clock.wanted = TIME_STEPS.len() - 1;
+}
+
+/// Switch to the next ship class.
+pub fn next_ship(ship: &mut Ship, msg: &mut Message) {
+    ship.class = (ship.class + 1) % CLASSES.len();
+    let c = &CLASSES[ship.class];
+    msg.show(format!("Ship: {}, {}, {} m, carries {} t.", c.name, c.role, c.length.round(), c.capacity));
 }
 
 /// Turn the nose towards `to` at the autopilot's game-time rate.
@@ -71,7 +75,6 @@ const DOCK_SPEED: f64 = 150.0;
 /// how fast the docking springs push a ship off, m/s
 const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
-pub const CARGO_CAPACITY: u32 = 20;
 /// tonnes of fuel per light year
 const FUEL_PER_LY: f64 = 0.45;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
@@ -116,11 +119,18 @@ pub struct Ship {
     /// what the attitude thrusters are pushing the ship with, in its own
     /// frame, -1..1 (for the thruster puffs)
     pub rcs: DVec3,
+    /// which ship it is (ships.rs)
+    pub class: usize,
 }
 
 impl Ship {
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
+    }
+
+    /// tonnes the ship's hold takes
+    pub fn capacity(&self) -> u32 {
+        CLASSES[self.class].capacity
     }
 }
 
@@ -150,7 +160,7 @@ pub fn setup(
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
     let mut model = SystemModel::new(&galaxy, galaxy.start);
     world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut images);
-    let (pos, vel, rot) = model.docked_pose(0, 0.0);
+    let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[0].nose);
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
         .map(|n| n.0);
@@ -172,6 +182,7 @@ pub fn setup(
         autopilot: None,
         docking: None,
         rcs: DVec3::ZERO,
+        class: 0,
     });
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
@@ -226,6 +237,10 @@ pub fn controls(
         });
     }
 
+    // K: the next ship (until ships can be bought)
+    if keys.just_pressed(KeyCode::KeyK) {
+        next_ship(&mut ship, &mut msg);
+    }
     if keys.just_pressed(KeyCode::KeyP) {
         if ship.autopilot.take().is_some() {
             msg.show("Autopilot off.");
@@ -293,7 +308,7 @@ pub fn controls(
     // docking, the nose turns into the port
     if let Some(d) = ship.docking {
         let fwd = ship.rot * DVec3::NEG_Z;
-        let cmd = docking::command(&model, &d, ship.pos, ship.vel, fwd, clock.t);
+        let cmd = docking::command(&model, &d, ship.pos, ship.vel, fwd, clock.t, CLASSES[ship.class].nose);
         if clock.accel <= 1.0 {
             want = aim(&ship, cmd.aim);
         }
@@ -400,7 +415,7 @@ pub fn physics(
         let t = clock.t;
         if ship.docked {
             // held by the docking latches, moving with the station
-            let (p, v, q) = model.docked_pose(ship.port.unwrap_or(0), t);
+            let (p, v, q) = model.docked_pose(ship.port.unwrap_or(0), t, CLASSES[ship.class].nose);
             ship.pos = p;
             ship.vel = v;
             ship.rot = q;
@@ -413,7 +428,7 @@ pub fn physics(
             // the docking computer moves the ship with the attitude
             // thrusters, whichever way it points
             let fwd = ship.rot * DVec3::NEG_Z;
-            let cmd = docking::command(&model, &d, ship.pos, ship.vel, fwd, t - h);
+            let cmd = docking::command(&model, &d, ship.pos, ship.vel, fwd, t - h, CLASSES[ship.class].nose);
             if clock.accel > 1.0 {
                 slew(&mut ship, cmd.aim, h);
             }
@@ -553,7 +568,7 @@ pub fn physics(
             let (sp, sv, sq) = model.station_frame(t);
             if (ship.pos - sp).length() < model.shape.radius as f64 + 12.0 {
                 let sun = model.sun_at_station(t);
-                for (z, r) in SHIP_SPHERES {
+                for &(z, r) in &CLASSES[ship.class].spheres {
                     let at = ship.pos + ship.rot * DVec3::new(0.0, 0.0, z);
                     let local = (sq.inverse() * (at - sp)).as_vec3();
                     let Some((n, depth)) = model.shape.contact(local, r, sun) else {
@@ -678,7 +693,7 @@ pub fn trading(
                 ship.credits += market::sell_price(prices[i]);
                 msg.show(format!("Sold 1 t of {good}."));
             }
-        } else if ship.cargo_used() >= CARGO_CAPACITY {
+        } else if ship.cargo_used() >= ship.capacity() {
             msg.show("Cargo hold full.");
         } else if ship.credits < prices[i] {
             msg.show("Not enough credits.");

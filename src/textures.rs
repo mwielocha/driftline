@@ -130,6 +130,89 @@ pub fn container_ribs() -> Image {
     image_with_mips(N, N, px)
 }
 
+/// Hull plating: light panels with darker seams in a staggered pattern,
+/// rivet lines and a little wear, to be tinted by the paint colour. One
+/// tile is 4 x 4 m (see the hull UVs).
+pub fn hull_plates() -> Image {
+    const N: u32 = 256;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            // panels 64 px (1 m) tall, 128 px wide, every other row shifted
+            let row = y / 64;
+            let xs = (x + if row % 2 == 1 { 64 } else { 0 }) % N;
+            let seam = y % 64 < 2 || xs % 128 < 2;
+            let rivet = (y % 64 == 5 || y % 64 == 58) && xs % 8 == 4;
+            let panel = hash2((xs / 128) as u64 + 17, row as u64) % 100;
+            let wear = (hash2(x as u64 / 3, y as u64 / 3) % 100) as f32 / 100.0;
+            let mut v = 0.86 + 0.08 * panel as f32 / 100.0 - 0.05 * wear;
+            if seam {
+                v = 0.45;
+            } else if rivet {
+                v -= 0.18;
+            }
+            let c = linear_to_srgb(v * v);
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    let mut img = image_with_mips(N, N, px);
+    if let ImageSampler::Descriptor(d) = &mut img.sampler {
+        d.address_mode_v = ImageAddressMode::Repeat;
+    }
+    img
+}
+
+/// A shipping container's side: trapezoidal corrugations across it (u
+/// runs along the container), darker strips top and bottom where the rails
+/// are, a little grime, and an identification plate near one end.
+pub fn container_side() -> Image {
+    const W: u32 = 512;
+    const H: u32 = 128;
+    let mut px = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            // 36 ribs along the length
+            let p = (x as f32 * 36.0 / W as f32).fract();
+            let rib = match p {
+                p if p < 0.36 => 0.97,
+                p if p < 0.46 => 0.72,
+                p if p < 0.82 => 0.86,
+                _ => 0.66,
+            };
+            let edge = y < 6 || y >= H - 6;
+            let grime = 0.94 + 0.06 * (hash2(x as u64 / 5, y as u64 / 7) % 100) as f32 / 100.0;
+            let plate = (x as f32 / W as f32 - 0.08).abs() < 0.025 && (y as f32 / H as f32 - 0.5).abs() < 0.1;
+            let v = if edge { 0.55 } else if plate { 0.45 } else { rib * grime };
+            let c = linear_to_srgb(v * v * 0.9);
+            let i = ((y * W + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    image_with_mips(W, H, px)
+}
+
+/// A container's doors: two leaves with narrow vertical corrugations, the
+/// seam between them, hinges on the outer edges and a frame round them.
+pub fn container_doors() -> Image {
+    const N: u32 = 128;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            let frame = x < 4 || y < 4 || x >= N - 4 || y >= N - 4;
+            let seam = (x as i32 - N as i32 / 2).abs() < 2;
+            let hinge = (x < 9 || x >= N - 9) && [20u32, 50, 78, 106].iter().any(|h| y.abs_diff(*h) < 4);
+            let p = (x as f32 / 8.0).fract();
+            let rib = if p < 0.5 { 0.92 } else { 0.78 };
+            let v = if frame { 0.5 } else if seam { 0.35 } else if hinge { 0.45 } else { rib };
+            let c = linear_to_srgb(v * v * 0.9);
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    image_with_mips(N, N, px)
+}
+
 /// A soft round glow: bright in the middle, falling smoothly to nothing
 /// at the edge, for additive sprites.
 pub fn glow() -> Image {

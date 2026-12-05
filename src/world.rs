@@ -15,9 +15,6 @@ pub enum BodyKind {
     Station,
 }
 
-/// how far the ship's docking probe sticks out ahead of its centre, m
-pub const NOSE: f64 = 4.3;
-
 /// A circular orbit around another body.
 #[derive(Clone, Copy)]
 pub struct Orbit {
@@ -123,15 +120,15 @@ impl SystemModel {
     }
 
     /// Where a ship docked at port `i` is: its nose (the docking probe,
-    /// NOSE metres ahead of its centre) in the port, facing the station.
-    pub fn docked_pose(&self, i: usize, t: f64) -> (DVec3, DVec3, DQuat) {
+    /// `nose` metres ahead of its centre) in the port, facing the station.
+    pub fn docked_pose(&self, i: usize, t: f64, nose: f64) -> (DVec3, DVec3, DQuat) {
         let (p, v, q) = self.station_frame(t);
         let Some(port) = self.ports.get(i) else {
             return (p, v, q);
         };
         let dir = port.dir.as_dvec3();
         let face = p + q * port.pos.as_dvec3();
-        let pos = face + q * dir * NOSE;
+        let pos = face + q * dir * nose;
         // the ship's forward is -Z; it points into the port
         let rot = q * DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
         (pos, v, rot)

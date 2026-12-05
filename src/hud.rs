@@ -4,7 +4,7 @@
 use crate::galaxy::{self, Galaxy};
 use crate::market;
 use crate::player::{
-    CARGO_CAPACITY, FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
+    FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
 };
 use crate::world::{BodyKind, SystemModel};
 use bevy::prelude::*;
@@ -34,6 +34,10 @@ pub struct ProgradeDot;
 /// screen
 #[derive(Component)]
 pub struct ProgradeArrow;
+/// The ship button: shows the ship, and switches to the next (K).
+#[derive(Component)]
+pub struct ShipButtonText;
+
 /// The flight display's root, hidden while the map is open.
 #[derive(Component)]
 pub struct HudRoot;
@@ -82,7 +86,7 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
         T (hold): face target   B: rear view   V (hold): match velocity   Tab: next target   P: autopilot   Z X: time -/+
-        left click: select target   C: outside view (left drag: look around, scroll: zoom)
+        left click: select target   K: next ship   C: outside view (left drag: look around, scroll: zoom)
 STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
 JUMP    N: next destination   J: jump (away from planets)   M: star map (F2 galaxy, F3 system, F4 profile)   F1: this help";
 
@@ -216,6 +220,29 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         ProgradeSpeed,
     ));
 
+    // the ship, and a button to switch to the next one
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(14.0),
+                bottom: Val::Px(12.0),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(GREEN),
+            BackgroundColor(Color::srgba(0.0, 0.05, 0.02, 0.7)),
+        ))
+        .observe(
+            |_: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                crate::player::next_ship(&mut ship, &mut msg)
+            },
+        )
+        .with_children(|b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), ShipButtonText));
+        });
+
     // looking back: a banner, and a hint when lined up for a braking burn
     commands.spawn((
         Text::new("REAR VIEW  -  the middle is behind the engine  (B: forward)"),
@@ -330,6 +357,7 @@ pub fn update(
     mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
     mut message: Single<&mut Text, (With<MessageText>, Without<FlightText>, Without<PanelText>)>,
     mut help: Single<&mut Visibility, With<HelpText>>,
+    mut ship_button: Single<&mut Text, (With<ShipButtonText>, Without<FlightText>, Without<PanelText>, Without<MessageText>)>,
 ) {
     let t = clock.t;
     if keys.just_pressed(KeyCode::F1) {
@@ -420,9 +448,11 @@ pub fn update(
         ship.fuel,
         FUEL_CAPACITY,
         ship.cargo_used(),
-        CARGO_CAPACITY
+        ship.capacity()
     );
     flight.0 = s;
+    let c = &crate::ships::CLASSES[ship.class];
+    ship_button.0 = format!("ship: {} ({}, {} t)   K: next", c.name, c.role, c.capacity);
 
     // market when docked, otherwise jump info
     let mut p = String::new();

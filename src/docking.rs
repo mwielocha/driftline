@@ -12,7 +12,7 @@
 //! Each port keeps a clear corridor in front of it (station.rs), so the
 //! line-up point and the way in are free of the station's parts.
 
-use crate::world::{NOSE, SystemModel};
+use crate::world::SystemModel;
 use bevy::math::{DQuat, DVec3};
 
 /// what the attitude thrusters can push the ship sideways with, m/s^2
@@ -77,8 +77,11 @@ fn stop_speed(d: f64, a: f64, cap: f64) -> f64 {
     (2.0 * a * d.max(0.0)).sqrt().min(d.max(0.0) / 2.0 + 0.2).min(cap)
 }
 
-/// The command for a ship at `pos` moving at `vel`, its nose along `fwd`.
-pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DVec3, t: f64) -> Command {
+/// The command for a ship at `pos` moving at `vel`, its nose along `fwd`,
+/// its docking probe `nose` metres ahead of its centre.
+pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DVec3, t: f64, nose_len: f64) -> Command {
+    #[allow(non_snake_case)]
+    let NOSE = nose_len;
     let (sp, sv, _) = model.station_frame(t);
     let (face, dir) = model.port_frame(d.port, t);
     let v = vel - sv;
@@ -188,7 +191,7 @@ mod tests {
             let mut latched = false;
             let mut touches = 0;
             while t < 1_500.0 {
-                let cmd = command(&model, &d, p, v, fwd, t);
+                let cmd = command(&model, &d, p, v, fwd, t, crate::ships::CLASSES[0].nose);
                 // the nose turns at 1 rad/s
                 let ang = fwd.angle_between(cmd.aim);
                 if ang > 1e-6 {

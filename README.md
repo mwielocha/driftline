@@ -28,6 +28,7 @@ them to a system whose economy pays more, sell, repeat.
 | P | autopilot to the target (P again, or any flying by hand, to stop) |
 | left click | select the body under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
+| K (or the ship button) | next ship (until ships can be bought) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab | next navigation target |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
@@ -41,7 +42,21 @@ them to a system whose economy pays more, sell, repeat.
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
 
-The ship is modelled on the Apollo command and service module. In the
+There are eleven ships: the capsule, modelled on the Apollo command and
+service module, and ten cargo ships in the manner of real modern
+spacecraft (original designs), from an 11 m runner carrying 4 t to a
+51 m super freighter carrying 324 t. Each is a crew capsule (in one of
+four styles: a blunt cone under a nose cap, a tall cone with a docking
+tunnel, a cylindrical module with a domed nose and a ring of windows, or
+a faceted frustum) with windows and thruster pods, a trunk with solar
+cells, and for the
+bigger ones an open truss spine carrying shipping containers (2 x 2 or a
+ring of eight per layer), then propellant tanks round the spine and a
+cluster of one to six engines. The hold takes 4 t in the trunk and 8 t a container, and the containers
+aboard follow the load: buy cargo and they appear on the racks, front
+layer first and balanced side to side; sell it and the racks empty. Each is
+built in code from a few numbers (ships.rs), which also give its cargo
+capacity, docking probe and collision shape. In the
 outside view you can watch the main engine burn and the attitude
 thrusters puff as the ship turns. The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
@@ -133,8 +148,9 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `player.rs`: controls, and physics in sub-steps (gravity from the star
   and planets, thrust), so time acceleration stays stable. Docking,
   trading and jumps.
-- `ship_model.rs`: the ship's mesh, built from lathe profiles, with the
-  engine plume and thruster puffs.
+- `ships.rs`: the ship classes.
+- `ship_model.rs`: the ship's model for its class, the engine glow and
+  thruster puffs.
 - `camera.rs`: the cockpit and outside views.
 - `map.rs`: the star map, drawn with gizmos by a second camera over the
   scene, with UI for names and panels.
