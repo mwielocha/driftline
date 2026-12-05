@@ -25,6 +25,8 @@ them to a system whose economy pays more, sell, repeat.
 | T (hold) | turn to face the target |
 | V (hold) | match velocity with the target |
 | left click | select the body under the pointer (its disc, marker or label) as target |
+| C | cockpit / outside view |
+| left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab | next navigation target |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s) or launch |
@@ -33,11 +35,22 @@ them to a system whose economy pays more, sell, repeat.
 | N / J | next hyperspace destination / jump (not too close to planets) |
 | F1 | hide / show help |
 
-On screen, the green ring with a dot shows where the ship is travelling,
-relative to the target (or the nearest body without one), with the speed
-next to it; the amber ring with an x is the opposite direction, where to
-point the nose to brake. When the green ring is off screen it waits at the
-edge, on the side to turn to.
+Turning works through attitude thrusters: the ship takes a moment to
+start and stop turning, and the thrusters stop the spin when you let go.
+
+The ship is modelled on the Apollo command and service module. In the
+outside view you can watch the main engine burn and the attitude
+thrusters puff as the ship turns. The camera orbit stays fixed to the
+stars, so the ship turns in front of it; a left click without dragging
+still selects a target.
+
+On screen, the crosshair in the middle is where the nose points. The green
+ring with a dot shows where the ship is travelling, relative to the target
+(or the nearest body without one), with the speed next to it; the amber
+ring with an x is the opposite direction, where to point the nose to brake.
+When the direction of travel is off screen, a green arrow at the edge
+points the way to turn. When the nose lines up with the direction of travel,
+the crosshair and the ring turn yellow.
 
 A typical approach: Tab to the station, T to face it, X to speed time up,
 W to burn towards it, then turn round onto the amber x (or use S) and
@@ -59,6 +72,9 @@ systems in range.
 - `player.rs`: controls, and physics in sub-steps (gravity from the star
   and planets, thrust), so time acceleration stays stable. Docking,
   trading and jumps.
+- `ship_model.rs`: the ship's mesh, built from lathe profiles, with the
+  engine plume and thruster puffs.
+- `camera.rs`: the cockpit and outside views.
 - `hud.rs`: flight data, labels, market and jump panel.
 - `textures.rs`: planet surfaces and the starfield, generated in code.
 - `devscript.rs`: for testing without a keyboard, e.g.

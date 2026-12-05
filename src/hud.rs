@@ -28,8 +28,23 @@ pub struct Prograde;
 pub struct Retrograde;
 #[derive(Component)]
 pub struct ProgradeSpeed;
+#[derive(Component)]
+pub struct ProgradeDot;
+/// points at the prograde direction from the screen edge when it is off
+/// screen
+#[derive(Component)]
+pub struct ProgradeArrow;
+/// where the nose points (the middle of the screen)
+#[derive(Component)]
+pub struct Crosshair;
 
 const MARKER: f32 = 26.0;
+const ARROW: f32 = 24.0;
+const CROSSHAIR: f32 = 40.0;
+/// nose and direction of travel within this many pixels: aligned
+const ALIGNED_PX: f32 = 5.0;
+const YELLOW: Color = Color::srgb(1.0, 0.95, 0.2);
+const CROSSHAIR_COLOR: Color = Color::srgba(0.55, 1.0, 0.65, 0.7);
 
 const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
@@ -37,7 +52,7 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
         T (hold): face target   V (hold): match velocity with target   Tab: next target   Z X: time -/+
-        left click: select target
+        left click: select target   C: outside view (left drag: look around, scroll: zoom)
 STATION L: dock (within 5 km, under 150 m/s) / launch   1-4 buy   shift+1-4 sell   R refuel
 JUMP    N: next destination   J: jump (away from planets)   F1: this help";
 
@@ -45,7 +60,7 @@ fn text(size: f32, color: Color) -> (TextFont, TextColor) {
     (TextFont::from_font_size(size), TextColor(color))
 }
 
-pub fn setup(mut commands: Commands) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.spawn((
         Camera3d::default(),
         Camera {
@@ -138,8 +153,25 @@ pub fn setup(mut commands: Commands) {
                 ..default()
             },
             BackgroundColor(GREEN),
+            ProgradeDot,
         ));
     });
+    commands.spawn((
+        ImageNode {
+            image: images.add(crate::textures::triangle()),
+            color: GREEN,
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Px(ARROW),
+            height: Val::Px(ARROW),
+            display: Display::None,
+            ..default()
+        },
+        UiTransform::default(),
+        ProgradeArrow,
+    ));
     commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
         r.spawn((Text::new("x"), text(16.0, AMBER)));
     });
@@ -154,20 +186,49 @@ pub fn setup(mut commands: Commands) {
         ProgradeSpeed,
     ));
 
-    // a small crosshair
-    commands.spawn((
-        Text::new("+"),
-        text(22.0, Color::srgba(0.55, 1.0, 0.65, 0.6)),
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-    ));
+    // the crosshair: four bars around a gap, in the middle of the screen
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            crate::camera::CrosshairRoot,
+        ))
+        .with_children(|c| {
+            c.spawn(Node {
+                width: Val::Px(CROSSHAIR),
+                height: Val::Px(CROSSHAIR),
+                ..default()
+            })
+            .with_children(|x| {
+                let (len, thick) = (13.0, 2.0);
+                let mid = (CROSSHAIR - thick) * 0.5;
+                for (l, t, w, h) in [
+                    (mid, 0.0, thick, len),
+                    (mid, CROSSHAIR - len, thick, len),
+                    (0.0, mid, len, thick),
+                    (CROSSHAIR - len, mid, len, thick),
+                ] {
+                    x.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(l),
+                            top: Val::Px(t),
+                            width: Val::Px(w),
+                            height: Val::Px(h),
+                            ..default()
+                        },
+                        BackgroundColor(CROSSHAIR_COLOR),
+                        Crosshair,
+                    ));
+                }
+            });
+        });
 }
 
 pub fn fmt_dist(m: f64) -> String {
@@ -346,85 +407,121 @@ fn fmt_eta(s: f64) -> String {
 }
 
 /// The prograde and retrograde markers. When the prograde direction is off
-/// screen, its marker waits at the screen edge, on the side to turn to.
-#[allow(clippy::type_complexity)]
+/// screen, an arrow at the screen edge points the way to turn. When the nose
+/// (the crosshair) lines up with the direction of travel, both turn yellow.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn velocity_markers(
     model: Res<SystemModel>,
     clock: Res<SimClock>,
     ship: Res<Ship>,
+    view: Res<crate::camera::View>,
     camera: Single<(&Camera, &GlobalTransform), With<ShipCamera>>,
-    mut pro: Single<&mut Node, (With<Prograde>, Without<Retrograde>, Without<ProgradeSpeed>)>,
-    mut retro: Single<&mut Node, (With<Retrograde>, Without<Prograde>, Without<ProgradeSpeed>)>,
-    mut speed: Single<(&mut Node, &mut Text), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>)>,
+    mut pro: Single<(&mut Node, &mut BorderColor), (With<Prograde>, Without<Retrograde>, Without<ProgradeSpeed>, Without<ProgradeArrow>)>,
+    mut dot: Single<&mut BackgroundColor, (With<ProgradeDot>, Without<Crosshair>)>,
+    mut arrow: Single<(&mut Node, &mut UiTransform), (With<ProgradeArrow>, Without<Prograde>, Without<Retrograde>, Without<ProgradeSpeed>)>,
+    mut retro: Single<&mut Node, (With<Retrograde>, Without<Prograde>, Without<ProgradeSpeed>, Without<ProgradeArrow>)>,
+    mut speed: Single<(&mut Node, &mut Text, &mut TextColor), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>, Without<ProgradeArrow>)>,
+    mut crosshair: Query<&mut BackgroundColor, (With<Crosshair>, Without<ProgradeDot>)>,
 ) {
     let (cam, cam_gt) = *camera;
     let t = clock.t;
-    pro.display = Display::None;
+    pro.0.display = Display::None;
+    arrow.0.display = Display::None;
     retro.display = Display::None;
     speed.0.display = Display::None;
-    if ship.docked {
-        return;
-    }
-    // velocity relative to the target, or the nearest body
-    let frame = ship.target.unwrap_or_else(|| {
-        (0..model.bodies.len())
-            .min_by(|&a, &b| {
-                let da = (model.state(a, t).0 - ship.pos).length() / model.bodies[a].radius;
-                let db = (model.state(b, t).0 - ship.pos).length() / model.bodies[b].radius;
-                da.partial_cmp(&db).unwrap()
-            })
-            .unwrap_or(0)
-    });
-    let rel = ship.vel - model.state(frame, t).1;
-    let v = rel.length();
-    if v < 0.5 {
-        return;
-    }
-    let dir = (rel / v).as_vec3();
-    let Some(size) = cam.logical_viewport_size() else {
-        return;
-    };
-    let centre = size * 0.5;
-    let inv = cam_gt.rotation().inverse();
+    let mut aligned = false;
 
-    let on_screen = |d: Vec3| -> Option<Vec2> {
-        if (inv * d).z >= 0.0 {
-            return None; // behind
+    let set_colours = |aligned: bool,
+                       pro: &mut BorderColor,
+                       dot: &mut BackgroundColor,
+                       crosshair: &mut Query<&mut BackgroundColor, (With<Crosshair>, Without<ProgradeDot>)>,
+                       speed: &mut TextColor| {
+        let c = if aligned { YELLOW } else { GREEN };
+        *pro = BorderColor::all(c);
+        dot.0 = c;
+        speed.0 = c;
+        for mut bar in crosshair.iter_mut() {
+            bar.0 = if aligned { YELLOW } else { CROSSHAIR_COLOR };
         }
-        let p = cam.world_to_viewport(cam_gt, d * 1000.0).ok()?;
-        let m = MARKER * 0.5;
-        (p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m).then_some(p)
     };
-    let place = |node: &mut Node, p: Vec2| {
+
+    'markers: {
+        // the markers are about where the nose points: cockpit view only
+        if ship.docked || view.external {
+            break 'markers;
+        }
+        // velocity relative to the target, or the nearest body
+        let frame = ship.target.unwrap_or_else(|| {
+            (0..model.bodies.len())
+                .min_by(|&a, &b| {
+                    let da = (model.state(a, t).0 - ship.pos).length() / model.bodies[a].radius;
+                    let db = (model.state(b, t).0 - ship.pos).length() / model.bodies[b].radius;
+                    da.partial_cmp(&db).unwrap()
+                })
+                .unwrap_or(0)
+        });
+        let rel = ship.vel - model.state(frame, t).1;
+        let v = rel.length();
+        if v < 0.5 {
+            break 'markers;
+        }
+        let dir = (rel / v).as_vec3();
+        let Some(size) = cam.logical_viewport_size() else {
+            break 'markers;
+        };
+        let centre = size * 0.5;
+        let inv = cam_gt.rotation().inverse();
+
+        let on_screen = |d: Vec3| -> Option<Vec2> {
+            if (inv * d).z >= 0.0 {
+                return None; // behind
+            }
+            let p = cam.world_to_viewport(cam_gt, d * 1000.0).ok()?;
+            let m = MARKER * 0.5;
+            (p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m).then_some(p)
+        };
+
+        // where the speed goes, next to the ring or the arrow
+        let label_at;
+        match on_screen(dir) {
+            Some(p) => {
+                pro.0.display = Display::Flex;
+                pro.0.left = Val::Px(p.x - MARKER * 0.5);
+                pro.0.top = Val::Px(p.y - MARKER * 0.5);
+                aligned = (p - centre).length() <= ALIGNED_PX;
+                label_at = p;
+            }
+            None => {
+                // an arrow at the edge, pointing the way to turn
+                let local = inv * dir;
+                let s = Vec2::new(local.x, -local.y);
+                let s = if s.length() < 1e-4 { Vec2::Y } else { s.normalize() };
+                let half = centre - Vec2::splat(ARROW);
+                let k = (half.x / s.x.abs().max(1e-6)).min(half.y / s.y.abs().max(1e-6));
+                let p = centre + s * k;
+                arrow.0.display = Display::Flex;
+                arrow.0.left = Val::Px(p.x - ARROW * 0.5);
+                arrow.0.top = Val::Px(p.y - ARROW * 0.5);
+                // the triangle points up (screen -y); turn it towards s
+                arrow.1.rotation = Rot2::radians(s.x.atan2(-s.y));
+                label_at = p;
+            }
+        }
+        let (ref mut node, ref mut text, _) = *speed;
         node.display = Display::Flex;
-        node.left = Val::Px(p.x - MARKER * 0.5);
-        node.top = Val::Px(p.y - MARKER * 0.5);
-    };
-
-    let p = match on_screen(dir) {
-        Some(p) => p,
-        None => {
-            // at the edge, in the direction to turn
-            let local = inv * dir;
-            let s = Vec2::new(local.x, -local.y);
-            let s = if s.length() < 1e-4 { Vec2::Y } else { s.normalize() };
-            let half = centre - Vec2::splat(MARKER);
-            let k = (half.x / s.x.abs().max(1e-6)).min(half.y / s.y.abs().max(1e-6));
-            centre + s * k
+        node.left = Val::Px(label_at.x + MARKER * 0.5 + 4.0);
+        node.top = Val::Px(label_at.y - 8.0);
+        text.0 = fmt_speed(v);
+        if label_at.x > size.x - 120.0 {
+            node.left = Val::Px(label_at.x - MARKER * 0.5 - 90.0);
         }
-    };
-    place(&mut pro, p);
-    let (ref mut node, ref mut text) = *speed;
-    node.display = Display::Flex;
-    node.left = Val::Px(p.x + MARKER * 0.5 + 4.0);
-    node.top = Val::Px(p.y - 8.0);
-    text.0 = fmt_speed(v);
-    if p.x > size.x - 120.0 {
-        node.left = Val::Px(p.x - MARKER * 0.5 - 90.0);
+        if let Some(r) = on_screen(-dir) {
+            retro.display = Display::Flex;
+            retro.left = Val::Px(r.x - MARKER * 0.5);
+            retro.top = Val::Px(r.y - MARKER * 0.5);
+        }
     }
-    if let Some(r) = on_screen(-dir) {
-        place(&mut retro, r);
-    }
+    set_colours(aligned, &mut pro.1, &mut dot, &mut crosshair, &mut speed.2);
 }
 
 /// Left click on a body (its disc, a small area around it, or its label)
@@ -436,9 +533,16 @@ pub fn click_select(
     clock: Res<SimClock>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
+    view: Res<crate::camera::View>,
     camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
 ) {
-    if !mouse.just_pressed(MouseButton::Left) {
+    // outside, left drag turns the camera: select on a release that did not drag
+    let clicked = if view.external {
+        mouse.just_released(MouseButton::Left) && view.drag <= crate::camera::CLICK_SLOP
+    } else {
+        mouse.just_pressed(MouseButton::Left)
+    };
+    if !clicked {
         return;
     }
     let Some(cursor) = window.cursor_position() else {
@@ -461,9 +565,11 @@ pub fn click_select(
             continue;
         }
         let (p, _) = model.state(i, t);
+        // from the camera, which is off the ship in the outside view
         let rel = p - ship.pos;
-        let d = rel.length();
-        if rel.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
+        let rel_cam = rel - cam_gt.translation().as_dvec3();
+        let d = rel_cam.length();
+        if rel_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
             continue;
         }
         let Ok(v) = cam.world_to_viewport(cam_gt, rel.as_vec3()) else {

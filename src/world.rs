@@ -180,7 +180,7 @@ pub fn spawn_system_visuals(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(96, 48));
+    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(192, 96));
     for (i, b) in model.bodies.iter().enumerate() {
         match b.kind {
             BodyKind::Star => {

@@ -3,7 +3,7 @@
 
 use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::market;
-use crate::world::{self, BodyKind, BodyVisual, Sky, StarLight, SystemEntity, SystemModel};
+use crate::world::{self, BodyKind, BodyVisual, StarLight, SystemEntity, SystemModel};
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -12,9 +12,14 @@ use bevy::window::{CursorGrabMode, CursorOptions};
 /// main engine and retro thrusters, m/s^2
 const MAIN_ACCEL: f64 = 30.0;
 const RETRO_ACCEL: f64 = 15.0;
-/// keyboard turn rate, rad/s
-const TURN_RATE: f32 = 1.2;
-const MOUSE_TURN: f32 = 0.003;
+/// turn rate the keys ask for, rad/s
+const TURN_RATE: f64 = 1.2;
+/// mouse steering: rad per pixel of movement, and its highest turn rate
+const MOUSE_TURN: f64 = 0.003;
+const MOUSE_MAX_RATE: f64 = 2.0;
+/// what the attitude thrusters can do, rad/s^2 per axis: a turn takes a
+/// third of a second to build up or stop at full rate
+const ANG_ACCEL: f64 = 3.5;
 /// how close and how slow you must be to dock, m and m/s
 const DOCK_RANGE: f64 = 5_000.0;
 const DOCK_SPEED: f64 = 150.0;
@@ -38,6 +43,10 @@ pub struct Ship {
     pub pos: DVec3,
     pub vel: DVec3,
     pub rot: DQuat,
+    /// angular velocity in the ship's frame (x pitch, y yaw, z roll), rad/s
+    pub spin: DVec3,
+    /// what the attitude thrusters are doing this frame, -1..1 per axis
+    pub torque: DVec3,
     pub docked: bool,
     /// navigation target: a body index of the current system
     pub target: Option<usize>,
@@ -91,6 +100,8 @@ pub fn setup(
         pos,
         vel,
         rot: DQuat::IDENTITY,
+        spin: DVec3::ZERO,
+        torque: DVec3::ZERO,
         docked: true,
         target: Some(model.station),
         jump_dest: dest,
@@ -150,52 +161,52 @@ pub fn controls(
     if ship.docked {
         ship.thrust = 0.0;
         ship.match_velocity = false;
+        ship.spin = DVec3::ZERO;
+        ship.torque = DVec3::ZERO;
         return;
     }
 
-    // turning: pitch, yaw, roll in the ship's own frame
-    let mut pitch = 0.0;
-    let mut yaw = 0.0;
-    let mut roll = 0.0;
-    if keys.pressed(KeyCode::ArrowUp) {
-        pitch -= TURN_RATE * dt;
+    // Turning, with attitude thrusters: the controls ask for a turn rate
+    // (pitch, yaw, roll in the ship's own frame); the thrusters push the
+    // actual rate towards it at a limited angular acceleration. With no
+    // input they null the spin, so the ship eases to a stop.
+    let mut want = DVec3::ZERO;
+    let axis_key = |neg: bool, pos: bool| (pos as i32 - neg as i32) as f64 * TURN_RATE;
+    want.x = axis_key(keys.pressed(KeyCode::ArrowUp), keys.pressed(KeyCode::ArrowDown));
+    want.y = axis_key(
+        keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
+        keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
+    );
+    want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
+    if mouse.pressed(MouseButton::Right) && dt > 0.0 {
+        let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
+        want += m.clamp_length_max(MOUSE_MAX_RATE);
     }
-    if keys.pressed(KeyCode::ArrowDown) {
-        pitch += TURN_RATE * dt;
-    }
-    if keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA) {
-        yaw += TURN_RATE * dt;
-    }
-    if keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD) {
-        yaw -= TURN_RATE * dt;
-    }
-    if keys.pressed(KeyCode::KeyQ) {
-        roll += TURN_RATE * dt;
-    }
-    if keys.pressed(KeyCode::KeyE) {
-        roll -= TURN_RATE * dt;
-    }
-    if mouse.pressed(MouseButton::Right) {
-        yaw -= motion.delta.x * MOUSE_TURN;
-        pitch -= motion.delta.y * MOUSE_TURN;
-    }
-    let turn = DQuat::from_euler(EulerRot::YXZ, yaw as f64, pitch as f64, roll as f64);
-    ship.rot = (ship.rot * turn).normalize();
 
-    // T: swing the nose towards the target
+    // T: swing the nose towards the target, braking in time to stop on it
     if keys.pressed(KeyCode::KeyT) {
         if let Some(target) = ship.target {
             let to = (model.state(target, clock.t).0 - ship.pos).normalize_or_zero();
             let fwd = ship.rot * DVec3::NEG_Z;
             if to != DVec3::ZERO {
-                let full = DQuat::from_rotation_arc(fwd, to);
-                let (axis, angle) = full.to_axis_angle();
-                let step = angle.min((TURN_RATE * 1.5 * dt) as f64);
-                if angle > 1e-6 {
-                    ship.rot = (DQuat::from_axis_angle(axis, step) * ship.rot).normalize();
+                let (axis, angle) = DQuat::from_rotation_arc(fwd, to).to_axis_angle();
+                if angle > 1e-4 {
+                    let rate = (TURN_RATE * 1.5).min((2.0 * ANG_ACCEL * angle).sqrt() * 0.8);
+                    want = ship.rot.inverse() * axis * rate;
                 }
             }
         }
+    }
+
+    let dt = dt as f64;
+    let step = ANG_ACCEL * dt;
+    let d = want - ship.spin;
+    let push = d.clamp(DVec3::splat(-step), DVec3::splat(step));
+    ship.spin += push;
+    ship.torque = if step > 0.0 { push / step } else { DVec3::ZERO };
+    let spin = ship.spin;
+    if spin.length_squared() > 0.0 {
+        ship.rot = (ship.rot * DQuat::from_scaled_axis(spin * dt)).normalize();
     }
 
     ship.thrust = if keys.pressed(KeyCode::KeyW) {
@@ -311,6 +322,7 @@ pub fn docking(
         ship.pos = sp + out * 600.0;
         ship.vel = sv + out * 40.0;
         ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, out);
+        ship.spin = DVec3::ZERO;
         msg.show(format!("Launched from {name}."));
         return;
     }
@@ -447,6 +459,7 @@ pub fn hyperspace(
     ship.pos = pp + dir * new.bodies[parent].radius * 30.0;
     ship.vel = pv;
     ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
+    ship.spin = DVec3::ZERO;
     ship.target = Some(new.station);
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);
@@ -469,7 +482,6 @@ pub fn place_visuals(
         (&BodyVisual, &mut Transform, &mut Visibility),
         (Without<ShipCamera>, Without<StarLight>),
     >,
-    mut camera: Query<&mut Transform, (With<ShipCamera>, Without<StarLight>, Without<Sky>)>,
     mut light: Query<&mut Transform, (With<StarLight>, Without<BodyVisual>, Without<ShipCamera>)>,
 ) {
     let t = clock.t;
@@ -487,10 +499,6 @@ pub fn place_visuals(
             let out = (p - model.state(parent, t).0).normalize().as_vec3();
             tr.rotation = Quat::from_rotation_arc(Vec3::Y, out);
         }
-    }
-    for mut tr in camera.iter_mut() {
-        tr.translation = Vec3::ZERO;
-        tr.rotation = ship.rot.as_quat();
     }
     // sunlight from the star (at the origin of the system)
     let dir = ship.pos.normalize_or_zero().as_vec3();

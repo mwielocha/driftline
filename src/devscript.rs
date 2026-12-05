@@ -5,10 +5,12 @@
 //!
 //! Actions: `tap KEY`, `hold KEY`, `rel KEY` (KEY: a letter, a digit,
 //! Tab, Shift, Up/Down/Left/Right, F1), `click X Y` (left click at a window
-//! position), `shot PATH` (screenshot) and `quit`.
+//! position), `lhold` / `lrel` (left button), `drag DX DY` (mouse motion
+//! this frame), `scroll LINES`, `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
@@ -79,6 +81,8 @@ fn run(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut windows: Query<&mut Window>,
+    mut motion: ResMut<AccumulatedMouseMotion>,
+    mut scroll: ResMut<AccumulatedMouseScroll>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -129,6 +133,20 @@ fn run(
                     }
                     mouse.press(MouseButton::Left);
                     script.release_mouse = true;
+                }
+            }
+            "lhold" => mouse.press(MouseButton::Left),
+            "lrel" => mouse.release(MouseButton::Left),
+            "drag" => {
+                let v: Vec<f32> = arg.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                if v.len() == 2 {
+                    motion.delta = Vec2::new(v[0], v[1]);
+                }
+            }
+            "scroll" => {
+                if let Ok(n) = arg.trim().parse::<f32>() {
+                    scroll.unit = MouseScrollUnit::Line;
+                    scroll.delta = Vec2::new(0.0, n);
                 }
             }
             "quit" => {

@@ -4,8 +4,12 @@
 use crate::galaxy::PlanetKind;
 use crate::rng::{Rng, hash2};
 use bevy::asset::RenderAssetUsages;
-use bevy::image::Image;
+use bevy::image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+/// planet texture size (equirectangular, 2:1)
+const PLANET_W: u32 = 2048;
+const PLANET_H: u32 = 1024;
 
 fn image(w: u32, h: u32, rgba: Vec<u8>) -> Image {
     Image::new(
@@ -19,6 +23,83 @@ fn image(w: u32, h: u32, rgba: Vec<u8>) -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     )
+}
+
+fn srgb_to_linear(c: u8) -> f32 {
+    let c = c as f32 / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn linear_to_srgb(c: f32) -> u8 {
+    let c = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+/// An image with a full mipmap chain (2x2 averages, in linear light), and
+/// trilinear, anisotropic filtering that wraps around in longitude: without
+/// mipmaps a detailed texture shimmers when seen small or edge on.
+fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
+    let lut: Vec<f32> = (0..=255u8).map(srgb_to_linear).collect();
+    let mut data = rgba.clone();
+    let mut level = rgba;
+    let (mut lw, mut lh) = (w, h);
+    let mut levels = 1;
+    while lw > 1 || lh > 1 {
+        let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let mut sum = 0.0;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let sx = (x * 2 + dx).min(lw - 1);
+                        let sy = (y * 2 + dy).min(lh - 1);
+                        let v = level[((sy * lw + sx) * 4 + c) as usize];
+                        sum += if c == 3 { v as f32 / 255.0 } else { lut[v as usize] };
+                    }
+                    let avg = sum * 0.25;
+                    next[((y * nw + x) * 4 + c) as usize] =
+                        if c == 3 { (avg * 255.0 + 0.5) as u8 } else { linear_to_srgb(avg) };
+                }
+            }
+        }
+        data.extend_from_slice(&next);
+        level = next;
+        lw = nw;
+        lh = nh;
+        levels += 1;
+    }
+    let mut img = image(w, h, vec![0; (w * h * 4) as usize]);
+    img.data = Some(data);
+    img.texture_descriptor.mip_level_count = levels;
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: 16,
+        ..Default::default()
+    });
+    img
+}
+
+/// Fill a w x h RGBA image row by row, the rows spread over all cores.
+fn par_rows(w: u32, h: u32, row: impl Fn(u32, &mut [u8]) + Sync) -> Vec<u8> {
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let rows_per = (h as usize).div_ceil(threads);
+    std::thread::scope(|s| {
+        for (i, chunk) in px.chunks_mut(rows_per * w as usize * 4).enumerate() {
+            let row = &row;
+            s.spawn(move || {
+                for (j, line) in chunk.chunks_mut(w as usize * 4).enumerate() {
+                    row((i * rows_per + j) as u32, line);
+                }
+            });
+        }
+    });
+    px
 }
 
 /// smooth 3D value noise in [0, 1)
@@ -68,48 +149,96 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 
 /// A planet's surface. Sampled on the sphere, so there is no seam.
 pub fn planet(kind: PlanetKind, seed: u64) -> Image {
-    let (w, h) = (512u32, 256u32);
+    let (w, h) = (PLANET_W, PLANET_H);
     let mut rng = Rng::new(seed);
     let tint = [rng.range(-0.08, 0.08), rng.range(-0.08, 0.08), rng.range(-0.08, 0.08)];
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
+    let px = par_rows(w, h, |y, line| {
         let lat = std::f64::consts::PI * (0.5 - (y as f64 + 0.5) / h as f64);
         for x in 0..w {
             let lon = std::f64::consts::TAU * (x as f64 + 0.5) / w as f64;
             let (sx, sy, sz) = (lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin());
-            let n = fbm(seed, sx * 3.0 + 10.0, sy * 3.0 + 10.0, sz * 3.0 + 10.0, 6);
+            let n = fbm(seed, sx * 3.0 + 10.0, sy * 3.0 + 10.0, sz * 3.0 + 10.0, 9);
+            // fine grain on top of everything: rock, dunes, ripples
+            let grain = fbm(seed ^ 0x6A1, sx * 60.0, sy * 60.0, sz * 60.0, 3) - 0.5;
             let c = match kind {
                 PlanetKind::Ocean => {
-                    let land = smoothstep(0.5, 0.53, n);
+                    let land = smoothstep(0.5, 0.515, n);
                     let sea = mix([0.03, 0.12, 0.35], [0.05, 0.25, 0.5], n * 1.5);
-                    let ground = mix([0.18, 0.35, 0.12], [0.45, 0.4, 0.25], (n - 0.5) * 4.0);
+                    let height = (n - 0.5) * 4.0;
+                    let ground = mix([0.18, 0.35, 0.12], [0.45, 0.4, 0.25], height + grain * 0.6);
+                    // mountains: lighter rock, snow on the highest
+                    let ground = mix(ground, [0.55, 0.5, 0.45], smoothstep(0.66, 0.74, n));
+                    let ground = mix(ground, [0.95, 0.96, 0.98], smoothstep(0.76, 0.8, n));
+                    // shallow water near the coast
+                    let sea = mix(sea, [0.1, 0.4, 0.55], smoothstep(0.46, 0.5, n) * 0.6);
                     let c = mix(sea, ground, land);
                     // ice caps
                     mix(c, [0.92, 0.95, 1.0], smoothstep(0.78, 0.84, sy.abs() + n * 0.15))
                 }
                 PlanetKind::Rocky => {
-                    let base = mix([0.35, 0.28, 0.22], [0.62, 0.55, 0.45], n * 1.6 - 0.3);
-                    let craters = fbm(seed ^ 0xC4, sx * 9.0, sy * 9.0, sz * 9.0, 3);
-                    mix(base, [0.25, 0.22, 0.2], smoothstep(0.6, 0.7, craters) * 0.6)
+                    let base = mix([0.35, 0.28, 0.22], [0.62, 0.55, 0.45], n * 1.6 - 0.3 + grain);
+                    let craters = fbm(seed ^ 0xC4, sx * 9.0, sy * 9.0, sz * 9.0, 5);
+                    let small = fbm(seed ^ 0xC5, sx * 40.0, sy * 40.0, sz * 40.0, 3);
+                    let c = mix(base, [0.25, 0.22, 0.2], smoothstep(0.6, 0.7, craters) * 0.6);
+                    mix(c, [0.28, 0.24, 0.21], smoothstep(0.64, 0.7, small) * 0.4)
                 }
                 PlanetKind::Ice => {
-                    mix([0.62, 0.72, 0.82], [0.95, 0.97, 1.0], n * 1.8 - 0.4)
+                    let c = mix([0.62, 0.72, 0.82], [0.95, 0.97, 1.0], n * 1.8 - 0.4 + grain * 0.5);
+                    // cracks
+                    let cracks = (fbm(seed ^ 0x1CE, sx * 14.0, sy * 14.0, sz * 14.0, 4) - 0.5).abs();
+                    mix(c, [0.45, 0.55, 0.68], (1.0 - smoothstep(0.0, 0.015, cracks)) * 0.7)
                 }
                 PlanetKind::Gas => {
-                    // bands along latitude, disturbed by noise
-                    let band = (sy * 9.0 + n * 3.0).sin() * 0.5 + 0.5;
+                    // bands along latitude, disturbed by noise, with
+                    // swirls at the band edges
+                    let swirl = fbm(seed ^ 0x5A, sx * 12.0, sy * 30.0, sz * 12.0, 4) - 0.5;
+                    let band = (sy * 9.0 + n * 3.0 + swirl * 0.8).sin() * 0.5 + 0.5;
                     let a = [0.75, 0.6, 0.42];
                     let b = [0.92, 0.85, 0.7];
                     mix(mix(a, b, band), [0.55, 0.35, 0.25], smoothstep(0.62, 0.7, n) * 0.5)
                 }
             };
             for k in 0..3 {
-                px.push(((c[k] + tint[k]).clamp(0.0, 1.0) * 255.0) as u8);
+                line[(x * 4) as usize + k] = ((c[k] + tint[k]).clamp(0.0, 1.0) * 255.0) as u8;
             }
-            px.push(255);
+            line[(x * 4 + 3) as usize] = 255;
+        }
+    });
+    image_with_mips(w, h, px)
+}
+
+/// A white triangle pointing up, anti-aliased, for UI arrows (tinted).
+pub fn triangle() -> Image {
+    let n = 64u32;
+    let mut px = vec![0u8; (n * n * 4) as usize];
+    // apex at the top centre, base along the bottom
+    let (ax, ay) = (n as f32 * 0.5, 4.0);
+    let (bx, by) = (4.0, n as f32 - 6.0);
+    let (cx, cy) = (n as f32 - 4.0, n as f32 - 6.0);
+    // signed distance to an edge, positive inside
+    let edge = |x0: f32, y0: f32, x1: f32, y1: f32, x: f32, y: f32| {
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        ((x - x0) * dy - (y - y0) * dx) / (dx * dx + dy * dy).sqrt()
+    };
+    for y in 0..n {
+        for x in 0..n {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            // corners in this order, the inside is on the positive side
+            let d = edge(ax, ay, bx, by, fx, fy)
+                .min(edge(bx, by, cx, cy, fx, fy))
+                .min(edge(cx, cy, ax, ay, fx, fy));
+            let a = (d + 0.5).clamp(0.0, 1.0);
+            let i = ((y * n + x) * 4) as usize;
+            px[i] = 255;
+            px[i + 1] = 255;
+            px[i + 2] = 255;
+            px[i + 3] = (a * 255.0) as u8;
         }
     }
-    image(w, h, px)
+    let mut img = image(n, n, px);
+    // UI images are laid out from the main world copy, so keep it
+    img.asset_usage = RenderAssetUsages::default();
+    img
 }
 
 /// The sky: scattered stars and a faint band of the galaxy.
@@ -155,4 +284,30 @@ pub fn starfield(seed: u64) -> Image {
         }
     }
     image(w, h, px)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes one texture of each planet kind to target/planet_*.ppm, to
+    /// look at: `cargo test planet_textures -- --ignored`
+    #[test]
+    #[ignore]
+    fn planet_textures() {
+        for (kind, name) in [
+            (PlanetKind::Ocean, "ocean"),
+            (PlanetKind::Rocky, "rocky"),
+            (PlanetKind::Ice, "ice"),
+            (PlanetKind::Gas, "gas"),
+        ] {
+            let img = planet(kind, 7);
+            let data = img.data.as_ref().unwrap();
+            let mut out = format!("P6 {PLANET_W} {PLANET_H} 255\n").into_bytes();
+            for p in data[..(PLANET_W * PLANET_H * 4) as usize].chunks(4) {
+                out.extend_from_slice(&p[..3]);
+            }
+            std::fs::write(format!("target/planet_{name}.ppm"), out).unwrap();
+        }
+    }
 }
