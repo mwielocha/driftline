@@ -34,6 +34,7 @@ fn main() {
         .add_plugins(devscript::DevScriptPlugin)
         .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
         .add_plugins(MaterialPlugin::<world::WorldMaterial>::default())
+        .add_plugins(MaterialPlugin::<world::AtmosphereMaterial>::default())
         .init_resource::<jump_fx::JumpSeq>()
         .init_resource::<camera::View>()
         .init_resource::<hud::PointerOverUi>()
@@ -66,7 +67,7 @@ fn main() {
             )
                 .chain(),
         )
-        .add_systems(Update, world::finish_surfaces)
+        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place)))
         .add_systems(
             PostUpdate,
             (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker).chain())

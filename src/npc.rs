@@ -1,7 +1,7 @@
 //! NPC ships: freighters plying routes between neighbouring systems.
 //!
-//! Every system has a fleet that grows with its population (one ship for
-//! an outpost, up to eight for a big world). Each ship docks at a station,
+//! Every system has a fleet that grows with its population (two ships for
+//! an outpost, up to fourteen for a big world). Each ship docks at a station,
 //! spends a while unloading and loading (minutes, not hours), picks its next
 //! route (a neighbouring system in jump range, carrying the good that pays
 //! best there, its hold mostly full), undocks, burns clear of the planet
@@ -28,8 +28,8 @@ use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
 /// how long a ship stays docked, s
-const STAY_MIN: f64 = 5.0 * 60.0;
-const STAY_MAX: f64 = 25.0 * 60.0;
+const STAY_MIN: f64 = 3.0 * 60.0;
+const STAY_MAX: f64 = 10.0 * 60.0;
 /// how long the timetable allows to leave a system, and to come in from
 /// the arrival point to the station, s
 const LEAVE_TIME: f64 = 40.0 * 60.0;
@@ -157,7 +157,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             ports: 1 + (size * 5.0).round() as usize,
             near: galaxy::neighbours(&galaxy.systems, i, JUMP_RANGE).into_iter().map(|n| n.0).collect(),
         });
-        let count = 1 + (size * 7.0).round() as usize;
+        let count = 2 + (size * 12.0).round() as usize;
         for _ in 0..count {
             // bigger worlds see bigger ships
             let hi = (2.0 + size * (CLASSES.len() - 2) as f32).round() as i64;

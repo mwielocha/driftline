@@ -1,7 +1,8 @@
 //! Ship classes: ten cargo ships in the
 //! manner of real modern spacecraft (original designs). Each cargo ship is
 //! a crew capsule at the nose (a blunt cone with a nose cap, windows and
-//! thruster pods), a trunk with body-mounted solar cells, then for the
+//! thruster pods), a trunk (power comes from a fusion reactor: no solar
+//! panels), then for the
 //! bigger ones an open truss spine carrying shipping containers, and a
 //! propulsion module: propellant tanks round the spine, a thrust plate and
 //! a cluster of engine bells.
@@ -32,6 +33,12 @@ pub enum CapsuleKind {
     Dome,
     /// an eight-sided frustum of flat panels
     Faceted,
+    /// in the manner of Soyuz: a round orbital module at the nose, then a
+    /// bell-shaped descent module
+    Soyuz,
+    /// a big spherical command module with a row of windows at the front,
+    /// on a narrow neck (a nod to the deep-space ships of 1960s film)
+    Sphere,
 }
 
 impl CapsuleKind {
@@ -42,7 +49,23 @@ impl CapsuleKind {
             CapsuleKind::Tall => 1.45 * r + 0.6,
             CapsuleKind::Dome => 1.4 * r,
             CapsuleKind::Faceted => 1.0 * r + 0.3,
+            CapsuleKind::Soyuz => 2.3 * r + 0.25,
+            CapsuleKind::Sphere => 2.0 * r + 0.3,
         }
+    }
+
+    /// the trunk's radius behind it, as a share of the capsule's
+    pub fn trunk_share(self) -> f32 {
+        match self {
+            CapsuleKind::Sphere => 0.42,
+            CapsuleKind::Soyuz => 0.9,
+            _ => 0.97,
+        }
+    }
+
+    /// does it end in a heat shield (a capsule that comes home)?
+    pub fn shielded(self) -> bool {
+        self != CapsuleKind::Sphere
     }
 }
 
@@ -64,6 +87,8 @@ pub struct Freighter {
     pub radiators: bool,
     pub paint: [f32; 3],
     pub accent: [f32; 3],
+    /// the spine a tube ringed with vertebrae, not an open truss
+    pub vertebrae: bool,
 }
 
 /// Where a freighter's parts lie along it (z, nose first, from -length/2).
@@ -285,8 +310,10 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         radiators: false,
         paint: white,
         accent: [0.1, 0.1, 0.12],
+        vertebrae: false,
     };
-    vec![
+    let olive = [0.5, 0.55, 0.45];
+    let classes = vec![
         freighter("Skiff", "light cargo runner", Freighter { capsule: CapsuleKind::Blunt, capsule_r: 1.9, trunk_len: 3.4, ..base.clone() }),
         freighter("Mule", "small freighter", Freighter { capsule: CapsuleKind::Tall, layers: 1, tanks: 2, ..base.clone() }),
         freighter("Dart", "fast courier", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 1.9, layers: 1, tanks: 4, engines: 4, accent: [0.75, 0.2, 0.1], ..base.clone() }),
@@ -297,5 +324,15 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         freighter("Hauler", "heavy freighter", Freighter { capsule: CapsuleKind::Dome, capsule_r: 2.5, trunk_len: 3.5, layers: 3, ring: true, tanks: 4, engines: 4, radiators: true, accent: [0.15, 0.3, 0.6], ..base.clone() }),
         freighter("Leviathan", "bulk carrier", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 2.7, trunk_len: 4.0, layers: 4, ring: true, tanks: 6, spherical: true, engines: 6, radiators: true, paint: grey, ..base.clone() }),
         freighter("Colossus", "super freighter", Freighter { capsule: CapsuleKind::Dome, capsule_r: 3.0, trunk_len: 4.5, layers: 5, ring: true, tanks: 6, engines: 6, radiators: true, accent: [0.6, 0.12, 0.1], ..base.clone() }),
-    ]
+        // Soyuz-like: orbital module, descent module, a service module
+        freighter("Sokol", "courier", Freighter { capsule: CapsuleKind::Soyuz, capsule_r: 1.6, trunk_len: 3.0, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
+        freighter("Mayak", "small freighter", Freighter { capsule: CapsuleKind::Soyuz, capsule_r: 1.8, trunk_len: 3.2, layers: 1, tanks: 4, spherical: true, engines: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
+        // a big sphere on a long ringed spine, the engines far astern
+        freighter("Odyssey", "deep-space freighter", Freighter { capsule: CapsuleKind::Sphere, capsule_r: 3.2, trunk_len: 2.0, layers: 4, tanks: 0, engines: 3, radiators: true, vertebrae: true, accent: [0.2, 0.2, 0.22], ..base.clone() }),
+    ];
+    // smallest first: the NPC fleets pick by size
+    let mut classes = classes;
+    classes.sort_by_key(|c| c.capacity);
+    classes
 });
+

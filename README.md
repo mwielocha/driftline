@@ -53,13 +53,17 @@ the docking computer's moves. The flight panel shows the ship's mass, its
 acceleration and its turn rate. The autopilot plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
-There are ten ships, cargo ships in the manner of real modern spacecraft
-(original designs), from an 11 m runner carrying 4 t to a
-51 m super freighter carrying 324 t. Each is a crew capsule (in one of
-four styles: a blunt cone under a nose cap, a tall cone with a docking
-tunnel, a cylindrical module with a domed nose and a ring of windows, or
-a faceted frustum) with windows and thruster pods, a trunk with solar
-cells, and for the
+There are thirteen ships, cargo ships in the manner of real spacecraft and
+of a well-loved screen one (original designs), from an 11 m runner
+carrying 4 t to a 51 m super freighter carrying 324 t. Ships run on fusion
+reactors, so none carries solar panels. Besides the capsule freighters
+there are Soyuz-like ships (a round orbital module, a bell-shaped descent
+module, a service module) and a deep-space freighter with a big spherical
+command module and a row of windows on a long ringed spine. Each is a
+crew capsule (in one of four styles: a blunt cone under a nose cap, a tall
+cone with a docking tunnel, a cylindrical module with a domed nose and a
+ring of windows, or a faceted frustum) with windows and thruster pods, a
+trunk, and for the
 bigger ones an open truss spine carrying shipping containers (2 x 2 or a
 ring of eight per layer), then propellant tanks round the spine and a
 cluster of one to six engines. The hold takes 8 t a container and 4 t more in the trunk, and the
@@ -120,6 +124,14 @@ of influence; about half the systems have an asteroid belt beyond the
 last rocky world, whose larger rocks can be targeted. Asteroids are lumpy,
 dark and slowly tumbling.
 
+Worlds with air have an atmosphere: a glow round the limb, brightest
+just above the surface and fading outwards, lit by the star, reddening
+round the terminator, with a thin haze over the disc, thicker towards its
+edge. Ocean worlds glow blue, cloud worlds and gas giants a warm gold,
+ice giants cyan, deserts and lava worlds a thin orange. It is a shader on
+a shell round the planet (assets/shaders/atmosphere.wesl) that traces each
+view ray past the planet and glows by how low it skims through the air.
+
 Surfaces are detailed at every distance. Each world's texture is made in
 code at high resolution (8192 texels round the station's planet, 4096 for
 other planets and large moons, less for small moons and rocks) with a
@@ -154,12 +166,12 @@ touching one gently stops the ship, hitting it at more than 3 m/s wrecks
 it (you are rescued, minus 200 credits and the cargo). The market panel shows the population and the number of
 ports.
 
-Other freighters ply the trade routes. Each system has its own fleet, one
-ship for an outpost and up to eight for a big world (bigger worlds see
+Other freighters ply the trade routes. Each system has its own fleet, two
+ships for an outpost and up to fourteen for a big world (bigger worlds see
 bigger ships), in the same ten designs. A ship docks at a free port,
 unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
-show), and leaves 5 to 25 minutes after docking: it backs out of the
+show), and leaves 3 to 10 minutes after docking: it backs out of the
 port, burns clear of the planet and jumps. Ships jump in where you do,
 some 30 planet radii out, and fly in to the station with the same
 autopilot and docking computer as yours. When every port is taken they

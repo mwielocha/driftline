@@ -172,11 +172,12 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut world_mats: ResMut<Assets<world::WorldMaterial>>,
+    mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
     let mut model = SystemModel::new(&galaxy, galaxy.start);
-    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut images);
+    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
     let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[0].nose);
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
@@ -842,12 +843,13 @@ pub fn hyperspace(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut world_mats: ResMut<Assets<world::WorldMaterial>>,
+    mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     // the fall is complete: jump, and start unfolding in the new system
     if let Some(dest) = seq.ready() {
         fleet.leave_system(clock.t);
-        let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut world_mats, &mut images);
+        let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
         *model = new;
         crate::npc::enter_system(&mut fleet, &mut model, &ship, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);
         seq.stage = crate::jump_fx::Stage::Emerge;
@@ -917,12 +919,13 @@ fn jump(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     world_mats: &mut Assets<world::WorldMaterial>,
+    atmo_mats: &mut Assets<world::AtmosphereMaterial>,
     images: &mut Assets<Image>,
 ) -> SystemModel {
     let t = clock.t;
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
     ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
-    let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, images);
+    let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
     let parent = new.bodies[new.station].orbit.unwrap().parent;
     let (pp, pv) = new.state(parent, t);
     let from_star = pp.normalize();

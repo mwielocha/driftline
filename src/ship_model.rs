@@ -407,34 +407,6 @@ fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {
     )
 }
 
-/// Part of a cylinder's side round Z: radius `r`, from `z0` to `z1`, between
-/// angles `a0` and `a1`, facing out; UVs in units of `tile` metres.
-fn cyl_patch(r: f32, z0: f32, z1: f32, a0: f32, a1: f32, tile: f32) -> Mesh {
-    let n = 24;
-    let mut pos: Vec<[f32; 3]> = Vec::new();
-    let mut nrm: Vec<[f32; 3]> = Vec::new();
-    let mut uv: Vec<[f32; 2]> = Vec::new();
-    let mut idx: Vec<u32> = Vec::new();
-    for i in 0..=n {
-        let a = a0 + (a1 - a0) * i as f32 / n as f32;
-        let (s, c) = a.sin_cos();
-        for z in [z0, z1] {
-            pos.push([r * c, r * s, z]);
-            nrm.push([c, s, 0.0]);
-            uv.push([r * (a - a0) / tile, (z - z0) / tile]);
-        }
-    }
-    for i in 0..n as u32 {
-        let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
-        idx.extend([a, c, b, b, c, d]);
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-        .with_inserted_indices(Indices::U32(idx))
-}
-
 /// A shipping container's sides along Z: a box W x W x L with the
 /// corrugated-side texture running along its length (u along z), and no
 /// end faces (the doors and the front end are separate).
@@ -546,11 +518,6 @@ fn build_freighter(
         reflectance: 1.0,
         ..default()
     });
-    let solar = materials.add(StandardMaterial {
-        base_color_texture: Some(images.add(crate::textures::solar_cells())),
-        perceptual_roughness: 0.4,
-        ..default()
-    });
     let bell_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.3, 0.29, 0.31),
         metallic: 0.85,
@@ -596,6 +563,7 @@ fn build_freighter(
     let z0 = lay.nose;
     let ze = lay.capsule_end;
     // the heat shield behind, the same for all
+    #[allow(unused)]
     let shield = |commands: &mut Commands, meshes: &mut Assets<Mesh>, from: f32| {
         part(commands, lathe(&[(r, from), (r, ze), (r * 0.9, ze + 0.1), (0.0, ze + 0.16)], 48), &paint, Transform::default(), meshes);
     };
@@ -686,20 +654,86 @@ fn build_freighter(
             }
             pods(commands, meshes, top_r * apothem, top_z, r * apothem, ze - 0.12, 0.6, 0.0);
         }
+        CapsuleKind::Soyuz => {
+            // the orbital module: a slightly long ball at the nose
+            let (om_r, om_len) = (r * 0.62, r * 1.25);
+            let om: Vec<(f32, f32)> = (0..=14)
+                .map(|i| {
+                    let a = i as f32 / 14.0 * std::f32::consts::PI;
+                    (om_r * a.sin(), z0 + om_len * 0.5 * (1.0 - a.cos()))
+                })
+                .collect();
+            part(commands, lathe(&om, 40), &paint, Transform::default(), meshes);
+            // a band of dark insulation round its middle, two portholes
+            let mid = z0 + om_len * 0.5;
+            part(commands, lathe(&[(om_r + 0.02, mid - 0.18 * k), (om_r + 0.02, mid + 0.18 * k)], 40), &accent, Transform::default(), meshes);
+            for a in [FRAC_PI_2 - 0.6, FRAC_PI_2 + 0.6] {
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                let tr = Transform::from_translation(out * (om_r + 0.03) + Vec3::Z * (mid - 0.45 * k)).with_rotation(Quat::from_rotation_arc(Vec3::Y, out));
+                window(commands, meshes, tr, 0.3, 0.3);
+            }
+            // the hatch between the modules
+            let neck = z0 + om_len;
+            part(commands, lathe(&[(r * 0.32, neck - 0.05), (r * 0.32, neck + 0.2)], 24), &dark, Transform::default(), meshes);
+            // the descent module: a bell (headlamp) widening to the shield
+            let (d0, d1) = (neck + 0.2, ze - 0.1);
+            let bell: Vec<(f32, f32)> = (0..=12)
+                .map(|i| {
+                    let t = i as f32 / 12.0;
+                    (r * (0.5 + 0.5 * t.powf(0.6)), d0 + (d1 - d0) * t)
+                })
+                .collect();
+            part(commands, lathe(&bell, 48), &paint, Transform::default(), meshes);
+            shield(commands, meshes, d1);
+            for a in [FRAC_PI_2 - 0.4, FRAC_PI_2 + 0.4] {
+                window(commands, meshes, on_cone(a, 0.45, r * 0.6, d0 + (d1 - d0) * 0.2, r * 0.9, d0 + (d1 - d0) * 0.7), 0.26, 0.3);
+            }
+            pods(commands, meshes, r * 0.75, d0 + (d1 - d0) * 0.4, r * 0.95, d1, 0.5, std::f32::consts::FRAC_PI_4);
+        }
+        CapsuleKind::Sphere => {
+            // a big ball, a row of round windows across its front, a band
+            // round its middle
+            let c = z0 + r;
+            let ball: Vec<(f32, f32)> = (0..=24)
+                .map(|i| {
+                    let a = i as f32 / 24.0 * std::f32::consts::PI;
+                    (r * a.sin(), c - r * a.cos())
+                })
+                .collect();
+            part(commands, lathe(&ball, 64), &paint, Transform::default(), meshes);
+            part(commands, lathe(&[(r + 0.02, c - 0.12 * k), (r + 0.02, c + 0.12 * k)], 64), &accent, Transform::default(), meshes);
+            // the windows: a row across the front, a little below the
+            // middle, each set into the ball facing out
+            for i in 0..5 {
+                let x = (i as f32 - 2.0) * 0.17;
+                let dir = Vec3::new(x, -0.28, -1.0).normalize();
+                let tr = Transform::from_translation(Vec3::Z * c + dir * (r + 0.01)).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir));
+                let m = Cylinder::new(0.22 * k, 0.04);
+                part(commands, Mesh::from(m), &glass, tr, meshes);
+            }
+            // a ring of thruster pods round the middle
+            for i in 0..4 {
+                let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (r + 0.05) + Vec3::Z * c, out, k);
+            }
+            // the neck to the spine
+            part(commands, lathe(&[(r * 0.42, c + r * 0.85), (r * 0.42, ze + 0.16)], 32), &metal, Transform::default(), meshes);
+        }
     }
     // the docking probe at the nose
     let (m, t) = beam(Vec3::new(0.0, 0.0, z0 - 0.5), Vec3::new(0.0, 0.0, z0 + 0.1), 0.16 * k);
     part(commands, m, &metal, t, meshes);
 
-    // ---- the trunk: solar cells over half of it, fins at the back
-    let tr = r * 0.97;
+    // ---- the trunk (no solar cells: the ships run on fusion), fins at the
+    // back
+    let tr = r * f.capsule.trunk_share();
     let (t0, t1) = (ze + 0.16, lay.trunk_end);
-    part(commands, lathe(&[(tr, t0), (tr, t1), (r * 0.5, t1 + 0.05), (0.0, t1 + 0.05)], 48), &paint, Transform::default(), meshes);
-    part(commands, cyl_patch(tr + 0.012, t0 + 0.25, t1 - 0.35, 0.15, std::f32::consts::PI - 0.15, 2.4), &solar, Transform::default(), meshes);
+    part(commands, lathe(&[(tr, t0), (tr, t1), (tr * 0.5, t1 + 0.05), (0.0, t1 + 0.05)], 48), &paint, Transform::default(), meshes);
     for z in [t0 + 0.1, t1 - 0.2] {
         part(commands, lathe(&[(tr + 0.02, z), (tr + 0.02, z + 0.12)], 48), &dark, Transform::default(), meshes);
     }
-    for i in 0..4 {
+    for i in 0..if f.capsule.shielded() { 4 } else { 0 } {
         let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
         let out = Vec3::new(a.cos(), a.sin(), 0.0);
         let fin = Mesh::from(Cuboid::new(0.08 * k, 0.55 * k, (t1 - t0) * 0.45));
@@ -716,7 +750,16 @@ fn build_freighter(
     let half = 0.7;
     let s0 = lay.trunk_end + 0.05;
     let s1 = if f.layers > 0 { lay.spine_end } else { s0 };
-    if f.layers > 0 {
+    if f.layers > 0 && f.vertebrae {
+        // a tube with rings along it, like a backbone
+        part(commands, lathe(&[(0.42, s0), (0.42, lay.prop_end - 0.3)], 24), &paint, Transform::default(), meshes);
+        let mut z = s0 + 0.4;
+        while z < lay.prop_end - 0.6 {
+            part(commands, lathe(&[(0.42, z), (0.85, z + 0.1), (0.85, z + 0.35), (0.42, z + 0.45)], 24), &paint, Transform::default(), meshes);
+            z += 1.3;
+        }
+    }
+    if f.layers > 0 && !f.vertebrae {
         let corner = |x: f32, y: f32, z: f32| Vec3::new(x * half, y * half, z);
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let (m, t) = beam(corner(x, y, s0), corner(x, y, lay.prop_end - 0.3), 0.18);
@@ -738,6 +781,8 @@ fn build_freighter(
             flip = !flip;
             z = z2;
         }
+    }
+    if f.layers > 0 {
         // the containers, layer by layer, with frames between
         let slots = f.slot_offsets();
         let rack_half = if f.ring { CONTAINER_W * 1.5 + 0.15 } else { CONTAINER_W + 0.1 };

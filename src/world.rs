@@ -322,6 +322,7 @@ pub fn spawn_system_visuals(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     world_mats: &mut Assets<WorldMaterial>,
+    atmo_mats: &mut Assets<AtmosphereMaterial>,
     images: &mut Assets<Image>,
 ) {
     // with tangents, for the normal maps
@@ -368,13 +369,14 @@ pub fn spawn_system_visuals(
                     },
                     extension: detail_for(look, b.radius, QUICK_W.min(w), b.seed),
                 });
-                let pending = (w > QUICK_W).then(|| {
-                    let seed = b.seed;
-                    PendingSurface {
-                        task: bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { textures::surface(look, seed, w, w) }),
-                        material: mat.clone(),
-                        w,
-                    }
+                let pending = (w > QUICK_W).then(|| PendingSurface {
+                    task: None,
+                    look,
+                    seed: b.seed,
+                    // the station's planet first, then the biggest
+                    order: if home { 0 } else { u32::MAX - w },
+                    material: mat.clone(),
+                    w,
                 });
                 let mesh = if rock { meshes.add(asteroid_mesh(b.seed)) } else { sphere.clone() };
                 let mut e = commands.spawn((
@@ -388,6 +390,19 @@ pub fn spawn_system_visuals(
                 ));
                 if let Some(p) = pending {
                     e.insert(p);
+                }
+                if let Some((colour, thick, bright)) = look.atmosphere() {
+                    let k = 1.0 + thick;
+                    let air = atmo_mats.add(AtmosphereMaterial {
+                        centre: Vec4::new(0.0, 0.0, 0.0, b.radius as f32),
+                        star: Vec4::new(0.0, 0.0, 0.0, b.radius as f32 * k),
+                        colour: Vec4::new(colour[0], colour[1], colour[2], bright),
+                        camera: Vec4::ZERO,
+                    });
+                    let shell = sphere.clone();
+                    e.with_children(|c| {
+                        c.spawn((Mesh3d(shell), MeshMaterial3d(air.clone()), Transform::from_scale(Vec3::splat(k)), NotShadowCaster, AtmosphereShell(i, air)));
+                    });
                 }
                 if let Some(r) = b.rings {
                     // the rings, in the equator (children turn with it)
@@ -510,6 +525,74 @@ impl bevy::pbr::MaterialExtension for SurfaceDetail {
     }
 }
 
+/// A planet's air (assets/shaders/atmosphere.wesl), on a shell round it.
+#[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone)]
+pub struct AtmosphereMaterial {
+    /// the centre (render space) and radius; the star's position and the
+    /// shell's radius; the colour and brightness; the camera's position
+    #[uniform(0)]
+    pub centre: Vec4,
+    #[uniform(0)]
+    pub star: Vec4,
+    #[uniform(0)]
+    pub colour: Vec4,
+    #[uniform(0)]
+    pub camera: Vec4,
+}
+
+impl Material for AtmosphereMaterial {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        "shaders/atmosphere.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Add
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &bevy::pbr::MaterialPipeline,
+        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
+        _: &bevy::mesh::MeshVertexBufferLayoutRef,
+        _: bevy::pbr::MaterialPipelineKey<Self>,
+    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
+        // both faces: the shader keeps the near one from outside, the far
+        // one from inside
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// The shell of body `.0`'s atmosphere.
+#[derive(Component)]
+pub struct AtmosphereShell(pub usize, pub Handle<AtmosphereMaterial>);
+
+/// Keep the atmospheres' positions (planet, star, camera) up to date: they
+/// move every frame round the floating origin.
+pub fn update_atmospheres(
+    model: Res<SystemModel>,
+    clock: Res<crate::player::SimClock>,
+    ship: Res<crate::player::Ship>,
+    camera: Single<&Transform, With<crate::player::ShipCamera>>,
+    shells: Query<&AtmosphereShell>,
+    mut mats: ResMut<Assets<AtmosphereMaterial>>,
+) {
+    for s in shells.iter() {
+        let Some(mut m) = mats.get_mut(&s.1) else { continue };
+        let (p, _) = model.state(s.0, clock.t);
+        m.centre = (p - ship.pos).as_vec3().extend(m.centre.w);
+        m.star = (-ship.pos).as_vec3().extend(m.star.w);
+        m.camera = camera.translation.extend(0.0);
+    }
+}
+
 /// The material worlds are drawn with.
 pub type WorldMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, SurfaceDetail>;
 
@@ -551,7 +634,12 @@ fn surface_size(b: &Body, home: bool) -> u32 {
 /// A world's full texture being made in the background, for its material.
 #[derive(Component)]
 pub struct PendingSurface {
-    task: bevy::tasks::Task<textures::Surface>,
+    /// being made (one at a time, so the game keeps running smoothly)
+    task: Option<bevy::tasks::Task<textures::Surface>>,
+    look: Look,
+    seed: u64,
+    /// which goes first: lowest
+    order: u32,
     material: Handle<WorldMaterial>,
     /// for the detail, which starts where the new texture stops
     w: u32,
@@ -564,8 +652,18 @@ pub fn finish_surfaces(
     mut materials: ResMut<Assets<WorldMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    // start the next when none is being made
+    if !pending.iter().any(|(_, p)| p.task.is_some()) {
+        if let Some((_, mut p)) = pending.iter_mut().min_by_key(|(_, p)| p.order) {
+            let (look, seed, w) = (p.look, p.seed, p.w);
+            p.task = Some(bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { textures::surface(look, seed, w, w) }));
+        }
+    }
     for (e, mut p) in pending.iter_mut() {
-        let Some(s) = bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(&mut p.task)) else {
+        let Some(task) = p.task.as_mut() else {
+            continue;
+        };
+        let Some(s) = bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(task)) else {
             continue;
         };
         if let Some(mut m) = materials.get_mut(&p.material) {
@@ -589,13 +687,14 @@ pub fn load_system(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     world_mats: &mut Assets<WorldMaterial>,
+    atmo_mats: &mut Assets<AtmosphereMaterial>,
     images: &mut Assets<Image>,
 ) -> SystemModel {
     for e in old.iter() {
         commands.entity(e).despawn();
     }
     let mut model = SystemModel::new(galaxy, index);
-    spawn_system_visuals(commands, &mut model, meshes, materials, world_mats, images);
+    spawn_system_visuals(commands, &mut model, meshes, materials, world_mats, atmo_mats, images);
     model
 }
 

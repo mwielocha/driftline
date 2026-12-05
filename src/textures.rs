@@ -237,7 +237,9 @@ pub fn glow() -> Image {
 /// Fill a w x h RGBA image row by row, the rows spread over all cores.
 fn par_rows(w: u32, h: u32, row: impl Fn(u32, &mut [u8]) + Sync) -> Vec<u8> {
     let mut px = vec![0u8; (w * h * 4) as usize];
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    // all but two cores: textures made in the background leave the game
+    // room to run
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).max(1);
     let rows_per = (h as usize).div_ceil(threads);
     std::thread::scope(|s| {
         for (i, chunk) in px.chunks_mut(rows_per * w as usize * 4).enumerate() {

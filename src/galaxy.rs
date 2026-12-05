@@ -105,6 +105,20 @@ impl Look {
             Look::Rock => "asteroid",
         }
     }
+
+    /// Its air, if any: colour, how thick (a share of the radius) and how
+    /// bright it glows.
+    pub fn atmosphere(self) -> Option<([f32; 3], f32, f32)> {
+        match self {
+            Look::Terran => Some(([0.3, 0.55, 1.0], 0.04, 2.2)),
+            Look::Toxic => Some(([0.95, 0.75, 0.4], 0.07, 1.8)),
+            Look::Desert => Some(([0.95, 0.68, 0.5], 0.025, 1.0)),
+            Look::Lava => Some(([1.0, 0.5, 0.3], 0.015, 0.4)),
+            Look::Jovian | Look::Saturnian => Some(([0.92, 0.82, 0.62], 0.03, 1.1)),
+            Look::IceGiant => Some(([0.5, 0.85, 1.0], 0.04, 1.5)),
+            _ => None,
+        }
+    }
 }
 
 /// A ring system round a planet's equator, in planet radii.
