@@ -531,6 +531,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     let limit = match b.kind {
                         BodyKind::Star => b.radius * 10.0,
                         BodyKind::Planet => b.radius * 3.0,
+                        BodyKind::Moon | BodyKind::Asteroid => b.radius * 2.0,
                         BodyKind::Station => 50_000.0,
                     };
                     (model.state(i, tp).0 - l.pos).length() > limit

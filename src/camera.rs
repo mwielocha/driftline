@@ -135,6 +135,7 @@ pub fn controls(
     model: Res<SystemModel>,
     clock: Res<SimClock>,
     mut msg: ResMut<crate::player::Message>,
+    over_ui: Res<crate::hud::PointerOverUi>,
 ) {
     // F: the target view on and off; it ends when the target goes
     let target = follow_target(&ship, &fleet, &model, clock.t);
@@ -220,7 +221,7 @@ pub fn controls(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 24.0,
     };
-    if lines != 0.0 {
+    if lines != 0.0 && !over_ui.0 {
         let k = (-lines * 0.12).exp();
         if view.follow {
             view.follow_dist = (view.follow_dist * k).clamp(MIN_DIST, MAX_FOLLOW_DIST);

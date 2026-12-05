@@ -2,7 +2,7 @@
 //! on the star) and its visuals, which are re-centred on the ship every
 //! frame (a floating origin) so huge distances render without jitter.
 
-use crate::galaxy::{self, Galaxy, PlanetKind, SystemInfo};
+use crate::galaxy::{self, Galaxy, Look, Rings, SystemInfo};
 use crate::textures;
 use bevy::light::NotShadowCaster;
 use bevy::math::{DQuat, DVec3};
@@ -12,6 +12,10 @@ use bevy::prelude::*;
 pub enum BodyKind {
     Star,
     Planet,
+    /// a round moon of a planet
+    Moon,
+    /// a small irregular rock, round a planet or the star
+    Asteroid,
     Station,
 }
 
@@ -23,6 +27,9 @@ pub struct Orbit {
     /// angular speed, rad/s
     pub omega: f64,
     pub phase: f64,
+    /// the orbit's plane: the flat (x, z) circle turned by this (a moon's
+    /// orbit lies in its planet's equator)
+    pub tilt: DQuat,
 }
 
 pub struct Body {
@@ -32,6 +39,13 @@ pub struct Body {
     /// G*M; 0 for things too small to pull
     pub mu: f64,
     pub orbit: Option<Orbit>,
+    /// what it looks like (planets, moons, asteroids), and the seed of its
+    /// surface
+    pub look: Option<Look>,
+    pub seed: u64,
+    /// its equator: the way its pole leans (its rings lie in it)
+    pub equator: DQuat,
+    pub rings: Option<Rings>,
 }
 
 #[derive(Resource)]
@@ -58,8 +72,15 @@ impl SystemModel {
             radius: info.star.radius,
             mu: info.star.mu,
             orbit: None,
+            look: None,
+            seed: 0,
+            equator: DQuat::IDENTITY,
+            rings: None,
         }];
+        // the planets first (the station's planet is 1 + its index)
+        let flat = DQuat::IDENTITY;
         for p in &info.planets {
+            let axis = DVec3::new(p.tilt_dir.cos(), 0.0, p.tilt_dir.sin());
             bodies.push(Body {
                 name: p.name.clone(),
                 kind: BodyKind::Planet,
@@ -70,8 +91,40 @@ impl SystemModel {
                     radius: p.orbit_radius,
                     omega: (info.star.mu / p.orbit_radius.powi(3)).sqrt(),
                     phase: p.phase,
+                    tilt: flat,
                 }),
+                look: Some(p.look),
+                seed: p.seed,
+                equator: DQuat::from_axis_angle(axis, p.tilt),
+                rings: p.rings,
             });
+        }
+        // their moons and rocks, in their equators
+        let satellite = |s: &galaxy::Satellite, parent: usize, parent_mu: f64, tilt: DQuat| Body {
+            name: s.name.clone(),
+            kind: if s.asteroid { BodyKind::Asteroid } else { BodyKind::Moon },
+            radius: s.radius,
+            mu: s.mu,
+            orbit: Some(Orbit {
+                parent,
+                radius: s.orbit_radius,
+                omega: (parent_mu / s.orbit_radius.powi(3)).sqrt(),
+                phase: s.phase,
+                tilt,
+            }),
+            look: Some(s.look),
+            seed: s.seed,
+            equator: DQuat::IDENTITY,
+            rings: None,
+        };
+        for (k, p) in info.planets.iter().enumerate() {
+            let tilt = bodies[1 + k].equator;
+            for m in &p.moons {
+                bodies.push(satellite(m, 1 + k, p.mu, tilt));
+            }
+        }
+        for a in &info.asteroids {
+            bodies.push(satellite(a, 0, info.star.mu, flat));
         }
         let parent = 1 + info.station.planet;
         let r = info.station.orbit_radius;
@@ -85,7 +138,12 @@ impl SystemModel {
                 radius: r,
                 omega: (bodies[parent].mu / r.powi(3)).sqrt(),
                 phase: info.station.phase,
+                tilt: flat,
             }),
+            look: None,
+            seed: 0,
+            equator: DQuat::IDENTITY,
+            rings: None,
         });
         let station = bodies.len() - 1;
         SystemModel {
@@ -144,10 +202,48 @@ impl SystemModel {
             Some(o) => {
                 let (pp, pv) = self.state(o.parent, t);
                 let a = o.phase + o.omega * t;
-                let pos = DVec3::new(a.cos(), 0.0, -a.sin()) * o.radius;
-                let vel = DVec3::new(-a.sin(), 0.0, -a.cos()) * (o.radius * o.omega);
+                let pos = o.tilt * DVec3::new(a.cos(), 0.0, -a.sin()) * o.radius;
+                let vel = o.tilt * DVec3::new(-a.sin(), 0.0, -a.cos()) * (o.radius * o.omega);
                 (pp + pos, pv + vel)
             }
+        }
+    }
+
+    /// What body `i` is, in a few words: "gas giant with rings, 4 moons",
+    /// "ice moon of Kelo V", "asteroid 12 km across, in the belt".
+    pub fn describe(&self, i: usize) -> String {
+        let b = &self.bodies[i];
+        let look = b.look.map_or("", |l| l.label());
+        let km = |m: f64| crate::hud::fmt_dist(m);
+        match b.kind {
+            BodyKind::Star => format!("{}, radius {}", self.info.star.class.label(), km(b.radius)),
+            BodyKind::Planet => {
+                let moons = self.bodies.iter().filter(|m| m.orbit.is_some_and(|o| o.parent == i) && m.kind == BodyKind::Moon).count();
+                let rocks = self.bodies.iter().filter(|m| m.orbit.is_some_and(|o| o.parent == i) && m.kind == BodyKind::Asteroid).count();
+                let mut s = look.to_string();
+                if b.rings.is_some() {
+                    s += " with rings";
+                }
+                s += &format!(", radius {}", km(b.radius));
+                if moons > 0 {
+                    s += &format!("\n{moons} moon{}", if moons > 1 { "s" } else { "" });
+                }
+                if rocks > 0 {
+                    s += &format!("{}{rocks} captured asteroid{}", if moons > 0 { ", " } else { "\n" }, if rocks > 1 { "s" } else { "" });
+                }
+                s
+            }
+            BodyKind::Moon => {
+                let parent = &self.bodies[b.orbit.unwrap().parent];
+                let kind = look.trim_end_matches(" world").trim_end_matches(" rock");
+                format!("{kind} moon of {}, radius {}", parent.name, km(b.radius))
+            }
+            BodyKind::Asteroid => {
+                let parent = b.orbit.unwrap().parent;
+                let where_ = if parent == 0 { "in the asteroid belt".to_string() } else { format!("round {}", self.bodies[parent].name) };
+                format!("asteroid {} across, {where_}", km(b.radius * 2.0))
+            }
+            BodyKind::Station => "station".into(),
         }
     }
 
@@ -225,9 +321,11 @@ pub fn spawn_system_visuals(
     model: &mut SystemModel,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    world_mats: &mut Assets<WorldMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(192, 96));
+    // with tangents, for the normal maps
+    let sphere = meshes.add(Sphere::new(1.0).mesh().uv(256, 128).with_generated_tangents().unwrap());
     let mut ports = Vec::new();
     let mut shape = Default::default();
     for (i, b) in model.bodies.iter().enumerate() {
@@ -249,24 +347,73 @@ pub fn spawn_system_visuals(
                     SystemEntity,
                 ));
             }
-            BodyKind::Planet => {
-                let p = &model.info.planets[i - 1];
-                let tex = images.add(textures::planet(p.kind, p.seed));
-                let mat = materials.add(StandardMaterial {
-                    base_color_texture: Some(tex),
-                    perceptual_roughness: if p.kind == PlanetKind::Ocean { 0.6 } else { 0.95 },
-                    metallic: 0.0,
-                    ..default()
+            BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => {
+                let look = b.look.unwrap_or(Look::Barren);
+                let rock = b.kind == BodyKind::Asteroid;
+                let home = Some(i) == model.bodies[model.station].orbit.map(|o| o.parent);
+                let w = surface_size(b, home);
+                // a quick, small texture now; the full one is made in the
+                // background (finish_surfaces swaps it in)
+                let quick = textures::surface(look, b.seed, QUICK_W.min(w), w);
+                let glow = quick.glow.map(|g| images.add(g));
+                let mat = world_mats.add(WorldMaterial {
+                    base: StandardMaterial {
+                        base_color_texture: Some(images.add(quick.albedo)),
+                        normal_map_texture: quick.normal.map(|n| images.add(n)),
+                        perceptual_roughness: if look == Look::Terran { 0.6 } else { 0.95 },
+                        metallic: 0.0,
+                        emissive: if glow.is_some() { LinearRgba::rgb(4.0, 4.0, 4.0) } else { LinearRgba::BLACK },
+                        emissive_texture: glow,
+                        ..default()
+                    },
+                    extension: detail_for(look, b.radius, QUICK_W.min(w), b.seed),
                 });
-                commands.spawn((
-                    Mesh3d(sphere.clone()),
+                let pending = (w > QUICK_W).then(|| {
+                    let seed = b.seed;
+                    PendingSurface {
+                        task: bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { textures::surface(look, seed, w, w) }),
+                        material: mat.clone(),
+                        w,
+                    }
+                });
+                let mesh = if rock { meshes.add(asteroid_mesh(b.seed)) } else { sphere.clone() };
+                let mut e = commands.spawn((
+                    Mesh3d(mesh),
                     MeshMaterial3d(mat),
-                    Transform::from_scale(Vec3::splat(b.radius as f32)),
+                    Transform::from_scale(Vec3::splat(b.radius as f32)).with_rotation(b.equator.as_quat()),
                     NotShadowCaster,
                     BodyVisual(i),
-                    Spin(0.002),
+                    Spin(if rock { 0.01 } else { 0.002 }),
                     SystemEntity,
                 ));
+                if let Some(p) = pending {
+                    e.insert(p);
+                }
+                if let Some(r) = b.rings {
+                    // the rings, in the equator (children turn with it)
+                    let tint = match look {
+                        Look::Jovian => [0.75, 0.68, 0.58],
+                        Look::Saturnian => [0.92, 0.85, 0.7],
+                        Look::IceGiant => [0.7, 0.78, 0.82],
+                        _ => [0.85, 0.88, 0.9],
+                    };
+                    let ring_mat = materials.add(StandardMaterial {
+                        base_color_texture: Some(images.add(textures::rings(r.seed, tint))),
+                        alpha_mode: AlphaMode::Blend,
+                        cull_mode: None,
+                        double_sided: true,
+                        perceptual_roughness: 1.0,
+                        ..default()
+                    });
+                    e.with_children(|c| {
+                        c.spawn((
+                            Mesh3d(meshes.add(ring_mesh(r.inner as f32, r.outer as f32))),
+                            MeshMaterial3d(ring_mat),
+                            Transform::default(),
+                            NotShadowCaster,
+                        ));
+                    });
+                }
             }
             BodyKind::Station => {
                 (ports, shape) = crate::station::spawn(
@@ -286,6 +433,153 @@ pub fn spawn_system_visuals(
     model.shape = shape;
 }
 
+/// A flat ring in the XZ plane from `inner` to `outer`, both faces; u runs
+/// across it (inner to outer), v round it.
+fn ring_mesh(inner: f32, outer: f32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let n = 256;
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut uv = Vec::new();
+    let mut idx = Vec::new();
+    for k in 0..=n {
+        let a = k as f32 / n as f32 * std::f32::consts::TAU;
+        let (c, s) = (a.cos(), a.sin());
+        for (r, u) in [(inner, 0.0), (outer, 1.0)] {
+            pos.push([c * r, 0.0, s * r]);
+            nrm.push([0.0, 1.0, 0.0]);
+            uv.push([u, k as f32 / n as f32 * 8.0]);
+        }
+    }
+    for k in 0..n as u32 {
+        let (a, b, c, d) = (2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 3);
+        idx.extend([a, c, b, b, c, d]);
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// A lumpy rock about a unit across: a sphere pushed in and out by noise,
+/// and squashed a little along two axes. It stays within about 1.15 of its
+/// radius, so the round collision shape is near enough.
+fn asteroid_mesh(seed: u64) -> Mesh {
+    use bevy::mesh::VertexAttributeValues;
+    let mut m = Sphere::new(1.0).mesh().ico(5).unwrap();
+    let mut rng = crate::rng::Rng::new(seed ^ 0xA57E);
+    let squash = Vec3::new(rng.range(1.0, 1.12) as f32, rng.range(0.72, 0.9) as f32, rng.range(0.8, 1.0) as f32);
+    if let Some(VertexAttributeValues::Float32x3(ps)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for p in ps.iter_mut() {
+            let v = Vec3::from(*p);
+            let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
+            let big = crate::textures::fractal(seed, x * 1.5 + 5.0, y * 1.5 + 5.0, z * 1.5 + 5.0, 4);
+            let small = crate::textures::fractal(seed ^ 0x55, x * 5.0, y * 5.0, z * 5.0, 3);
+            let r = 0.85 + (big - 0.5) as f32 * 0.5 + (small - 0.5) as f32 * 0.12;
+            *p = (v * r * squash).into();
+        }
+    }
+    m.compute_smooth_normals();
+    m.generate_tangents().unwrap();
+    m
+}
+
+/// Fine detail drawn on worlds beyond their textures' resolution
+/// (assets/shaders/surface_detail.wesl).
+#[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct SurfaceDetail {
+    /// the first octave's frequency (cycles per radius), how much it shades
+    /// the colour, how tall the bumps are (a share of each octave's
+    /// wavelength), how much it stretches along the latitude
+    #[uniform(100)]
+    pub params: Vec4,
+    /// the radius (m), a seed
+    #[uniform(100)]
+    pub extra: Vec4,
+}
+
+impl bevy::pbr::MaterialExtension for SurfaceDetail {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        "shaders/surface_detail.wesl".into()
+    }
+
+    fn deferred_fragment_shader() -> bevy::shader::ShaderRef {
+        "shaders/surface_detail.wesl".into()
+    }
+}
+
+/// The material worlds are drawn with.
+pub type WorldMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, SurfaceDetail>;
+
+/// The detail for a world of look `look`, radius `radius`, whose texture is
+/// `w` texels round: it starts where the texture stops.
+fn detail_for(look: Look, radius: f64, w: u32, seed: u64) -> SurfaceDetail {
+    let (shade, bump, stretch) = match look {
+        Look::Jovian | Look::Saturnian | Look::IceGiant | Look::Toxic => (0.08, 0.0, 5.0),
+        Look::Terran => (0.18, 0.3, 1.0),
+        Look::Ice => (0.2, 0.35, 1.0),
+        Look::Desert => (0.3, 0.4, 1.0),
+        Look::Lava => (0.3, 0.5, 1.0),
+        Look::Barren => (0.35, 0.6, 1.0),
+        Look::Rock => (0.4, 0.7, 1.0),
+    };
+    SurfaceDetail {
+        params: Vec4::new(w as f32 / (4.0 * std::f32::consts::PI), shade, bump, stretch),
+        extra: Vec4::new(radius as f32, (seed % 997) as f32, 0.0, 0.0),
+    }
+}
+
+/// the quick texture a world shows while its full one is made
+const QUICK_W: u32 = 512;
+
+/// How many texels round its equator a world's full texture has: the most
+/// for the planet the station orbits (seen closest, longest), less for
+/// smaller things.
+fn surface_size(b: &Body, home: bool) -> u32 {
+    match b.kind {
+        BodyKind::Planet if home => 8192,
+        BodyKind::Planet => 4096,
+        BodyKind::Moon if b.radius > 1.0e6 => 4096,
+        BodyKind::Moon => 2048,
+        _ if b.radius > 3.0e4 => 2048,
+        _ => 1024,
+    }
+}
+
+/// A world's full texture being made in the background, for its material.
+#[derive(Component)]
+pub struct PendingSurface {
+    task: bevy::tasks::Task<textures::Surface>,
+    material: Handle<WorldMaterial>,
+    /// for the detail, which starts where the new texture stops
+    w: u32,
+}
+
+/// Swap in the full textures as they are finished.
+pub fn finish_surfaces(
+    mut commands: Commands,
+    mut pending: Query<(Entity, &mut PendingSurface)>,
+    mut materials: ResMut<Assets<WorldMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for (e, mut p) in pending.iter_mut() {
+        let Some(s) = bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(&mut p.task)) else {
+            continue;
+        };
+        if let Some(mut m) = materials.get_mut(&p.material) {
+            m.base.base_color_texture = Some(images.add(s.albedo));
+            m.base.normal_map_texture = s.normal.map(|n| images.add(n));
+            if let Some(g) = s.glow {
+                m.base.emissive_texture = Some(images.add(g));
+            }
+            m.extension.params.x = p.w as f32 / (4.0 * std::f32::consts::PI);
+        }
+        commands.entity(e).remove::<PendingSurface>();
+    }
+}
+
 /// Despawn the current system's entities and spawn system `index`.
 pub fn load_system(
     commands: &mut Commands,
@@ -294,13 +588,14 @@ pub fn load_system(
     old: &Query<Entity, With<SystemEntity>>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    world_mats: &mut Assets<WorldMaterial>,
     images: &mut Assets<Image>,
 ) -> SystemModel {
     for e in old.iter() {
         commands.entity(e).despawn();
     }
     let mut model = SystemModel::new(galaxy, index);
-    spawn_system_visuals(commands, &mut model, meshes, materials, images);
+    spawn_system_visuals(commands, &mut model, meshes, materials, world_mats, images);
     model
 }
 
@@ -310,3 +605,4 @@ pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, mut q: Query<(&m
         t.rotate_local_y(s.0 * dt.min(10.0));
     }
 }
+

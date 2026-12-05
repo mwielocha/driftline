@@ -66,14 +66,83 @@ pub enum PlanetKind {
     Gas,
 }
 
-pub struct PlanetInfo {
+/// What a world looks like: its surface or cloud tops.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Look {
+    /// oceans, green land, ice caps
+    Terran,
+    /// grey-brown cratered rock
+    Barren,
+    /// dunes and dry seabeds
+    Desert,
+    /// black crust split by glowing lava
+    Lava,
+    /// wrapped in yellow-brown cloud
+    Toxic,
+    /// cracked ice
+    Ice,
+    /// tan and cream belts, red storms
+    Jovian,
+    /// pale butterscotch bands, softer
+    Saturnian,
+    /// blue-green haze with faint bands
+    IceGiant,
+    /// a lump of rock: asteroids
+    Rock,
+}
+
+impl Look {
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Terran => "ocean world",
+            Look::Barren => "barren rock",
+            Look::Desert => "desert world",
+            Look::Lava => "lava world",
+            Look::Toxic => "cloud-wrapped world",
+            Look::Ice => "ice world",
+            Look::Jovian | Look::Saturnian => "gas giant",
+            Look::IceGiant => "ice giant",
+            Look::Rock => "asteroid",
+        }
+    }
+}
+
+/// A ring system round a planet's equator, in planet radii.
+#[derive(Clone, Copy, Debug)]
+pub struct Rings {
+    pub inner: f64,
+    pub outer: f64,
+    pub seed: u64,
+}
+
+/// A moon, or an asteroid, on a circular orbit round a planet or the star.
+pub struct Satellite {
     pub name: String,
-    pub kind: PlanetKind,
+    pub look: Look,
     pub radius: f64,
     pub mu: f64,
     pub orbit_radius: f64,
     pub phase: f64,
     pub seed: u64,
+    /// a small irregular body rather than a round moon
+    pub asteroid: bool,
+}
+
+pub struct PlanetInfo {
+    pub name: String,
+    pub kind: PlanetKind,
+    pub look: Look,
+    pub radius: f64,
+    pub mu: f64,
+    pub orbit_radius: f64,
+    pub phase: f64,
+    pub seed: u64,
+    /// the equator's tilt from the orbital plane, rad, and which way it
+    /// leans (an angle round the plane's normal); rings and moons lie in it
+    pub tilt: f64,
+    pub tilt_dir: f64,
+    pub rings: Option<Rings>,
+    pub moons: Vec<Satellite>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -133,6 +202,8 @@ pub struct SystemInfo {
     pub star: StarInfo,
     pub planets: Vec<PlanetInfo>,
     pub station: StationInfo,
+    /// an asteroid belt's larger rocks, round the star
+    pub asteroids: Vec<Satellite>,
 }
 
 const SYLLABLES: &[&str] = &[
@@ -268,11 +339,16 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         planets.push(PlanetInfo {
             name: format!("{} {}", sys.name, ROMAN[i]),
             kind,
+            look: Look::Barren,
             radius,
             mu: sphere_mu(radius, density),
             orbit_radius: orbit,
             phase: rng.range(0.0, std::f64::consts::TAU),
             seed: rng.next_u64(),
+            tilt: 0.0,
+            tilt_dir: 0.0,
+            rings: None,
+            moons: Vec::new(),
         });
         orbit *= rng.range(1.5, 2.1);
     }
@@ -337,9 +413,198 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         population,
     };
 
+    // Looks, rings, moons and asteroids come from generators of their own,
+    // seeded from each planet's seed and the system's, so everything above
+    // stays as it was.
+    let station_planet = station.planet;
+    for (i, p) in planets.iter_mut().enumerate() {
+        dress_planet(p, i == station_planet, station.orbit_radius, star.mu, temperate);
+    }
+    let asteroids = belt(sys.seed, &planets);
+
     SystemInfo {
         star,
         planets,
         station,
+        asteroids,
+    }
+}
+
+/// a body's G*M from its size and density
+fn body(radius: f64, density: f64) -> f64 {
+    sphere_mu(radius, density)
+}
+
+/// A planet's look, tilt, rings and moons.
+fn dress_planet(p: &mut PlanetInfo, has_station: bool, station_orbit: f64, star_mu: f64, temperate: f64) {
+    let mut rng = Rng::new(p.seed ^ 0xD8E5_5ED0);
+    let rel = p.orbit_radius / temperate;
+    p.look = match p.kind {
+        PlanetKind::Ocean => Look::Terran,
+        PlanetKind::Ice => Look::Ice,
+        PlanetKind::Gas => {
+            let r = rng.f64();
+            if rel > 4.0 && r < 0.5 {
+                Look::IceGiant
+            } else if r < 0.55 {
+                Look::Jovian
+            } else if r < 0.8 {
+                Look::Saturnian
+            } else {
+                Look::IceGiant
+            }
+        }
+        PlanetKind::Rocky => {
+            let r = rng.f64();
+            if rel < 0.45 && r < 0.5 {
+                Look::Lava
+            } else if r < 0.35 {
+                Look::Desert
+            } else if r < 0.5 && !has_station {
+                Look::Toxic
+            } else {
+                Look::Barren
+            }
+        }
+    };
+    let giant = p.kind == PlanetKind::Gas;
+    p.tilt = if giant { rng.range(0.15, 0.5) } else { rng.range(0.0, 0.35) };
+    p.tilt_dir = rng.range(0.0, std::f64::consts::TAU);
+    // rings: most gas giants, now and then an ice world
+    let ringed = match p.look {
+        Look::Saturnian => true,
+        _ if giant => rng.f64() < 0.45,
+        Look::Ice => rng.f64() < 0.15,
+        _ => false,
+    };
+    if ringed {
+        let inner = rng.range(1.3, 1.6);
+        p.rings = Some(Rings {
+            inner,
+            outer: inner + rng.range(0.6, 1.3),
+            seed: rng.next_u64(),
+        });
+    }
+    // moons, and small captured asteroids, out to a third of the Hill
+    // sphere; clear of the rings and the station
+    let hill = p.orbit_radius * (p.mu / (3.0 * star_mu)).cbrt();
+    let limit = hill * 0.35;
+    let (n_moons, n_rocks) = match p.kind {
+        PlanetKind::Gas => (rng.int(1, 5), rng.int(0, 3)),
+        PlanetKind::Ice => (rng.int(0, 2), rng.int(0, 1)),
+        _ => (rng.int(0, 2), rng.int(0, 2)),
+    };
+    let mut r = p.radius * rng.range(3.5, 5.0);
+    if let Some(rings) = p.rings {
+        r = r.max(p.radius * rings.outer * 1.5);
+    }
+    if has_station {
+        r = r.max(station_orbit * 2.5);
+    }
+    let mut kinds: Vec<bool> = (0..n_moons).map(|_| false).chain((0..n_rocks).map(|_| true)).collect();
+    // rocks mixed in among the moons
+    for k in (1..kinds.len()).rev() {
+        let j = rng.int(0, k as i64) as usize;
+        kinds.swap(k, j);
+    }
+    for asteroid in kinds {
+        if r > limit {
+            break;
+        }
+        let (radius, look) = if asteroid {
+            (10f64.powf(rng.range(3.3, 4.6)), Look::Rock)
+        } else {
+            let max = (p.radius * 0.3).min(2.6e6);
+            let radius = rng.range(0.15, 1.0) * max;
+            let look = if p.kind == PlanetKind::Gas {
+                *rng.pick(&[Look::Ice, Look::Ice, Look::Barren, Look::Lava, Look::Toxic])
+            } else if rel > 1.6 {
+                Look::Ice
+            } else {
+                Look::Barren
+            };
+            (radius.max(1.5e5), look)
+        };
+        let density = match look {
+            Look::Ice => 1800.0,
+            Look::Rock => 2200.0,
+            _ => 3200.0,
+        };
+        let name = if asteroid { format!("{} {}", make_name(&mut rng), rng.int(100, 9999)) } else { make_name(&mut rng) };
+        p.moons.push(Satellite {
+            name,
+            look,
+            radius,
+            mu: body(radius, density),
+            orbit_radius: r,
+            phase: rng.range(0.0, std::f64::consts::TAU),
+            seed: rng.next_u64(),
+            asteroid,
+        });
+        r *= rng.range(1.4, 2.0);
+    }
+}
+
+/// An asteroid belt, in about half the systems: its larger rocks, between
+/// the last rocky world and the next one out (or beyond the last).
+fn belt(seed: u64, planets: &[PlanetInfo]) -> Vec<Satellite> {
+    let mut rng = Rng::new(seed ^ 0xBE17_A57E);
+    if rng.f64() < 0.45 {
+        return Vec::new();
+    }
+    let k = planets.iter().rposition(|p| matches!(p.kind, PlanetKind::Rocky | PlanetKind::Ocean)).unwrap_or(0);
+    let centre = match planets.get(k + 1) {
+        Some(next) => (planets[k].orbit_radius * next.orbit_radius).sqrt(),
+        None => planets[k].orbit_radius * 1.6,
+    };
+    let n = rng.int(3, 7);
+    (0..n)
+        .map(|_| {
+            let radius = 10f64.powf(rng.range(3.8, 5.6));
+            Satellite {
+                name: format!("{} {}", make_name(&mut rng), rng.int(100, 9999)),
+                look: Look::Rock,
+                radius,
+                mu: body(radius, 2200.0),
+                orbit_radius: centre * rng.range(0.9, 1.1),
+                phase: rng.range(0.0, std::f64::consts::TAU),
+                seed: rng.next_u64(),
+                asteroid: true,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod survey {
+    use super::*;
+
+    /// Prints what the galaxy holds: `cargo test survey -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn survey() {
+        let g = generate_galaxy(GALAXY_SEED);
+        let (mut rings, mut moons, mut rocks, mut belts) = (0, 0, 0, 0);
+        let mut looks = std::collections::BTreeMap::new();
+        for (i, s) in g.systems.iter().enumerate() {
+            let info = generate_system(s);
+            for p in &info.planets {
+                *looks.entry(format!("{:?}", p.look)).or_insert(0) += 1;
+                rings += p.rings.is_some() as usize;
+                moons += p.moons.iter().filter(|m| !m.asteroid).count();
+                rocks += p.moons.iter().filter(|m| m.asteroid).count();
+            }
+            belts += (!info.asteroids.is_empty()) as usize;
+            let d = s.pos.distance(g.systems[g.start].pos);
+            if d < 8.0 {
+                let desc: Vec<String> = info
+                    .planets
+                    .iter()
+                    .map(|p| format!("{:?}{}{}", p.look, if p.rings.is_some() { "+R" } else { "" }, if p.moons.is_empty() { String::new() } else { format!("({})", p.moons.len()) }))
+                    .collect();
+                println!("{i:3} {:12} {d:4.1} ly  belt {}  {}", s.name, info.asteroids.len(), desc.join(" "));
+            }
+        }
+        println!("{looks:?}\nrings {rings}, moons {moons}, captured rocks {rocks}, belts {belts}");
     }
 }

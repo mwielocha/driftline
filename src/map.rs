@@ -17,7 +17,7 @@
 //! camera over the scene; names, tabs and panels are UI on top.
 
 use crate::autopilot;
-use crate::galaxy::{self, Galaxy, JUMP_RANGE, PlanetKind, StarClass};
+use crate::galaxy::{self, Galaxy, JUMP_RANGE, Look, StarClass};
 use crate::player::{Message, SimClock, Ship};
 use crate::world::{BodyKind, SystemModel};
 use bevy::camera::visibility::RenderLayers;
@@ -392,22 +392,24 @@ fn star_colour(class: StarClass) -> [f32; 3] {
     }
 }
 
-fn kind_name(kind: PlanetKind) -> &'static str {
-    match kind {
-        PlanetKind::Rocky => "rocky",
-        PlanetKind::Ocean => "ocean",
-        PlanetKind::Ice => "ice",
-        PlanetKind::Gas => "gas giant",
+fn look_colour(look: Option<Look>) -> Color {
+    match look.unwrap_or(Look::Rock) {
+        Look::Terran => Color::srgb(0.3, 0.55, 0.85),
+        Look::Barren => Color::srgb(0.6, 0.55, 0.5),
+        Look::Desert => Color::srgb(0.85, 0.62, 0.38),
+        Look::Lava => Color::srgb(0.85, 0.3, 0.1),
+        Look::Toxic => Color::srgb(0.85, 0.78, 0.45),
+        Look::Ice => Color::srgb(0.82, 0.9, 0.97),
+        Look::Jovian => Color::srgb(0.85, 0.68, 0.48),
+        Look::Saturnian => Color::srgb(0.9, 0.82, 0.62),
+        Look::IceGiant => Color::srgb(0.45, 0.72, 0.85),
+        Look::Rock => Color::srgb(0.55, 0.52, 0.48),
     }
 }
 
-fn planet_colour(kind: PlanetKind) -> Color {
-    match kind {
-        PlanetKind::Rocky => Color::srgb(0.62, 0.5, 0.4),
-        PlanetKind::Ocean => Color::srgb(0.3, 0.55, 0.85),
-        PlanetKind::Ice => Color::srgb(0.82, 0.9, 0.97),
-        PlanetKind::Gas => Color::srgb(0.85, 0.68, 0.48),
-    }
+/// a moon or rock round a planet (not the star)
+fn is_satellite(b: &crate::world::Body) -> bool {
+    matches!(b.kind, BodyKind::Moon | BodyKind::Asteroid) && b.orbit.is_some_and(|o| o.parent != 0)
 }
 
 /// how far the ship can jump now: the drive's range, or the fuel's
@@ -661,8 +663,20 @@ fn system_spots(map: &MapState, model: &SystemModel, ship: &Ship, t: f64, size: 
         let r = match b.kind {
             BodyKind::Star => (b.radius * map.s_scale).max(8.0) as f32,
             BodyKind::Planet => (b.radius * map.s_scale).max(4.0) as f32,
+            BodyKind::Moon => (b.radius * map.s_scale).max(2.5) as f32,
+            BodyKind::Asteroid => 2.0,
             BodyKind::Station => 3.0,
         };
+        // moons and rocks show once zoomed in enough to see them apart
+        // from their planet
+        if is_satellite(b) {
+            let parent = b.orbit.unwrap().parent;
+            if let Some(&(_, ps, pr)) = spots.iter().find(|(j, _, _)| *j == parent) {
+                if s.distance(ps) < pr + 8.0 {
+                    continue;
+                }
+            }
+        }
         if b.kind == BodyKind::Station {
             let parent = b.orbit.unwrap().parent;
             if let Some(&(_, ps, pr)) = spots.iter().find(|(j, _, _)| *j == parent) {
@@ -966,6 +980,12 @@ pub fn draw(
                     if b.kind == BodyKind::Station && r < 6.0 {
                         continue;
                     }
+                    if is_satellite(b) {
+                        let pr = (shown.bodies[o.parent].radius * map.s_scale).max(4.0) as f32;
+                        if r < pr + 8.0 {
+                            continue;
+                        }
+                    }
                     let col = if Some(i) == picked { Color::srgba(1.0, 0.8, 0.4, 0.5) } else { ORBIT };
                     gizmos.circle_2d(to_gizmo(c, size), r, col).resolution(160);
                     // a fading trail over the last tenth of an orbit, to show
@@ -993,9 +1013,20 @@ pub fn draw(
                         let c = shown.info.star.color;
                         Color::srgb(c[0], c[1], c[2])
                     }
-                    BodyKind::Planet => planet_colour(shown.info.planets[i - 1].kind),
+                    BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => look_colour(b.look),
                     BodyKind::Station => Color::srgb(0.6, 0.95, 1.0),
                 };
+                // rings: two circles at their edges (seen from above)
+                if let Some(rg) = b.rings {
+                    let pr = (b.radius * map.s_scale) as f32;
+                    if pr * rg.outer as f32 > r + 2.0 {
+                        let rc = Color::srgba(0.9, 0.85, 0.7, 0.6);
+                        gizmos.circle_2d(to_gizmo(s, size), pr * rg.inner as f32, rc).resolution(64);
+                        gizmos.circle_2d(to_gizmo(s, size), pr * rg.outer as f32, rc).resolution(64);
+                    } else {
+                        gizmos.line_2d(to_gizmo(s, size) - Vec2::new(r * 2.0, 0.0), to_gizmo(s, size) + Vec2::new(r * 2.0, 0.0), Color::srgba(0.9, 0.85, 0.7, 0.8));
+                    }
+                }
                 if b.kind == BodyKind::Station {
                     gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(6.0), col);
                     gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(3.0), col);
@@ -1093,15 +1124,19 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
     commands.entity(row).despawn_related::<Children>();
     let size_px = |r: f64| -> f32 { (6.0 * (r / 1.0e6).max(0.3).powf(0.45)).clamp(10.0, 120.0) as f32 };
     let star = model.info.star.color;
+    // the planets, and the belt's rocks, round the star
     let mut planets: Vec<usize> = (0..model.bodies.len())
-        .filter(|&i| model.bodies[i].kind == BodyKind::Planet)
+        .filter(|&i| {
+            let b = &model.bodies[i];
+            b.kind != BodyKind::Station && b.orbit.is_some_and(|o| o.parent == 0)
+        })
         .collect();
     planets.sort_by(|&a, &b| {
         let ra = model.bodies[a].orbit.unwrap().radius;
         let rb = model.bodies[b].orbit.unwrap().radius;
         ra.partial_cmp(&rb).unwrap()
     });
-    let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, station: Option<usize>| {
+    let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, station: Option<usize>, moons: Vec<usize>| {
         c.spawn(Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -1161,6 +1196,37 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
                 b.spawn((Text::new(model.bodies[i].name.clone()), text(12.0, Color::srgb(0.85, 0.95, 0.9))));
                 b.spawn((Text::new(under), text(11.0, GRID_TEXT)));
             });
+            // its moons and rocks, nearest first, under it
+            for m in moons {
+                let mb = &model.bodies[m];
+                let d = (size_px(mb.radius) * 0.5).clamp(6.0, 22.0);
+                col.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(5.0),
+                        padding: UiRect::all(Val::Px(2.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BorderColor::all(Color::NONE),
+                    ProfileBody(m),
+                ))
+                .observe(pick_body(m))
+                .with_children(|r| {
+                    let round = if mb.kind == BodyKind::Asteroid { d * 0.25 } else { d * 0.5 };
+                    r.spawn((
+                        Node {
+                            width: Val::Px(d),
+                            height: Val::Px(d),
+                            border_radius: BorderRadius::all(Val::Px(round)),
+                            ..default()
+                        },
+                        BackgroundColor(look_colour(mb.look)),
+                    ));
+                    r.spawn((Text::new(mb.name.clone()), text(10.0, GRID_TEXT)));
+                });
+            }
         });
     };
     commands.entity(row).with_children(|r| {
@@ -1171,18 +1237,20 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
             Color::srgb(star[0], star[1], star[2]),
             model.info.star.class.label().to_string(),
             None,
+            Vec::new(),
         );
         for &p in &planets {
             let b = &model.bodies[p];
             let station = (model.bodies[model.station].orbit.unwrap().parent == p).then_some(model.station);
-            column(
-                r,
-                p,
-                size_px(b.radius),
-                planet_colour(model.info.planets[p - 1].kind),
-                format!("{:.2} AU", b.orbit.unwrap().radius / galaxy::AU),
-                station,
-            );
+            let mut moons: Vec<usize> = (0..model.bodies.len())
+                .filter(|&m| model.bodies[m].kind != BodyKind::Station && model.bodies[m].orbit.is_some_and(|o| o.parent == p))
+                .collect();
+            moons.sort_by(|&a, &b| model.bodies[a].orbit.unwrap().radius.partial_cmp(&model.bodies[b].orbit.unwrap().radius).unwrap());
+            let mut under = format!("{:.2} AU", b.orbit.unwrap().radius / galaxy::AU);
+            if b.rings.is_some() {
+                under += ", rings";
+            }
+            column(r, p, size_px(b.radius), look_colour(b.look), under, station, moons);
         }
     });
 }
@@ -1202,13 +1270,11 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
             );
         }
         BodyKind::Planet => {
-            let info = &model.info.planets[i - 1];
             let o = b.orbit.unwrap();
             let g = b.mu / (b.radius * b.radius) / 9.81;
             s += &format!(
-                "{} world, radius {:.0} km\nsurface gravity {:.2} g\norbit {:.2} AU, year {:.0} days\n",
-                kind_name(info.kind),
-                b.radius / 1000.0,
+                "{}\nsurface gravity {:.2} g\norbit {:.2} AU, year {:.0} days\n",
+                model.describe(i),
                 g,
                 o.radius / galaxy::AU,
                 std::f64::consts::TAU / o.omega / 86_400.0
@@ -1220,6 +1286,17 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
                     model.bodies[model.station].name
                 );
             }
+        }
+        BodyKind::Moon | BodyKind::Asteroid => {
+            let o = b.orbit.unwrap();
+            let g = b.mu / (b.radius * b.radius) / 9.81;
+            let gravity = if g >= 0.01 { format!("{g:.2} g") } else { format!("{:.2} mm/s²", g * 9810.0) };
+            let around = if o.parent == 0 { format!("{:.2} AU", o.radius / galaxy::AU) } else { crate::hud::fmt_dist(o.radius) };
+            s += &format!(
+                "{}\nsurface gravity {gravity}\norbit {around}, once in {}\n",
+                model.describe(i),
+                fmt_span(std::f64::consts::TAU / o.omega)
+            );
         }
         BodyKind::Station => {
             let st = &model.info.station;

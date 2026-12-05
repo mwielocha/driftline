@@ -49,6 +49,7 @@ fn key(name: &str) -> Option<KeyCode> {
     Some(match name {
         "Tab" => KeyCode::Tab,
         "Shift" => KeyCode::ShiftLeft,
+        "Ctrl" => KeyCode::ControlLeft,
         "Up" => KeyCode::ArrowUp,
         "Down" => KeyCode::ArrowDown,
         "Left" => KeyCode::ArrowLeft,

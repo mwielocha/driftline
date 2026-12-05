@@ -69,7 +69,9 @@ pub fn stop_distance(model: &SystemModel, i: usize) -> f64 {
     let b = &model.bodies[i];
     match b.kind {
         BodyKind::Station => STATION_STOP,
-        BodyKind::Planet => b.radius * 1.25,
+        BodyKind::Planet | BodyKind::Moon => b.radius * 1.25,
+        // lumpy: a little further out
+        BodyKind::Asteroid => b.radius * 1.6,
         BodyKind::Star => b.radius * 4.0,
     }
 }
@@ -296,6 +298,25 @@ mod tests {
         assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
         assert!((dist - STATION_STOP).abs() < 80.0, "stopped {dist} m away");
         assert!(speed < 3.0, "still moving at {speed} m/s");
+    }
+
+    /// moons and asteroids: the autopilot ends in orbit round them too,
+    /// however weak their pull
+    #[test]
+    fn flies_to_moons_and_asteroids() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        for kind in [BodyKind::Moon, BodyKind::Asteroid] {
+            let i = (0..model.bodies.len()).find(|&i| model.bodies[i].kind == kind).expect("none in the start system");
+            let (bp, bv) = model.state(i, 0.0);
+            let r = model.bodies[i].radius;
+            let start = bp + DVec3::new(r * 6.0 + 20_000.0, 0.0, r * 2.0);
+            let (ap, dist, speed, min_alt) = fly(&model, i, start, bv, 20_000.0);
+            assert!(ap.is_none(), "{kind:?}: still flying: {ap:?} {dist} m, {speed} m/s");
+            assert!(min_alt > 0.0, "{kind:?}: hit it");
+            let stop = stop_distance(&model, i);
+            assert!((dist / stop - 1.0).abs() < 0.05, "{kind:?}: ended {dist} m out, wanted {stop}");
+        }
     }
 
     #[test]

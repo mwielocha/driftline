@@ -171,11 +171,12 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut world_mats: ResMut<Assets<world::WorldMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
     let mut model = SystemModel::new(&galaxy, galaxy.start);
-    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut images);
+    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut images);
     let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[0].nose);
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
@@ -248,10 +249,11 @@ pub fn controls(
         clock.wanted -= 1;
     }
     // Tab: the next target out, nearest first, among the bodies and the
-    // ships in sensor range; shift+Tab back in
+    // ships in sensor range; shift+Tab back in; with ctrl, ships only
     if keys.just_pressed(KeyCode::Tab) {
         let back = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-        cycle_target(&mut ship, &model, &fleet, clock.t, back, &mut msg);
+        let ships_only = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        cycle_target(&mut ship, &model, &fleet, clock.t, back, ships_only, &mut msg);
     }
 
     // K: the next ship (until ships can be bought)
@@ -415,9 +417,15 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
     list
 }
 
-fn cycle_target(ship: &mut Ship, model: &SystemModel, fleet: &Fleet, t: f64, back: bool, msg: &mut Message) {
-    let list = targets_in_range(ship, model, fleet, t);
+fn cycle_target(ship: &mut Ship, model: &SystemModel, fleet: &Fleet, t: f64, back: bool, ships_only: bool, msg: &mut Message) {
+    let mut list = targets_in_range(ship, model, fleet, t);
+    if ships_only {
+        list.retain(|e| e.1.is_err());
+    }
     if list.is_empty() {
+        if ships_only {
+            msg.show("No ships within 100 km.");
+        }
         return;
     }
     let cur: Option<Result<usize, u32>> = match (ship.target_ship, ship.target) {
@@ -833,12 +841,13 @@ pub fn hyperspace(
     old: Query<Entity, With<SystemEntity>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut world_mats: ResMut<Assets<world::WorldMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     // the fall is complete: jump, and start unfolding in the new system
     if let Some(dest) = seq.ready() {
         fleet.leave_system(clock.t);
-        let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut images);
+        let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut world_mats, &mut images);
         *model = new;
         crate::npc::enter_system(&mut fleet, &mut model, &ship, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);
         seq.stage = crate::jump_fx::Stage::Emerge;
@@ -866,6 +875,7 @@ pub fn hyperspace(
         let limit = match b.kind {
             BodyKind::Star => b.radius * 10.0,
             BodyKind::Planet => b.radius * 3.0,
+            BodyKind::Moon | BodyKind::Asteroid => b.radius * 2.0,
             BodyKind::Station => 50_000.0,
         };
         if (model.state(i, t).0 - ship.pos).length() < limit {
@@ -906,12 +916,13 @@ fn jump(
     old: &Query<Entity, With<SystemEntity>>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    world_mats: &mut Assets<world::WorldMaterial>,
     images: &mut Assets<Image>,
 ) -> SystemModel {
     let t = clock.t;
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
     ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
-    let new = world::load_system(commands, galaxy, dest, old, meshes, materials, images);
+    let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, images);
     let parent = new.bodies[new.station].orbit.unwrap().parent;
     let (pp, pv) = new.state(parent, t);
     let from_star = pp.normalize();

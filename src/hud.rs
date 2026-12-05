@@ -17,9 +17,31 @@ pub struct PanelText;
 pub struct MessageText;
 #[derive(Component)]
 pub struct HelpText;
-/// the target window
+/// the target window: a box of fixed size, its text scrolling inside
+#[derive(Component)]
+pub struct TargetBox;
 #[derive(Component)]
 pub struct TargetText;
+
+/// The pointer is over a HUD window that takes the scroll wheel (the
+/// outside view's zoom leaves it alone then).
+#[derive(Resource, Default)]
+pub struct PointerOverUi(pub bool);
+
+/// the yellow square round the target, its distance, and the arrow at the
+/// edge of the screen when the target is off it
+#[derive(Component)]
+pub struct TargetSquare;
+#[derive(Component)]
+pub struct TargetSquareDist;
+#[derive(Component)]
+pub struct TargetArrow;
+/// the square's size on screen, px: the target's apparent size, within these
+const SQUARE_MIN: f32 = 28.0;
+const SQUARE_MAX: f32 = 240.0;
+
+const TARGET_W: f32 = 340.0;
+const TARGET_H: f32 = 214.0;
 /// label for body `.0`
 #[derive(Component)]
 pub struct Label(pub usize);
@@ -88,7 +110,7 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 
 const HELP: &str = "\
 FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
-        T (hold): face target   B: rear view   V (hold): match velocity   Tab / shift+Tab: next / previous target   P: autopilot   Z X: time -/+
+        T (hold): face target   B: rear view   V (hold): match velocity   Tab / shift+Tab: next / previous target (ctrl: ships only)   P: autopilot   Z X: time -/+
         left click: select target (bodies, ships)   K: next ship   C: outside view   F: target view (left drag: look around, scroll: zoom)
 STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
 JUMP    N: next destination   J: jump (away from planets)   M: star map (F2 galaxy, F3 system, F4 profile)   F1: this help";
@@ -153,22 +175,31 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         TextLayout::justify(Justify::Center),
         MessageText,
     ));
-    commands.spawn((
-        Text::new(""),
-        text(14.0, AMBER),
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(110.0),
-            right: Val::Px(14.0),
-            padding: UiRect::all(Val::Px(8.0)),
-            border: UiRect::all(Val::Px(1.0)),
-            display: Display::None,
-            ..default()
-        },
-        BorderColor::all(Color::srgba(1.0, 0.8, 0.4, 0.5)),
-        BackgroundColor(Color::srgba(0.05, 0.03, 0.0, 0.6)),
-        TargetText,
-    ));
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(110.0),
+                right: Val::Px(14.0),
+                width: Val::Px(TARGET_W),
+                height: Val::Px(TARGET_H),
+                padding: UiRect::all(Val::Px(8.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                overflow: Overflow::scroll_y(),
+                // scrolled text stops at the padding, not the border
+                overflow_clip_margin: OverflowClipMargin::content_box(),
+                flex_direction: FlexDirection::Column,
+                display: Display::None,
+                ..default()
+            },
+            ScrollPosition::default(),
+            BorderColor::all(Color::srgba(1.0, 0.8, 0.4, 0.5)),
+            BackgroundColor(Color::srgba(0.05, 0.03, 0.0, 0.6)),
+            TargetBox,
+        ))
+        .with_children(|b| {
+            b.spawn((Text::new(""), text(14.0, AMBER), Node { flex_shrink: 0.0, ..default() }, TargetText));
+        });
     commands.spawn((
         Text::new(HELP),
         text(13.0, Color::srgb(0.7, 0.8, 0.75)),
@@ -238,6 +269,45 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             ..default()
         },
         ProgradeSpeed,
+    ));
+
+    // the target: a square round it with its distance, or an arrow at the
+    // edge of the screen pointing the way to turn
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            border: UiRect::all(Val::Px(2.0)),
+            display: Display::None,
+            ..default()
+        },
+        BorderColor::all(YELLOW),
+        TargetSquare,
+    ));
+    commands.spawn((
+        ImageNode {
+            image: images.add(crate::textures::triangle()),
+            color: YELLOW,
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Px(ARROW),
+            height: Val::Px(ARROW),
+            display: Display::None,
+            ..default()
+        },
+        UiTransform::default(),
+        TargetArrow,
+    ));
+    commands.spawn((
+        Text::new(""),
+        text(13.0, YELLOW),
+        Node {
+            position_type: PositionType::Absolute,
+            display: Display::None,
+            ..default()
+        },
+        TargetSquareDist,
     ));
 
     // the ship, and a button to switch to the next one
@@ -378,7 +448,8 @@ pub fn update(
     mut message: Single<&mut Text, (With<MessageText>, Without<FlightText>, Without<PanelText>)>,
     mut help: Single<&mut Visibility, With<HelpText>>,
     mut ship_button: Single<&mut Text, (With<ShipButtonText>, Without<FlightText>, Without<PanelText>, Without<MessageText>)>,
-    mut target_box: Single<(&mut Text, &mut Node), (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<MessageText>, Without<ShipButtonText>)>,
+    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<MessageText>, Without<ShipButtonText>)>,
+    mut target_box: Single<&mut Node, With<TargetBox>>,
     fleet: Res<crate::npc::Fleet>,
 ) {
     let t = clock.t;
@@ -456,13 +527,12 @@ pub fn update(
         perf.main / 9.81,
         perf.turn_rate.to_degrees()
     );
-    let (ref mut ttext, ref mut tnode) = *target_box;
     match target_window(&model, &galaxy, &fleet, &ship, t) {
         Some(w) => {
-            tnode.display = Display::Flex;
-            ttext.0 = w;
+            target_box.display = Display::Flex;
+            target_text.0 = w;
         }
-        None => tnode.display = Display::None,
+        None => target_box.display = Display::None,
     }
     flight.0 = s;
     ship_button.0 = format!("ship: {} ({}, {} t)   K: next", c.name, c.role, c.capacity);
@@ -508,6 +578,38 @@ pub fn update(
     message.0 = if msg.remaining > 0.0 { msg.text.clone() } else { String::new() };
 }
 
+/// The scroll wheel over the target window scrolls it; a new target starts
+/// at the top.
+pub fn scroll_target(
+    scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    ship: Res<Ship>,
+    mut over: ResMut<PointerOverUi>,
+    mut shown: Local<(Option<usize>, Option<u32>)>,
+    mut q: Single<(&Node, &ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TargetBox>>,
+) {
+    let (node, computed, transform, ref mut pos) = *q;
+    let target = (ship.target, ship.target_ship);
+    if *shown != target {
+        *shown = target;
+        pos.0.y = 0.0;
+    }
+    over.0 = node.display != Display::None
+        && window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
+    if !over.0 {
+        return;
+    }
+    let lines = match scroll.unit {
+        bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
+        bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 18.0,
+    };
+    if lines != 0.0 {
+        // in logical pixels; the layout keeps it within the content
+        let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
+        pos.0.y = (pos.0.y - lines * 18.0).clamp(0.0, max);
+    }
+}
+
 /// The target window: what the target is, and how it moves relative to us.
 fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> Option<String> {
     let (tp, tv) = crate::player::target_state(model, fleet, ship, t)?;
@@ -551,13 +653,9 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                     model.ports.len()
                 );
             }
-            BodyKind::Planet => {
+            _ => {
                 surface -= b.radius;
-                s += &format!("planet, radius {}\n", fmt_dist(b.radius));
-            }
-            BodyKind::Star => {
-                surface -= b.radius;
-                s += &format!("{}, radius {}\n", model.info.star.class.label(), fmt_dist(b.radius));
+                s += &format!("{}\n", model.describe(i));
             }
         }
     }
@@ -701,6 +799,126 @@ pub fn velocity_markers(
     }
     set_colours(aligned, &mut pro.1, &mut dot, &mut crosshair, &mut speed.2);
     **brake_hint = if aligned && view.looking_back() { Visibility::Inherited } else { Visibility::Hidden };
+}
+
+/// how big the target is, m (across), and how far its surface is
+fn target_size(model: &SystemModel, fleet: &crate::npc::Fleet, ship: &Ship, centre_dist: f64) -> (f64, f64) {
+    if let Some(id) = ship.target_ship {
+        let len = fleet.npc(id).map_or(30.0, |n| crate::ships::CLASSES[n.class].length as f64);
+        return (len, centre_dist);
+    }
+    match ship.target {
+        Some(i) if model.bodies[i].kind == BodyKind::Station => (model.shape.radius as f64 * 2.0, centre_dist),
+        Some(i) => (model.bodies[i].radius * 2.0, centre_dist - model.bodies[i].radius),
+        None => (0.0, centre_dist),
+    }
+}
+
+/// The yellow square round the target, with its distance; when the target
+/// is off screen (or behind), a yellow arrow at the edge pointing the way to
+/// turn, with the distance next to it.
+#[allow(clippy::type_complexity)]
+pub fn target_marker(
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    fleet: Res<crate::npc::Fleet>,
+    camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
+    mut square: Single<&mut Node, (With<TargetSquare>, Without<TargetArrow>, Without<TargetSquareDist>, Without<ProgradeArrow>)>,
+    mut arrow: Single<(&mut Node, &mut UiTransform), (With<TargetArrow>, Without<TargetSquare>, Without<TargetSquareDist>, Without<ProgradeArrow>)>,
+    mut dist: Single<(&mut Node, &mut Text), (With<TargetSquareDist>, Without<TargetSquare>, Without<TargetArrow>, Without<ProgradeArrow>)>,
+    green: Single<&Node, (With<ProgradeArrow>, Without<TargetArrow>, Without<TargetSquare>, Without<TargetSquareDist>)>,
+) {
+    square.display = Display::None;
+    arrow.0.display = Display::None;
+    dist.0.display = Display::None;
+    let (cam, cam_gt, proj) = *camera;
+    let Some((tp, _)) = crate::player::target_state(&model, &fleet, &ship, clock.t) else {
+        return;
+    };
+    // docked, the station is all round: no square for it
+    if ship.docked && ship.target_ship.is_none() && ship.target == Some(model.station) {
+        return;
+    }
+    let Some(size) = cam.logical_viewport_size() else {
+        return;
+    };
+    let rel = tp - ship.pos;
+    let from_cam = rel - cam_gt.translation().as_dvec3();
+    let (across, surface) = target_size(&model, &fleet, &ship, rel.length());
+    let label = fmt_dist(surface.max(0.0));
+    let inv = cam_gt.rotation().inverse();
+    let local = inv * from_cam.as_vec3();
+    let in_front = local.z < 0.0;
+    let at = if in_front { cam.world_to_viewport(cam_gt, rel.as_vec3()).ok() } else { None };
+    let margin = 4.0;
+    match at.filter(|p| p.x >= margin && p.y >= margin && p.x <= size.x - margin && p.y <= size.y - margin) {
+        Some(p) => {
+            // its apparent size, within limits
+            let fov = match proj {
+                Projection::Perspective(p) => p.fov,
+                _ => 1.2,
+            };
+            let d = from_cam.length().max(1e-3);
+            let ang = ((across * 0.5) / d).min(1.0).asin() as f32;
+            let px = (ang.tan() / (fov * 0.5).tan() * size.y).clamp(SQUARE_MIN, SQUARE_MAX);
+            square.display = Display::Flex;
+            square.left = Val::Px(p.x - px * 0.5);
+            square.top = Val::Px(p.y - px * 0.5);
+            square.width = Val::Px(px);
+            square.height = Val::Px(px);
+            let (ref mut node, ref mut text) = *dist;
+            node.display = Display::Flex;
+            node.left = Val::Px(p.x - px * 0.5);
+            node.top = Val::Px(p.y + px * 0.5 + 3.0);
+            text.0 = label;
+        }
+        None => {
+            // which way to turn: the target's direction on the screen plane
+            let centre = size * 0.5;
+            let s = Vec2::new(local.x, -local.y);
+            let s = if s.length() < 1e-4 { Vec2::Y } else { s.normalize() };
+            let half = centre - Vec2::splat(ARROW * 1.5);
+            let k = (half.x / s.x.abs().max(1e-6)).min(half.y / s.y.abs().max(1e-6));
+            let mut p = centre + s * k;
+            // the green direction-of-travel arrow there too: step aside
+            // along the edge
+            if green.display != Display::None {
+                let px = |v: Val| if let Val::Px(x) = v { x } else { 0.0 };
+                let g = Vec2::new(px(green.left), px(green.top)) + Vec2::splat(ARROW * 0.5);
+                let gap = ARROW * 1.6;
+                if p.distance(g) < gap {
+                    let along = Vec2::new(-s.y, s.x);
+                    // on the top and bottom edges, to the left: the green
+                    // arrow's speed reads to its right
+                    let side = if along.x.abs() > 0.5 {
+                        -along.x.signum()
+                    } else if (p - g).dot(along) >= 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    p = g + along * side * gap;
+                    p = p.clamp(centre - half, centre + half);
+                    // pushed into a corner: the other way
+                    if p.distance(g) < gap * 0.9 {
+                        p = (g - along * side * gap).clamp(centre - half, centre + half);
+                    }
+                }
+            }
+            arrow.0.display = Display::Flex;
+            arrow.0.left = Val::Px(p.x - ARROW * 0.5);
+            arrow.0.top = Val::Px(p.y - ARROW * 0.5);
+            arrow.1.rotation = Rot2::radians(s.x.atan2(-s.y));
+            // the distance on the inside of the arrow
+            let (ref mut node, ref mut text) = *dist;
+            node.display = Display::Flex;
+            let inward = p - s * (ARROW + 10.0);
+            node.left = Val::Px((inward.x - 30.0).clamp(4.0, size.x - 110.0));
+            node.top = Val::Px((inward.y - 8.0).clamp(4.0, size.y - 20.0));
+            text.0 = label;
+        }
+    }
 }
 
 /// Left click on a body (its disc, a small area around it, or its label)

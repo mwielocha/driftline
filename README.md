@@ -31,7 +31,7 @@ them to a system whose economy pays more, sell, repeat.
 | F | target view: the outside view round the targeted ship or station |
 | K (or the ship button) | next ship (until ships can be bought) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
-| Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km |
+| Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | 1-4, shift+1-4 | buy / sell a tonne of a good (docked) |
@@ -78,7 +78,11 @@ ring with a dot shows where the ship is travelling, relative to the target
 (or the nearest body without one), with the speed next to it; the amber
 ring with an x is the opposite direction, where to point the nose to brake.
 When the direction of travel is off screen, a green arrow at the edge
-points the way to turn. When the nose lines up with the direction of travel,
+points the way to turn. The target has a yellow square round it, sized to how
+big it looks (but never smaller than a marker or bigger than a good part of
+the screen), with its distance under it; when the target is off screen,
+or behind, a yellow arrow at the edge points the way to turn to it, with
+the distance beside it. When the nose lines up with the direction of travel,
 the crosshair and the ring turn yellow.
 
 B switches the cockpit view to look back past the engine; a banner across
@@ -89,9 +93,10 @@ says the ship is lined up to brake, so a burn on W slows it down.
 
 The autopilot (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
-At a station it stops within docking range and docks; at a planet it
-stops at a quarter of the planet's radius above the surface and burns
-sideways into a circular orbit (a star: a few radii out). Engaging it
+At a station it stops within docking range and docks; at a planet or
+moon it stops at a quarter of the radius above the surface and burns
+sideways into a circular orbit (an asteroid: a little further out, as it
+is lumpy; a star: a few radii out). Engaging it
 runs time as fast as it may go (Z slows it): flying itself, the ship
 turns and thrusts in the physics steps, so any rate is safe, and only
 being near a planet or station holds it down. Leaving a station, it first
@@ -103,6 +108,30 @@ A typical approach by hand: Tab to the station, T to face it, X to speed time up
 W to burn towards it, then turn round until the green ring sits in the
 middle of the rear view (B) and burn to slow down (S only trims small speeds); close in, hold V until the relative speed is zero,
 and press L.
+
+Worlds come in many kinds: ocean worlds, barren cratered rock, deserts
+with dunes and salt pans, lava worlds whose cracked crust glows on the
+night side, cloud-wrapped worlds, ice worlds, banded gas giants (tan with
+red storms, or pale and soft), and blue-green ice giants. Most gas giants
+and some ice worlds have rings, with gaps and ringlets, in their tilted
+equator. Planets have moons (ice, rock, lava and cloud moons round the
+giants) and captured asteroids, in their equator and within their sphere
+of influence; about half the systems have an asteroid belt beyond the
+last rocky world, whose larger rocks can be targeted. Asteroids are lumpy,
+dark and slowly tumbling.
+
+Surfaces are detailed at every distance. Each world's texture is made in
+code at high resolution (8192 texels round the station's planet, 4096 for
+other planets and large moons, less for small moons and rocks) with a
+normal map from its height field, so craters, mountains, dunes and ice
+cracks catch the light; a small texture shows at once and the full one is
+made in the background and swapped in a few seconds later. On top of
+that, a shader adds finer noise at each pixel than any texture holds,
+shading the colour and bumping the light, fading in as you come closer,
+so a moon still shows craters within craters from a few tens of km up. Moons and asteroids pull with their own gravity,
+are solid (flying into one wrecks the ship), and the target window and
+the map describe them: a moon's parent, an asteroid's size, orbits and
+surface gravity.
 
 Stations are assembled from parts in the style of the ISS, differently
 for each system: modules and nodes branching from a core, a lattice truss
@@ -141,7 +170,8 @@ are away; jumping in brings them to life where the timetable has them.
 Their names show next to them within 100 km (docked ones only up close).
 
 Ships can be targeted: click one (or its label), or Tab through everything
-in range. The target window (bottom right) shows any target: for a ship
+in range. The target window (bottom right, always the same size; the
+scroll wheel over it scrolls it, when there is more) shows any target: for a ship
 its class, its mass (empty plus cargo), what it is doing (docked and
 unloading, waiting for cargo, undocking, leaving, inbound, holding for a
 free port, docking), where it is bound, its cargo, and its distance, speed
@@ -180,7 +210,11 @@ view (or the ship's own, until another is picked); for a system the ship
 is not in they show details only, as there is nothing to fly to until
 you jump there. The system view shows the system from above, every body on its
 orbit and the ship; the profile view shows the bodies in a row by distance
-from the star, with the station beside its planet. In either, click a body
+from the star, with the station beside its planet and its moons and
+captured asteroids listed under it, and the belt's asteroids in their own
+columns. In the system view moons show once zoomed in far enough to see
+them apart from their planet, and rings as two circles (or a bar, when
+small). In either, click a body
 to make it the target, see a few lines about it, and press P or the
 Autopilot button to fly there. The system view pans with a left drag and
 zooms with the scroll wheel. Its map time can run ahead of the game, to
@@ -211,7 +245,10 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station.rs`: stations, assembled from a seed; every part claims a box
   of space so nothing overlaps.
 - `hud.rs`: flight data, labels, market and jump panel.
-- `textures.rs`: planet surfaces and the starfield, generated in code.
+- `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
+  normal map, lava glow), rings and the starfield, generated in code.
+- `assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what
+  their textures hold, so they stay sharp up close.
 - `devscript.rs`: for testing without a keyboard, e.g.
   `DRIFTLINE_SCRIPT="60:tap L,90:hold W,200:rel W,201:shot out.png,202:quit" cargo run`
   (`npcgo` sends the docked NPC ships off, `npcin` brings the arriving

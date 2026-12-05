@@ -33,8 +33,10 @@ fn main() {
         }))
         .add_plugins(devscript::DevScriptPlugin)
         .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
+        .add_plugins(MaterialPlugin::<world::WorldMaterial>::default())
         .init_resource::<jump_fx::JumpSeq>()
         .init_resource::<camera::View>()
+        .init_resource::<hud::PointerOverUi>()
         .init_resource::<map::MapState>()
         .init_gizmo_group::<map::MapGizmos>()
         .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud).chain())
@@ -42,6 +44,7 @@ fn main() {
             Update,
             (
                 map::input,
+                hud::scroll_target,
                 camera::controls,
                 player::controls,
                 player::docking,
@@ -63,9 +66,10 @@ fn main() {
             )
                 .chain(),
         )
+        .add_systems(Update, world::finish_surfaces)
         .add_systems(
             PostUpdate,
-            (hud::click_select, hud::labels, hud::velocity_markers)
+            (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker).chain())
                 .after(TransformSystems::Propagate),
         )
         .run();

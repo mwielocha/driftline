@@ -1,14 +1,16 @@
 //! Textures generated in code: planet surfaces and the starfield.
 //! Both are equirectangular (longitude across, latitude down), for UV spheres.
 
-use crate::galaxy::PlanetKind;
+use crate::galaxy::Look;
 use crate::rng::{Rng, hash2};
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 /// planet texture size (equirectangular, 2:1)
+#[cfg(test)]
 const PLANET_W: u32 = 2048;
+#[cfg(test)]
 const PLANET_H: u32 = 1024;
 
 fn image(w: u32, h: u32, rgba: Vec<u8>) -> Image {
@@ -270,6 +272,11 @@ fn noise3(seed: u64, x: f64, y: f64, z: f64) -> f64 {
     lerp(lerp(x00, x10, v), lerp(x01, x11, v), w)
 }
 
+/// fractal noise, about 0..1, for shapes elsewhere
+pub fn fractal(seed: u64, x: f64, y: f64, z: f64, octaves: u32) -> f64 {
+    fbm(seed, x, y, z, octaves)
+}
+
 fn fbm(seed: u64, x: f64, y: f64, z: f64, octaves: u32) -> f64 {
     let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
     for o in 0..octaves {
@@ -296,63 +303,326 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 }
 
 /// A planet's surface. Sampled on the sphere, so there is no seam.
-pub fn planet(kind: PlanetKind, seed: u64) -> Image {
-    let (w, h) = (PLANET_W, PLANET_H);
+/// How finely a surface is computed: noise octaves for a texture `w`
+/// texels round, and for the finest texture it will get, `full`. The
+/// octaves a coarse texture leaves out count at their average, so a quick
+/// low-resolution texture has the same coastlines and craters as the
+/// detailed one that replaces it.
+#[derive(Clone, Copy)]
+struct Lod {
+    extra: i32,
+    full: i32,
+}
+
+impl Lod {
+    fn new(w: u32, full_w: u32) -> Self {
+        let l = |w: u32| (w as f64 / 2048.0).log2().round() as i32;
+        Lod { extra: l(w), full: l(full_w).max(l(w)) }
+    }
+
+    /// fractal noise with `base` octaves at 2048 texels round
+    fn fbm(self, seed: u64, x: f64, y: f64, z: f64, base: i32) -> f64 {
+        let oct = (base + self.extra).max(1) as u32;
+        let full = (base + self.full).max(oct as i32) as u32;
+        fbm_lod(seed, x, y, z, oct, full)
+    }
+}
+
+fn fbm_lod(seed: u64, x: f64, y: f64, z: f64, octaves: u32, full: u32) -> f64 {
+    let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
+    for o in 0..full {
+        sum += if o < octaves { amp * noise3(seed.wrapping_add(o as u64), x * freq, y * freq, z * freq) } else { amp * 0.5 };
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    sum / norm
+}
+
+/// The colour and the height (for relief; 0 to about 1) of a world's
+/// surface at the point (sx, sy, sz) on the unit sphere.
+fn shade(look: Look, seed: u64, hue: f64, sx: f64, sy: f64, sz: f64, lod: Lod) -> ([f64; 3], f64) {
+    let n = lod.fbm(seed, sx * 3.0 + 10.0, sy * 3.0 + 10.0, sz * 3.0 + 10.0, 9);
+    // fine grain on top of everything: rock, dunes, ripples
+    let grain = lod.fbm(seed ^ 0x6A1, sx * 60.0, sy * 60.0, sz * 60.0, 3) - 0.5;
+    // crater floors: sharp-edged for the colour, and a gentler bowl for
+    // the height (a cliff in the height map turns into a light-catching
+    // blotch)
+    let craters = || {
+        let big = lod.fbm(seed ^ 0xC4, sx * 9.0, sy * 9.0, sz * 9.0, 5);
+        let small = lod.fbm(seed ^ 0xC5, sx * 40.0, sy * 40.0, sz * 40.0, 3);
+        (
+            smoothstep(0.6, 0.7, big),
+            smoothstep(0.64, 0.7, small),
+            smoothstep(0.52, 0.78, big) + smoothstep(0.58, 0.76, small) * 0.4,
+        )
+    };
+    match look {
+        Look::Terran => {
+            let land = smoothstep(0.5, 0.515, n);
+            let sea = mix([0.03, 0.12, 0.35], [0.05, 0.25, 0.5], n * 1.5);
+            let height = (n - 0.5) * 4.0;
+            let ground = mix([0.18, 0.35, 0.12], [0.45, 0.4, 0.25], height + grain * 0.6);
+            // mountains: lighter rock, snow on the highest
+            let ground = mix(ground, [0.55, 0.5, 0.45], smoothstep(0.66, 0.74, n));
+            let ground = mix(ground, [0.95, 0.96, 0.98], smoothstep(0.76, 0.8, n));
+            // shallow water near the coast
+            let sea = mix(sea, [0.1, 0.4, 0.55], smoothstep(0.46, 0.5, n) * 0.6);
+            let c = mix(sea, ground, land);
+            // ice caps
+            let c = mix(c, [0.92, 0.95, 1.0], smoothstep(0.78, 0.84, sy.abs() + n * 0.15));
+            (c, ((n - 0.5).max(0.0) * 3.0 + grain * 0.15) * land)
+        }
+        Look::Barren | Look::Rock => {
+            let (lo, hi) = if hue < 0.5 { ([0.35, 0.28, 0.22], [0.62, 0.55, 0.45]) } else { ([0.3, 0.3, 0.3], [0.58, 0.57, 0.55]) };
+            let base = mix(lo, hi, n * 1.6 - 0.3 + grain);
+            let (big, small, bowls) = craters();
+            let c = mix(base, [0.25, 0.22, 0.2], big * 0.6);
+            let c = mix(c, [0.28, 0.24, 0.21], small * 0.4);
+            (c, n * 1.2 + grain * 0.2 - bowls * 0.4)
+        }
+        Look::Desert => {
+            // dunes in long waves, dry seabeds darker, salt pans
+            let wave = (sx * 80.0 + sz * 30.0 + n * 25.0).sin() * 0.5 + 0.5;
+            let (lo, hi) = if hue < 0.5 { ([0.62, 0.42, 0.24], [0.86, 0.68, 0.45]) } else { ([0.55, 0.3, 0.2], [0.8, 0.52, 0.34]) };
+            let c = mix(lo, hi, n * 1.5 - 0.25 + wave * 0.12 + grain * 0.5);
+            let basin = smoothstep(0.38, 0.32, n);
+            let c = mix(c, [0.4, 0.28, 0.2], basin * 0.6);
+            let c = mix(c, [0.9, 0.88, 0.82], smoothstep(0.7, 0.75, n) * 0.5);
+            (c, n * 1.2 + wave * 0.08 + grain * 0.3 - basin * 0.2)
+        }
+        Look::Lava => {
+            // black crust, the cracks glowing (the glow texture lights them)
+            let cracks = (lod.fbm(seed ^ 0x1A7A, sx * 8.0, sy * 8.0, sz * 8.0, 6) - 0.5).abs();
+            let crust = mix([0.06, 0.05, 0.05], [0.22, 0.18, 0.16], n * 1.4 - 0.2 + grain);
+            let hot = 1.0 - smoothstep(0.0, 0.03, cracks);
+            (mix(crust, [0.9, 0.35, 0.05], hot), n * 0.8 + grain * 0.5 - hot * 0.4)
+        }
+        Look::Toxic => {
+            // thick cloud in soft bands, swirled
+            let swirl = lod.fbm(seed ^ 0x70C, sx * 6.0, sy * 14.0, sz * 6.0, 5) - 0.5;
+            let band = (sy * 6.0 + n * 2.5 + swirl * 1.5).sin() * 0.5 + 0.5;
+            let (a, b) = if hue < 0.5 { ([0.78, 0.66, 0.38], [0.92, 0.86, 0.6]) } else { ([0.7, 0.55, 0.35], [0.88, 0.76, 0.52]) };
+            (mix(a, b, band * 0.8 + grain * 0.2), 0.0)
+        }
+        Look::Ice => {
+            let c = mix([0.62, 0.72, 0.82], [0.95, 0.97, 1.0], n * 1.8 - 0.4 + grain * 0.5);
+            // cracks
+            let cracks = (lod.fbm(seed ^ 0x1CE, sx * 14.0, sy * 14.0, sz * 14.0, 4) - 0.5).abs();
+            let groove = 1.0 - smoothstep(0.0, 0.015, cracks);
+            (mix(c, [0.45, 0.55, 0.68], groove * 0.7), n * 0.6 + grain * 0.2 - groove * 0.3)
+        }
+        Look::Jovian | Look::Saturnian | Look::IceGiant => {
+            // bands along latitude, disturbed by noise, with swirls at the
+            // band edges
+            let swirl = lod.fbm(seed ^ 0x5A, sx * 12.0, sy * 30.0, sz * 12.0, 4) - 0.5;
+            let (freq, wobble) = match look {
+                Look::Jovian => (9.0, 0.8),
+                Look::Saturnian => (14.0, 0.4),
+                _ => (5.0, 0.3),
+            };
+            let band = (sy * freq + n * 3.0 + swirl * wobble).sin() * 0.5 + 0.5;
+            let (a, b, storm) = match look {
+                Look::Jovian => ([0.75, 0.6, 0.42], [0.92, 0.85, 0.7], [0.62, 0.3, 0.2]),
+                Look::Saturnian => ([0.82, 0.72, 0.52], [0.93, 0.88, 0.72], [0.8, 0.7, 0.5]),
+                _ if hue < 0.5 => ([0.35, 0.6, 0.78], [0.55, 0.78, 0.9], [0.2, 0.35, 0.7]),
+                _ => ([0.45, 0.72, 0.75], [0.62, 0.86, 0.85], [0.3, 0.55, 0.65]),
+            };
+            let k = if look == Look::IceGiant { 0.5 } else { 1.0 };
+            let c = mix(a, b, 0.5 + (band - 0.5) * k);
+            // a big storm or two
+            let spot = lod.fbm(seed ^ 0x57, sx * 2.0, sy * 5.0, sz * 2.0, 3);
+            (mix(c, storm, smoothstep(0.68, 0.74, spot) * 0.7 + smoothstep(0.62, 0.7, n) * 0.3 * k), 0.0)
+        }
+    }
+}
+
+/// does this look have relief worth a normal map?
+fn has_relief(look: Look) -> bool {
+    !matches!(look, Look::Toxic | Look::Jovian | Look::Saturnian | Look::IceGiant)
+}
+
+/// A world's textures: its colours, its relief as a normal map (half the
+/// size; none for cloud tops), and a lava world's glow.
+pub struct Surface {
+    pub albedo: Image,
+    pub normal: Option<Image>,
+    pub glow: Option<Image>,
+}
+
+/// A world's surface for its look, `w` texels round the equator, matching
+/// the finer one of `full_w` texels it will be replaced with.
+pub fn surface(look: Look, seed: u64, w: u32, full_w: u32) -> Surface {
+    let lod = Lod::new(w, full_w);
+    let h = w / 2;
     let mut rng = Rng::new(seed);
     let tint = [rng.range(-0.08, 0.08), rng.range(-0.08, 0.08), rng.range(-0.08, 0.08)];
-    let px = par_rows(w, h, |y, line| {
+    // each world's own colours, within its look
+    let hue = rng.f64();
+    let dir = |x: u32, y: u32, w: u32, h: u32| {
         let lat = std::f64::consts::PI * (0.5 - (y as f64 + 0.5) / h as f64);
+        let lon = std::f64::consts::TAU * (x as f64 + 0.5) / w as f64;
+        (lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin())
+    };
+    // asteroids are dark rock, barely tinted
+    let (dark, tint_k) = if look == Look::Rock { (0.55, 0.25) } else { (1.0, 1.0) };
+    let px = par_rows(w, h, |y, line| {
         for x in 0..w {
-            let lon = std::f64::consts::TAU * (x as f64 + 0.5) / w as f64;
-            let (sx, sy, sz) = (lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin());
-            let n = fbm(seed, sx * 3.0 + 10.0, sy * 3.0 + 10.0, sz * 3.0 + 10.0, 9);
-            // fine grain on top of everything: rock, dunes, ripples
-            let grain = fbm(seed ^ 0x6A1, sx * 60.0, sy * 60.0, sz * 60.0, 3) - 0.5;
-            let c = match kind {
-                PlanetKind::Ocean => {
-                    let land = smoothstep(0.5, 0.515, n);
-                    let sea = mix([0.03, 0.12, 0.35], [0.05, 0.25, 0.5], n * 1.5);
-                    let height = (n - 0.5) * 4.0;
-                    let ground = mix([0.18, 0.35, 0.12], [0.45, 0.4, 0.25], height + grain * 0.6);
-                    // mountains: lighter rock, snow on the highest
-                    let ground = mix(ground, [0.55, 0.5, 0.45], smoothstep(0.66, 0.74, n));
-                    let ground = mix(ground, [0.95, 0.96, 0.98], smoothstep(0.76, 0.8, n));
-                    // shallow water near the coast
-                    let sea = mix(sea, [0.1, 0.4, 0.55], smoothstep(0.46, 0.5, n) * 0.6);
-                    let c = mix(sea, ground, land);
-                    // ice caps
-                    mix(c, [0.92, 0.95, 1.0], smoothstep(0.78, 0.84, sy.abs() + n * 0.15))
-                }
-                PlanetKind::Rocky => {
-                    let base = mix([0.35, 0.28, 0.22], [0.62, 0.55, 0.45], n * 1.6 - 0.3 + grain);
-                    let craters = fbm(seed ^ 0xC4, sx * 9.0, sy * 9.0, sz * 9.0, 5);
-                    let small = fbm(seed ^ 0xC5, sx * 40.0, sy * 40.0, sz * 40.0, 3);
-                    let c = mix(base, [0.25, 0.22, 0.2], smoothstep(0.6, 0.7, craters) * 0.6);
-                    mix(c, [0.28, 0.24, 0.21], smoothstep(0.64, 0.7, small) * 0.4)
-                }
-                PlanetKind::Ice => {
-                    let c = mix([0.62, 0.72, 0.82], [0.95, 0.97, 1.0], n * 1.8 - 0.4 + grain * 0.5);
-                    // cracks
-                    let cracks = (fbm(seed ^ 0x1CE, sx * 14.0, sy * 14.0, sz * 14.0, 4) - 0.5).abs();
-                    mix(c, [0.45, 0.55, 0.68], (1.0 - smoothstep(0.0, 0.015, cracks)) * 0.7)
-                }
-                PlanetKind::Gas => {
-                    // bands along latitude, disturbed by noise, with
-                    // swirls at the band edges
-                    let swirl = fbm(seed ^ 0x5A, sx * 12.0, sy * 30.0, sz * 12.0, 4) - 0.5;
-                    let band = (sy * 9.0 + n * 3.0 + swirl * 0.8).sin() * 0.5 + 0.5;
-                    let a = [0.75, 0.6, 0.42];
-                    let b = [0.92, 0.85, 0.7];
-                    mix(mix(a, b, band), [0.55, 0.35, 0.25], smoothstep(0.62, 0.7, n) * 0.5)
-                }
-            };
+            let (sx, sy, sz) = dir(x, y, w, h);
+            let (c, _) = shade(look, seed, hue, sx, sy, sz, lod);
             for k in 0..3 {
-                line[(x * 4) as usize + k] = ((c[k] + tint[k]).clamp(0.0, 1.0) * 255.0) as u8;
+                line[(x * 4) as usize + k] = ((c[k] * dark + tint[k] * tint_k).clamp(0.0, 1.0) * 255.0) as u8;
             }
             line[(x * 4 + 3) as usize] = 255;
         }
     });
-    image_with_mips(w, h, px)
+    let albedo = image_with_mips(w, h, px);
+
+    let normal = has_relief(look).then(|| {
+        // heights at half the size, then their slopes
+        let (nw, nh) = ((w / 2).max(64), (h / 2).max(32));
+        let hl = Lod::new(nw, full_w / 2);
+        let heights: Vec<f64> = {
+            let rows = par_rows(nw, nh, |y, line| {
+                for x in 0..nw {
+                    let (sx, sy, sz) = dir(x, y, nw, nh);
+                    let (_, hgt) = shade(look, seed, hue, sx, sy, sz, hl);
+                    line[(x * 4) as usize..(x * 4 + 4) as usize].copy_from_slice(&(hgt as f32).to_le_bytes());
+                }
+            });
+            rows.chunks(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64).collect()
+        };
+        // how tall the relief is, as a share of the radius for a height
+        // change of 1, and from it the slope a height step across one
+        // texel makes (a texel is 2 pi / nw radii wide at the equator)
+        let relief = match look {
+            Look::Rock => 0.05,
+            Look::Barren => 0.012,
+            Look::Lava => 0.008,
+            _ => 0.005,
+        };
+        let strength = relief * nw as f64 / std::f64::consts::TAU;
+        let at = |x: i64, y: i64| {
+            let x = x.rem_euclid(nw as i64) as u32;
+            let y = y.clamp(0, nh as i64 - 1) as u32;
+            heights[(y * nw + x) as usize]
+        };
+        let px = par_rows(nw, nh, |y, line| {
+            let yi = y as i64;
+            // texels shrink towards the poles in longitude
+            let lat = std::f64::consts::PI * (0.5 - (y as f64 + 0.5) / nh as f64);
+            let squeeze = lat.cos().max(0.05);
+            for x in 0..nw {
+                let xi = x as i64;
+                let dx = (at(xi + 1, yi) - at(xi - 1, yi)) * 0.5 / squeeze;
+                // image rows run down; the normal map's y runs up
+                let dy = (at(xi, yi - 1) - at(xi, yi + 1)) * 0.5;
+                let n = bevy::math::DVec3::new(-dx * strength, -dy * strength, 1.0).normalize();
+                let enc = |v: f64| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                line[(x * 4) as usize] = enc(n.x);
+                line[(x * 4 + 1) as usize] = enc(n.y);
+                line[(x * 4 + 2) as usize] = enc(n.z);
+                line[(x * 4 + 3) as usize] = 255;
+            }
+        });
+        linear_with_mips(nw, nh, px)
+    });
+
+    let glow = (look == Look::Lava).then(|| {
+        let px = par_rows(w, h, |y, line| {
+            for x in 0..w {
+                let (sx, sy, sz) = dir(x, y, w, h);
+                let cracks = (lod.fbm(seed ^ 0x1A7A, sx * 8.0, sy * 8.0, sz * 8.0, 6) - 0.5).abs();
+                let hot = 1.0 - smoothstep(0.0, 0.03, cracks);
+                let c = [hot, 0.35 * hot * hot, 0.05 * hot * hot];
+                for k in 0..3 {
+                    line[(x * 4) as usize + k] = (c[k].clamp(0.0, 1.0) * 255.0) as u8;
+                }
+                line[(x * 4 + 3) as usize] = 255;
+            }
+        });
+        image_with_mips(w, h, px)
+    });
+    Surface { albedo, normal, glow }
+}
+
+/// A linear (not sRGB) image with mipmaps, for normal maps: the mips
+/// average the vectors and make them unit length again.
+fn linear_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
+    let mut img = image_with_mips(w, h, rgba.clone());
+    // redo the chain without the sRGB curve
+    let mut data = rgba.clone();
+    let mut level = rgba;
+    let (mut lw, mut lh) = (w, h);
+    while lw > 1 || lh > 1 {
+        let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                let mut v = [0.0f64; 3];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let sx = (x * 2 + dx).min(lw - 1);
+                    let sy = (y * 2 + dy).min(lh - 1);
+                    for (c, vc) in v.iter_mut().enumerate() {
+                        *vc += level[((sy * lw + sx) * 4) as usize + c] as f64 / 255.0 * 2.0 - 1.0;
+                    }
+                }
+                let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
+                let i = ((y * nw + x) * 4) as usize;
+                for c in 0..3 {
+                    next[i + c] = ((v[c] / len * 0.5 + 0.5) * 255.0 + 0.5) as u8;
+                }
+                next[i + 3] = 255;
+            }
+        }
+        data.extend_from_slice(&next);
+        level = next;
+        lw = nw;
+        lh = nh;
+    }
+    img.data = Some(data);
+    img.texture_descriptor.format = TextureFormat::Rgba8Unorm;
+    img
+}
+
+/// A planet's rings, across them (u: inner edge to outer), with gaps and
+/// ringlets; alpha is how dense they are.
+pub fn rings(seed: u64, tint: [f32; 3]) -> Image {
+    let (w, h) = (1024u32, 4u32);
+    let mut rng = Rng::new(seed);
+    // a few gaps of their own width
+    let gaps: Vec<(f64, f64)> = (0..rng.int(1, 3)).map(|_| (rng.range(0.25, 0.85), rng.range(0.008, 0.04))).collect();
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    for x in 0..w {
+        let u = (x as f64 + 0.5) / w as f64;
+        let fine = fbm(seed, u * 60.0, 0.5, 0.5, 4);
+        let broad = fbm(seed ^ 0xB0, u * 8.0, 0.5, 0.5, 3);
+        let mut a = (0.25 + broad * 0.9) * (0.6 + fine * 0.8);
+        // soft edges
+        a *= smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.93, u);
+        for &(g, gw) in &gaps {
+            a *= smoothstep(0.0, 1.0, ((u - g).abs() / gw).min(1.0));
+        }
+        let shade = 0.75 + fine * 0.4;
+        let c = [tint[0] as f64 * shade, tint[1] as f64 * shade, tint[2] as f64 * shade];
+        for y in 0..h {
+            let i = ((y * w + x) * 4) as usize;
+            for k in 0..3 {
+                px[i + k] = (c[k].clamp(0.0, 1.0) * 255.0) as u8;
+            }
+            px[i + 3] = (a.clamp(0.0, 0.95) * 255.0) as u8;
+        }
+    }
+    let mut img = image(w, h, px);
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::Repeat,
+        ..Default::default()
+    });
+    img
 }
 
 /// A white triangle pointing up, anti-aliased, for UI arrows (tinted).
@@ -443,13 +713,18 @@ mod tests {
     #[test]
     #[ignore]
     fn planet_textures() {
-        for (kind, name) in [
-            (PlanetKind::Ocean, "ocean"),
-            (PlanetKind::Rocky, "rocky"),
-            (PlanetKind::Ice, "ice"),
-            (PlanetKind::Gas, "gas"),
+        for (look, name) in [
+            (Look::Terran, "terran"),
+            (Look::Barren, "barren"),
+            (Look::Desert, "desert"),
+            (Look::Lava, "lava"),
+            (Look::Toxic, "toxic"),
+            (Look::Ice, "ice"),
+            (Look::Jovian, "jovian"),
+            (Look::Saturnian, "saturnian"),
+            (Look::IceGiant, "icegiant"),
         ] {
-            let img = planet(kind, 7);
+            let img = surface(look, 7, PLANET_W, PLANET_W).albedo;
             let data = img.data.as_ref().unwrap();
             let mut out = format!("P6 {PLANET_W} {PLANET_H} 255\n").into_bytes();
             for p in data[..(PLANET_W * PLANET_H * 4) as usize].chunks(4) {
