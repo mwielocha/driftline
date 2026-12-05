@@ -1,0 +1,502 @@
+//! The player's ship: controls, Newtonian flight with time acceleration,
+//! docking, trading and hyperspace jumps.
+
+use crate::galaxy::{self, Galaxy, JUMP_RANGE};
+use crate::market;
+use crate::world::{self, BodyKind, BodyVisual, Sky, StarLight, SystemEntity, SystemModel};
+use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::math::{DQuat, DVec3};
+use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions};
+
+/// main engine and retro thrusters, m/s^2
+const MAIN_ACCEL: f64 = 30.0;
+const RETRO_ACCEL: f64 = 15.0;
+/// keyboard turn rate, rad/s
+const TURN_RATE: f32 = 1.2;
+const MOUSE_TURN: f32 = 0.003;
+/// how close and how slow you must be to dock, m and m/s
+const DOCK_RANGE: f64 = 5_000.0;
+const DOCK_SPEED: f64 = 150.0;
+pub const FUEL_CAPACITY: f32 = 5.0;
+pub const CARGO_CAPACITY: u32 = 20;
+/// tonnes of fuel per light year
+const FUEL_PER_LY: f64 = 0.45;
+pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
+
+#[derive(Resource)]
+pub struct SimClock {
+    /// seconds of game time
+    pub t: f64,
+    pub accel: f64,
+    /// what the player asked for (the actual rate may be capped)
+    pub wanted: usize,
+}
+
+#[derive(Resource)]
+pub struct Ship {
+    pub pos: DVec3,
+    pub vel: DVec3,
+    pub rot: DQuat,
+    pub docked: bool,
+    /// navigation target: a body index of the current system
+    pub target: Option<usize>,
+    /// hyperspace destination: a system index
+    pub jump_dest: Option<usize>,
+    pub credits: i64,
+    pub cargo: [u32; 4],
+    pub fuel: f32,
+    // this frame's controls
+    pub thrust: f64,
+    pub match_velocity: bool,
+}
+
+impl Ship {
+    pub fn cargo_used(&self) -> u32 {
+        self.cargo.iter().sum()
+    }
+}
+
+/// A message shown for a few seconds of real time.
+#[derive(Resource, Default)]
+pub struct Message {
+    pub text: String,
+    pub remaining: f32,
+}
+
+impl Message {
+    pub fn show(&mut self, text: impl Into<String>) {
+        self.text = text.into();
+        self.remaining = 4.0;
+    }
+}
+
+#[derive(Component)]
+pub struct ShipCamera;
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+    let model = SystemModel::new(&galaxy, galaxy.start);
+    world::spawn_system_visuals(&mut commands, &model, &mut meshes, &mut materials, &mut images);
+    let (pos, vel) = model.state(model.station, 0.0);
+    let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
+        .first()
+        .map(|n| n.0);
+    commands.insert_resource(Ship {
+        pos,
+        vel,
+        rot: DQuat::IDENTITY,
+        docked: true,
+        target: Some(model.station),
+        jump_dest: dest,
+        credits: 1_000,
+        cargo: [0; 4],
+        fuel: FUEL_CAPACITY,
+        thrust: 0.0,
+        match_velocity: false,
+    });
+    commands.insert_resource(model);
+    commands.insert_resource(galaxy);
+    commands.insert_resource(SimClock {
+        t: 0.0,
+        accel: 1.0,
+        wanted: 0,
+    });
+    let mut msg = Message::default();
+    msg.show("Docked. Press L to launch, F1 for help.");
+    commands.insert_resource(msg);
+}
+
+/// Turning (real time), thrust, targets, time acceleration and the cursor.
+pub fn controls(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    time: Res<Time>,
+    model: Res<SystemModel>,
+    mut ship: ResMut<Ship>,
+    mut clock: ResMut<SimClock>,
+    mut cursor: Single<&mut CursorOptions>,
+) {
+    let dt = time.delta_secs();
+    if mouse.just_pressed(MouseButton::Right) {
+        cursor.visible = false;
+        cursor.grab_mode = CursorGrabMode::Locked;
+    }
+    if mouse.just_released(MouseButton::Right) {
+        cursor.visible = true;
+        cursor.grab_mode = CursorGrabMode::None;
+    }
+
+    if keys.just_pressed(KeyCode::KeyX) && clock.wanted + 1 < TIME_STEPS.len() {
+        clock.wanted += 1;
+    }
+    if keys.just_pressed(KeyCode::KeyZ) && clock.wanted > 0 {
+        clock.wanted -= 1;
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        let n = model.bodies.len();
+        ship.target = Some(match ship.target {
+            Some(t) => (t + 1) % n,
+            None => model.station,
+        });
+    }
+
+    if ship.docked {
+        ship.thrust = 0.0;
+        ship.match_velocity = false;
+        return;
+    }
+
+    // turning: pitch, yaw, roll in the ship's own frame
+    let mut pitch = 0.0;
+    let mut yaw = 0.0;
+    let mut roll = 0.0;
+    if keys.pressed(KeyCode::ArrowUp) {
+        pitch -= TURN_RATE * dt;
+    }
+    if keys.pressed(KeyCode::ArrowDown) {
+        pitch += TURN_RATE * dt;
+    }
+    if keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA) {
+        yaw += TURN_RATE * dt;
+    }
+    if keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD) {
+        yaw -= TURN_RATE * dt;
+    }
+    if keys.pressed(KeyCode::KeyQ) {
+        roll += TURN_RATE * dt;
+    }
+    if keys.pressed(KeyCode::KeyE) {
+        roll -= TURN_RATE * dt;
+    }
+    if mouse.pressed(MouseButton::Right) {
+        yaw -= motion.delta.x * MOUSE_TURN;
+        pitch -= motion.delta.y * MOUSE_TURN;
+    }
+    let turn = DQuat::from_euler(EulerRot::YXZ, yaw as f64, pitch as f64, roll as f64);
+    ship.rot = (ship.rot * turn).normalize();
+
+    // T: swing the nose towards the target
+    if keys.pressed(KeyCode::KeyT) {
+        if let Some(target) = ship.target {
+            let to = (model.state(target, clock.t).0 - ship.pos).normalize_or_zero();
+            let fwd = ship.rot * DVec3::NEG_Z;
+            if to != DVec3::ZERO {
+                let full = DQuat::from_rotation_arc(fwd, to);
+                let (axis, angle) = full.to_axis_angle();
+                let step = angle.min((TURN_RATE * 1.5 * dt) as f64);
+                if angle > 1e-6 {
+                    ship.rot = (DQuat::from_axis_angle(axis, step) * ship.rot).normalize();
+                }
+            }
+        }
+    }
+
+    ship.thrust = if keys.pressed(KeyCode::KeyW) {
+        1.0
+    } else if keys.pressed(KeyCode::KeyS) {
+        -1.0
+    } else {
+        0.0
+    };
+    ship.match_velocity = keys.pressed(KeyCode::KeyV) && ship.target.is_some();
+}
+
+/// Lower the time acceleration near stations and planets.
+fn time_cap(model: &SystemModel, ship: &Ship, t: f64) -> f64 {
+    let mut cap = *TIME_STEPS.last().unwrap();
+    for (i, b) in model.bodies.iter().enumerate() {
+        let d = (model.state(i, t).0 - ship.pos).length();
+        match b.kind {
+            BodyKind::Station if d < 20_000.0 => cap = cap.min(10.0),
+            BodyKind::Station if d < 200_000.0 => cap = cap.min(100.0),
+            _ if d < b.radius * 1.05 => cap = cap.min(10.0),
+            _ if d < b.radius * 1.3 => cap = cap.min(100.0),
+            _ if d < b.radius * 2.0 => cap = cap.min(1_000.0),
+            _ => {}
+        }
+    }
+    cap
+}
+
+/// Advance game time: gravity, thrust and collisions, in sub-steps.
+pub fn physics(
+    time: Res<Time>,
+    model: Res<SystemModel>,
+    mut ship: ResMut<Ship>,
+    mut clock: ResMut<SimClock>,
+    mut msg: ResMut<Message>,
+) {
+    let cap = time_cap(&model, &ship, clock.t);
+    clock.accel = TIME_STEPS[clock.wanted].min(cap);
+
+    let span = (time.delta_secs() as f64).min(0.1) * clock.accel;
+    let steps = (span / 1.0).ceil().clamp(1.0, 4000.0) as usize;
+    let h = span / steps as f64;
+    let forward = ship.rot * DVec3::NEG_Z;
+
+    for _ in 0..steps {
+        clock.t += h;
+        let t = clock.t;
+        if ship.docked {
+            let (p, v) = model.state(model.station, t);
+            ship.pos = p;
+            ship.vel = v;
+            continue;
+        }
+        let mut a = model.gravity(ship.pos, t);
+        if ship.thrust > 0.0 {
+            a += forward * MAIN_ACCEL * ship.thrust;
+        } else if ship.thrust < 0.0 {
+            a += forward * RETRO_ACCEL * ship.thrust;
+        }
+        if ship.match_velocity {
+            if let Some(target) = ship.target {
+                let rel = ship.vel - model.state(target, t).1;
+                let s = rel.length();
+                if s > 1e-3 {
+                    a -= rel / s * MAIN_ACCEL.min(s / h);
+                }
+            }
+        }
+        ship.vel += a * h;
+        let v = ship.vel;
+        ship.pos += v * h;
+
+        for (i, b) in model.bodies.iter().enumerate() {
+            if b.kind == BodyKind::Station {
+                continue;
+            }
+            if (model.state(i, t).0 - ship.pos).length() < b.radius {
+                // a crash puts you back at the station, minus your cargo
+                let name = b.name.clone();
+                ship.docked = true;
+                ship.cargo = [0; 4];
+                ship.credits = (ship.credits - 200).max(0);
+                msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
+                break;
+            }
+        }
+        if ship.docked {
+            break;
+        }
+    }
+}
+
+/// L: dock with the target station, or launch.
+pub fn docking(
+    keys: Res<ButtonInput<KeyCode>>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+) {
+    if !keys.just_pressed(KeyCode::KeyL) {
+        return;
+    }
+    let t = clock.t;
+    let (sp, sv) = model.state(model.station, t);
+    let name = model.bodies[model.station].name.clone();
+    if ship.docked {
+        // launch out of the bay, which faces away from the planet
+        let parent = model.bodies[model.station].orbit.unwrap().parent;
+        let out = (sp - model.state(parent, t).0).normalize();
+        ship.docked = false;
+        ship.pos = sp + out * 600.0;
+        ship.vel = sv + out * 40.0;
+        ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, out);
+        msg.show(format!("Launched from {name}."));
+        return;
+    }
+    let d = (sp - ship.pos).length();
+    let s = (sv - ship.vel).length();
+    if d > DOCK_RANGE {
+        msg.show(format!("Too far from {name} to dock ({:.1} km).", d / 1000.0));
+    } else if s > DOCK_SPEED {
+        msg.show(format!("Too fast to dock ({s:.0} m/s). Hold V to match speed."));
+    } else {
+        ship.docked = true;
+        ship.target = Some(model.station);
+        msg.show(format!("Docked at {name}."));
+    }
+}
+
+/// While docked: 1-4 buy a tonne, shift+1-4 sell one, R refuels.
+pub fn trading(
+    keys: Res<ButtonInput<KeyCode>>,
+    model: Res<SystemModel>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+) {
+    if !ship.docked {
+        return;
+    }
+    let prices = market::prices(model.info.station.economy, model.info.station.seed);
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
+    for (i, k) in digits.iter().enumerate() {
+        if !keys.just_pressed(*k) {
+            continue;
+        }
+        let good = market::GOODS[i];
+        if shift {
+            if ship.cargo[i] == 0 {
+                msg.show(format!("No {good} to sell."));
+            } else {
+                ship.cargo[i] -= 1;
+                ship.credits += market::sell_price(prices[i]);
+                msg.show(format!("Sold 1 t of {good}."));
+            }
+        } else if ship.cargo_used() >= CARGO_CAPACITY {
+            msg.show("Cargo hold full.");
+        } else if ship.credits < prices[i] {
+            msg.show("Not enough credits.");
+        } else {
+            ship.cargo[i] += 1;
+            ship.credits -= prices[i];
+            msg.show(format!("Bought 1 t of {good}."));
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        let need = FUEL_CAPACITY - ship.fuel;
+        let cost = (need as f64 * market::FUEL_PRICE as f64).ceil() as i64;
+        if need <= 0.01 {
+            msg.show("Fuel tank already full.");
+        } else if ship.credits < cost {
+            msg.show("Not enough credits for fuel.");
+        } else {
+            ship.credits -= cost;
+            ship.fuel = FUEL_CAPACITY;
+            msg.show(format!("Refuelled for {cost} cr."));
+        }
+    }
+}
+
+/// N: next destination in range; J: jump there.
+#[allow(clippy::too_many_arguments)]
+pub fn hyperspace(
+    keys: Res<ButtonInput<KeyCode>>,
+    galaxy: Res<Galaxy>,
+    mut model: ResMut<SystemModel>,
+    clock: Res<SimClock>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+    mut commands: Commands,
+    old: Query<Entity, With<SystemEntity>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
+    if keys.just_pressed(KeyCode::KeyN) && !near.is_empty() {
+        let cur = near.iter().position(|n| Some(n.0) == ship.jump_dest);
+        ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
+    }
+    if !keys.just_pressed(KeyCode::KeyJ) {
+        return;
+    }
+    let t = clock.t;
+    let Some(dest) = ship.jump_dest else {
+        msg.show("No destination in range.");
+        return;
+    };
+    if ship.docked {
+        msg.show("Launch first (L).");
+        return;
+    }
+    for (i, b) in model.bodies.iter().enumerate() {
+        let limit = match b.kind {
+            BodyKind::Star => b.radius * 10.0,
+            BodyKind::Planet => b.radius * 3.0,
+            BodyKind::Station => 50_000.0,
+        };
+        if (model.state(i, t).0 - ship.pos).length() < limit {
+            msg.show(format!("Too close to {} to jump.", b.name));
+            return;
+        }
+    }
+    let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
+    let fuel = (ly * FUEL_PER_LY) as f32;
+    if fuel > ship.fuel {
+        msg.show(format!("Not enough fuel ({fuel:.1} t needed)."));
+        return;
+    }
+    ship.fuel -= fuel;
+
+    let new = world::load_system(
+        &mut commands,
+        &galaxy,
+        dest,
+        &old,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+    );
+    // arrive near the inhabited planet, facing it
+    let parent = new.bodies[new.station].orbit.unwrap().parent;
+    let (pp, pv) = new.state(parent, t);
+    let from_star = pp.normalize();
+    let side = from_star.cross(DVec3::Y).normalize();
+    let dir = (from_star * 0.5 + side).normalize();
+    ship.pos = pp + dir * new.bodies[parent].radius * 30.0;
+    ship.vel = pv;
+    ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
+    ship.target = Some(new.station);
+    let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
+    ship.jump_dest = back.first().map(|n| n.0);
+    msg.show(
+        format!(
+            "Arrived in {} ({}).",
+            galaxy.systems[dest].name,
+            new.info.star.class.label()
+        ),
+    );
+    *model = new;
+}
+
+/// Floating origin: put every visual at its position relative to the ship.
+pub fn place_visuals(
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    mut bodies: Query<
+        (&BodyVisual, &mut Transform, &mut Visibility),
+        (Without<ShipCamera>, Without<StarLight>),
+    >,
+    mut camera: Query<&mut Transform, (With<ShipCamera>, Without<StarLight>, Without<Sky>)>,
+    mut light: Query<&mut Transform, (With<StarLight>, Without<BodyVisual>, Without<ShipCamera>)>,
+) {
+    let t = clock.t;
+    for (bv, mut tr, mut vis) in bodies.iter_mut() {
+        if bv.0 >= model.bodies.len() {
+            continue;
+        }
+        let (p, _) = model.state(bv.0, t);
+        tr.translation = (p - ship.pos).as_vec3();
+        if model.bodies[bv.0].kind == BodyKind::Station {
+            // docked, we are inside it
+            *vis = if ship.docked { Visibility::Hidden } else { Visibility::Inherited };
+            // the hub points away from the planet, so the bay faces out
+            let parent = model.bodies[bv.0].orbit.unwrap().parent;
+            let out = (p - model.state(parent, t).0).normalize().as_vec3();
+            tr.rotation = Quat::from_rotation_arc(Vec3::Y, out);
+        }
+    }
+    for mut tr in camera.iter_mut() {
+        tr.translation = Vec3::ZERO;
+        tr.rotation = ship.rot.as_quat();
+    }
+    // sunlight from the star (at the origin of the system)
+    let dir = ship.pos.normalize_or_zero().as_vec3();
+    for mut tr in light.iter_mut() {
+        if dir != Vec3::ZERO {
+            *tr = Transform::default().looking_to(dir, Vec3::Y);
+        }
+    }
+}

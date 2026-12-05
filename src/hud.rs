@@ -1,0 +1,582 @@
+//! Heads-up display: flight data, target, labels on bodies, the station
+//! market and the jump panel, messages and help.
+
+use crate::galaxy::{self, Galaxy, JUMP_RANGE};
+use crate::market;
+use crate::player::{
+    CARGO_CAPACITY, FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
+};
+use crate::world::{BodyKind, SystemModel};
+use bevy::prelude::*;
+
+#[derive(Component)]
+pub struct FlightText;
+#[derive(Component)]
+pub struct PanelText;
+#[derive(Component)]
+pub struct MessageText;
+#[derive(Component)]
+pub struct HelpText;
+/// label for body `.0`
+#[derive(Component)]
+pub struct Label(pub usize);
+/// where the ship is travelling (prograde) and the opposite (retrograde),
+/// relative to the target, or to the nearest body without one
+#[derive(Component)]
+pub struct Prograde;
+#[derive(Component)]
+pub struct Retrograde;
+#[derive(Component)]
+pub struct ProgradeSpeed;
+
+const MARKER: f32 = 26.0;
+
+const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+
+const HELP: &str = "\
+FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
+        T (hold): face target   V (hold): match velocity with target   Tab: next target   Z X: time -/+
+        left click: select target
+STATION L: dock (within 5 km, under 150 m/s) / launch   1-4 buy   shift+1-4 sell   R refuel
+JUMP    N: next destination   J: jump (away from planets)   F1: this help";
+
+fn text(size: f32, color: Color) -> (TextFont, TextColor) {
+    (TextFont::from_font_size(size), TextColor(color))
+}
+
+pub fn setup(mut commands: Commands) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        Projection::Perspective(PerspectiveProjection {
+            fov: 70f32.to_radians(),
+            near: 0.5,
+            ..default()
+        }),
+        bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
+        bevy::post_process::bloom::Bloom::NATURAL,
+        Transform::default(),
+        ShipCamera,
+    ));
+
+    commands.spawn((
+        Text::new(""),
+        text(15.0, GREEN),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            left: Val::Px(14.0),
+            ..default()
+        },
+        FlightText,
+    ));
+    commands.spawn((
+        Text::new(""),
+        text(15.0, GREEN),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            right: Val::Px(14.0),
+            padding: UiRect::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.0, 0.05, 0.02, 0.55)),
+        PanelText,
+    ));
+    commands.spawn((
+        Text::new(""),
+        text(18.0, AMBER),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(70.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+        MessageText,
+    ));
+    commands.spawn((
+        Text::new(HELP),
+        text(13.0, Color::srgb(0.7, 0.8, 0.75)),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(10.0),
+            left: Val::Px(14.0),
+            ..default()
+        },
+        HelpText,
+    ));
+    // velocity markers: a ring with a dot (prograde) and a ring with a
+    // cross (retrograde)
+    let ring = |color: Color| {
+        (
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Px(MARKER),
+                height: Val::Px(MARKER),
+                border: UiRect::all(Val::Px(2.0)),
+                border_radius: BorderRadius::all(Val::Px(MARKER * 0.5)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+            BorderColor::all(color),
+        )
+    };
+    commands.spawn((ring(GREEN), Prograde)).with_children(|r| {
+        r.spawn((
+            Node {
+                width: Val::Px(6.0),
+                height: Val::Px(6.0),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(GREEN),
+        ));
+    });
+    commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
+        r.spawn((Text::new("x"), text(16.0, AMBER)));
+    });
+    commands.spawn((
+        Text::new(""),
+        text(13.0, GREEN),
+        Node {
+            position_type: PositionType::Absolute,
+            display: Display::None,
+            ..default()
+        },
+        ProgradeSpeed,
+    ));
+
+    // a small crosshair
+    commands.spawn((
+        Text::new("+"),
+        text(22.0, Color::srgba(0.55, 1.0, 0.65, 0.6)),
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+    ));
+}
+
+pub fn fmt_dist(m: f64) -> String {
+    let m = m.abs();
+    if m < 10_000.0 {
+        format!("{m:.0} m")
+    } else if m < 1.0e9 {
+        format!("{:.0} km", m / 1000.0)
+    } else {
+        format!("{:.3} AU", m / galaxy::AU)
+    }
+}
+
+fn fmt_speed(v: f64) -> String {
+    if v.abs() < 10_000.0 {
+        format!("{v:.0} m/s")
+    } else {
+        format!("{:.1} km/s", v / 1000.0)
+    }
+}
+
+fn fmt_time(s: f64) -> String {
+    let s = s.max(0.0) as i64;
+    let (d, h, m, sec) = (s / 86400, s / 3600 % 24, s / 60 % 60, s % 60);
+    format!("day {} {:02}:{:02}:{:02}", d + 1, h, m, sec)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update(
+    keys: Res<ButtonInput<KeyCode>>,
+    model: Res<SystemModel>,
+    galaxy: Res<Galaxy>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    time: Res<Time>,
+    mut msg: ResMut<Message>,
+    mut flight: Single<&mut Text, With<FlightText>>,
+    mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
+    mut message: Single<&mut Text, (With<MessageText>, Without<FlightText>, Without<PanelText>)>,
+    mut help: Single<&mut Visibility, With<HelpText>>,
+) {
+    let t = clock.t;
+    if keys.just_pressed(KeyCode::F1) {
+        **help = match **help {
+            Visibility::Hidden => Visibility::Inherited,
+            _ => Visibility::Hidden,
+        };
+    }
+
+    // flight data
+    let sys = &galaxy.systems[model.index];
+    let mut s = format!(
+        "{}  ({})\n{}\n",
+        sys.name,
+        model.info.star.class.label(),
+        fmt_time(t)
+    );
+    let wanted = TIME_STEPS[clock.wanted];
+    s += &format!("time x{:.0}", clock.accel);
+    if clock.accel < wanted {
+        s += &format!(" (x{wanted:.0} too close)");
+    }
+    s += "\n\n";
+    if ship.docked {
+        s += "DOCKED\n";
+    } else {
+        // speed relative to the nearest big body, which is what you feel
+        let (near, _) = model
+            .bodies
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.kind != BodyKind::Station)
+            .map(|(i, b)| (i, (model.state(i, t).0 - ship.pos).length() / b.radius))
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .unwrap_or((0, 0.0));
+        let (np, nv) = model.state(near, t);
+        let alt = (np - ship.pos).length() - model.bodies[near].radius;
+        s += &format!(
+            "speed {} (rel. {})\naltitude {} over {}\n",
+            fmt_speed((ship.vel - nv).length()),
+            model.bodies[near].name,
+            fmt_dist(alt),
+            model.bodies[near].name
+        );
+        if ship.thrust > 0.0 {
+            s += "MAIN ENGINE\n";
+        } else if ship.thrust < 0.0 {
+            s += "RETRO\n";
+        }
+        if ship.match_velocity {
+            s += "MATCHING VELOCITY\n";
+        }
+    }
+    if let Some(ti) = ship.target {
+        let (tp, tv) = model.state(ti, t);
+        let d = tp - ship.pos;
+        let rel = ship.vel - tv;
+        let closing = if d.length() > 0.0 { rel.dot(d.normalize()) } else { 0.0 };
+        let surface = if model.bodies[ti].kind == BodyKind::Station {
+            d.length()
+        } else {
+            d.length() - model.bodies[ti].radius
+        };
+        s += &format!(
+            "\nTARGET {}\ndistance {}\nrel. speed {}\nclosing {}\n",
+            model.bodies[ti].name,
+            fmt_dist(surface),
+            fmt_speed(rel.length()),
+            fmt_speed(closing)
+        );
+        if closing > 1.0 {
+            s += &format!("arrival in {}\n", fmt_eta(surface / closing));
+        }
+    }
+    s += &format!(
+        "\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\n",
+        ship.credits,
+        ship.fuel,
+        FUEL_CAPACITY,
+        ship.cargo_used(),
+        CARGO_CAPACITY
+    );
+    flight.0 = s;
+
+    // market when docked, otherwise jump info
+    let mut p = String::new();
+    if ship.docked {
+        let st = &model.info.station;
+        p += &format!("{}\n{} economy\n\n", st.name, st.economy.label());
+        p += "     good         buy   sell  hold\n";
+        let prices = market::prices(st.economy, st.seed);
+        for (i, g) in market::GOODS.iter().enumerate() {
+            p += &format!(
+                "  {}  {:<10} {:>5} {:>6} {:>5}\n",
+                i + 1,
+                g,
+                prices[i],
+                market::sell_price(prices[i]),
+                ship.cargo[i]
+            );
+        }
+        p += &format!("\n  R  fuel   {} cr / t\n", market::FUEL_PRICE);
+    } else {
+        p += "HYPERSPACE\n";
+        let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
+        if near.is_empty() {
+            p += "no systems in range\n";
+        }
+        for (j, d) in near.iter().take(8) {
+            let mark = if Some(*j) == ship.jump_dest { ">" } else { " " };
+            p += &format!(
+                "{} {:<12} {:>4.1} ly  {:.1} t\n",
+                mark,
+                galaxy.systems[*j].name,
+                d,
+                d * 0.45
+            );
+        }
+    }
+    panel.0 = p;
+
+    msg.remaining -= time.delta_secs();
+    message.0 = if msg.remaining > 0.0 { msg.text.clone() } else { String::new() };
+}
+
+fn fmt_eta(s: f64) -> String {
+    if s < 120.0 {
+        format!("{s:.0} s")
+    } else if s < 7200.0 {
+        format!("{:.0} min", s / 60.0)
+    } else if s < 172_800.0 {
+        format!("{:.1} h", s / 3600.0)
+    } else {
+        format!("{:.1} days", s / 86400.0)
+    }
+}
+
+/// The prograde and retrograde markers. When the prograde direction is off
+/// screen, its marker waits at the screen edge, on the side to turn to.
+#[allow(clippy::type_complexity)]
+pub fn velocity_markers(
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    camera: Single<(&Camera, &GlobalTransform), With<ShipCamera>>,
+    mut pro: Single<&mut Node, (With<Prograde>, Without<Retrograde>, Without<ProgradeSpeed>)>,
+    mut retro: Single<&mut Node, (With<Retrograde>, Without<Prograde>, Without<ProgradeSpeed>)>,
+    mut speed: Single<(&mut Node, &mut Text), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>)>,
+) {
+    let (cam, cam_gt) = *camera;
+    let t = clock.t;
+    pro.display = Display::None;
+    retro.display = Display::None;
+    speed.0.display = Display::None;
+    if ship.docked {
+        return;
+    }
+    // velocity relative to the target, or the nearest body
+    let frame = ship.target.unwrap_or_else(|| {
+        (0..model.bodies.len())
+            .min_by(|&a, &b| {
+                let da = (model.state(a, t).0 - ship.pos).length() / model.bodies[a].radius;
+                let db = (model.state(b, t).0 - ship.pos).length() / model.bodies[b].radius;
+                da.partial_cmp(&db).unwrap()
+            })
+            .unwrap_or(0)
+    });
+    let rel = ship.vel - model.state(frame, t).1;
+    let v = rel.length();
+    if v < 0.5 {
+        return;
+    }
+    let dir = (rel / v).as_vec3();
+    let Some(size) = cam.logical_viewport_size() else {
+        return;
+    };
+    let centre = size * 0.5;
+    let inv = cam_gt.rotation().inverse();
+
+    let on_screen = |d: Vec3| -> Option<Vec2> {
+        if (inv * d).z >= 0.0 {
+            return None; // behind
+        }
+        let p = cam.world_to_viewport(cam_gt, d * 1000.0).ok()?;
+        let m = MARKER * 0.5;
+        (p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m).then_some(p)
+    };
+    let place = |node: &mut Node, p: Vec2| {
+        node.display = Display::Flex;
+        node.left = Val::Px(p.x - MARKER * 0.5);
+        node.top = Val::Px(p.y - MARKER * 0.5);
+    };
+
+    let p = match on_screen(dir) {
+        Some(p) => p,
+        None => {
+            // at the edge, in the direction to turn
+            let local = inv * dir;
+            let s = Vec2::new(local.x, -local.y);
+            let s = if s.length() < 1e-4 { Vec2::Y } else { s.normalize() };
+            let half = centre - Vec2::splat(MARKER);
+            let k = (half.x / s.x.abs().max(1e-6)).min(half.y / s.y.abs().max(1e-6));
+            centre + s * k
+        }
+    };
+    place(&mut pro, p);
+    let (ref mut node, ref mut text) = *speed;
+    node.display = Display::Flex;
+    node.left = Val::Px(p.x + MARKER * 0.5 + 4.0);
+    node.top = Val::Px(p.y - 8.0);
+    text.0 = fmt_speed(v);
+    if p.x > size.x - 120.0 {
+        node.left = Val::Px(p.x - MARKER * 0.5 - 90.0);
+    }
+    if let Some(r) = on_screen(-dir) {
+        place(&mut retro, r);
+    }
+}
+
+/// Left click on a body (its disc, a small area around it, or its label)
+/// makes it the navigation target.
+pub fn click_select(
+    mouse: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+    camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
+) {
+    if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let (cam, cam_gt, proj) = *camera;
+    let fov = match proj {
+        Projection::Perspective(p) => p.fov,
+        _ => 1.2,
+    };
+    let half_h = cam.logical_viewport_size().map_or(400.0, |s| s.y * 0.5);
+    let t = clock.t;
+
+    // Hits: near a body's centre or on its label first (the nearest centre
+    // wins), then anywhere on a body's disc (the body in front wins, as it
+    // hides the others there).
+    let mut best: Option<(usize, (u8, f32))> = None;
+    for (i, b) in model.bodies.iter().enumerate() {
+        if ship.docked && i == model.station {
+            continue;
+        }
+        let (p, _) = model.state(i, t);
+        let rel = p - ship.pos;
+        let d = rel.length();
+        if rel.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
+            continue;
+        }
+        let Ok(v) = cam.world_to_viewport(cam_gt, rel.as_vec3()) else {
+            continue;
+        };
+        // apparent radius in pixels
+        let ang = (b.radius / d.max(b.radius * 1.0001)).asin() as f32;
+        let r_px = ang.tan() / (fov * 0.5).tan() * half_h;
+        let centre = (cursor - v).length();
+        // the label, to the right of the body
+        let label_w = 8.0 * (b.name.len() as f32 + 12.0);
+        let on_label =
+            cursor.x >= v.x && cursor.x <= v.x + 8.0 + label_w && (cursor.y - v.y).abs() <= 12.0;
+        let score = if centre <= 20.0 || on_label {
+            (0, centre)
+        } else if centre <= r_px {
+            (1, d as f32)
+        } else {
+            continue;
+        };
+        if best.is_none_or(|(_, s)| score < s) {
+            best = Some((i, score));
+        }
+    }
+    if let Some((i, _)) = best {
+        if ship.target != Some(i) {
+            ship.target = Some(i);
+            msg.show(format!("Target: {}", model.bodies[i].name));
+        }
+    }
+}
+
+/// Names and distances next to every body, in screen space.
+pub fn labels(
+    mut commands: Commands,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    camera: Single<(&Camera, &GlobalTransform), With<ShipCamera>>,
+    mut q: Query<(Entity, &Label, &mut Text, &mut Node, &mut TextColor)>,
+) {
+    let (cam, cam_gt) = *camera;
+    let t = clock.t;
+    let n = model.bodies.len();
+
+    // where each body's label would go; the target and nearer bodies win
+    // when labels would overlap
+    let mut spots: Vec<Option<(Vec2, f64)>> = vec![None; n];
+    for (i, b) in model.bodies.iter().enumerate() {
+        if ship.docked && i == model.station {
+            continue;
+        }
+        let (p, _) = model.state(i, t);
+        let rel = (p - ship.pos).as_vec3();
+        if rel.dot(cam_gt.forward().as_vec3()) <= 0.0 {
+            continue;
+        }
+        if let Ok(v) = cam.world_to_viewport(cam_gt, rel) {
+            let d = (p - ship.pos).length()
+                - if b.kind == BodyKind::Station { 0.0 } else { b.radius };
+            spots[i] = Some((v, d));
+        }
+    }
+    let mut order: Vec<usize> = (0..n).filter(|&i| spots[i].is_some()).collect();
+    order.sort_by(|&a, &b| {
+        let pa = (Some(a) != ship.target, spots[a].unwrap().1);
+        let pb = (Some(b) != ship.target, spots[b].unwrap().1);
+        pa.partial_cmp(&pb).unwrap()
+    });
+    let mut placed: Vec<Vec2> = Vec::new();
+    let mut show = vec![false; n];
+    for i in order {
+        let v = spots[i].unwrap().0;
+        if placed.iter().all(|p| (p.y - v.y).abs() > 16.0 || (p.x - v.x).abs() > 220.0) {
+            placed.push(v);
+            show[i] = true;
+        }
+    }
+
+    let mut seen = vec![false; n];
+    for (e, l, mut text, mut node, mut color) in q.iter_mut() {
+        if l.0 >= n {
+            commands.entity(e).despawn();
+            continue;
+        }
+        seen[l.0] = true;
+        if !show[l.0] {
+            node.display = Display::None;
+            continue;
+        }
+        let (v, d) = spots[l.0].unwrap();
+        node.display = Display::Flex;
+        node.left = Val::Px(v.x + 8.0);
+        node.top = Val::Px(v.y - 8.0);
+        text.0 = format!("{}  {}", model.bodies[l.0].name, fmt_dist(d));
+        color.0 = if Some(l.0) == ship.target {
+            AMBER
+        } else {
+            Color::srgba(0.55, 1.0, 0.65, 0.75)
+        };
+    }
+    for (i, s) in seen.iter().enumerate() {
+        if !s {
+            commands.spawn((
+                Text::new(""),
+                text(13.0, GREEN),
+                Node {
+                    position_type: PositionType::Absolute,
+                    display: Display::None,
+                    ..default()
+                },
+                Label(i),
+            ));
+        }
+    }
+}

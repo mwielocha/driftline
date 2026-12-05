@@ -1,0 +1,140 @@
+//! A developer tool for testing without a keyboard: DRIFTLINE_SCRIPT holds
+//! comma separated `frame:action` steps, e.g.
+//!
+//!   DRIFTLINE_SCRIPT="60:tap L,120:hold W,400:rel W,401:shot out.png,402:quit"
+//!
+//! Actions: `tap KEY`, `hold KEY`, `rel KEY` (KEY: a letter, a digit,
+//! Tab, Shift, Up/Down/Left/Right, F1), `click X Y` (left click at a window
+//! position), `shot PATH` (screenshot) and `quit`.
+//! Without the variable nothing happens.
+
+use bevy::input::InputSystems;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+
+#[derive(Resource, Default)]
+struct Script {
+    steps: Vec<(u64, String)>,
+    frame: u64,
+    release_next: Vec<KeyCode>,
+    release_mouse: bool,
+}
+
+pub struct DevScriptPlugin;
+
+impl Plugin for DevScriptPlugin {
+    fn build(&self, app: &mut App) {
+        let Ok(s) = std::env::var("DRIFTLINE_SCRIPT") else {
+            return;
+        };
+        let steps = s
+            .split(',')
+            .filter_map(|step| {
+                let (f, a) = step.split_once(':')?;
+                Some((f.trim().parse().ok()?, a.trim().to_string()))
+            })
+            .collect();
+        app.insert_resource(Script {
+            steps,
+            ..default()
+        })
+        .add_systems(PreUpdate, run.after(InputSystems));
+    }
+}
+
+fn key(name: &str) -> Option<KeyCode> {
+    Some(match name {
+        "Tab" => KeyCode::Tab,
+        "Shift" => KeyCode::ShiftLeft,
+        "Up" => KeyCode::ArrowUp,
+        "Down" => KeyCode::ArrowDown,
+        "Left" => KeyCode::ArrowLeft,
+        "Right" => KeyCode::ArrowRight,
+        "F1" => KeyCode::F1,
+        _ => {
+            let c = name.chars().next()?;
+            if name.len() != 1 {
+                return None;
+            }
+            match c.to_ascii_uppercase() {
+                'A' => KeyCode::KeyA, 'B' => KeyCode::KeyB, 'C' => KeyCode::KeyC,
+                'D' => KeyCode::KeyD, 'E' => KeyCode::KeyE, 'F' => KeyCode::KeyF,
+                'G' => KeyCode::KeyG, 'H' => KeyCode::KeyH, 'I' => KeyCode::KeyI,
+                'J' => KeyCode::KeyJ, 'K' => KeyCode::KeyK, 'L' => KeyCode::KeyL,
+                'M' => KeyCode::KeyM, 'N' => KeyCode::KeyN, 'O' => KeyCode::KeyO,
+                'P' => KeyCode::KeyP, 'Q' => KeyCode::KeyQ, 'R' => KeyCode::KeyR,
+                'S' => KeyCode::KeyS, 'T' => KeyCode::KeyT, 'U' => KeyCode::KeyU,
+                'V' => KeyCode::KeyV, 'W' => KeyCode::KeyW, 'X' => KeyCode::KeyX,
+                'Y' => KeyCode::KeyY, 'Z' => KeyCode::KeyZ,
+                '1' => KeyCode::Digit1, '2' => KeyCode::Digit2, '3' => KeyCode::Digit3,
+                '4' => KeyCode::Digit4,
+                _ => return None,
+            }
+        }
+    })
+}
+
+fn run(
+    mut script: ResMut<Script>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut windows: Query<&mut Window>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+) {
+    script.frame += 1;
+    let frame = script.frame;
+    for k in std::mem::take(&mut script.release_next) {
+        keys.release(k);
+    }
+    if std::mem::take(&mut script.release_mouse) {
+        mouse.release(MouseButton::Left);
+    }
+    let due: Vec<String> = script
+        .steps
+        .iter()
+        .filter(|(f, _)| *f == frame)
+        .map(|(_, a)| a.clone())
+        .collect();
+    for a in due {
+        let (verb, arg) = a.split_once(' ').unwrap_or((a.as_str(), ""));
+        match verb {
+            "tap" => {
+                if let Some(k) = key(arg) {
+                    keys.press(k);
+                    script.release_next.push(k);
+                }
+            }
+            "hold" => {
+                if let Some(k) = key(arg) {
+                    keys.press(k);
+                }
+            }
+            "rel" => {
+                if let Some(k) = key(arg) {
+                    keys.release(k);
+                }
+            }
+            "shot" => {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(arg.to_string()));
+            }
+            "click" => {
+                // left click at window position "X Y" (logical pixels)
+                let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (it.next(), it.next()) {
+                    for mut w in windows.iter_mut() {
+                        w.set_cursor_position(Some(Vec2::new(x, y)));
+                    }
+                    mouse.press(MouseButton::Left);
+                    script.release_mouse = true;
+                }
+            }
+            "quit" => {
+                exit.write(AppExit::Success);
+            }
+            _ => warn!("devscript: unknown action {a}"),
+        }
+    }
+}
