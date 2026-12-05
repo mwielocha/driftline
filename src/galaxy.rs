@@ -2,7 +2,7 @@
 //! Pure data, no Bevy.
 
 use crate::rng::{Rng, hash2};
-use bevy::math::DVec2;
+use bevy::math::{DVec2, DVec3};
 use bevy::prelude::Resource;
 
 pub const AU: f64 = 1.496e11;
@@ -16,8 +16,9 @@ pub const JUMP_RANGE: f64 = 8.0;
 
 pub struct StarSystem {
     pub name: String,
-    /// position in the galactic plane, light years
-    pub pos: DVec2,
+    /// position, light years: x and y in the galactic plane, z the height
+    /// above (or below) it
+    pub pos: DVec3,
     pub seed: u64,
 }
 
@@ -165,10 +166,15 @@ pub fn generate_galaxy(seed: u64) -> Galaxy {
         // a disc 40 ly across, denser towards the middle
         let r = 40.0 * rng.f64().powf(0.7);
         let a = rng.range(0.0, std::f64::consts::TAU);
-        let pos = DVec2::new(r * a.cos(), r * a.sin());
-        if systems.iter().any(|s| s.pos.distance(pos) < 2.5) {
+        let flat = DVec2::new(r * a.cos(), r * a.sin());
+        if systems.iter().any(|s| s.pos.truncate().distance(flat) < 2.5) {
             continue;
         }
+        // the height comes from its own hash, so the layout in the plane
+        // stays as it was: up to 4 ly out of the plane, less at the rim
+        let h = (hash2(seed ^ 0x4E16_47, systems.len() as u64) % 10_000) as f64 / 10_000.0;
+        let z = (h * 2.0 - 1.0) * 4.0 * (1.0 - 0.5 * r / 40.0);
+        let pos = flat.extend(z);
         let name = make_name(&mut rng);
         if !names.insert(name.clone()) {
             continue;

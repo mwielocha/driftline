@@ -94,9 +94,11 @@ Prices depend on a station's economy (agricultural, industrial, mining,
 high-tech). Jumps cost fuel by distance (0.45 t a light year, 8 ly at
 most).
 
-The star map (M) has three views. The galaxy view shows every system on a
-grid in light years, with a circle for how far the ship can jump (the
-drive's range, or less if fuel is short); systems inside it are named.
+The star map (M) has three views. The galaxy view is 3D: systems lie up
+to 4 ly above or below the galactic plane, each on a stalk down to a grid
+on the plane numbered in light years, and a sphere shows how far the ship
+can jump (the drive's range, or less if fuel is short); systems inside it
+are named. Left drag turns the view, right drag moves it, the wheel zooms.
 Click a system for its details; one in reach becomes the jump destination.
 The system and profile views show the system picked in the galaxy
 view (or the ship's own, until another is picked); for a system the ship
@@ -105,8 +107,11 @@ you jump there. The system view shows the system from above, every body on its
 orbit and the ship; the profile view shows the bodies in a row by distance
 from the star, with the station beside its planet. In either, click a body
 to make it the target, see a few lines about it, and press P or the
-Autopilot button to fly there. The galaxy and system views pan with a
-left drag and zoom with the scroll wheel.
+Autopilot button to fly there. The system view pans with a left drag and
+zooms with the scroll wheel. Its map time can run ahead of the game, to
+see where the bodies will be: the buttons at the top (or , . / and
+backspace) set the rate from an hour to a year a second, play or pause,
+and go back to now; each body trails a tenth of its orbit behind it.
 
 ## How it works
 

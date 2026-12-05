@@ -22,7 +22,7 @@ use crate::player::{Message, SimClock, Ship};
 use crate::world::{BodyKind, SystemModel};
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
-use bevy::math::DVec2;
+use bevy::math::{DVec2, DVec3};
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::ui::IsDefaultUiCamera;
@@ -52,9 +52,12 @@ pub enum MapMode {
 pub struct MapState {
     pub open: bool,
     pub mode: MapMode,
-    /// galaxy view: light years at the middle of the screen, pixels per ly
-    g_centre: DVec2,
-    g_scale: f64,
+    /// galaxy view: a camera orbiting `g_target` (light years) at `g_dist`,
+    /// `g_yaw` round the galactic pole and `g_pitch` above the plane
+    g_target: DVec3,
+    g_yaw: f64,
+    g_pitch: f64,
+    g_dist: f64,
     /// the galaxy system picked for details
     g_pick: Option<usize>,
     /// system view: metres (x, z) at the middle, pixels per metre; fitted
@@ -73,15 +76,33 @@ pub struct MapState {
     remote: Option<SystemModel>,
     /// the body picked in that system, for its details
     remote_pick: Option<usize>,
+    /// map time: the system view can run ahead of the game clock, to show
+    /// where the bodies will be; this far ahead, s
+    sim_ahead: f64,
+    /// how fast map time runs (an index into SIM_RATES), and whether it runs
+    sim_rate: usize,
+    sim_running: bool,
 }
+
+/// map time rates: game seconds per real second, and a name
+const SIM_RATES: [(f64, &str); 6] = [
+    (3_600.0, "1 hour/s"),
+    (86_400.0, "1 day/s"),
+    (7.0 * 86_400.0, "1 week/s"),
+    (30.0 * 86_400.0, "1 month/s"),
+    (365.25 * 86_400.0 / 4.0, "3 months/s"),
+    (365.25 * 86_400.0, "1 year/s"),
+];
 
 impl Default for MapState {
     fn default() -> Self {
         MapState {
             open: false,
             mode: MapMode::Galaxy,
-            g_centre: DVec2::ZERO,
-            g_scale: 0.0,
+            g_target: DVec3::ZERO,
+            g_yaw: 0.0,
+            g_pitch: 0.9,
+            g_dist: 0.0,
             g_pick: None,
             s_centre: DVec2::ZERO,
             s_scale: 0.0,
@@ -91,6 +112,9 @@ impl Default for MapState {
             star_colours: Vec::new(),
             remote: None,
             remote_pick: None,
+            sim_ahead: 0.0,
+            sim_rate: 2,
+            sim_running: false,
         }
     }
 }
@@ -122,6 +146,13 @@ pub struct ProfileRow;
 pub struct ProfileBody(usize);
 #[derive(Component)]
 pub struct MapHelp;
+/// the map time controls (system view)
+#[derive(Component)]
+pub struct TimeBar;
+#[derive(Component)]
+pub struct TimeText;
+#[derive(Component)]
+pub struct PlayText;
 
 fn text(size: f32, color: Color) -> (TextFont, TextColor) {
     (TextFont::from_font_size(size), TextColor(color))
@@ -273,7 +304,62 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
             },
             MapHelp,
         ));
+        // map time: now, slower, play / pause, faster, and where it is
+        r.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(46.0),
+                left: Val::Px(14.0),
+                column_gap: Val::Px(6.0),
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+            TimeBar,
+        ))
+        .with_children(|bar| {
+            let button = |bar: &mut ChildSpawnerCommands, label: &str, action: fn(&mut MapState), play: bool| {
+                let mut b = bar.spawn((
+                    Node {
+                        padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        min_width: Val::Px(34.0),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    BorderColor::all(GREEN),
+                    BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.85)),
+                ));
+                b.observe(move |_: On<PointerClick>, mut map: ResMut<MapState>| action(&mut map));
+                b.with_children(|t| {
+                    if play {
+                        t.spawn((Text::new(label), text(13.0, GREEN), PlayText));
+                    } else {
+                        t.spawn((Text::new(label), text(13.0, GREEN)));
+                    }
+                });
+            };
+            button(bar, "now", time_now, false);
+            button(bar, "<<", time_slower, false);
+            button(bar, "play", time_play, true);
+            button(bar, ">>", time_faster, false);
+            bar.spawn((Text::new(""), text(13.0, GREEN), TimeText));
+        });
     });
+}
+
+fn time_now(map: &mut MapState) {
+    map.sim_ahead = 0.0;
+    map.sim_running = false;
+}
+fn time_slower(map: &mut MapState) {
+    map.sim_rate = map.sim_rate.saturating_sub(1);
+}
+fn time_faster(map: &mut MapState) {
+    map.sim_rate = (map.sim_rate + 1).min(SIM_RATES.len() - 1);
+}
+fn time_play(map: &mut MapState) {
+    map.sim_running = !map.sim_running;
 }
 
 /// Keep `map.remote` in step with the system picked on the galaxy map.
@@ -358,13 +444,29 @@ pub fn input(
     if !map.open {
         return;
     }
+    // map time keys (system view): , slower, . faster, / play or pause,
+    // backspace back to now
+    if map.mode == MapMode::System {
+        if keys.just_pressed(KeyCode::Comma) {
+            time_slower(&mut map);
+        }
+        if keys.just_pressed(KeyCode::Period) {
+            time_faster(&mut map);
+        }
+        if keys.just_pressed(KeyCode::Slash) {
+            time_play(&mut map);
+        }
+        if keys.just_pressed(KeyCode::Backspace) {
+            time_now(&mut map);
+        }
+    }
 
     let size = window.size();
     let Some(cursor) = window.cursor_position() else {
         return;
     };
     // the panels and tabs take their own clicks
-    let over_ui = cursor.y < 44.0 || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
+    let over_ui = cursor.y < 44.0 || (map.mode == MapMode::System && cursor.y < 76.0 && cursor.x < 520.0) || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
     if mouse.just_pressed(MouseButton::Left) {
         map.drag = 0.0;
     }
@@ -380,21 +482,26 @@ pub fn input(
 
     match map.mode {
         MapMode::Galaxy => {
-            fit_galaxy(&mut map, &galaxy, &model, size);
-            // pan, and zoom keeping the point under the pointer still
-            let k = map.g_scale;
-            map.g_centre -= DVec2::new(drag.x as f64, -drag.y as f64) / k;
-            if zoom != 1.0 {
-                let under = map.g_centre + DVec2::new(from_mid.x, -from_mid.y) / map.g_scale;
-                map.g_scale = (map.g_scale * zoom).clamp(3.0, 400.0);
-                map.g_centre = under - DVec2::new(from_mid.x, -from_mid.y) / map.g_scale;
+            fit_galaxy(&mut map, &galaxy, &model);
+            // left drag turns the view, right drag slides it across the
+            // plane, the wheel zooms
+            map.g_yaw -= drag.x as f64 * 0.006;
+            map.g_pitch = (map.g_pitch + drag.y as f64 * 0.006).clamp(0.08, 1.55);
+            if mouse.pressed(MouseButton::Right) {
+                let d = motion.delta.as_dvec2() * map.g_dist * 0.0016;
+                let (sy, cy) = map.g_yaw.sin_cos();
+                let right = DVec3::new(cy, -sy, 0.0);
+                let ahead = DVec3::new(sy, cy, 0.0);
+                map.g_target -= right * d.x - ahead * d.y;
             }
+            map.g_dist = (map.g_dist / zoom).clamp(3.0, 160.0);
             if clicked {
+                let view = galaxy_view(&map, size);
                 let near = galaxy
                     .systems
                     .iter()
                     .enumerate()
-                    .map(|(i, s)| (i, galaxy_screen(&map, s.pos, size).distance(cursor)))
+                    .filter_map(|(i, s)| view.project(s.pos).map(|(p, _)| (i, p.distance(cursor))))
                     .filter(|(_, d)| *d < 14.0)
                     .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
                 map.g_pick = near.map(|n| n.0);
@@ -420,7 +527,7 @@ pub fn input(
                 map.s_centre = under - from_mid / map.s_scale;
             }
             if clicked {
-                let spots = system_spots(&map, shown, &ship, clock.t, size);
+                let spots = system_spots(&map, shown, &ship, clock.t + map.sim_ahead, size);
                 let near = spots
                     .iter()
                     .map(|(i, p, _)| (*i, p.distance(cursor)))
@@ -468,19 +575,57 @@ fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
     }
 }
 
-fn fit_galaxy(map: &mut MapState, galaxy: &Galaxy, model: &SystemModel, size: Vec2) {
-    if map.g_scale == 0.0 {
-        // centred on where the ship is, the jump range filling a good part
-        // of the screen
-        let _ = galaxy;
-        map.g_scale = size.y.min(size.x) as f64 * 0.33 / JUMP_RANGE;
-        map.g_centre = galaxy.systems[model.index].pos;
+fn fit_galaxy(map: &mut MapState, galaxy: &Galaxy, model: &SystemModel) {
+    if map.g_dist == 0.0 {
+        // looking down at an angle on where the ship is, the jump range
+        // filling a good part of the screen
+        map.g_target = galaxy.systems[model.index].pos;
+        map.g_dist = JUMP_RANGE * 3.6;
+        map.g_pitch = 0.9;
+        map.g_yaw = 0.0;
     }
 }
 
-fn galaxy_screen(map: &MapState, p: DVec2, size: Vec2) -> Vec2 {
-    let d = (p - map.g_centre) * map.g_scale;
-    size * 0.5 + Vec2::new(d.x as f32, -d.y as f32)
+/// The galaxy view's camera, for projecting points onto the screen.
+struct GalaxyView {
+    eye: DVec3,
+    right: DVec3,
+    up: DVec3,
+    back: DVec3,
+    focal: f64,
+    mid: Vec2,
+}
+
+impl GalaxyView {
+    /// a point (light years) on the screen, and how far in front it is
+    fn project(&self, p: DVec3) -> Option<(Vec2, f64)> {
+        let rel = p - self.eye;
+        let depth = -rel.dot(self.back);
+        if depth < 0.1 {
+            return None;
+        }
+        let x = rel.dot(self.right) / depth * self.focal;
+        let y = rel.dot(self.up) / depth * self.focal;
+        Some((self.mid + Vec2::new(x as f32, -y as f32), depth))
+    }
+}
+
+fn galaxy_view(map: &MapState, size: Vec2) -> GalaxyView {
+    let (sy, cy) = map.g_yaw.sin_cos();
+    let (sp, cp) = map.g_pitch.sin_cos();
+    // galactic z is up; at yaw 0 looking straight down, +y is up the screen,
+    // as on a flat map
+    let back = DVec3::new(-cp * sy, -cp * cy, sp);
+    let right = DVec3::new(cy, -sy, 0.0);
+    let up = back.cross(right);
+    GalaxyView {
+        eye: map.g_target + back * map.g_dist,
+        right,
+        up,
+        back,
+        focal: size.y as f64 * 0.95,
+        mid: size * 0.5,
+    }
 }
 
 fn fit_system(map: &mut MapState, model: &SystemModel, size: Vec2) {
@@ -528,6 +673,14 @@ fn system_spots(map: &MapState, model: &SystemModel, ship: &Ship, t: f64, size: 
     spots
 }
 
+/// The map time controls.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct TimeUi<'w, 's> {
+    bar: Single<'w, 's, &'static mut Node, (With<TimeBar>, Without<MapInfo>, Without<AutopilotButton>, Without<ProfileRow>)>,
+    text: Single<'w, 's, &'static mut Text, (With<TimeText>, Without<PlayText>, Without<MapTitle>, Without<MapHelp>, Without<MapInfoText>)>,
+    play: Single<'w, 's, &'static mut Text, (With<PlayText>, Without<TimeText>, Without<MapTitle>, Without<MapHelp>, Without<MapInfoText>)>,
+}
+
 /// The map's UI pieces.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct MapUi<'w, 's> {
@@ -557,6 +710,8 @@ pub fn draw(
     ship: Res<Ship>,
     mut map: ResMut<MapState>,
     mut camera: Single<&mut Camera, With<MapCamera>>,
+    time: Res<Time>,
+    mut time_ui: TimeUi,
     ui: MapUi,
 ) {
     let MapUi {
@@ -596,6 +751,19 @@ pub fn draw(
     }
     let size = window.size();
     let t = clock.t;
+    // map time runs on while playing, and never falls behind the game
+    if map.sim_running {
+        map.sim_ahead += SIM_RATES[map.sim_rate].0 * time.delta_secs_f64();
+    }
+    map.sim_ahead = map.sim_ahead.max(0.0);
+    let t_map = t + map.sim_ahead;
+    time_ui.bar.display = if map.mode == MapMode::System { Display::Flex } else { Display::None };
+    time_ui.play.0 = if map.sim_running { "pause".into() } else { "play".into() };
+    time_ui.text.0 = format!(
+        "{}   map time {}",
+        SIM_RATES[map.sim_rate].1,
+        if map.sim_ahead < 1.0 { "now".to_string() } else { format!("now + {}", fmt_span(map.sim_ahead)) }
+    );
     let layer = *labels_layer;
     let label = |commands: &mut Commands, at: Vec2, s: String, size: f32, color: Color| {
         let e = commands
@@ -631,53 +799,74 @@ pub fn draw(
     let mut can_fly = false;
     match map.mode {
         MapMode::Galaxy => {
-            fit_galaxy(&mut map, &galaxy, &model, size);
-            help.0 = "drag: pan   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
+            fit_galaxy(&mut map, &galaxy, &model);
+            help.0 = "left drag: turn   right drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
-            // the grid, at a spacing that keeps lines 50+ px apart
-            let step = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
+            let view = galaxy_view(&map, size);
+            let line3 = |gizmos: &mut Gizmos<MapGizmos>, a: DVec3, b: DVec3, c: Color| {
+                if let (Some((pa, _)), Some((pb, _))) = (view.project(a), view.project(b)) {
+                    gizmos.line_2d(to_gizmo(pa, size), to_gizmo(pb, size), c);
+                }
+            };
+            // the grid on the galactic plane round the point looked at, at a
+            // spacing that suits the zoom, numbered along two edges
+            let step = [1.0, 2.0, 5.0, 10.0, 20.0]
                 .into_iter()
-                .find(|s| s * map.g_scale >= 50.0)
-                .unwrap_or(100.0);
-            let half = (size.as_dvec2() * 0.5) / map.g_scale;
-            let (x0, x1) = (map.g_centre.x - half.x, map.g_centre.x + half.x);
-            let (y0, y1) = (map.g_centre.y - half.y, map.g_centre.y + half.y);
-            let mut x = (x0 / step).ceil() * step;
-            while x <= x1 {
-                let a = galaxy_screen(&map, DVec2::new(x, y0), size);
-                let b = galaxy_screen(&map, DVec2::new(x, y1), size);
-                gizmos.line_2d(to_gizmo(a, size), to_gizmo(b, size), GRID);
-                label(&mut commands, Vec2::new(a.x + 3.0, 46.0), format!("{x:.0}"), 11.0, GRID_TEXT);
-                x += step;
+                .find(|s| *s >= map.g_dist / 8.0)
+                .unwrap_or(50.0);
+            let span = (map.g_dist * 1.3 / step).ceil() * step;
+            let cx = (map.g_target.x / step).round() * step;
+            let cy = (map.g_target.y / step).round() * step;
+            let n = (span / step) as i32;
+            for k in -n..=n {
+                let x = cx + k as f64 * step;
+                let y = cy + k as f64 * step;
+                line3(&mut gizmos, DVec3::new(x, cy - span, 0.0), DVec3::new(x, cy + span, 0.0), GRID);
+                line3(&mut gizmos, DVec3::new(cx - span, y, 0.0), DVec3::new(cx + span, y, 0.0), GRID);
+                // each line numbered where it first comes into view
+                let on_screen = |p: Vec2| p.x > 30.0 && p.x < size.x - 40.0 && p.y > 50.0 && p.y < size.y - 40.0;
+                let first_seen = |from: DVec3, to: DVec3| {
+                    (0..=60)
+                        .filter_map(|j| view.project(from.lerp(to, j as f64 / 60.0)).map(|(p, _)| p))
+                        .find(|p| on_screen(*p))
+                };
+                if let Some(p) = first_seen(DVec3::new(x, cy - span, 0.0), DVec3::new(x, cy + span, 0.0)) {
+                    label(&mut commands, p + Vec2::new(3.0, 2.0), format!("x {x:.0}"), 11.0, GRID_TEXT);
+                }
+                if let Some(p) = first_seen(DVec3::new(cx - span, y, 0.0), DVec3::new(cx + span, y, 0.0)) {
+                    label(&mut commands, p + Vec2::new(3.0, -15.0), format!("y {y:.0}"), 11.0, GRID_TEXT);
+                }
             }
-            let mut y = (y0 / step).ceil() * step;
-            while y <= y1 {
-                let a = galaxy_screen(&map, DVec2::new(x0, y), size);
-                let b = galaxy_screen(&map, DVec2::new(x1, y), size);
-                gizmos.line_2d(to_gizmo(a, size), to_gizmo(b, size), GRID);
-                label(&mut commands, Vec2::new(4.0, a.y - 14.0), format!("{y:.0}"), 11.0, GRID_TEXT);
-                y += step;
-            }
-            // how far the ship can jump; the drive's limit too, if the fuel
-            // is what holds it back
-            let hs = galaxy_screen(&map, here, size);
-            gizmos
-                .circle_2d(to_gizmo(hs, size), (reach * map.g_scale) as f32, GREEN)
-                .resolution(96);
+            // how far the ship can jump: a sphere round it, drawn as its
+            // outline and its equator; and the drive's limit, if the fuel is
+            // what holds it back
+            let ring = |gizmos: &mut Gizmos<MapGizmos>, a: DVec3, b: DVec3, r: f64, c: Color| {
+                let mut last: Option<DVec3> = None;
+                for k in 0..=96 {
+                    let t = k as f64 / 96.0 * std::f64::consts::TAU;
+                    let p = here + (a * t.cos() + b * t.sin()) * r;
+                    if let Some(l) = last {
+                        line3(gizmos, l, p, c);
+                    }
+                    last = Some(p);
+                }
+            };
+            ring(&mut gizmos, view.right, view.up, reach, GREEN);
+            ring(&mut gizmos, DVec3::X, DVec3::Y, reach, Color::srgba(0.55, 1.0, 0.65, 0.35));
             if reach < JUMP_RANGE {
-                gizmos
-                    .circle_2d(to_gizmo(hs, size), (JUMP_RANGE * map.g_scale) as f32, Color::srgba(0.55, 1.0, 0.65, 0.25))
-                    .resolution(96);
+                ring(&mut gizmos, view.right, view.up, JUMP_RANGE, Color::srgba(0.55, 1.0, 0.65, 0.2));
             }
-            label(&mut commands, hs + Vec2::new(-30.0, -(reach * map.g_scale) as f32 - 18.0), format!("reach {reach:.1} ly"), 12.0, GREEN);
+            if let Some((p, _)) = view.project(here + view.up * reach) {
+                label(&mut commands, p + Vec2::new(-30.0, -20.0), format!("reach {reach:.1} ly"), 12.0, GREEN);
+            }
             if let Some(d) = ship.jump_dest {
-                let ds = galaxy_screen(&map, galaxy.systems[d].pos, size);
-                gizmos.line_2d(to_gizmo(hs, size), to_gizmo(ds, size), AMBER);
-                gizmos.circle_2d(to_gizmo(ds, size), 9.0, AMBER);
+                line3(&mut gizmos, here, galaxy.systems[d].pos, AMBER);
             }
             for (i, s) in galaxy.systems.iter().enumerate() {
-                let p = galaxy_screen(&map, s.pos, size);
+                let Some((p, depth)) = view.project(s.pos) else {
+                    continue;
+                };
                 if p.x < -20.0 || p.y < -20.0 || p.x > size.x + 20.0 || p.y > size.y + 20.0 {
                     continue;
                 }
@@ -686,17 +875,30 @@ pub fn draw(
                 let c = map.star_colours[i];
                 let alpha = if in_reach { 1.0 } else { 0.45 };
                 let col = Color::srgba(c[0], c[1], c[2], alpha);
-                let r = if in_reach { 3.5 } else { 2.5 };
-                for k in 0..3 {
+                // a stalk down (or up) to the plane, with a foot on it, to
+                // show how high the star is
+                let foot = DVec3::new(s.pos.x, s.pos.y, 0.0);
+                let stalk = Color::srgba(c[0], c[1], c[2], alpha * 0.35);
+                line3(&mut gizmos, s.pos, foot, stalk);
+                if let Some((f, _)) = view.project(foot) {
+                    gizmos.circle_2d(to_gizmo(f, size), 1.5, stalk).resolution(8);
+                }
+                // nearer stars a little bigger
+                let base = if in_reach { 4.0 } else { 3.0 };
+                let r = (base * (map.g_dist / depth).sqrt().clamp(0.6, 1.6)) as f32;
+                for k in 0..r.ceil() as i32 {
                     gizmos.circle_2d(to_gizmo(p, size), r - k as f32, col).resolution(12);
                 }
                 if i == model.index {
-                    gizmos.circle_2d(to_gizmo(p, size), 7.0, GREEN);
+                    gizmos.circle_2d(to_gizmo(p, size), r + 4.0, GREEN);
+                }
+                if Some(i) == ship.jump_dest {
+                    gizmos.circle_2d(to_gizmo(p, size), r + 5.0, AMBER);
                 }
                 if map.g_pick == Some(i) {
-                    gizmos.rect_2d(to_gizmo(p, size), Vec2::splat(18.0), Color::WHITE);
+                    gizmos.rect_2d(to_gizmo(p, size), Vec2::splat(2.0 * r + 12.0), Color::WHITE);
                 }
-                if in_reach || map.g_scale > 18.0 || map.g_pick == Some(i) {
+                if in_reach || map.g_dist < 16.0 || map.g_pick == Some(i) {
                     let color = if i == model.index {
                         GREEN
                     } else if Some(i) == ship.jump_dest {
@@ -707,7 +909,7 @@ pub fn draw(
                         DIM
                     };
                     let name = if i == model.index { format!("{} (here)", s.name) } else { s.name.clone() };
-                    label(&mut commands, p + Vec2::new(7.0, -7.0), name, 12.0, color);
+                    label(&mut commands, p + Vec2::new(r + 4.0, -7.0), name, 12.0, color);
                 }
             }
             title.0 = format!(
@@ -722,11 +924,12 @@ pub fn draw(
                 let info = galaxy::generate_system(s);
                 let ly = s.pos.distance(here);
                 let mut d = format!(
-                    "{}\n{} at ({:.1}, {:.1})\n{} planets, {} economy\n{} people\nstation: {}\n",
+                    "{}\n{} at ({:.1}, {:.1}, {:.1})\n{} planets, {} economy\n{} people\nstation: {}\n",
                     s.name,
                     info.star.class.label(),
                     s.pos.x,
                     s.pos.y,
+                    s.pos.z,
                     info.planets.len(),
                     info.station.economy.label(),
                     galaxy::fmt_population(info.station.population),
@@ -749,12 +952,12 @@ pub fn draw(
         }
         MapMode::System => {
             fit_system(&mut map, shown, size);
-            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   F2: back to the galaxy   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   M: close".into() };
-            let spots = system_spots(&map, shown, &ship, t, size);
+            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   map time: , . / backspace   F2: galaxy   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   map time: , slower  . faster  / play  backspace: now   M: close".into() };
+            let spots = system_spots(&map, shown, &ship, t_map, size);
             // orbits
             for (i, b) in shown.bodies.iter().enumerate() {
                 if let Some(o) = b.orbit {
-                    let (pp, _) = shown.state(o.parent, t);
+                    let (pp, _) = shown.state(o.parent, t_map);
                     let c = system_screen(&map, pp.x, pp.z, size);
                     let r = (o.radius * map.s_scale) as f32;
                     if b.kind == BodyKind::Station && r < 6.0 {
@@ -762,6 +965,22 @@ pub fn draw(
                     }
                     let col = if Some(i) == picked { Color::srgba(1.0, 0.8, 0.4, 0.5) } else { ORBIT };
                     gizmos.circle_2d(to_gizmo(c, size), r, col).resolution(160);
+                    // a fading trail over the last tenth of an orbit, to show
+                    // which way it goes
+                    let period = std::f64::consts::TAU / o.omega;
+                    let mut last: Option<Vec2> = None;
+                    for k in 0..=16 {
+                        let (bp, _) = shown.state(i, t_map - period * 0.1 * k as f64 / 16.0);
+                        let (pp, _) = shown.state(o.parent, t_map - period * 0.1 * k as f64 / 16.0);
+                        // drawn round the parent where it is now
+                        let (pn, _) = shown.state(o.parent, t_map);
+                        let q = system_screen(&map, bp.x - pp.x + pn.x, bp.z - pp.z + pn.z, size);
+                        if let Some(l) = last {
+                            let a = 0.9 * (1.0 - k as f32 / 16.0);
+                            gizmos.line_2d(to_gizmo(l, size), to_gizmo(q, size), Color::srgba(0.75, 0.9, 1.0, a));
+                        }
+                        last = Some(q);
+                    }
                 }
             }
             for &(i, s, r) in &spots {
@@ -790,7 +1009,7 @@ pub fn draw(
                 label(&mut commands, s + Vec2::new(r + 5.0, -7.0), b.name.clone(), 12.0, color);
             }
             // the ship, and a line to its target
-            if remote.is_none() {
+            if remote.is_none() && map.sim_ahead < 1.0 {
             let ss = system_screen(&map, ship.pos.x, ship.pos.z, size);
             let g = to_gizmo(ss, size);
             gizmos.line_2d(g + Vec2::new(-6.0, 0.0), g + Vec2::new(6.0, 0.0), GREEN);
@@ -843,6 +1062,20 @@ pub fn draw(
     info.display = if details.is_some() { Display::Flex } else { Display::None };
     info_text.0 = details.unwrap_or_default();
     ap_button.display = if can_fly { Display::Flex } else { Display::None };
+}
+
+/// e.g. "3 days", "1.2 years"
+fn fmt_span(s: f64) -> String {
+    let d = s / 86_400.0;
+    if d < 1.0 {
+        format!("{:.0} h", s / 3_600.0)
+    } else if d < 60.0 {
+        format!("{d:.0} days")
+    } else if d < 730.0 {
+        format!("{:.1} months", d / 30.44)
+    } else {
+        format!("{:.1} years", d / 365.25)
+    }
 }
 
 /// a round length for a scale bar about `m` long

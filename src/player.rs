@@ -151,9 +151,12 @@ pub fn controls(
     mut cursor: Single<&mut CursorOptions>,
     view: Res<crate::camera::View>,
     mut msg: ResMut<Message>,
+    map: Res<crate::map::MapState>,
 ) {
     let dt = time.delta_secs();
-    if mouse.just_pressed(MouseButton::Right) {
+    // on the map, the right button moves the map, not the ship
+    let steer_mouse = !map.open;
+    if mouse.just_pressed(MouseButton::Right) && steer_mouse {
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
     }
@@ -209,7 +212,7 @@ pub fn controls(
         keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
     );
     want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
-    if mouse.pressed(MouseButton::Right) && dt > 0.0 {
+    if mouse.pressed(MouseButton::Right) && steer_mouse && dt > 0.0 {
         let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
         want += m.clamp_length_max(MOUSE_MAX_RATE);
     }
@@ -572,7 +575,7 @@ pub fn hyperspace(
     keys: Res<ButtonInput<KeyCode>>,
     galaxy: Res<Galaxy>,
     mut model: ResMut<SystemModel>,
-    clock: Res<SimClock>,
+    mut clock: ResMut<SimClock>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
     mut commands: Commands,
@@ -641,6 +644,9 @@ pub fn hyperspace(
     ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
     ship.spin = DVec3::ZERO;
     ship.autopilot = None;
+    // arriving somewhere new, time runs at its normal rate again
+    clock.wanted = 0;
+    clock.accel = 1.0;
     ship.target = Some(new.station);
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);
