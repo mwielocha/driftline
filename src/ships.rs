@@ -367,6 +367,24 @@ impl ShipClass {
         ((self.price() as f64 * TRADE_IN / 100.0).round() * 100.0) as i64
     }
 
+    /// External slots, for the mining drone, missile bays and point
+    /// defence: three on the smallest ships, up to six on the biggest.
+    pub fn external_slots(&self) -> usize {
+        match self.dry_t {
+            m if m < 40.0 => 3,
+            m if m < 100.0 => 4,
+            m if m < 180.0 => 5,
+            _ => 6,
+        }
+    }
+
+    /// How much the hull stands, in warhead points: a hit takes this
+    /// share of its integrity off, warhead over strength. Bigger ships
+    /// are stronger, but not in proportion to their mass.
+    pub fn hull_strength(&self) -> f64 {
+        12.0 * self.dry_t.sqrt()
+    }
+
     /// tonnes, with `cargo_t` aboard
     pub fn mass(&self, cargo_t: u32) -> f64 {
         self.dry_t + cargo_t as f64

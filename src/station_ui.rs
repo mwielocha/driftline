@@ -318,10 +318,23 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         // the title, what the ship has, and the way out
         r.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0), ..default() }).with_children(|h| {
             h.spawn((Text::new(""), text(22.0, AMBER), Node { flex_grow: 1.0, ..default() }, TitleText));
-            h.spawn((Text::new(""), text(15.0, GREEN), StatusText));
             button(h, "Undock (L)", ()).observe(|ev: On<PointerClick>, model: Res<SystemModel>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                 if left(&ev) && ship.docked {
                     crate::player::undock(&model, clock.t, &mut ship, &mut msg);
+                }
+            });
+            button(h, "", DynLabel::Repair).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                if left(&ev) && ship.docked {
+                    let cost = repair_cost(&ship);
+                    if cost == 0 {
+                        msg.show("The hull is sound.");
+                    } else if ship.credits < cost {
+                        msg.show(format!("Not enough credits: the repair costs {cost} cr."));
+                    } else {
+                        ship.credits -= cost;
+                        ship.hull = 1.0;
+                        msg.show(format!("Hull repaired for {cost} cr."));
+                    }
                 }
             });
             button(h, "Your ship (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
@@ -337,8 +350,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             });
         });
 
-        // the tabs
-        r.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|t| {
+        // the tabs, and what the ship has at the far end of their row
+        r.spawn(Node { column_gap: Val::Px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|t| {
             for (tab, label) in [(Tab::Station, "Station"), (Tab::Market, "Market"), (Tab::Shipyard, "Shipyard")] {
                 button(t, label, TabButton(tab)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                     if left(&ev) {
@@ -346,6 +359,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                     }
                 });
             }
+            t.spawn((Text::new(""), text(15.0, GREEN), Node { margin: UiRect::left(Val::Auto), ..default() }, StatusText));
         });
 
         // the pages
@@ -354,10 +368,11 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             market_page(pages);
             shipyard_page(pages, ship_image, module_image);
         });
-        r.spawn((
-            Text::new("left drag on a view: turn it   scroll: zoom   O: close   L: undock"),
-            text(13.0, DIM),
-        ));
+        r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
+            f.spawn((Text::new("left drag on a view: turn it   scroll: zoom   O: close   L: undock"), text(13.0, DIM)));
+            // the latest message (the Messages window is hidden here)
+            f.spawn((Text::new(""), text(14.0, AMBER), crate::hud::MessageEcho));
+        });
     });
 }
 
@@ -586,15 +601,18 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 h.spawn(cell(w, s, 13.0, DIM));
                             }
                         });
-                        for (k, m) in MODULES.iter().enumerate() {
+                        // the modules, then the missiles
+                        let items = MODULES.iter().map(|m| (m.name, m.price)).chain(crate::weapons::MISSILES.iter().map(|m| (m.name, m.price)));
+                        for (k, (name, price)) in items.enumerate() {
                             list.spawn((
                                 Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)), ..default() },
                                 BackgroundColor(Color::NONE),
                                 ModuleRow(k),
                             ))
                             .with_children(|r| {
-                                r.spawn(cell(MODULE_COLUMNS[0].0, m.name, 14.0, GREEN));
-                                r.spawn(cell(MODULE_COLUMNS[1].0, &m.price.to_string(), 14.0, GREEN));
+                                let name = if k >= MODULES.len() { format!("{name} missile") } else { name.to_string() };
+                                r.spawn(cell(MODULE_COLUMNS[0].0, &name, 14.0, GREEN));
+                                r.spawn(cell(MODULE_COLUMNS[1].0, &price.to_string(), 14.0, GREEN));
                                 r.spawn((cell(MODULE_COLUMNS[2].0, "", 14.0, AMBER), ModuleFitted(k)));
                             })
                             .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
@@ -617,13 +635,26 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 button(r, "", DynLabel::ModuleBuy).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
-                                        msg.show(modules::buy(&mut ship.fit, &mut ship.credits, &MODULES[screen.module]).0);
+                                        match MODULES.get(screen.module) {
+                                            // the drone and missile bays each take an external slot
+                                            Some(m) if m.kind.external() && !ship.fit.fitted(m) | m.kind.counted() && ship.fit.externals() >= CLASSES[ship.class].external_slots() => {
+                                                msg.show(format!("No external slot free: the {} has {}.", CLASSES[ship.class].name, CLASSES[ship.class].external_slots()))
+                                            }
+                                            Some(m) => msg.show(modules::buy(&mut ship.fit, &mut ship.credits, m).0),
+                                            None => msg.show(crate::weapons::buy_missile(ship, screen.module - MODULES.len())),
+                                        }
                                     }
                                 });
                                 button(r, "", DynLabel::ModuleSell).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
-                                        msg.show(modules::sell(&mut ship.fit, &mut ship.credits, &MODULES[screen.module]));
+                                        match MODULES.get(screen.module) {
+                                            Some(m) if m.kind == modules::Kind::MissileBay && ship.fit.has(m.kind) && !crate::weapons::bays_fit(ship, crate::weapons::bays(ship) - 1) => {
+                                                msg.show(format!("Empty bay {} first: sell its missiles.", crate::weapons::bays(ship)))
+                                            }
+                                            Some(m) => msg.show(modules::sell(&mut ship.fit, &mut ship.credits, m)),
+                                            None => msg.show(crate::weapons::sell_missile(ship, screen.module - MODULES.len())),
+                                        }
                                     }
                                 });
                             });
@@ -649,6 +680,7 @@ pub struct ModuleInfoText;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum DynLabel {
     Ship,
+    Repair,
     ModuleBuy,
     ModuleSell,
 }
@@ -734,6 +766,12 @@ impl Trade<'_> {
     }
 }
 
+/// what mending the hull costs, cr: by the damage and the hull's size
+fn repair_cost(ship: &Ship) -> i64 {
+    let missing = (1.0 - ship.hull as f64).max(0.0);
+    (missing * 100.0 * CLASSES[ship.class].hull_strength() * 0.4).ceil() as i64
+}
+
 /// what changing to ship class `class` costs, the present ship going in
 /// part exchange (negative: the yard pays)
 fn exchange_cost(ship: &Ship, class: usize) -> i64 {
@@ -749,6 +787,8 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
         msg.show(format!("You fly a {} already.", c.name));
     } else if ship.cargo_used() > c.capacity {
         msg.show(format!("The {} holds {} t: sell some cargo first ({} t aboard).", c.name, c.capacity, ship.cargo_used()));
+    } else if ship.fit.externals() > c.external_slots() {
+        msg.show(format!("The {} has {} external slots: your drone and missile bays take {}.", c.name, c.external_slots(), ship.fit.externals()));
     } else if ship.credits < cost {
         msg.show(format!("Not enough credits: the {} costs {cost} cr with your ship in part exchange.", c.name));
     } else {
@@ -902,7 +942,7 @@ pub fn update(
     for (r, mut bg) in ui.module_rows.iter_mut() {
         bg.0 = if r.0 == screen.module {
             SELECTED
-        } else if ship.fit.fitted(&MODULES[r.0]) {
+        } else if MODULES.get(r.0).map_or_else(|| crate::weapons::count(&ship, r.0 - MODULES.len()) > 0, |m| ship.fit.fitted(m)) {
             Color::srgba(0.1, 0.18, 0.12, 1.0)
         } else {
             Color::NONE
@@ -965,7 +1005,7 @@ pub fn update(
     let pick = &CLASSES[screen.pick];
     let (p0, p1) = (pick.perf(0), pick.perf(pick.capacity));
     let ship_info = format!(
-        "{}\ntype: {}\nlength {:.0} m, hold {} t, {:.0} t empty\nengine {:.1} g empty, {:.1} g full\nturns {:.0} deg/s empty, {:.0} deg/s full\nprice {} cr\nyour {}: {} cr in part exchange",
+        "{}\ntype: {}\nlength {:.0} m, hold {} t, {:.0} t empty\nengine {:.1} g empty, {:.1} g full\nturns {:.0} deg/s empty, {:.0} deg/s full\nhull strength {:.0}, {} external slot{}\nprice {} cr\nyour {}: {} cr in part exchange",
         pick.name,
         pick.kind,
         pick.length,
@@ -975,6 +1015,9 @@ pub fn update(
         p1.main / 9.81,
         p0.turn_rate.to_degrees(),
         p1.turn_rate.to_degrees(),
+        pick.hull_strength(),
+        pick.external_slots(),
+        if pick.external_slots() == 1 { "" } else { "s" },
         pick.price(),
         c.name,
         c.trade_in(),
@@ -986,47 +1029,33 @@ pub fn update(
         if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Change, and get {} cr", -cost) }
     };
 
+    let repair_label = match repair_cost(&ship) {
+        0 => "Hull 100%".to_string(),
+        c => format!("Repair hull {:.0}% ({c} cr)", ship.hull * 100.0),
+    };
+
     // the module picked: what it does, and what it would do for this ship
-    let m = &MODULES[screen.module];
-    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about);
-    if matches!(m.kind, modules::Kind::Engines | modules::Kind::Thrusters) {
-        let base = c.perf(ship.cargo_used());
-        let mut with = ship.fit;
-        with.set(m.kind, m.mk);
-        let (now, then) = (ship.fit.apply(base), with.apply(base));
-        module_info += &format!(
-            "\nyour {} as laden: {:.2} g, turns {:.0} deg/s\nwith this: {:.2} g, turns {:.0} deg/s\n",
-            c.name,
-            now.main / 9.81,
-            now.turn_rate.to_degrees(),
-            then.main / 9.81,
-            then.turn_rate.to_degrees()
-        );
-    }
-    module_info += &match ship.fit.current(m.kind) {
-        Some(cur) if cur.mk == m.mk => "\nFITTED".to_string(),
-        Some(cur) => format!("\nfitted now: {} (part exchange {} cr)", cur.name, cur.resale()),
-        None => "\nnot fitted".to_string(),
-    };
-    let module_buy = if ship.fit.fitted(m) {
-        "Fitted".to_string()
-    } else {
-        let cost = modules::exchange_cost(&ship.fit, m);
-        if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Exchange, and get {} cr", -cost) }
-    };
-    let module_sell = if !ship.fit.fitted(m) {
-        "Sell".to_string()
-    } else if m.kind.required() {
-        "Exchange only".to_string()
-    } else {
-        format!("Sell for {} cr", m.resale())
+    let (module_info, module_buy, module_sell) = match MODULES.get(screen.module) {
+        Some(m) => module_texts(&ship, m),
+        None => {
+            let k = screen.module - MODULES.len();
+            let ty = &crate::weapons::MISSILES[k];
+            (crate::weapons::missile_info(&ship, k), format!("Buy one for {} cr", ty.price), format!("Sell one for {} cr", ty.price / 2))
+        }
     };
 
     for (mut t, title_m, status_m, info_m, ship_m, market_m, module_m, fitted_m) in ui.texts.iter_mut() {
         let s = if module_m.is_some() {
             module_info.clone()
         } else if let Some(f) = fitted_m {
-            if ship.fit.fitted(&MODULES[f.0]) { "fitted".to_string() } else { String::new() }
+            match MODULES.get(f.0) {
+                Some(m) if m.kind.counted() && ship.fit.has(m.kind) => format!("x{}", ship.fit.mk(m.kind)),
+                Some(m) => if ship.fit.fitted(m) { "fitted".to_string() } else { String::new() },
+                None => match crate::weapons::count(&ship, f.0 - MODULES.len()) {
+                    0 => String::new(),
+                    n => format!("x{n}"),
+                },
+            }
         } else if title_m.is_some() {
             title.clone()
         } else if status_m.is_some() {
@@ -1036,22 +1065,7 @@ pub fn update(
         } else if ship_m.is_some() {
             ship_info.clone()
         } else if let Some(&MarketCell(g, col)) = market_m {
-            if g < market::GOODS.len() {
-                match col {
-                    0 => market::GOODS[g].to_string(),
-                    1 => prices[g].to_string(),
-                    2 => market::sell_price(prices[g]).to_string(),
-                    3 => stock[g].to_string(),
-                    _ => ship.cargo[g].to_string(),
-                }
-            } else {
-                match col {
-                    0 => "Fuel".to_string(),
-                    1 => market::FUEL_PRICE.to_string(),
-                    4 => format!("{:.1} / {:.0}", ship.fuel, FUEL_CAPACITY),
-                    _ => String::new(),
-                }
-            }
+            market_cell(g, col, &prices, &stock, &ship)
         } else {
             continue;
         };
@@ -1065,6 +1079,7 @@ pub fn update(
         .filter_map(|(ch, which)| {
             let s = match which {
                 DynLabel::Ship => &buy_label,
+                DynLabel::Repair => &repair_label,
                 DynLabel::ModuleBuy => &module_buy,
                 DynLabel::ModuleSell => &module_sell,
             };
@@ -1128,6 +1143,77 @@ pub fn update(
     }
 }
 
+/// What the shipyard says of module `m`: what it does (and would do for
+/// this ship), and its buy and sell buttons' labels.
+fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
+    let c = &CLASSES[ship.class];
+    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about);
+    if matches!(m.kind, modules::Kind::Engines | modules::Kind::Thrusters) {
+        let base = c.perf(ship.cargo_used());
+        let mut with = ship.fit;
+        with.set(m.kind, m.mk);
+        let (now, then) = (ship.fit.apply(base), with.apply(base));
+        module_info += &format!(
+            "\nyour {} as laden: {:.2} g, turns {:.0} deg/s\nwith this: {:.2} g, turns {:.0} deg/s\n",
+            c.name,
+            now.main / 9.81,
+            now.turn_rate.to_degrees(),
+            then.main / 9.81,
+            then.turn_rate.to_degrees()
+        );
+    }
+    module_info += &match ship.fit.current(m.kind) {
+        Some(cur) if cur.mk == m.mk => "\nFITTED".to_string(),
+        Some(cur) => format!("\nfitted now: {} (part exchange {} cr)", cur.name, cur.resale()),
+        None => "\nnot fitted".to_string(),
+    };
+    if m.kind.external() {
+        module_info += &format!("\nexternal slots: {} of {} taken", ship.fit.externals(), c.external_slots());
+    }
+    if m.kind.counted() {
+        module_info += &format!("\nbays fitted: {}", ship.fit.mk(m.kind));
+    }
+    let module_buy = if m.kind.counted() {
+        format!("Add one for {} cr", m.price)
+    } else if ship.fit.fitted(m) {
+        "Fitted".to_string()
+    } else {
+        let cost = modules::exchange_cost(&ship.fit, m);
+        if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Exchange, and get {} cr", -cost) }
+    };
+    let module_sell = if !ship.fit.fitted(m) {
+        "Sell".to_string()
+    } else if m.kind.required() {
+        "Exchange only".to_string()
+    } else if m.kind.counted() {
+        format!("Sell one for {} cr", m.resale())
+    } else {
+        format!("Sell for {} cr", m.resale())
+    };
+
+    (module_info, module_buy, module_sell)
+}
+
+/// A cell of the market: good `g` (fuel past the goods), column `col`.
+fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i64; market::N_GOODS], ship: &Ship) -> String {
+    if g < market::GOODS.len() {
+        match col {
+            0 => market::GOODS[g].to_string(),
+            1 => prices[g].to_string(),
+            2 => market::sell_price(prices[g]).to_string(),
+            3 => stock[g].to_string(),
+            _ => ship.cargo[g].to_string(),
+        }
+    } else {
+        match col {
+            0 => "Fuel".to_string(),
+            1 => market::FUEL_PRICE.to_string(),
+            4 => format!("{:.1} / {:.0}", ship.fuel, FUEL_CAPACITY),
+            _ => String::new(),
+        }
+    }
+}
+
 /// Your ship as the ship screen shows it.
 #[derive(Clone, Copy)]
 pub struct OwnShip {
@@ -1150,7 +1236,7 @@ impl OwnShip {
 
     /// what the model was built for, to tell when it must be built again
     fn key(&self) -> usize {
-        self.class * 10_000_000 + self.shown * 1000 + self.marks.engines as usize * 100 + self.marks.thrusters as usize * 10 + self.drone as usize
+        self.class * 10_000_000_000 + self.shown * 1_000_000 + self.marks.engines as usize * 100_000 + self.marks.thrusters as usize * 10_000 + (self.marks.bays as usize * 7 + self.marks.pds as usize) * 10 + self.drone as usize
     }
 }
 

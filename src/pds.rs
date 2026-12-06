@@ -1,0 +1,637 @@
+//! Point defence: gatling turrets firing streams of small rounds, and the
+//! traffic fighting back.
+//!
+//! A turret sits in an external slot (modules.rs) and turns to aim; it
+//! fires fifteen rounds a second, each flying straight at 1.4 km/s on top
+//! of the ship's own velocity, gone after 2.5 s (3.5 km). Aiming, it leads
+//! its target (where it will be when the rounds get there). The player's
+//! turrets have four modes, set in the Weapon control window: off;
+//! defence (only missiles coming for the ship); offence (only the locked
+//! ship, if near enough); and auto (both, missiles first). A round hitting a missile brings it down;
+//! hitting a ship it does a little damage (weapons.rs, `hit_npc`).
+//!
+//! Ships of the traffic carry their own missile bays and turrets (npc.rs,
+//! `Arms`). Their turrets always shoot at missiles coming for them; fired
+//! on by the player they dodge each missile on its way, and fire their
+//! own missiles back.
+
+use crate::player::{Message, SimClock, Ship};
+use crate::rng::Rng;
+use crate::ship_model::{ShipModel, TurretHead, TurretSpin};
+use crate::ships::{CLASSES, Design};
+use crate::weapons::{Fx, Missiles, Side};
+use crate::world::SystemModel;
+use bevy::math::{DQuat, DVec3};
+use bevy::prelude::*;
+use std::collections::HashMap;
+
+/// rounds' speed off the barrel, m/s, and how long they fly, s
+const MUZZLE: f64 = 1_400.0;
+const ROUND_SECS: f64 = 2.5;
+/// a turret engages within this range, m
+pub const PDS_RANGE: f64 = 3_000.0;
+/// rounds a second, per turret
+const RATE: f64 = 15.0;
+/// the rounds' scatter, rad
+const SCATTER: f64 = 0.004;
+/// how fast a turret turns, rad/s (game time)
+const SLEW: f64 = 3.0;
+/// it fires when on target to within this, rad
+const ON_TARGET: f64 = 0.03;
+/// damage a round does to a ship, warhead points
+const ROUND_POINTS: f64 = 0.8;
+/// a round within this of a missile brings it down, m
+const MISSILE_R: f64 = 2.5;
+/// a ship fired on fires a missile back this often, s, with no more than
+/// this many in flight at a time
+const NPC_FIRE_EVERY: f64 = 12.0;
+const NPC_IN_FLIGHT: usize = 2;
+/// it fires back within this range, m
+const NPC_FIRE_RANGE: f64 = crate::weapons::LOCK_RANGE;
+/// it jinks the other way this often while dodging, s
+const JINK_SECS: f64 = 5.0;
+
+/// One round in flight.
+struct Round {
+    pos: DVec3,
+    vel: DVec3,
+    until: f64,
+    owner: Side,
+}
+
+/// A turret's state: where it points (in its ship's frame), whether it is
+/// firing, and its barrels' spin.
+#[derive(Clone, Copy)]
+struct Gun {
+    aim: DVec3,
+    firing: bool,
+    /// rounds owed (fractions carry over)
+    owed: f64,
+    spin: f32,
+}
+
+#[derive(Resource)]
+pub struct Guns {
+    rounds: Vec<Round>,
+    turrets: HashMap<Side, Vec<Gun>>,
+    /// what the player's turrets shoot at
+    pub mode: PdsMode,
+    /// what the player's are doing, for the window
+    pub doing: String,
+    flown_to: f64,
+    system: usize,
+    rng: Rng,
+}
+
+impl Default for Guns {
+    fn default() -> Self {
+        Guns { rounds: Vec::new(), turrets: HashMap::new(), mode: PdsMode::Off, doing: String::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x6A7_11E6) }
+    }
+}
+
+/// What the player's turrets shoot at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PdsMode {
+    Off,
+    /// only missiles coming for the ship
+    Defence,
+    /// only the locked ship
+    Offence,
+    /// both, missiles first
+    Auto,
+}
+
+impl PdsMode {
+    pub const ALL: [PdsMode; 4] = [PdsMode::Off, PdsMode::Defence, PdsMode::Offence, PdsMode::Auto];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PdsMode::Off => "Off",
+            PdsMode::Defence => "Defence",
+            PdsMode::Offence => "Offence",
+            PdsMode::Auto => "Auto",
+        }
+    }
+
+    fn defends(self) -> bool {
+        matches!(self, PdsMode::Defence | PdsMode::Auto)
+    }
+
+    fn attacks(self) -> bool {
+        matches!(self, PdsMode::Offence | PdsMode::Auto)
+    }
+}
+
+impl Guns {
+    /// any rounds flying (time is held down while they are)
+    pub fn active(&self) -> bool {
+        !self.rounds.is_empty()
+    }
+}
+
+/// The point defence turrets of ship class `class` with `bays` bays and
+/// `pds` turrets: each one's pivot and the way out, in the ship's frame.
+fn mounts(class: usize, bays: usize, pds: usize, drone: bool) -> Vec<(DVec3, DVec3)> {
+    let Design::Freighter(f) = &CLASSES[class].design;
+    (0..pds)
+        .map(|p| {
+            let (at, out) = crate::ship_model::turret_mount(f, p, bays, drone);
+            (at.as_dvec3(), out.as_dvec3())
+        })
+        .collect()
+}
+
+/// Ship class `class`'s hull, for what it shades from its own turrets:
+/// sections along its length (z from, z to, radius), ship frame.
+fn hull(class: usize) -> Vec<(f64, f64, f64)> {
+    let Design::Freighter(f) = &CLASSES[class].design;
+    let l = f.layout();
+    let r = f.capsule_r as f64;
+    let spine = if f.layers > 0 { f.rack_half() as f64 * 1.3 } else { 0.6 };
+    vec![
+        (l.nose as f64, l.trunk_end as f64, r),
+        (l.trunk_end as f64, l.spine_end as f64, spine),
+        (l.spine_end as f64, l.prop_end as f64, l.half_width as f64),
+        (l.prop_end as f64, (l.prop_end + l.bell_len) as f64, l.half_width as f64 * 0.8),
+    ]
+}
+
+/// Does the hull block a shot from `from` along `dir` (ship frame)?
+fn blocked(hull: &[(f64, f64, f64)], from: DVec3, dir: DVec3) -> bool {
+    hull.iter().any(|&(z0, z1, r)| {
+        if z1 <= z0 || r <= 0.0 {
+            return false;
+        }
+        // across the axis: |from.xy + dir.xy t| = r
+        let (px, py, dx, dy) = (from.x, from.y, dir.x, dir.y);
+        let a = dx * dx + dy * dy;
+        let b = 2.0 * (px * dx + py * dy);
+        let c = px * px + py * py - r * r;
+        // along its length, between its ends
+        let along = |t: f64| t > 1e-3 && (from.z + dir.z * t) >= z0 && (from.z + dir.z * t) <= z1;
+        if a > 1e-12 {
+            let disc = b * b - 4.0 * a * c;
+            if disc >= 0.0 {
+                let q = disc.sqrt();
+                if along((-b - q) / (2.0 * a)) || along((-b + q) / (2.0 * a)) {
+                    return true;
+                }
+            }
+        }
+        // through an end
+        [z0, z1].into_iter().any(|z| {
+            if dir.z.abs() < 1e-9 {
+                return false;
+            }
+            let t = (z - from.z) / dir.z;
+            t > 1e-3 && (px + dx * t).powi(2) + (py + dy * t).powi(2) <= r * r
+        })
+    })
+}
+
+/// The time a round fired now from `rel` back (relative to the target)
+/// meets a target closing at `vrel`: |rel + vrel t| = MUZZLE t. None if
+/// it can't catch it.
+fn lead(rel: DVec3, vrel: DVec3) -> Option<f64> {
+    // (vrel.vrel - M^2) t^2 + 2 rel.vrel t + rel.rel = 0
+    let a = vrel.length_squared() - MUZZLE * MUZZLE;
+    let b = 2.0 * rel.dot(vrel);
+    let c = rel.length_squared();
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return None;
+    }
+    let r = disc.sqrt();
+    [(-b - r) / (2.0 * a), (-b + r) / (2.0 * a)].into_iter().filter(|t| *t > 0.0).min_by(|x, y| x.partial_cmp(y).unwrap())
+}
+
+/// A shooter this frame: who, where, how fast, its attitude, its
+/// turrets, and what they may shoot at (in order: the first in range
+/// that can be reached).
+struct Shooter {
+    side: Side,
+    class: usize,
+    pos: DVec3,
+    vel: DVec3,
+    rot: DQuat,
+    mounts: Vec<(DVec3, DVec3)>,
+    targets: Vec<(DVec3, DVec3)>,
+}
+
+/// Aim the turrets, fire them, fly the rounds and see what they hit; and
+/// the traffic's ships fight back.
+#[allow(clippy::too_many_arguments)]
+pub fn guns(
+    mut fx: Fx,
+    clock: Res<SimClock>,
+    mut guns: ResMut<Guns>,
+    mut missiles: ResMut<Missiles>,
+    mut fleet: ResMut<crate::npc::Fleet>,
+    mut model: ResMut<SystemModel>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+) {
+    if guns.system != model.index {
+        guns.system = model.index;
+        guns.rounds.clear();
+        guns.turrets.clear();
+        guns.flown_to = clock.t;
+    }
+    let (t0, t1) = (guns.flown_to, clock.t);
+    guns.flown_to = t1;
+    if t1 <= t0 {
+        return;
+    }
+    let dt = t1 - t0;
+    let in_flight: Vec<(u32, DVec3, DVec3, Side, Side)> = missiles.states().collect();
+
+    // ---- the traffic: dodging, firing back
+    npc_combat(&mut fx, &mut fleet, &mut missiles, &ship, &mut msg, &in_flight, t1);
+
+    // ---- who shoots, at what
+    let mut shooters = Vec::new();
+    let pds = ship.fit.mk(crate::modules::Kind::Pds) as usize;
+    let mode = guns.mode;
+    if pds > 0 && mode != PdsMode::Off && !ship.docked {
+        let mut targets: Vec<(f64, DVec3, DVec3)> = in_flight
+            .iter()
+            .filter(|m| mode.defends() && m.3 == Side::Player && m.4 != Side::Player)
+            .map(|m| ((m.1 - ship.pos).length(), m.1, m.2))
+            .filter(|m| m.0 < PDS_RANGE)
+            .collect();
+        // the nearest missiles first; then the locked ship
+        targets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        let mut targets: Vec<(DVec3, DVec3)> = targets.into_iter().map(|t| (t.1, t.2)).collect();
+        let missile_threats = targets.len();
+        if let Some((p, v, _)) = ship.lock.filter(|_| mode.attacks() && ship.lock_t >= crate::weapons::LOCK_SECS).and_then(|id| fleet.state(id)) {
+            if (p - ship.pos).length() < PDS_RANGE {
+                targets.push((p, v));
+            }
+        }
+        guns.doing = if missile_threats > 0 {
+            format!("tracking {missile_threats} missile{}", if missile_threats == 1 { "" } else { "s" })
+        } else if targets.is_empty() {
+            match mode {
+                PdsMode::Defence => "no missiles coming".into(),
+                PdsMode::Offence if ship.lock.is_none() => "no lock".into(),
+                _ => "nothing in range".into(),
+            }
+        } else {
+            "firing at the locked ship".into()
+        };
+        shooters.push(Shooter {
+            side: Side::Player,
+            class: ship.class,
+            pos: ship.pos,
+            vel: ship.vel,
+            rot: ship.rot,
+            mounts: mounts(ship.class, crate::weapons::bays(&ship), pds, ship.fit.has(crate::modules::Kind::Drone)),
+            targets,
+        });
+    } else {
+        guns.doing = if pds == 0 { String::new() } else if ship.docked { "safe (docked)".into() } else { "safe".into() };
+    }
+    for (id, p, v, q, _) in fleet.live_states() {
+        let Some(n) = fleet.npc(id) else { continue };
+        if n.arms.pds == 0 {
+            continue;
+        }
+        let mut targets: Vec<(f64, DVec3, DVec3)> = in_flight
+            .iter()
+            .filter(|m| m.3 == Side::Npc(id))
+            .map(|m| ((m.1 - p).length(), m.1, m.2))
+            .filter(|m| m.0 < PDS_RANGE)
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        targets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        shooters.push(Shooter {
+            side: Side::Npc(id),
+            class: n.class,
+            pos: p,
+            vel: v,
+            rot: q,
+            mounts: mounts(n.class, n.arms.bays as usize, n.arms.pds as usize, false),
+            targets: targets.into_iter().map(|t| (t.1, t.2)).collect(),
+        });
+    }
+
+    // ---- aim and fire
+    let mut fired: Vec<Round> = Vec::new();
+    let mut seen = Vec::new();
+    let mut player_blocked = false;
+    for s in &shooters {
+        seen.push(s.side);
+        let shade = hull(s.class);
+        let mut any_shot = false;
+        let mut any_blocked = false;
+        let n = s.mounts.len();
+        let rng = &mut guns.rng;
+        let mut spread = Vec::with_capacity(n);
+        for _ in 0..n {
+            spread.push((rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.f64()));
+        }
+        let turrets = guns.turrets.entry(s.side).or_insert_with(Vec::new);
+        turrets.resize(n, Gun { aim: DVec3::NEG_Z, firing: false, owed: 0.0, spin: 0.0 });
+        for (k, (at, out)) in s.mounts.iter().enumerate() {
+            let gun = &mut turrets[k];
+            let muzzle = s.pos + s.rot * (*at + *out * 0.2);
+            // the first target it can reach, and not through its own hull
+            let local_muzzle = *at + *out * 0.2;
+            let shot = s.targets.iter().find_map(|(tp, tv)| {
+                let rel = *tp - muzzle;
+                let t = lead(rel, *tv - s.vel)?;
+                let dir = (rel + (*tv - s.vel) * t).normalize();
+                if t >= ROUND_SECS {
+                    return None;
+                }
+                if blocked(&shade, local_muzzle, s.rot.inverse() * dir) {
+                    any_blocked = true;
+                    return None;
+                }
+                Some(dir)
+            });
+            any_shot |= shot.is_some();
+            gun.firing = false;
+            let Some(dir) = shot else {
+                gun.owed = 0.0;
+                continue;
+            };
+            // turn towards it
+            let want = s.rot.inverse() * dir;
+            let angle = gun.aim.angle_between(want);
+            if angle > 1e-9 {
+                let axis = gun.aim.cross(want).try_normalize().unwrap_or_else(|| gun.aim.any_orthonormal_vector());
+                gun.aim = (DQuat::from_axis_angle(axis, angle.min(SLEW * dt)) * gun.aim).normalize();
+            }
+            if gun.aim.angle_between(want) > ON_TARGET {
+                continue;
+            }
+            gun.firing = true;
+            gun.owed += RATE * dt;
+            let world = s.rot * gun.aim;
+            let (side_a, side_b) = (world.any_orthonormal_vector(), world.cross(world.any_orthonormal_vector()));
+            while gun.owed >= 1.0 {
+                gun.owed -= 1.0;
+                let (x, y, u) = spread[k];
+                let d = (world + (side_a * x + side_b * y) * SCATTER * u.sqrt()).normalize();
+                // spread through the frame, so a burst isn't one clump
+                let back = gun.owed / RATE;
+                fired.push(Round { pos: muzzle + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
+            }
+        }
+        // every turret with a target in reach has it behind the hull
+        if s.side == Side::Player && any_blocked && !any_shot {
+            player_blocked = true;
+        }
+    }
+    if player_blocked && guns.mode != PdsMode::Off {
+        guns.doing = "target behind the hull: turn the ship".into();
+    }
+    for (side, turrets) in guns.turrets.iter_mut() {
+        if !seen.contains(side) {
+            for g in turrets.iter_mut() {
+                g.firing = false;
+            }
+        }
+    }
+
+    // ---- fly the rounds, and see what they hit this frame (everything
+    // moving straight on through it)
+    let player = (ship.pos - ship.vel * dt, ship.pos, CLASSES[ship.class].length as f64 * 0.35);
+    let ships: Vec<(u32, DVec3, DVec3, f64)> = fleet
+        .live_states()
+        .map(|(id, p, v, ..)| (id, p - v * dt, p, fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35)))
+        .collect();
+    // missiles brought down, and by whom
+    let mut downed: Vec<u32> = Vec::new();
+    let mut downed_by: Vec<Side> = Vec::new();
+    let mut ship_hits: Vec<(Side, DVec3, Side)> = Vec::new();
+    guns.rounds.retain_mut(|r| {
+        let p0 = r.pos;
+        r.pos += r.vel * dt;
+        let p1 = r.pos;
+        let near = |q0: DVec3, q1: DVec3| {
+            let (a, b) = (p0 - q0, p1 - q1);
+            let d = b - a;
+            let s = if d.length_squared() > 0.0 { (-a.dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 1.0 };
+            ((a + d * s).length(), q0.lerp(q1, s) + a + d * s)
+        };
+        for m in &in_flight {
+            if m.4 == r.owner || downed.contains(&m.0) {
+                continue;
+            }
+            if near(m.1 - m.2 * dt, m.1).0 < MISSILE_R {
+                downed.push(m.0);
+                downed_by.push(r.owner);
+                return false;
+            }
+        }
+        if r.owner != Side::Player && !ship.docked {
+            let (d, at) = near(player.0, player.1);
+            if d < player.2 {
+                ship_hits.push((Side::Player, at, r.owner));
+                return false;
+            }
+        }
+        for (id, q0, q1, rad) in &ships {
+            if r.owner == Side::Npc(*id) {
+                continue;
+            }
+            let (d, at) = near(*q0, *q1);
+            if d < *rad {
+                ship_hits.push((Side::Npc(*id), at, r.owner));
+                return false;
+            }
+        }
+        r.until > t1
+    });
+    // (the rounds fired this frame are where they are at its end already)
+    guns.rounds.extend(fired);
+    for (id, by) in downed.into_iter().zip(downed_by) {
+        let Some(m) = in_flight.iter().find(|m| m.0 == id) else { continue };
+        let name = |side: Side| match side {
+            Side::Npc(o) => fleet.npc(o).map_or("a ship".to_string(), |n| n.name.clone()),
+            Side::Player => "you".to_string(),
+        };
+        msg.show(match (by, m.4) {
+            (Side::Player, _) => format!("Point defence shot down a missile from {}.", name(m.4)),
+            (_, Side::Player) => format!("Your missile was shot down by {}'s point defence.", name(by)),
+            _ => format!("{} shot down a missile.", name(by)),
+        });
+        missiles.shoot_down(&mut fx, id, t1);
+        if ship.target_ship == Some(id) {
+            ship.target_ship = None;
+        }
+    }
+    // hits on ships: a little blast now and then, the damage summed
+    let mut sum: HashMap<Side, (f64, DVec3, Side)> = HashMap::new();
+    for (who, at, by) in ship_hits {
+        let e = sum.entry(who).or_insert((0.0, at, by));
+        e.0 += ROUND_POINTS;
+        e.1 = at;
+    }
+    for (who, (points, at, by)) in sum {
+        match who {
+            Side::Npc(id) => {
+                let mut rng = Rng::new(guns.rng.next_u64());
+                crate::weapons::hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, points, at, t1, by, true);
+            }
+            Side::Player => {
+                let by = match by {
+                    Side::Npc(o) => format!("gunfire from {}", fleet.npc(o).map_or("?".to_string(), |n| n.name.clone())),
+                    Side::Player => "your own gunfire".into(),
+                };
+                crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, points, at, t1, &by, true);
+            }
+        }
+        fx.blast(at, DVec3::ZERO, t1, 1.5, 0.12);
+    }
+}
+
+/// The traffic fighting back: ships fired on dodge the missiles coming
+/// for them, across their path and jinking, and fire missiles of their
+/// own at the player.
+fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missiles, ship: &Ship, msg: &mut Message, in_flight: &[(u32, DVec3, DVec3, Side, Side)], t: f64) {
+    let states: Vec<(u32, DVec3, DVec3, DQuat, bool)> = fleet.live_states().collect();
+    for (id, p, v, q, docked) in states {
+        let Some(n) = fleet.npc(id) else { continue };
+        let alerted = n.alert_until > t;
+        // dodge: across the line of the nearest missile coming for it,
+        // switching sides now and then
+        let threat = in_flight
+            .iter()
+            .filter(|m| m.3 == Side::Npc(id))
+            .min_by(|a, b| (a.1 - p).length().partial_cmp(&(b.1 - p).length()).unwrap());
+        // near enough for its turrets: it turns its nose on the missile, so
+        // that every turret (round the capsule) has a clear shot past the
+        // bow, and stops dodging
+        let has_pds = n.arms.pds > 0;
+        let face = threat.filter(|m| has_pds && !docked && (m.1 - p).length() < PDS_RANGE * 1.3).map(|m| (m.1 - p).normalize_or(DVec3::NEG_Z));
+        fleet.set_face(id, face);
+        let evade = threat.filter(|_| alerted && !docked && face.is_none()).map(|m| {
+            let line = (p - m.1).normalize_or(DVec3::X);
+            let side = line.any_orthonormal_vector();
+            let phase = ((t / JINK_SECS) as i64 + id as i64) % 4;
+            let a = phase as f64 * std::f64::consts::FRAC_PI_2;
+            (DQuat::from_axis_angle(line, a) * side + line * 0.3).normalize()
+        });
+        fleet.set_evade(id, evade);
+        // fire back at the player, if it carries missiles and the player
+        // is in range
+        let n = fleet.npc(id).unwrap();
+        if !alerted || ship.docked || n.arms.missiles.is_empty() || t < n.next_fire {
+            continue;
+        }
+        if (ship.pos - p).length() > NPC_FIRE_RANGE || missiles.fired_by(Side::Npc(id)) >= NPC_IN_FLIGHT {
+            continue;
+        }
+        let class = n.class;
+        let bays = n.arms.bays as usize;
+        let n = fleet.npc_mut(id).unwrap();
+        let kind = n.arms.missiles.pop().unwrap() as usize;
+        n.next_fire = t + NPC_FIRE_EVERY;
+        let Design::Freighter(f) = &CLASSES[class].design;
+        let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+        let (at, out) = crate::ship_model::bay_pod(f, b, false);
+        let size = CLASSES[ship.class].length as f64;
+        let name = n.name.clone();
+        crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t);
+        msg.show(format!("MISSILE: {name} fires a {} at you!", crate::weapons::MISSILES[kind].name));
+    }
+}
+
+/// Turn the turrets' heads to where they aim, and spin the barrels of
+/// those firing; draw the rounds as streaks of tracer.
+#[allow(clippy::type_complexity)]
+pub fn show(
+    time: Res<Time>,
+    ship: Res<Ship>,
+    mut guns: ResMut<Guns>,
+    mut heads: Query<(&TurretHead, &ChildOf, &mut Transform, &Children), Without<TurretSpin>>,
+    mut spins: Query<&mut Transform, (With<TurretSpin>, Without<TurretHead>)>,
+    owners: Query<(Has<ShipModel>, Option<&crate::npc::NpcModel>)>,
+    mut gizmos: Gizmos,
+) {
+    let dt = time.delta_secs();
+    for g in guns.turrets.values_mut() {
+        for gun in g.iter_mut() {
+            if gun.firing {
+                gun.spin += dt * 40.0;
+            }
+        }
+    }
+    for (head, parent, mut tr, children) in heads.iter_mut() {
+        let Ok((mine, npc)) = owners.get(parent.parent()) else { continue };
+        let side = if mine {
+            Side::Player
+        } else if let Some(n) = npc {
+            Side::Npc(n.0)
+        } else {
+            continue;
+        };
+        let Some(gun) = guns.turrets.get(&side).and_then(|g| g.get(head.0)) else { continue };
+        tr.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, gun.aim.as_vec3());
+        for &c in children {
+            if let Ok(mut s) = spins.get_mut(c) {
+                s.rotation = Quat::from_rotation_z(gun.spin);
+            }
+        }
+    }
+    // tracer: a short bright streak behind each round
+    for r in &guns.rounds {
+        let rel = (r.pos - ship.pos).as_vec3();
+        let back = ((r.vel - ship.vel).normalize_or(DVec3::Z) * 14.0).as_vec3();
+        gizmos.line(rel - back, rel, Color::linear_rgb(6.0, 3.5, 1.0));
+    }
+}
+
+/// Set what the player's turrets shoot at.
+pub fn set_mode(guns: &mut Guns, mode: PdsMode, msg: &mut Message) {
+    if guns.mode == mode {
+        return;
+    }
+    guns.mode = mode;
+    msg.show(match mode {
+        PdsMode::Off => "Point defence off.",
+        PdsMode::Defence => "Point defence: defence (incoming missiles only).",
+        PdsMode::Offence => "Point defence: offence (the locked ship only).",
+        PdsMode::Auto => "Point defence: auto (incoming missiles first, then the locked ship).",
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A turret on the capsule's side can't fire through the ship, but has
+    /// clear shots out to its side and forward past the bow; so a ship
+    /// turned nose-on to a missile has every turret on it.
+    #[test]
+    fn the_hull_shades_its_turrets() {
+        for class in 0..CLASSES.len() {
+            let hull = hull(class);
+            for (at, out) in mounts(class, 1, 2, false) {
+                let muzzle = at + out * 0.2;
+                assert!(!blocked(&hull, muzzle, out), "class {class}: blocked firing outwards");
+                assert!(blocked(&hull, muzzle, -out), "class {class}: fires through the hull");
+                // forward past the bow, a little out
+                assert!(!blocked(&hull, muzzle, (DVec3::NEG_Z + out * 0.05).normalize()), "class {class}: no shot past the bow");
+            }
+        }
+    }
+
+    /// Leading a target: a round fired along the answer meets it.
+    #[test]
+    fn leads_its_target() {
+        for (rel, vrel) in [(DVec3::new(0.0, 0.0, -2000.0), DVec3::new(300.0, 0.0, 0.0)), (DVec3::new(1500.0, 200.0, -800.0), DVec3::new(-900.0, 100.0, 400.0))] {
+            let t = lead(rel, vrel).expect("reachable");
+            let dir = (rel + vrel * t).normalize();
+            let miss = (dir * MUZZLE * t - (rel + vrel * t)).length();
+            assert!(miss < 1e-6, "misses by {miss}");
+        }
+        // running away faster than the rounds: no shot
+        assert!(lead(DVec3::new(0.0, 0.0, -2000.0), DVec3::new(0.0, 0.0, -2000.0)).is_none());
+    }
+}

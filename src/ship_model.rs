@@ -245,15 +245,21 @@ pub fn spawn(mut commands: Commands) {
 pub struct Marks {
     pub engines: u8,
     pub thrusters: u8,
+    /// missile bays round the capsule (0 to 6), and whether the drone
+    /// has the first external slot
+    pub bays: u8,
+    pub drone: bool,
+    /// point defence turrets, in the external slots after the bays
+    pub pds: u8,
 }
 
 impl Marks {
     /// the standard fit, Mk1s
-    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1 };
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drone: false, pds: 0 };
 
     pub fn of(fit: &crate::modules::Fit) -> Marks {
         use crate::modules::Kind;
-        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1) }
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drone: fit.has(Kind::Drone), pds: fit.mk(Kind::Pds) }
     }
 }
 
@@ -541,7 +547,7 @@ fn container_hardware() -> Mesh {
 }
 
 /// container colours, as in the stations' racks
-const CONTAINER_COLOURS: [[f32; 3]; 7] = [
+pub(crate) const CONTAINER_COLOURS: [[f32; 3]; 7] = [
     [0.85, 0.40, 0.12],
     [0.14, 0.30, 0.58],
     [0.60, 0.13, 0.10],
@@ -1017,6 +1023,126 @@ fn build_freighter(
         }
         add_drive_glow(commands, root, meshes, materials, images, p.extend(p1 + bell_len), bell_r);
     }
+
+    // ---- the missile bay: a pod on the capsule's side, opposite the
+    // drone's, its six tubes facing out
+    for b in 0..marks.bays as usize {
+        let (centre, out) = bay_pod(f, b, marks.drone);
+        let face = Quat::from_rotation_arc(Vec3::X, out);
+        part(commands, Mesh::from(Cuboid::new(0.6, 1.0, 2.2)), &dark, Transform::from_translation(centre).with_rotation(face), meshes);
+        part(commands, Mesh::from(Cuboid::new(0.62, 1.02, 0.12)), &accent, Transform::from_translation(centre - Vec3::Z * 0.9).with_rotation(face), meshes);
+        part(commands, Mesh::from(Cuboid::new(0.62, 1.02, 0.12)), &accent, Transform::from_translation(centre + Vec3::Z * 0.9).with_rotation(face), meshes);
+        let tube = Mesh::from(Cylinder::new(0.16, 0.04));
+        let side = Vec3::Z.cross(out).normalize_or(Vec3::Y);
+        for (a, b) in [(-0.25f32, -0.6f32), (0.25, -0.6), (-0.25, 0.0), (0.25, 0.0), (-0.25, 0.6), (0.25, 0.6)] {
+            let at = centre + out * 0.3 + side * a + Vec3::Z * b;
+            part(commands, tube.clone(), &metal, Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+            part(commands, Mesh::from(Cylinder::new(0.12, 0.05)), &glass, Transform::from_translation(at + out * 0.01).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+        }
+    }
+
+    // ---- point defence turrets, in the slots after the bays
+    for p in 0..marks.pds as usize {
+        let (pivot, out) = turret_mount(f, p, marks.bays as usize, marks.drone);
+        // a ring on the hull, the turret turning on it
+        part(commands, Mesh::from(Cylinder::new(0.45, 0.25)), &dark, Transform::from_translation(pivot - out * 0.45).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+        let head = commands.spawn((Transform::from_translation(pivot).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, out)), Visibility::Inherited, TurretHead(p))).id();
+        commands.entity(root).add_child(head);
+        build_turret(commands, head, meshes, materials);
+    }
+}
+
+/// A point defence turret's head, turning to aim (its barrels along its
+/// -Z): `.0` is which of the ship's turrets.
+#[derive(Component)]
+pub struct TurretHead(pub usize);
+/// its barrel cluster, spinning while it fires
+#[derive(Component)]
+pub struct TurretSpin;
+
+/// Build a gatling turret's head under `head`: a rounded housing, and a
+/// cluster of six barrels along -Z that spins.
+pub fn build_turret(commands: &mut Commands, head: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
+    let grey = mat(materials, [0.32, 0.34, 0.36], 0.7, 0.4);
+    let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.4);
+    let steel = mat(materials, [0.62, 0.63, 0.66], 0.9, 0.3);
+    let mut add = |commands: &mut Commands, parent: Entity, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
+        commands.entity(parent).add_child(e);
+    };
+    add(commands, head, Sphere::new(0.38).mesh().uv(20, 10), &grey, Transform::from_scale(Vec3::new(1.0, 0.8, 1.1)));
+    add(commands, head, Mesh::from(Cuboid::new(0.5, 0.3, 0.5)), &dark, Transform::from_xyz(0.0, -0.1, 0.25));
+    let spin = commands.spawn((Transform::from_xyz(0.0, 0.0, -0.3), Visibility::Inherited, TurretSpin)).id();
+    commands.entity(head).add_child(spin);
+    for k in 0..6 {
+        let a = k as f32 / 6.0 * TAU;
+        let at = Vec3::new(a.cos(), a.sin(), 0.0) * 0.09;
+        add(commands, spin, Mesh::from(Cylinder::new(0.035, 1.2)), &steel, Transform::from_translation(at - Vec3::Z * 0.6).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+    }
+    for z in [-0.35f32, -1.1] {
+        add(commands, spin, Mesh::from(Torus::new(0.1, 0.14)), &dark, Transform::from_xyz(0.0, 0.0, z).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+    }
+}
+
+/// External slot `k` (the drone's first, then the bays', then the
+/// turrets') on ship design `f`: where it sits on the capsule's side, and
+/// which way is out.
+pub fn hardpoint(f: &Freighter, k: usize, drone: bool) -> (Vec3, Vec3) {
+    let bay = f.drone_bay();
+    let slot = if drone { k + 1 } else { (k + 1) % 6 };
+    let a = bay.angle + HARDPOINTS[slot.min(5)];
+    let out = Vec3::new(a.cos(), a.sin(), 0.0);
+    (out * bay.radius + Vec3::Z * bay.z, out)
+}
+
+/// Point defence turret `p` on ship design `f` with `bays` missile bays:
+/// the pivot of its head, and which way is out.
+pub fn turret_mount(f: &Freighter, p: usize, bays: usize, drone: bool) -> (Vec3, Vec3) {
+    let (at, out) = hardpoint(f, bays + p, drone);
+    (at + out * 0.55, out)
+}
+
+/// One loose cargo container (colour `colour` of the containers'),
+/// centred on `root`'s origin, long along Z: for wreckage.
+pub fn build_container(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, colour: usize) {
+    let c = CONTAINER_COLOURS[colour % CONTAINER_COLOURS.len()];
+    let tinted = |materials: &mut Assets<StandardMaterial>, tex: Option<Handle<Image>>, shade: f32| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(c[0] * shade, c[1] * shade, c[2] * shade),
+            base_color_texture: tex,
+            metallic: 0.25,
+            perceptual_roughness: 0.6,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        })
+    };
+    let side = tinted(materials, Some(images.add(crate::textures::container_side())), 1.0);
+    let doors = tinted(materials, Some(images.add(crate::textures::container_doors())), 1.0);
+    let front = tinted(materials, None, 0.85);
+    let steel = tinted(materials, None, 0.55);
+    let end = Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02);
+    for (mesh, m, tr) in [
+        (meshes.add(container_sides()), side, Transform::default()),
+        (meshes.add(end), doors, Transform::from_translation(Vec3::Z * (CONTAINER_L * 0.5 + 0.005))),
+        (meshes.add(end), front, Transform::from_translation(-Vec3::Z * (CONTAINER_L * 0.5 + 0.005)).with_rotation(Quat::from_rotation_y(std::f32::consts::PI))),
+        (meshes.add(container_hardware()), steel, Transform::default()),
+    ] {
+        let e = commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), tr, NotShadowCaster)).id();
+        commands.entity(root).add_child(e);
+    }
+}
+
+/// The external slots round the capsule, as angles from the drone's:
+/// its own, then the far side, then the four between.
+const HARDPOINTS: [f32; 6] = [0.0, 3.14159265, 1.04719755, -1.04719755, 2.0943951, -2.0943951];
+
+/// Missile bay pod `b` on ship design `f`: its middle, and the way its
+/// tubes face (out from the capsule). The bays take the external slots
+/// after the drone's, or its too when it has none.
+pub fn bay_pod(f: &Freighter, b: usize, drone: bool) -> (Vec3, Vec3) {
+    let (at, out) = hardpoint(f, b, drone);
+    (at + out * 0.3, out)
 }
 
 /// The player's model follows the ship's attitude and engines.

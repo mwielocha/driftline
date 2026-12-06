@@ -66,6 +66,8 @@ pub enum Leg {
     Leaving { sys: usize, to: usize, jump_at: f64 },
     /// arrived in `sys`, docking at `dock_at`
     Approaching { sys: usize, dock_at: f64 },
+    /// destroyed: gone for good
+    Lost,
 }
 
 pub struct Npc {
@@ -74,7 +76,51 @@ pub struct Npc {
     pub class: usize,
     pub cargo: [u32; market::N_GOODS],
     pub leg: Leg,
+    /// what is left of its hull, 0..1
+    pub hull: f32,
+    pub arms: Arms,
+    /// fired on: until when it fights back (game time), and when it may
+    /// fire its next missile
+    pub alert_until: f64,
+    pub next_fire: f64,
     rng: Rng,
+}
+
+/// What a ship carries to fight with, in its external slots: missile
+/// bays (and the missiles in them, by mark) and point defence turrets.
+#[derive(Clone, Debug, Default)]
+pub struct Arms {
+    pub bays: u8,
+    pub pds: u8,
+    pub missiles: Vec<u8>,
+}
+
+impl Arms {
+    /// Some ships are armed: about two in five carry missile bays, about
+    /// half point defence, as many as their external slots hold. From a
+    /// generator of its own (by the ship's id), so the traffic is as it was.
+    fn for_ship(id: u32, class: usize) -> Arms {
+        let mut rng = Rng::new((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA2_35);
+        let slots = CLASSES[class].external_slots() as i64;
+        let mut a = Arms::default();
+        if rng.f64() < 0.4 {
+            a.bays = rng.int(1, (slots / 2).max(1)) as u8;
+        }
+        let left = slots - a.bays as i64;
+        if left > 0 && rng.f64() < 0.5 {
+            a.pds = rng.int(1, left.min(2)) as u8;
+        }
+        for _ in 0..a.bays as usize * crate::weapons::SLOTS {
+            let r = rng.f64();
+            a.missiles.push(if r < 0.6 { 0 } else if r < 0.9 { 1 } else { 2 });
+        }
+        a
+    }
+
+    /// how its model shows them
+    pub fn marks(&self) -> ship_model::Marks {
+        ship_model::Marks { bays: self.bays, pds: self.pds, ..ship_model::Marks::STANDARD }
+    }
 }
 
 /// What a ship flying in the player's system is doing.
@@ -105,6 +151,10 @@ struct Live {
     to: usize,
     entity: Entity,
     shown: usize,
+    /// dodging a missile: the way it burns
+    evade: Option<DVec3>,
+    /// a missile near: the way it turns its nose, for its turrets
+    face: Option<DVec3>,
 }
 
 /// a system's market and size, for planning routes
@@ -144,6 +194,7 @@ impl Leg {
     fn sys(&self) -> usize {
         match *self {
             Leg::Docked { sys, .. } | Leg::Leaving { sys, .. } | Leg::Approaching { sys, .. } => sys,
+            Leg::Lost => usize::MAX,
         }
     }
 }
@@ -202,6 +253,10 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 class,
                 cargo: [0; market::N_GOODS],
                 leg: Leg::Docked { sys: i, until: rng.range(0.0, STAY_MAX) },
+                hull: 1.0,
+                arms: Arms::for_ship(id, class),
+                alert_until: 0.0,
+                next_fire: 0.0,
                 rng: Rng::new(rng.next_u64()),
             });
         }
@@ -310,7 +365,7 @@ fn spawn_model(
     let root = commands
         .spawn((Transform::default(), Visibility::default(), NpcModel(npc.id), Drives::default(), SystemEntity))
         .id();
-    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, ship_model::Marks::STANDARD);
+    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, npc.arms.marks());
     (root, shown)
 }
 
@@ -351,6 +406,8 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
     let arrival_dist = pr * ARRIVAL_RADII;
     let accel = npc.accel();
     let (pos, vel, rot, mode, to) = match npc.leg {
+        // (never in a system)
+        Leg::Lost => return,
         Leg::Docked { until, .. } => match free_port(model, held, sp, t) {
             Some(port) => {
                 let (p, v, q) = model.docked_pose(port, t, nose);
@@ -383,7 +440,7 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
         }
     };
     // its model comes with `spawn_models`
-    fleet.live.push(Live { idx: i, pos, vel, rot, mode, thrust: 0.0, rcs: DVec3::ZERO, spin: DVec3::ZERO, torque: DVec3::ZERO, to, entity: Entity::PLACEHOLDER, shown: 0 });
+    fleet.live.push(Live { idx: i, pos, vel, rot, mode, thrust: 0.0, rcs: DVec3::ZERO, spin: DVec3::ZERO, torque: DVec3::ZERO, to, entity: Entity::PLACEHOLDER, shown: 0, evade: None, face: None });
 }
 
 /// Bring the ships in the player's system to life (the player has just
@@ -448,7 +505,7 @@ fn spawn_models(
         if shown != l.shown {
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
-            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, ship_model::Marks::STANDARD);
+            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks());
         }
     }
 }
@@ -579,7 +636,16 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 _ => {}
             }
         }
-        let h = if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. }) {
+        // a missile coming: docking is off (it holds, and tries again)
+        if let (true, Mode::Docking(d)) = (l.evade.is_some() || l.face.is_some(), l.mode) {
+            model.occupied[d.port] = None;
+            l.mode = Mode::Waiting;
+        }
+        let dodging = (l.evade.is_some() || l.face.is_some()) && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting);
+        let h = if dodging {
+            // dodging a missile: short steps
+            0.1
+        } else if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. }) {
             // unwatched, out in open space: steps in which it moves a
             // twentieth of its distance from the station (within a second
             // and five minutes), shrinking as it closes in; at x10000
@@ -715,6 +781,18 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 }
             }
         }
+        // dodging a missile: turn across its path and burn hard, whatever
+        // it was doing (it takes that up again after)
+        if let Some(dir) = l.face.filter(|_| dodging) {
+            // turning to bring its turrets to bear: no burn
+            turn(l, dir, p, h);
+            a = model.gravity(l.pos, tp);
+            l.thrust = 0.0;
+        } else if let Some(dir) = l.evade.filter(|_| dodging) {
+            turn(l, dir, p, h);
+            a = model.gravity(l.pos, tp) + dir * p.main * 0.8;
+            l.thrust = 0.8;
+        }
         l.vel += a * h;
         l.pos += l.vel * h;
     }
@@ -817,6 +895,74 @@ impl Fleet {
             Mode::Waiting => ("holding: no free docking port".into(), None),
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
         })
+    }
+
+    /// Take `share` (0..1) off ship `id`'s hull: what is left, or None if
+    /// it is not flying here.
+    pub fn damage(&mut self, id: u32, share: f32) -> Option<f32> {
+        self.live_ship(id)?;
+        let n = self.npcs.get_mut(id as usize)?;
+        n.hull = (n.hull - share).max(0.0);
+        Some(n.hull)
+    }
+
+    pub fn npc_mut(&mut self, id: u32) -> Option<&mut Npc> {
+        self.npcs.get_mut(id as usize).filter(|n| n.id == id)
+    }
+
+    /// Ship `id` dodges (along `dir`), or stops dodging.
+    pub fn set_evade(&mut self, id: u32, dir: Option<DVec3>) {
+        if let Some(k) = self.live.iter().position(|l| self.npcs[l.idx].id == id) {
+            self.live[k].evade = dir;
+        }
+    }
+
+    /// Ship `id` turns its nose on `dir` (for its turrets), or stops.
+    pub fn set_face(&mut self, id: u32, dir: Option<DVec3>) {
+        if let Some(k) = self.live.iter().position(|l| self.npcs[l.idx].id == id) {
+            self.live[k].face = dir;
+        }
+    }
+
+    /// the ships flying here: id, position, velocity, attitude, docked
+    pub fn live_states(&self) -> impl Iterator<Item = (u32, DVec3, DVec3, DQuat, bool)> + '_ {
+        self.live.iter().map(|l| (self.npcs[l.idx].id, l.pos, l.vel, l.rot, matches!(l.mode, Mode::Docked { .. })))
+    }
+
+    /// Ship `id` is destroyed: it leaves the traffic for good (its docking
+    /// port freed). Its model, if it has one, and what it was: where, how
+    /// fast, its attitude, its class and the tonnes aboard.
+    pub fn destroy(&mut self, id: u32, model: &mut SystemModel) -> Option<(Entity, DVec3, DVec3, DQuat, usize, u32)> {
+        let k = self.live.iter().position(|l| self.npcs[l.idx].id == id)?;
+        let l = self.live.remove(k);
+        for o in model.occupied.iter_mut() {
+            if *o == Some(id) {
+                *o = None;
+            }
+        }
+        let n = &mut self.npcs[l.idx];
+        n.leg = Leg::Lost;
+        n.hull = 0.0;
+        let load = n.cargo.iter().sum();
+        n.cargo = [0; market::N_GOODS];
+        Some((l.entity, l.pos, l.vel, l.rot, n.class, load))
+    }
+
+    /// for testing: ship `id` holds `dist` m off the station, out of its
+    /// port
+    pub fn dev_hold_off(&mut self, id: u32, model: &mut SystemModel, t: f64, dist: f64) {
+        let (sp, sv, _) = model.station_frame(t);
+        for o in model.occupied.iter_mut() {
+            if *o == Some(id) {
+                *o = None;
+            }
+        }
+        if let Some(k) = self.live.iter().position(|l| self.npcs[l.idx].id == id) {
+            let l = &mut self.live[k];
+            l.pos = sp + DVec3::new(0.3, 0.9, 0.2).normalize() * dist;
+            l.vel = sv;
+            l.mode = Mode::Waiting;
+        }
     }
 
     /// for testing: the docked ships leave now

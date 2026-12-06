@@ -93,7 +93,10 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                         ));
                     });
             });
-            r.spawn((Text::new("left drag on the ship: turn it   scroll: zoom   I or Esc: close"), text(13.0, DIM)));
+            r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
+                f.spawn((Text::new("left drag on the ship: turn it   scroll: zoom   I or Esc: close"), text(13.0, DIM)));
+                f.spawn((Text::new(""), text(14.0, AMBER), crate::hud::MessageEcho));
+            });
         });
 }
 
@@ -104,10 +107,12 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
     let what = match kind {
         Kind::Engines => format!("main engine and retros x{:.2}", [1.0, 1.3, 1.65][(mk.max(1) - 1) as usize]),
         Kind::Thrusters => format!("turning and side push x{:.1}", [1.0, 1.5, 2.1][(mk.max(1) - 1) as usize]),
-        Kind::Targeting => "the Target view window".to_string(),
+        Kind::Targeting => "draws the target in the Target window".to_string(),
         Kind::Autopilot => "flies to the target (P)".to_string(),
         Kind::JumpDrive => format!("jumps to other systems (J), {JUMP_RANGE:.0} ly"),
         Kind::Drone => "mines asteroids (G)".to_string(),
+        Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
+        Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
     };
     if mk > 0 {
         (name, what, true)
@@ -152,10 +157,12 @@ pub fn update(
     }
     let reach = (ship.fuel as f64 / FUEL_PER_LY).min(JUMP_RANGE);
     let figures = format!(
-        "{}, {}\nlength {:.0} m\n\nMASS\nempty {:.0} t, now {:.0} t\nfull {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
+        "{}, {}\nlength {:.0} m\nhull {:.0}%, strength {:.0}\n\nMASS\nempty {:.0} t, now {:.0} t\nfull {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
         c.name,
         c.kind,
         c.length,
+        ship.hull * 100.0,
+        c.hull_strength(),
         c.dry_t,
         c.mass(load),
         c.mass(c.capacity),

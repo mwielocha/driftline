@@ -77,7 +77,35 @@ pub(crate) fn mark_colour(mk: u8) -> [f32; 3] {
 /// Build module `index` (of `MODULES`) under `root`: its size across, m,
 /// to frame it.
 pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, index: usize) -> f32 {
+    // past the modules: the missiles, lying across the view
+    if index >= MODULES.len() {
+        let e = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(FRAC_PI_2)), Visibility::Inherited)).id();
+        commands.entity(root).add_child(e);
+        crate::weapons::build_missile(commands, e, meshes, materials, index - MODULES.len(), false);
+        return 1.2;
+    }
     let m = &MODULES[index];
+    if m.kind == Kind::MissileBay {
+        // the pod, a missile half out of one of its tubes
+        let mut p = Parts { commands, root, meshes, materials };
+        let size = missile_bay(&mut p);
+        let e = commands.spawn((Transform::from_xyz(0.6, -0.25, 1.0).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, Vec3::Z)), Visibility::Inherited)).id();
+        commands.entity(root).add_child(e);
+        crate::weapons::build_missile(commands, e, meshes, materials, 1, false);
+        return size;
+    }
+    if m.kind == Kind::Pds {
+        // the turret on its ring, barrels raised a little
+        let mut p = Parts { commands, root, meshes, materials };
+        let dark = p.mat([0.12, 0.12, 0.13], 0.6, 0.4);
+        let plate = p.mat([0.45, 0.46, 0.48], 0.8, 0.35);
+        p.add(Cylinder::new(0.7, 0.1), &plate, Transform::from_xyz(0.0, -0.55, 0.0));
+        p.add(Cylinder::new(0.45, 0.25), &dark, Transform::from_xyz(0.0, -0.4, 0.0));
+        let head = commands.spawn((Transform::from_xyz(0.0, 0.0, 0.0).with_rotation(Quat::from_rotation_x(0.35)), Visibility::Inherited)).id();
+        commands.entity(root).add_child(head);
+        crate::ship_model::build_turret(commands, head, meshes, materials);
+        return 1.1;
+    }
     if m.kind == Kind::Drone {
         // the lander, its feet 1.2 m below the middle
         let feet = commands.spawn((Transform::from_xyz(0.0, -1.2, 0.0), Visibility::Inherited)).id();
@@ -92,8 +120,29 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::Targeting => targeting(&mut p),
         Kind::Autopilot => autopilot(&mut p),
         Kind::JumpDrive => jump_drive(&mut p),
-        Kind::Drone => unreachable!(),
+        Kind::Drone | Kind::MissileBay | Kind::Pds => unreachable!(),
     }
+}
+
+/// The missile bay: a pod, banded, with six tubes in its face (+Z) and
+/// its mounting rails at the back.
+fn missile_bay(p: &mut Parts) -> f32 {
+    let dark = p.mat([0.16, 0.17, 0.18], 0.6, 0.45);
+    let steel = p.mat([0.6, 0.61, 0.63], 0.9, 0.3);
+    let band = p.mat([0.85, 0.6, 0.15], 0.3, 0.5);
+    let black = p.mat([0.02, 0.02, 0.025], 0.2, 0.6);
+    p.add(Cuboid::new(2.2, 1.0, 0.6), &dark, Transform::default());
+    for x in [-0.9, 0.9] {
+        p.add(Cuboid::new(0.12, 1.02, 0.62), &band, Transform::from_xyz(x, 0.0, 0.0));
+    }
+    for (x, y) in [(-0.6f32, -0.25f32), (0.0, -0.25), (0.6, -0.25), (-0.6, 0.25), (0.0, 0.25), (0.6, 0.25)] {
+        p.add(Cylinder::new(0.16, 0.05), &steel, Transform::from_xyz(x, y, 0.3).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+        p.add(Cylinder::new(0.12, 0.06), &black, Transform::from_xyz(x, y, 0.31).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+    }
+    for y in [-0.35, 0.35] {
+        p.add(Cuboid::new(2.0, 0.08, 0.2), &steel, Transform::from_xyz(0.0, y, -0.38));
+    }
+    1.6
 }
 
 /// Main engines: Mk1 one chamber and bell, Mk2 two, Mk3 three, hung from

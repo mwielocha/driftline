@@ -48,6 +48,29 @@ fn free_port(model: &SystemModel) -> usize {
     model.occupied.iter().position(|o| o.is_none()).unwrap_or(0)
 }
 
+/// The ship has been destroyed: the insurer puts you back at the station
+/// in a ship like it, fitted as it was, for 10% of its price; its cargo
+/// and missiles are gone.
+pub fn lost(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
+    let _ = t;
+    let c = &CLASSES[ship.class];
+    let excess = c.price() / 10;
+    ship.docked = true;
+    ship.port = Some(free_port(model));
+    ship.autopilot = None;
+    ship.docking = None;
+    ship.cargo = [0; crate::market::N_GOODS];
+    ship.bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
+    ship.hull = 1.0;
+    ship.lock = None;
+    ship.target_ship = None;
+    ship.credits = (ship.credits - excess).max(0);
+    msg.show(format!(
+        "YOUR SHIP WAS DESTROYED. The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.",
+        c.name, model.bodies[model.station].name
+    ));
+}
+
 /// The port to dock at: the one whose line-up point is nearest.
 fn choose_port(model: &SystemModel, ship: &Ship, t: f64) -> Option<usize> {
     // ports NPC ships hold are taken
@@ -72,6 +95,8 @@ const DOCK_SPEED: f64 = 150.0;
 const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
 /// credits to start with: for now, enough to buy any ship in the yard
+/// the ship a new game starts in (ships.rs): the Sokol
+pub const START_CLASS: usize = 1;
 const START_CREDITS: i64 = 100_000;
 /// a jump ends in orbit round the star this many of its radii out (beyond
 /// the ten within which the drive won't start)
@@ -89,6 +114,8 @@ pub struct SimClock {
     pub wanted: usize,
     /// the autopilot is what holds the rate down
     pub autopilot_cap: bool,
+    /// missiles in flight hold the rate down
+    pub missile_cap: bool,
 }
 
 #[derive(Resource)]
@@ -130,6 +157,17 @@ pub struct Ship {
     /// how it moves relative to it (it can be targeted then, as ship
     /// `DRONE_ID`)
     pub drone_out: Option<(usize, DVec3, DVec3)>,
+    /// what is left of the hull, 0..1
+    pub hull: f32,
+    /// the missiles in the bays' tubes, by type (weapons.rs; None: an
+    /// empty tube)
+    pub bays: [[Option<u8>; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS],
+    /// the missiles in flight, as the targeting computer sees them
+    pub tracks: Vec<crate::weapons::Track>,
+    /// the ship the missiles are locked on (an NPC's id), and how far the
+    /// lock has got, real seconds
+    pub lock: Option<u32>,
+    pub lock_t: f32,
 }
 
 /// Where the mining drone is and how it moves, while it is out.
@@ -206,7 +244,22 @@ pub fn setup(
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
     let mut model = SystemModel::new(&galaxy, galaxy.start);
     world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
-    let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[0].nose);
+    // a new game starts in a Sokol, armed: a missile bay of Mk3s, two
+    // point defence turrets, and an autopilot, a targeting computer and a
+    // jump drive
+    let class = START_CLASS;
+    let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[class].nose);
+    let mut fit = crate::modules::Fit::default();
+    {
+        use crate::modules::Kind;
+        for k in [Kind::Autopilot, Kind::Targeting, Kind::JumpDrive] {
+            fit.set(k, 1);
+        }
+        fit.set(Kind::MissileBay, 1);
+        fit.set(Kind::Pds, 2);
+    }
+    let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
+    bays[0] = [Some(2); crate::weapons::SLOTS];
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
         .map(|n| n.0);
@@ -229,9 +282,14 @@ pub fn setup(
         autopilot: None,
         docking: None,
         rcs: DVec3::ZERO,
-        class: 0,
-        fit: crate::modules::Fit::default(),
+        class,
+        fit,
         drone_out: None,
+        hull: 1.0,
+        bays,
+        tracks: Vec::new(),
+        lock: None,
+        lock_t: 0.0,
     });
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
@@ -240,9 +298,10 @@ pub fn setup(
         accel: 1.0,
         wanted: 0,
         autopilot_cap: false,
+        missile_cap: false,
     });
     let mut msg = Message::default();
-    msg.show("Docked. O: station screen, L: undock, F1: help. Your ship has engines and thrusters only: the shipyard's Upgrades fit an autopilot, a jump drive, a targeting computer and more.");
+    msg.show("Docked in your Sokol: a bay of Wyvern Mk3s, two point defence turrets, autopilot, targeting computer, jump drive. O: station screen, L: undock, F1: help.");
     commands.insert_resource(msg);
 }
 
@@ -423,6 +482,7 @@ fn aim(ship: &Ship, to: DVec3) -> DVec3 {
 pub fn target_state(model: &SystemModel, fleet: &Fleet, ship: &Ship, t: f64) -> Option<(DVec3, DVec3)> {
     match ship.target_ship {
         Some(DRONE_ID) => drone_state(ship, model, t),
+        Some(id) if crate::weapons::is_missile(id) => ship.tracks.iter().find(|m| m.id == id).map(|m| (m.pos, m.vel)),
         Some(id) => fleet.state(id).map(|(p, v, _)| (p, v)),
         None => ship.target.map(|i| model.state(i, t)),
     }
@@ -441,6 +501,8 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
     if let Some((p, _)) = drone_state(ship, model, t) {
         list.push(((p - ship.pos).length(), Err(DRONE_ID)));
     }
+    // missiles in flight
+    list.extend(ship.tracks.iter().map(|m| ((m.pos - ship.pos).length(), Err(m.id))));
     list.extend(
         fleet
             .positions()
@@ -494,6 +556,8 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
     ship.target_ship = Some(id);
     if id == DRONE_ID {
         msg.show("Target: your mining drone");
+    } else if let Some(m) = ship.tracks.iter().find(|m| m.id == id) {
+        msg.show(format!("Target: {} missile", crate::weapons::MISSILES[m.kind].name));
     } else if let Some(n) = fleet.npc(id) {
         msg.show(format!("Target: {} ({})", n.name, CLASSES[n.class].name));
     }
@@ -538,8 +602,17 @@ pub fn physics(
     mut clock: ResMut<SimClock>,
     mut msg: ResMut<Message>,
     fleet: Res<Fleet>,
+    missiles: Res<crate::weapons::Missiles>,
+    guns: Res<crate::pds::Guns>,
 ) {
-    let cap = time_cap(&model, &ship, clock.t);
+    let mut cap = time_cap(&model, &ship, clock.t);
+    // missiles in flight, or gunfire: ten times at most, so a fight can be
+    // followed
+    let fighting = missiles.flying() || guns.active();
+    clock.missile_cap = fighting && cap > 10.0;
+    if fighting {
+        cap = cap.min(10.0);
+    }
     // (the autopilot steers and thrusts in the physics steps, which stay
     // short whatever the rate, so it needs no limit of its own)
     clock.autopilot_cap = false;
@@ -1026,6 +1099,8 @@ mod tests {
     /// out the one they have with every module.
     #[test]
     fn can_afford_any_ship() {
+        assert_eq!(CLASSES[START_CLASS].name, "Sokol");
+        assert_eq!(CLASSES[START_CLASS].external_slots(), 3);
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
         let best: i64 = crate::modules::MODULES.iter().filter(|m| m.mk == 1 && !m.kind.required() || m.mk == 3).map(|m| m.price).sum();

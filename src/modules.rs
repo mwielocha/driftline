@@ -3,7 +3,7 @@
 //!
 //! Every ship needs engines and attitude thrusters, Mk1 to Mk3: they can
 //! only be exchanged for another mark. The rest are optional: without a
-//! targeting computer the Target view stays dark, without an autopilot
+//! targeting computer the Target window draws nothing, without an autopilot
 //! the ship is flown by hand, without a jump drive it stays in its system,
 //! and without a mining drone it cannot mine. Modules move across to any
 //! ship you change to.
@@ -20,11 +20,25 @@ pub enum Kind {
     Autopilot,
     JumpDrive,
     Drone,
+    MissileBay,
+    /// point defence turrets
+    Pds,
 }
 
-const N_KINDS: usize = 6;
+const N_KINDS: usize = 8;
 
 impl Kind {
+    /// missile bays: a ship has as many as it buys (the count is kept
+    /// where other kinds keep their mark)
+    pub fn counted(self) -> bool {
+        matches!(self, Kind::MissileBay | Kind::Pds)
+    }
+
+    /// takes one of the ship's external slots (the drone, missile bays)
+    pub fn external(self) -> bool {
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds)
+    }
+
     /// engines and thrusters: every ship has one mark or another
     pub fn required(self) -> bool {
         matches!(self, Kind::Engines | Kind::Thrusters)
@@ -38,6 +52,8 @@ impl Kind {
             Kind::Autopilot => "autopilot",
             Kind::JumpDrive => "jump drive",
             Kind::Drone => "mining drone",
+            Kind::MissileBay => "missile bay",
+            Kind::Pds => "point defence turret",
         }
     }
 }
@@ -65,7 +81,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 10] = [
+pub const MODULES: [Module; 12] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -113,7 +129,7 @@ pub const MODULES: [Module; 10] = [
         mk: 1,
         name: "Targeting computer",
         price: 3_000,
-        about: "A tracking telescope on a turret, and the computer behind it.\nIt draws whatever is targeted in the Target view window:\nbodies, the station, other ships, the drone.",
+        about: "A tracking telescope on a turret, and the computer behind it.\nIt draws whatever is targeted in the Target window: bodies,\nthe station, other ships, the drone, missiles in flight.",
     },
     Module {
         kind: Kind::Autopilot,
@@ -135,6 +151,20 @@ pub const MODULES: [Module; 10] = [
         name: "Mining drone",
         price: 6_000,
         about: "A small lander that rides on the side of your cabin. In orbit\nround an asteroid, send it down (G): it lands, mines for a couple\nof minutes and flies back with a tonne of ice or iron ore.",
+    },
+    Module {
+        kind: Kind::MissileBay,
+        mk: 1,
+        name: "Missile bay",
+        price: 9_000,
+        about: "A launcher pod on the capsule, six tubes facing out. With a\ntargeting computer, lock a ship (K) and click a missile in the\nWeapon control window: it is thrown clear, then lights its own\nengine. Each bay takes an external slot; buy as many as fit.",
+    },
+    Module {
+        kind: Kind::Pds,
+        mk: 1,
+        name: "Point defence turret",
+        price: 7_000,
+        about: "A gatling turret: six barrels, fifteen rounds a second out to\n3 km. In defence it shoots down missiles coming\nfor the ship, in offence the locked ship, in auto both.\nEach turret takes an external slot.",
     },
 ];
 
@@ -165,9 +195,14 @@ impl Fit {
         self.0[kind as usize] = mk;
     }
 
-    /// is module `m` fitted
+    /// is module `m` fitted (missile bays: any of them)
     pub fn fitted(&self, m: &Module) -> bool {
-        self.mk(m.kind) == m.mk
+        if m.kind.counted() { self.has(m.kind) } else { self.mk(m.kind) == m.mk }
+    }
+
+    /// external slots taken: the drone's, and one per missile bay
+    pub fn externals(&self) -> usize {
+        self.has(Kind::Drone) as usize + self.mk(Kind::MissileBay) as usize + self.mk(Kind::Pds) as usize
     }
 
     /// the module of `kind` fitted, if any
@@ -187,8 +222,10 @@ impl Fit {
     /// what is fitted, in a line or two
     pub fn summary(&self) -> String {
         let mut s = format!("engines Mk{}, thrusters Mk{}", self.mk(Kind::Engines), self.mk(Kind::Thrusters));
-        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone] {
-            if self.has(k) {
+        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds] {
+            if k.counted() && self.mk(k) > 1 {
+                s += &format!(", {} {}s", self.mk(k), k.label());
+            } else if self.has(k) {
                 s += ", ";
                 s += k.label();
             }
@@ -216,12 +253,23 @@ pub fn gate_buttons(mut commands: Commands, ship: Res<Ship>, buttons: Query<(Ent
 /// What buying module `m` costs now, what is fitted of its kind going back
 /// to the yard for half (negative: the yard pays).
 pub fn exchange_cost(fit: &Fit, m: &Module) -> i64 {
+    if m.kind.counted() {
+        return m.price;
+    }
     m.price - fit.current(m.kind).map_or(0, |c| c.resale())
 }
 
 /// Buy module `m`, in place of what is fitted of its kind: the message
 /// to show, and whether it was bought.
 pub fn buy(fit: &mut Fit, credits: &mut i64, m: &Module) -> (String, bool) {
+    if m.kind.counted() {
+        if *credits < m.price {
+            return (format!("Not enough credits: {} costs {} cr.", m.name, m.price), false);
+        }
+        *credits -= m.price;
+        fit.set(m.kind, fit.mk(m.kind) + 1);
+        return (format!("{} fitted for {} cr: {} now.", m.name, m.price, fit.mk(m.kind)), true);
+    }
     if fit.fitted(m) {
         return (format!("{} fitted already.", m.name), false);
     }
@@ -246,6 +294,10 @@ pub fn sell(fit: &mut Fit, credits: &mut i64, m: &Module) -> String {
         format!("No {} fitted.", m.name)
     } else if m.kind.required() {
         format!("The ship needs its {}: buy another mark to exchange them.", m.kind.label())
+    } else if m.kind.counted() {
+        fit.set(m.kind, fit.mk(m.kind) - 1);
+        *credits += m.resale();
+        format!("{} sold for {} cr: {} left.", m.name, m.resale(), fit.mk(m.kind))
     } else {
         fit.set(m.kind, 0);
         *credits += m.resale();

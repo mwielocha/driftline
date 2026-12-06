@@ -31,27 +31,25 @@ pub const TASKBAR_H: f32 = 30.0;
 pub enum Win {
     Flight,
     Ship,
-    Controls,
     Navigation,
     Target,
-    View,
     Mining,
+    Weapons,
     Messages,
     Help,
 }
 
 impl Win {
-    pub const ALL: [Win; 9] = [Win::Flight, Win::Ship, Win::Controls, Win::Navigation, Win::Target, Win::View, Win::Mining, Win::Messages, Win::Help];
+    pub const ALL: [Win; 8] = [Win::Flight, Win::Ship, Win::Navigation, Win::Target, Win::Mining, Win::Weapons, Win::Messages, Win::Help];
 
     pub fn title(self) -> &'static str {
         match self {
             Win::Flight => "Flight",
             Win::Ship => "Ship",
-            Win::Controls => "Controls",
             Win::Navigation => "Navigation",
             Win::Target => "Target",
-            Win::View => "Target view",
             Win::Mining => "Mining",
+            Win::Weapons => "Weapon control",
             Win::Messages => "Messages",
             Win::Help => "Help",
         }

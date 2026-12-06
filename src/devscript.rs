@@ -12,7 +12,11 @@
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
-//! (jump to system N, however far), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! (jump to system N, however far), `missiles` (two of each type aboard), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
+//! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
+//! ship out of its port, D m off the station), `pds N` (N point defence
+//! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
+//! targeted ship), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -96,10 +100,11 @@ fn run(
     mut motion: ResMut<AccumulatedMouseMotion>,
     mut scroll: ResMut<AccumulatedMouseScroll>,
     mut ship: ResMut<crate::player::Ship>,
-    model: Res<crate::world::SystemModel>,
+    mut model: ResMut<crate::world::SystemModel>,
     clock: Res<crate::player::SimClock>,
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
+    mut guns: ResMut<crate::pds::Guns>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -232,9 +237,12 @@ fn run(
             "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
             // every optional module
             "fitall" => {
-                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone] {
+                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {
                     ship.fit.set(k, 1);
                 }
+                // missile bays in the external slots the drone leaves
+                let free = crate::ships::CLASSES[ship.class].external_slots().saturating_sub(1).max(1);
+                ship.fit.set(crate::modules::Kind::MissileBay, free as u8);
             }
             // engines and thrusters of marks E and T
             "marks" => {
@@ -242,6 +250,66 @@ fn run(
                 if let [e, t] = v[..] {
                     ship.fit.set(crate::modules::Kind::Engines, e.clamp(1, 3));
                     ship.fit.set(crate::modules::Kind::Thrusters, t.clamp(1, 3));
+                }
+            }
+            // put the ship D m from the targeted ship, at rest relative to it
+            // (off its side), facing it
+            "nearship" => {
+                if let (Ok(d), Some(id), Some(f)) = (arg.trim().parse::<f64>(), ship.target_ship, fleet.as_ref()) {
+                    if let Some((p, v, q)) = f.state(id) {
+                        let side = q * bevy::math::DVec3::new(0.6, 0.5, 0.3).normalize();
+                        ship.docked = false;
+                        ship.port = None;
+                        ship.pos = p + side * d;
+                        ship.vel = v;
+                        ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -side);
+                    }
+                }
+            }
+            // the targeted ship out of its port, D m off the station
+            "holdoff" => {
+                if let (Ok(d), Some(id), Some(f)) = (arg.trim().parse::<f64>(), ship.target_ship, fleet.as_mut()) {
+                    f.dev_hold_off(id, &mut model, clock.t, d);
+                }
+            }
+            // N point defence turrets (in place of missile bays, if the
+            // slots run out)
+            "pds" => {
+                if let Ok(n) = arg.trim().parse::<u8>() {
+                    let slots = crate::ships::CLASSES[ship.class].external_slots() as u8;
+                    let other = ship.fit.has(crate::modules::Kind::Drone) as u8;
+                    let n = n.min(slots - other);
+                    let bays = ship.fit.mk(crate::modules::Kind::MissileBay).min(slots - other - n);
+                    ship.fit.set(crate::modules::Kind::Pds, n);
+                    ship.fit.set(crate::modules::Kind::MissileBay, bays);
+                }
+            }
+            // arm the turrets
+            "armpds" => guns.mode = crate::pds::PdsMode::Auto,
+            // the targeted ship gets a missile bay (full) and a turret
+            "armnpc" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    if let Some(n) = f.npc_mut(id) {
+                        n.arms.bays = 1;
+                        n.arms.pds = 1;
+                        n.arms.missiles = vec![0, 0, 1, 1, 1, 2];
+                    }
+                }
+            }
+            // the targeted ship's hull down to a tenth
+            "weaken" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    let left = f.npc(id).map_or(0.0, |n| n.hull);
+                    f.damage(id, left - 0.1);
+                }
+            }
+            // a full missile bay: two of each type
+            "missiles" => {
+                let fitted = crate::weapons::bays(&ship);
+                for (b, bay) in ship.bays.iter_mut().enumerate().take(fitted) {
+                    for (s, slot) in bay.iter_mut().enumerate() {
+                        *slot = Some(((b * crate::weapons::SLOTS + s) / 2 % crate::weapons::N_MISSILES) as u8);
+                    }
                 }
             }
             // jump to system N, however far

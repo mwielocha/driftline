@@ -1,0 +1,1500 @@
+//! Missiles: homing missiles fired from a missile bay (modules.rs), at a
+//! ship locked with the targeting computer.
+//!
+//! Three types, each dearer than the last: better accuracy, a stronger
+//! engine and more fuel, a bigger warhead. A missile is thrown clear of
+//! the bay sideways, then lights its engine and flies itself: each step
+//! it works out when, burning flat out, it would meet the target (going
+//! on as it is), and points its thrust there, so it hits at full speed.
+//! It aims a little off the target's middle, more so the less accurate it
+//! is, so cheap ones miss more often. A hit takes the warhead over the
+//! hull's strength off the target's hull; at nothing it breaks up: a
+//! white blast, then its capsule, engines and spine tumbling apart, and
+//! some of its containers if it carried any.
+//!
+//! All in game time, sub-stepped; while missiles fly, time runs at most
+//! ten times faster.
+
+use crate::player::{DRONE_ID, Message, ShipCamera, SimClock, Ship};
+use crate::rng::Rng;
+use crate::ship_model::{Glow, MainPlume, RcsPuff};
+use crate::ships::{CLASSES, Design};
+use crate::world::{SystemEntity, SystemModel};
+use bevy::light::NotShadowCaster;
+use bevy::math::{DQuat, DVec3};
+use bevy::prelude::*;
+
+pub const N_MISSILES: usize = 3;
+/// tubes in a bay, and the most bays a ship carries
+pub const SLOTS: usize = 6;
+pub const MAX_BAYS: usize = 6;
+/// real seconds a lock takes
+pub const LOCK_SECS: f32 = 2.0;
+/// a lock is kept within this range, m
+pub const LOCK_RANGE: f64 = crate::npc::SENSOR_RANGE;
+/// thrown clear of the bay this fast, for this long before the engine
+/// lights, m/s and s
+const EJECT_SPEED: f64 = 12.0;
+const EJECT_SECS: f64 = 1.5;
+/// how fast a missile's nose turns to its course, rad/s
+const TURN_RATE: f64 = 3.0;
+/// sub-step, s
+const STEP: f64 = 0.02;
+/// its target gone this long, it blows itself up, s
+const COAST_SECS: f64 = 5.0;
+/// missiles' ids among the things that can be targeted (ships have
+/// theirs from 0, the drone the very last)
+pub const MISSILE_IDS: u32 = 0xF000_0000;
+
+pub fn is_missile(id: u32) -> bool {
+    (MISSILE_IDS..crate::player::DRONE_ID).contains(&id)
+}
+
+/// Where a missile of type `kind` aims, on a target `size` long: off its
+/// middle, any way, by up to (1 - accuracy) x SPREAD of its length.
+fn aim_off(rng: &mut Rng, kind: usize, size: f64) -> DVec3 {
+    let dir = loop {
+        let v = DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+        if v.length_squared() <= 1.0 && v.length_squared() > 1e-4 {
+            break v.normalize();
+        }
+    };
+    dir * size * (1.0 - MISSILES[kind].accuracy) * SPREAD * rng.f64()
+}
+/// a missile within this share of its target's length of its middle hits
+const HIT_SHARE: f64 = 0.3;
+/// how far off the middle a missile aims, at most, for no accuracy, in
+/// target lengths
+const SPREAD: f64 = 2.5;
+
+pub struct MissileType {
+    pub name: &'static str,
+    /// cr each; the yard buys them back for half
+    pub price: i64,
+    /// m/s^2
+    pub accel: f64,
+    /// seconds of burn
+    pub burn: f64,
+    /// 0..1: how near the target's middle it aims
+    pub accuracy: f64,
+    /// warhead points: a hit takes this over the hull's strength off it
+    pub warhead: f64,
+    pub colour: [f32; 3],
+    pub about: &'static str,
+}
+
+impl MissileType {
+    /// how much speed its fuel gives, m/s
+    pub fn delta_v(&self) -> f64 {
+        self.accel * self.burn
+    }
+
+    /// The share of shots that hit a ship that holds its course: it aims
+    /// up to (1 - accuracy) x SPREAD of the target's length off its
+    /// middle, any way, and hits when its path passes within HIT_SHARE of
+    /// it (only the miss across its path counts).
+    pub fn hit_chance(&self) -> f64 {
+        let r = HIT_SHARE / ((1.0 - self.accuracy) * SPREAD);
+        let n = 400;
+        (0..n)
+            .map(|i| {
+                let x = r / ((i as f64 + 0.5) / n as f64);
+                if x >= 1.0 { 1.0 } else { 1.0 - (1.0 - x * x).sqrt() }
+            })
+            .sum::<f64>()
+            / n as f64
+    }
+}
+
+pub const MISSILES: [MissileType; N_MISSILES] = [
+    MissileType {
+        name: "Wyvern Mk1",
+        price: 600,
+        accel: 50.0,
+        burn: 60.0,
+        accuracy: 0.5,
+        warhead: 30.0,
+        colour: [0.75, 0.78, 0.8],
+        about: "A light missile: a small engine, a minute of fuel, a small\nwarhead, and guidance that often misses. Cheap enough to fire\nin pairs.",
+    },
+    MissileType {
+        name: "Wyvern Mk2",
+        price: 1_800,
+        accel: 100.0,
+        burn: 90.0,
+        accuracy: 0.7,
+        warhead: 45.0,
+        colour: [0.95, 0.7, 0.2],
+        about: "A medium missile: twice the thrust, half as much fuel again,\na bigger warhead and better guidance: it hits more often\nthan not.",
+    },
+    MissileType {
+        name: "Wyvern Mk3",
+        price: 4_500,
+        accel: 180.0,
+        burn: 120.0,
+        accuracy: 0.85,
+        warhead: 65.0,
+        colour: [0.9, 0.25, 0.2],
+        about: "A heavy missile: a strong engine burning two minutes, the\nbiggest warhead and guidance that rarely misses a ship\nholding its course.",
+    },
+];
+
+/// A missile in flight as the targeting computer sees it (kept on the
+/// ship, as the drone is, so targeting needs nothing more).
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub id: u32,
+    pub kind: usize,
+    pub pos: DVec3,
+    pub vel: DVec3,
+    pub rot: DQuat,
+    /// seconds of burn left
+    pub fuel: f64,
+    /// the ship it is after, and who fired it
+    pub target: Side,
+    pub owner: Side,
+    pub misses: u32,
+}
+
+/// Who fired, or who is aimed at: the player, or a ship of the traffic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Side {
+    Player,
+    Npc(u32),
+}
+
+/// One missile in flight.
+struct Missile {
+    kind: usize,
+    /// the ship it is after, and who fired it
+    target: Side,
+    owner: Side,
+    pos: DVec3,
+    vel: DVec3,
+    /// its nose is its -Z, as a ship's
+    rot: DQuat,
+    /// seconds of burn left
+    fuel: f64,
+    launched: f64,
+    /// where on the target it aims, in the target's own frame, m
+    aim: DVec3,
+    /// its target gone: when it blows itself up
+    coast_until: Option<f64>,
+    /// the nearest it has come to its target on this pass, m, and the
+    /// passes it has missed on (it comes round again, aiming afresh)
+    nearest: f64,
+    misses: u32,
+    /// the target's length, to aim off its middle by
+    size: f64,
+    rng: Rng,
+    /// its id among the things that can be targeted
+    id: u32,
+    /// what it is doing, for its flames: burning, and how it is turning
+    /// (its own frame)
+    burning: bool,
+    turning: Vec3,
+    entity: Entity,
+}
+
+/// The soonest time `T` a missile accelerating flat out at `a`, in a
+/// fixed direction, meets a point `rel` from it closing at `vrel`:
+/// |rel + vrel T| = a T^2 / 2. (The later roots overshoot and come back,
+/// braking: not what a missile wants.)
+fn intercept_time(rel: DVec3, vrel: DVec3, a: f64) -> f64 {
+    let g = |t: f64| 0.5 * a * t * t - (rel + vrel * t).length();
+    // closing fast, the root can sit in a narrow window round the moment
+    // of nearest approach, which a coarse search would step over: look
+    // there first
+    let nearest = if vrel.length_squared() > 0.0 { -rel.dot(vrel) / vrel.length_squared() } else { 0.0 };
+    let (mut lo, mut hi) = if nearest > 0.0 && g(nearest) >= 0.0 {
+        (0.0, nearest)
+    } else {
+        (0.0, 0.05)
+    };
+    while g(hi) < 0.0 && hi < 1.0e6 {
+        lo = hi;
+        hi *= 1.15;
+    }
+    for _ in 0..30 {
+        let mid = 0.5 * (lo + hi);
+        if g(mid) < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
+/// What happened to a missile in a stretch of flight.
+#[derive(Debug, PartialEq)]
+enum Event {
+    Flying,
+    /// hit, at this point (system frame)
+    Hit(DVec3),
+    /// blew itself up
+    Spent,
+}
+
+/// The target's state at a time: position, velocity, attitude.
+type TargetAt<'a> = &'a dyn Fn(f64) -> Option<(DVec3, DVec3, DQuat)>;
+
+impl Missile {
+    /// Fly from `t0` to `t1`: guidance, thrust, gravity, and whether it
+    /// hits (the target's length `size`).
+    fn fly(&mut self, target: TargetAt, gravity: &dyn Fn(DVec3, f64) -> DVec3, size: f64, t0: f64, t1: f64) -> Event {
+        let ty = &MISSILES[self.kind];
+        let mut t = t0;
+        while t < t1 {
+            let h = STEP.min(t1 - t);
+            let tgt = target(t);
+            let p0 = self.pos;
+            self.burning = false;
+            self.turning = Vec3::ZERO;
+            let mut a = gravity(self.pos, t);
+            if t - self.launched > EJECT_SECS && self.fuel > 0.0 && self.coast_until.is_none() {
+                if let Some((tp, tv, tq)) = tgt {
+                    // the time it meets the aim point, burning flat out
+                    // all the way: |rel + vrel T| = a T^2 / 2
+                    let rel = tp + tq * self.aim - self.pos;
+                    let vrel = tv - self.vel;
+                    let tt = intercept_time(rel, vrel, ty.accel);
+                    let want = (rel + vrel * tt).normalize_or(self.rot * DVec3::NEG_Z);
+                    // turn the nose there, at its turning rate
+                    let nose = self.rot * DVec3::NEG_Z;
+                    let angle = nose.angle_between(want);
+                    if angle > 1e-6 {
+                        let axis = nose.cross(want).try_normalize().unwrap_or_else(|| nose.any_orthonormal_vector());
+                        let step = angle.min(TURN_RATE * h);
+                        self.rot = DQuat::from_axis_angle(axis, step) * self.rot;
+                        self.turning = (self.rot.inverse() * axis).as_vec3() * (angle / 0.3).min(1.0) as f32;
+                    }
+                    // its engine swivels and its fins steer it: the push
+                    // goes where it wants, the nose following
+                    a += want * ty.accel;
+                    self.fuel -= h;
+                    self.burning = true;
+                } else {
+                    // the target is gone: on it goes a little, then blows
+                    self.coast_until = Some(t + COAST_SECS);
+                }
+            }
+            self.vel += a * h;
+            self.pos += self.vel * h;
+            t += h;
+            // out of fuel: it blows itself up
+            if self.fuel <= 0.0 {
+                return Event::Spent;
+            }
+            // a hit: the nearest point of this step's path to the target's
+            // middle (both move), within HIT_SHARE of its length
+            if let (Some((q0, ..)), Some((q1, ..))) = (target(t - h), target(t)) {
+                let (r0, r1) = (p0 - q0, self.pos - q1);
+                let d = r1 - r0;
+                let s = if d.length_squared() > 0.0 { (-r0.dot(d) / d.length_squared()).clamp(0.0, 1.0) } else { 1.0 };
+                let near = r0 + d * s;
+                self.nearest = self.nearest.min(near.length());
+                if near.length() < size * HIT_SHARE {
+                    return Event::Hit(q0.lerp(q1, s) + near);
+                }
+                // gone past, and getting further: it has missed. It comes
+                // round for another try, aiming afresh
+                if self.nearest < 2_000.0 && r1.length() > self.nearest + 300.0 {
+                    self.misses += 1;
+                    self.nearest = f64::INFINITY;
+                    self.aim = aim_off(&mut self.rng, self.kind, self.size);
+                }
+            }
+            if self.coast_until.is_some_and(|c| t >= c) {
+                return Event::Spent;
+            }
+        }
+        Event::Flying
+    }
+}
+
+/// The missiles in flight.
+#[derive(Resource)]
+pub struct Missiles {
+    list: Vec<Missile>,
+    /// the game time they have been flown to, and in which system
+    flown_to: f64,
+    system: usize,
+    rng: Rng,
+    /// real seconds since the last launch
+    since_fire: f32,
+    next_id: u32,
+}
+
+impl Default for Missiles {
+    fn default() -> Self {
+        Missiles { list: Vec::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x3155_11E5), since_fire: 10.0, next_id: 0 }
+    }
+}
+
+impl Missiles {
+    /// any in flight (time is held down while they are)
+    pub fn flying(&self) -> bool {
+        !self.list.is_empty()
+    }
+
+    pub fn count(&self) -> usize {
+        self.list.len()
+    }
+}
+
+/// has missile bays or point defence: something to lock on for
+pub fn armed(ship: &Ship) -> bool {
+    bays(ship) > 0 || ship.fit.has(crate::modules::Kind::Pds)
+}
+
+/// how many bays the ship has
+pub fn bays(ship: &Ship) -> usize {
+    (ship.fit.mk(crate::modules::Kind::MissileBay) as usize).min(MAX_BAYS)
+}
+
+/// missiles of type `k` aboard
+pub fn count(ship: &Ship, k: usize) -> usize {
+    ship.bays.iter().flatten().filter(|s| **s == Some(k as u8)).count()
+}
+
+/// missiles aboard, all types
+pub fn total(ship: &Ship) -> usize {
+    ship.bays.iter().flatten().filter(|s| s.is_some()).count()
+}
+
+/// Would the missiles aboard all be in the first `n` bays (so the others
+/// can go)?
+pub fn bays_fit(ship: &Ship, n: usize) -> bool {
+    ship.bays.iter().skip(n).all(|b| b.iter().all(|s| s.is_none()))
+}
+
+/// Buy one missile of type `k` into the first empty tube: the message to
+/// show.
+pub fn buy_missile(ship: &mut Ship, k: usize) -> String {
+    let ty = &MISSILES[k];
+    let n = bays(ship);
+    let free = (0..n).flat_map(|b| (0..SLOTS).map(move |s| (b, s))).find(|&(b, s)| ship.bays[b][s].is_none());
+    if n == 0 {
+        "Missiles need a missile bay to go in.".into()
+    } else if ship.credits < ty.price {
+        format!("Not enough credits: a {} costs {} cr.", ty.name, ty.price)
+    } else if let Some((b, s)) = free {
+        ship.credits -= ty.price;
+        ship.bays[b][s] = Some(k as u8);
+        format!("{} loaded in bay {}, tube {}, for {} cr.", ty.name, b + 1, s + 1, ty.price)
+    } else {
+        format!("The bays are full: {} tubes.", n * SLOTS)
+    }
+}
+
+/// Sell one missile of type `k` back (the last loaded), for half.
+pub fn sell_missile(ship: &mut Ship, k: usize) -> String {
+    let ty = &MISSILES[k];
+    let last = (0..MAX_BAYS).flat_map(|b| (0..SLOTS).map(move |s| (b, s))).filter(|&(b, s)| ship.bays[b][s] == Some(k as u8)).last();
+    match last {
+        None => format!("No {} missiles aboard.", ty.name),
+        Some((b, s)) => {
+            ship.bays[b][s] = None;
+            ship.credits += ty.price / 2;
+            format!("{} sold back for {} cr.", ty.name, ty.price / 2)
+        }
+    }
+}
+
+/// What missile type `k` is, for the shipyard.
+pub fn missile_info(ship: &Ship, k: usize) -> String {
+    let ty = &MISSILES[k];
+    let n = bays(ship);
+    format!(
+        "{} MISSILE\n{}\n\nengine {:.0} g for {:.0} s: {:.1} km/s\naccuracy {:.0}%: hits a steady ship {:.0}% of the time\nwarhead {:.0}: a hit takes {:.0}% off your {}'s hull\n\naboard: {} ({}){}",
+        ty.name.to_uppercase(),
+        ty.about,
+        ty.accel / 9.81,
+        ty.burn,
+        ty.delta_v() / 1000.0,
+        ty.accuracy * 100.0,
+        ty.hit_chance() * 100.0,
+        ty.warhead,
+        (ty.warhead / CLASSES[ship.class].hull_strength() * 100.0).min(100.0),
+        CLASSES[ship.class].name,
+        count(ship, k),
+        if n > 0 { format!("{} of {} tubes full", total(ship), n * SLOTS) } else { "no tubes".into() },
+        if n == 0 { "\nno missile bay fitted: buy one first" } else { "" },
+    )
+}
+
+/// A missile slot clicked in the Weapon control window: fire it.
+#[derive(Resource, Default)]
+pub struct FireRequest(pub Option<(usize, usize)>);
+
+/// A missile's model, and its flames.
+#[derive(Component)]
+pub struct MissileModel;
+#[derive(Component)]
+pub struct MissilePlume(Entity);
+/// an attitude puff: its owner and which way it pushes the nose
+#[derive(Component)]
+pub struct MissilePuff(Entity, Vec3);
+
+/// A white blast: where, when it went off (real seconds), how big, how
+/// long it lasts.
+#[derive(Component)]
+pub struct Blast {
+    pos: DVec3,
+    /// it moves with what blew up (everything here races round the star),
+    /// from game time `at`
+    vel: DVec3,
+    at: f64,
+    t0: f32,
+    size: f32,
+    secs: f32,
+    material: Handle<StandardMaterial>,
+}
+
+/// A piece of wreckage drifting and tumbling.
+#[derive(Component)]
+pub struct Debris {
+    /// where it is at game time `t`
+    pos: DVec3,
+    t: f64,
+    vel: DVec3,
+    rot: DQuat,
+    /// angular velocity, rad/s (system frame)
+    spin: DVec3,
+}
+
+/// A wrecked ship's whole model, built this frame and broken up into
+/// pieces the next (when its parts' meshes can be looked at).
+#[derive(Component)]
+pub struct Wreck {
+    /// where it was at game time `t`
+    pos: DVec3,
+    t: f64,
+    vel: DVec3,
+    rot: DQuat,
+    /// where its sections end, along its length: capsule, front of the
+    /// spine, back of the spine; the rest is engines
+    cuts: [f32; 3],
+    seed: u64,
+}
+
+/// The Weapons window's text, and its lock and fire buttons.
+#[derive(Component)]
+pub struct WeaponsText;
+#[derive(Component)]
+pub struct LockButton;
+
+/// Build a missile of type `kind` under `root`: about 3 m long, its nose
+/// -Z. With `flames`, its engine's plume and the attitude puffs (hidden
+/// until they fire).
+pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kind: usize, flames: bool) {
+    let c = MISSILES[kind].colour;
+    let white = materials.add(StandardMaterial { base_color: Color::srgb(0.9, 0.9, 0.88), metallic: 0.3, perceptual_roughness: 0.5, ..default() });
+    let band = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.5, ..default() });
+    let dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.15, 0.15, 0.16),
+        metallic: 0.8,
+        perceptual_roughness: 0.4,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
+        commands.entity(root).add_child(e);
+    };
+    // body, nose cone, the type's bands, the nozzle
+    add(commands, crate::ship_model::lathe(&[(0.0, -1.75), (0.08, -1.6), (0.15, -1.35), (0.17, -1.15)], 20), &band, Transform::default());
+    add(commands, crate::ship_model::lathe(&[(0.17, -1.15), (0.17, 1.2)], 20), &white, Transform::default());
+    for z in [-0.9f32, 0.7] {
+        add(commands, crate::ship_model::lathe(&[(0.175, z), (0.175, z + 0.12)], 20), &band, Transform::default());
+    }
+    add(commands, crate::ship_model::lathe(&[(0.12, 1.2), (0.1, 1.3), (0.16, 1.5)], 16), &dark, Transform::default());
+    // four fins at the tail, four small ones behind the nose
+    for k in 0..4 {
+        let a = k as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
+        let out = Vec3::new(a.cos(), a.sin(), 0.0);
+        let face = Quat::from_rotation_z(a);
+        add(commands, Mesh::from(Cuboid::new(0.32, 0.02, 0.5)), &white, Transform::from_translation(out * 0.32 + Vec3::Z * 0.95).with_rotation(face));
+        add(commands, Mesh::from(Cuboid::new(0.14, 0.02, 0.25)), &band, Transform::from_translation(out * 0.24 - Vec3::Z * 0.85).with_rotation(face));
+    }
+    if !flames {
+        return;
+    }
+    let flame_mesh = meshes.add(crate::ship_model::flame(true));
+    let flame_mat = crate::ship_model::flame_material(materials);
+    let e = commands
+        .spawn((
+            Mesh3d(flame_mesh.clone()),
+            MeshMaterial3d(flame_mat.clone()),
+            Transform::from_xyz(0.0, 0.0, 1.45),
+            Visibility::Hidden,
+            NotShadowCaster,
+            MissilePlume(root),
+        ))
+        .id();
+    commands.entity(root).add_child(e);
+    // attitude jets round the body behind the nose, each pushing the nose
+    // the other way
+    for d in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
+        let e = commands
+            .spawn((
+                Mesh3d(flame_mesh.clone()),
+                MeshMaterial3d(flame_mat.clone()),
+                Transform::from_translation(d * 0.19 - Vec3::Z * 0.6).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)),
+                Visibility::Hidden,
+                NotShadowCaster,
+                MissilePuff(root, -d),
+            ))
+            .id();
+        commands.entity(root).add_child(e);
+    }
+}
+
+/// Where a ship of class `class` launches from, in its own frame: the
+/// bay's tube mouths, and the way out.
+fn launch_point(class: usize, bay: usize, drone: bool) -> (DVec3, DVec3) {
+    let Design::Freighter(f) = &CLASSES[class].design;
+    let (centre, out) = crate::ship_model::bay_pod(f, bay, drone);
+    ((centre + out * 0.5).as_dvec3(), out.as_dvec3())
+}
+
+/// Why the ship can't lock its target now, if it can't.
+fn can_lock(ship: &Ship, fleet: &crate::npc::Fleet) -> Result<u32, String> {
+    use crate::modules::Kind;
+    if !armed(ship) {
+        return Err("No missile bay or point defence fitted: a shipyard can fit them.".into());
+    }
+    if !ship.fit.has(Kind::Targeting) {
+        return Err("Locking on needs a targeting computer.".into());
+    }
+    let Some(id) = ship.target_ship.filter(|&id| id != DRONE_ID && !is_missile(id)) else {
+        return Err("Target a ship to lock on (Tab, ctrl: ships).".into());
+    };
+    let Some((p, ..)) = fleet.state(id) else {
+        return Err("That ship is not in range.".into());
+    };
+    if (p - ship.pos).length() > LOCK_RANGE {
+        return Err(format!("Too far to lock on: within {} only.", crate::hud::fmt_dist(LOCK_RANGE)));
+    }
+    Ok(id)
+}
+
+/// 1 2 3: pick the missile type; K: lock on the target (again: let go);
+/// F: fire at the locked ship.
+#[allow(clippy::too_many_arguments)]
+pub fn input(
+    mut fx: Fx,
+    keys: Res<ButtonInput<KeyCode>>,
+    clock: Res<SimClock>,
+    mut ship: ResMut<Ship>,
+    mut fleet: ResMut<crate::npc::Fleet>,
+    mut missiles: ResMut<Missiles>,
+    mut msg: ResMut<Message>,
+    mut request: ResMut<FireRequest>,
+) {
+    let dt = fx.time.delta_secs();
+    missiles.since_fire += dt;
+    // the lock: it takes a moment, and goes if the target does
+    // (it holds on its ship whatever else is targeted, a missile in
+    // flight say, until that ship goes out of range)
+    if let Some(id) = ship.lock {
+        let in_range = fleet.state(id).is_some_and(|(p, ..)| (p - ship.pos).length() <= LOCK_RANGE) && armed(&ship) && ship.fit.has(crate::modules::Kind::Targeting);
+        match in_range {
+            true => {
+                let was = ship.lock_t < LOCK_SECS;
+                ship.lock_t += dt;
+                if was && ship.lock_t >= LOCK_SECS {
+                    let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+                    msg.show(format!("Locked on {name}: click a missile to fire it."));
+                }
+            }
+            false => {
+                ship.lock = None;
+                msg.show("Lock lost.");
+            }
+        }
+    }
+    // K: lock on the target, or let go of the lock on it
+    if keys.just_pressed(KeyCode::KeyK) {
+        if ship.lock.is_some() && ship.lock == ship.target_ship {
+            ship.lock = None;
+            msg.show("Lock released.");
+        } else {
+            match can_lock(&ship, &fleet) {
+                Ok(id) => {
+                    ship.lock = Some(id);
+                    ship.lock_t = 0.0;
+                    let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+                    msg.show(format!("Locking on {name}..."));
+                }
+                Err(why) => msg.show(why),
+            }
+        }
+    }
+    // the tube clicked in the Weapon control window
+    let Some(tube) = request.0.take() else { return };
+    if tube.0 >= bays(&ship) || ship.bays[tube.0][tube.1].is_none() {
+        return;
+    }
+    let Some(id) = ship.lock.filter(|_| ship.lock_t >= LOCK_SECS) else {
+        msg.show(if ship.lock.is_some() { "Still locking on." } else { "Lock on a ship first (K)." });
+        return;
+    };
+    if ship.docked {
+        msg.show("Not while docked.");
+        return;
+    }
+    if missiles.since_fire < 0.5 {
+        return;
+    }
+    missiles.since_fire = 0.0;
+    let Some(kind) = ship.bays[tube.0][tube.1].take() else { return };
+    let pick = kind as usize;
+    // thrown out of its bay sideways, aiming off the target's middle by
+    // its accuracy; the ship fired on fights back
+    let (at, out) = launch_point(ship.class, tube.0, ship.fit.has(crate::modules::Kind::Drone));
+    let size = fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64);
+    launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, clock.t);
+    alert(&mut fleet, id, clock.t);
+    let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+    msg.show(format!("{} away from bay {}, tube {}, at {name}.", MISSILES[pick].name, tube.0 + 1, tube.1 + 1));
+}
+
+/// Spawn a white blast of `size` m at `pos`.
+#[allow(clippy::too_many_arguments)]
+fn blast(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, now: f32, pos: DVec3, vel: DVec3, at: f64, size: f32, secs: f32) {
+    let material = materials.add(StandardMaterial {
+        base_color: Color::linear_rgb(8.0, 8.0, 8.0),
+        unlit: true,
+        alpha_mode: AlphaMode::Add,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(1.0).mesh().uv(32, 16))),
+        MeshMaterial3d(material.clone()),
+        Transform::from_scale(Vec3::ZERO),
+        NotShadowCaster,
+        Blast { pos, vel, at, t0: now, size, secs, material },
+        SystemEntity,
+    ));
+}
+
+/// Break ship class `class` up where it was: its model, to be split into
+/// pieces next frame, and some of its containers.
+#[allow(clippy::too_many_arguments)]
+fn wreck(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    rng: &mut Rng,
+    class: usize,
+    load: u32,
+    pos: DVec3,
+    vel: DVec3,
+    rot: DQuat,
+    t: f64,
+) {
+    let c = &CLASSES[class];
+    let Design::Freighter(f) = &c.design;
+    let lay = f.layout();
+    let mid = (lay.trunk_end + lay.spine_end) * 0.5;
+    let root = commands
+        .spawn((
+            Transform::default(),
+            Visibility::Hidden,
+            Wreck { pos, t, vel, rot, cuts: [lay.capsule_end, mid, lay.spine_end], seed: rng.next_u64() },
+            SystemEntity,
+        ))
+        .id();
+    crate::ship_model::build_ship(commands, root, meshes, materials, images, class, 0, crate::ship_model::Marks::STANDARD);
+    // containers: some of those it carried (ships with no racks have none
+    // to lose)
+    let carried = if f.layers > 0 { c.containers_loaded(load) } else { 0 };
+    let n = if carried > 0 { rng.int(0, carried.min(16) as i64) as usize } else { 0 };
+    for _ in 0..n {
+        let off = DVec3::new(rng.range(-1.0, 1.0) * f.rack_half() as f64, rng.range(-1.0, 1.0) * f.rack_half() as f64, rng.range(lay.trunk_end as f64, lay.spine_end as f64));
+        let out = DVec3::new(off.x, off.y, 0.0).normalize_or(DVec3::X);
+        let e = commands
+            .spawn((
+                Transform::default(),
+                Visibility::Inherited,
+                Debris {
+                    pos: pos + rot * off,
+                    t,
+                    vel: vel + rot * (out * rng.range(3.0, 14.0) + DVec3::new(rng.range(-2.0, 2.0), rng.range(-2.0, 2.0), rng.range(-2.0, 2.0))),
+                    rot: rot * DQuat::from_euler(EulerRot::XYZ, rng.range(0.0, 6.3), rng.range(0.0, 6.3), rng.range(0.0, 6.3)),
+                    spin: DVec3::new(rng.range(-0.6, 0.6), rng.range(-0.6, 0.6), rng.range(-0.6, 0.6)),
+                },
+                SystemEntity,
+            ))
+            .id();
+        crate::ship_model::build_container(commands, e, meshes, materials, images, rng.int(0, 6) as usize);
+    }
+}
+
+/// What blasts, wrecks and missile models are made with.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Fx<'w, 's> {
+    pub commands: Commands<'w, 's>,
+    pub meshes: ResMut<'w, Assets<Mesh>>,
+    pub materials: ResMut<'w, Assets<StandardMaterial>>,
+    pub images: ResMut<'w, Assets<Image>>,
+    pub time: Res<'w, Time>,
+}
+
+impl Fx<'_, '_> {
+    /// a white blast of `size` m at `pos`, moving at `vel`, for `secs`
+    pub fn blast(&mut self, pos: DVec3, vel: DVec3, t: f64, size: f32, secs: f32) {
+        let now = self.time.elapsed_secs();
+        blast(&mut self.commands, &mut self.meshes, &mut self.materials, now, pos, vel, t, size, secs);
+    }
+}
+
+/// `points` of damage to ship `id` of the traffic, at `at` (game time
+/// `t`), from `by`: a small blast, or it breaks up. A ship fired on by the
+/// player fights back. True if it was destroyed.
+#[allow(clippy::too_many_arguments)]
+pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemModel, ship: &mut Ship, msg: &mut Message, rng: &mut Rng, id: u32, points: f64, at: DVec3, t: f64, by: Side, quiet: bool) -> bool {
+    let Some(n) = fleet.npc(id) else { return false };
+    let (name, class) = (n.name.clone(), n.class);
+    if by == Side::Player {
+        alert(fleet, id, t);
+    }
+    let vel = fleet.state(id).map_or(DVec3::ZERO, |s| s.1);
+    let share = (points / CLASSES[class].hull_strength()) as f32;
+    let left = fleet.damage(id, share).unwrap_or(0.0);
+    if left > 0.0 {
+        if !quiet {
+            fx.blast(at, vel, t, 5.0, 0.3);
+            msg.show(format!("Hit {name}: hull {:.0}%.", left * 100.0));
+        }
+        return false;
+    }
+    let Some((e, pos, vel, rot, class, load)) = fleet.destroy(id, model) else { return false };
+    if e != Entity::PLACEHOLDER {
+        fx.commands.entity(e).despawn();
+    }
+    fx.blast(pos, vel, t, CLASSES[class].length * 0.7, 0.6);
+    let mut wrng = Rng::new(rng.next_u64());
+    let Fx { commands, meshes, materials, images, .. } = fx;
+    wreck(commands, meshes, materials, images, &mut wrng, class, load, pos, vel, rot, t);
+    msg.show(format!("{name} destroyed."));
+    if ship.target_ship == Some(id) {
+        ship.target_ship = None;
+    }
+    if ship.lock == Some(id) {
+        ship.lock = None;
+    }
+    true
+}
+
+/// `points` of damage to the player's ship, at `at`: a blast; at no hull
+/// left it is lost (and the player starts again, docked).
+#[allow(clippy::too_many_arguments)]
+pub fn hit_player(fx: &mut Fx, ship: &mut Ship, model: &SystemModel, msg: &mut Message, points: f64, at: DVec3, t: f64, by: &str, quiet: bool) {
+    let share = (points / CLASSES[ship.class].hull_strength()) as f32;
+    ship.hull = (ship.hull - share).max(0.0);
+    if ship.hull > 0.0 {
+        if !quiet {
+            fx.blast(at, ship.vel, t, 5.0, 0.3);
+            msg.show(format!("HIT by {by}: hull {:.0}%.", ship.hull * 100.0));
+        }
+        return;
+    }
+    fx.blast(ship.pos, ship.vel, t, CLASSES[ship.class].length * 0.7, 0.6);
+    crate::player::lost(ship, model, t, msg);
+}
+
+/// Ship `id` has been fired on by the player: it fights back for a while.
+pub fn alert(fleet: &mut crate::npc::Fleet, id: u32, t: f64) {
+    if let Some(n) = fleet.npc_mut(id) {
+        if n.alert_until < t {
+            n.next_fire = n.next_fire.max(t + 4.0);
+        }
+        n.alert_until = t + ALERT_SECS;
+    }
+}
+
+/// a ship fired on fights back this long, s
+const ALERT_SECS: f64 = 600.0;
+
+/// Launch a missile of mark `kind` from `owner` at `target` (`size` m
+/// long): from `pos`, thrown out along `out` (both system frame), its nose
+/// along `rot`.
+#[allow(clippy::too_many_arguments)]
+pub fn launch(fx: &mut Fx, missiles: &mut Missiles, kind: usize, owner: Side, target: Side, size: f64, pos: DVec3, vel: DVec3, out: DVec3, rot: DQuat, t: f64) -> u32 {
+    let mut rng = Rng::new(missiles.rng.next_u64());
+    let aim = aim_off(&mut rng, kind, size);
+    missiles.next_id = missiles.next_id.wrapping_add(1);
+    let id = MISSILE_IDS + missiles.next_id % 0x0FFF_FFFE;
+    let entity = fx.commands.spawn((Transform::default(), Visibility::Hidden, MissileModel, SystemEntity)).id();
+    let Fx { commands, meshes, materials, .. } = fx;
+    build_missile(commands, entity, meshes, materials, kind, true);
+    missiles.list.push(Missile {
+        kind,
+        target,
+        owner,
+        pos,
+        vel: vel + out * EJECT_SPEED,
+        rot,
+        fuel: MISSILES[kind].burn,
+        launched: t,
+        aim,
+        coast_until: None,
+        nearest: f64::INFINITY,
+        misses: 0,
+        size,
+        rng,
+        id,
+        burning: false,
+        turning: Vec3::ZERO,
+        entity,
+    });
+    id
+}
+
+impl Missiles {
+    /// the missiles in flight: id, where, how fast, aimed at, fired by
+    pub fn states(&self) -> impl Iterator<Item = (u32, DVec3, DVec3, Side, Side)> + '_ {
+        self.list.iter().map(|m| (m.id, m.pos, m.vel, m.target, m.owner))
+    }
+
+    /// Shoot missile `id` down: it goes, in a small blast. Where it was.
+    pub fn shoot_down(&mut self, fx: &mut Fx, id: u32, t: f64) -> Option<DVec3> {
+        let k = self.list.iter().position(|m| m.id == id)?;
+        let m = self.list.remove(k);
+        fx.blast(m.pos, m.vel, t, 3.0, 0.25);
+        fx.commands.entity(m.entity).despawn();
+        Some(m.pos)
+    }
+
+    /// missiles fired by `owner` still flying
+    pub fn fired_by(&self, owner: Side) -> usize {
+        self.list.iter().filter(|m| m.owner == owner).count()
+    }
+}
+
+/// Fly the missiles to the game time; hits damage, and may wreck, ships.
+pub fn fly(
+    mut fx: Fx,
+    clock: Res<SimClock>,
+    mut missiles: ResMut<Missiles>,
+    mut fleet: ResMut<crate::npc::Fleet>,
+    mut model: ResMut<SystemModel>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<Message>,
+) {
+    // a jump leaves them behind (their models went with the system)
+    if missiles.system != model.index {
+        missiles.system = model.index;
+        missiles.list.clear();
+        missiles.flown_to = clock.t;
+        ship.tracks.clear();
+    }
+    let (t0, t1) = (missiles.flown_to, clock.t);
+    missiles.flown_to = t1;
+    if t1 <= t0 {
+        return;
+    }
+    let player_size = CLASSES[ship.class].length as f64;
+    let mut k = 0;
+    while k < missiles.list.len() {
+        let target = missiles.list[k].target;
+        // the target's state at the end of the frame (none: gone, or the
+        // player docked, under the station's protection)
+        let (state, size) = match target {
+            Side::Npc(id) => (fleet.state(id), fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64)),
+            Side::Player => ((!ship.docked).then_some((ship.pos, ship.vel, ship.rot)), player_size),
+        };
+        // where the target was during the frame: back along its velocity
+        let at = |t: f64| state.map(|(p, v, q)| (p - v * (t1 - t), v, q));
+        let m = &model;
+        // (one launched this frame is already where it is at t1)
+        let from = t0.max(missiles.list[k].launched);
+        let event = missiles.list[k].fly(&at, &|p, t| m.gravity(p, t), size, from, t1);
+        match event {
+            Event::Flying => {
+                k += 1;
+                continue;
+            }
+            Event::Spent => {
+                let m = missiles.list.remove(k);
+                if ship.target_ship == Some(m.id) {
+                    ship.target_ship = None;
+                }
+                fx.blast(m.pos, m.vel, t1, 3.0, 0.25);
+                fx.commands.entity(m.entity).despawn();
+            }
+            Event::Hit(hit_at) => {
+                let m = missiles.list.remove(k);
+                if ship.target_ship == Some(m.id) {
+                    ship.target_ship = None;
+                }
+                fx.commands.entity(m.entity).despawn();
+                let ty = &MISSILES[m.kind];
+                match target {
+                    Side::Npc(id) => {
+                        let mut rng = Rng::new(missiles.rng.next_u64());
+                        hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, ty.warhead, hit_at, t1, m.owner, false);
+                    }
+                    Side::Player => {
+                        let by = match m.owner {
+                            Side::Npc(o) => format!("a {} from {}", ty.name, fleet.npc(o).map_or("?".to_string(), |n| n.name.clone())),
+                            Side::Player => format!("your own {}", ty.name),
+                        };
+                        hit_player(&mut fx, &mut ship, &model, &mut msg, ty.warhead, hit_at, t1, &by, false);
+                    }
+                }
+            }
+        }
+    }
+    // what the targeting computer sees of them
+    ship.tracks = missiles
+        .list
+        .iter()
+        .map(|m| Track { id: m.id, kind: m.kind, pos: m.pos, vel: m.vel, rot: m.rot, fuel: m.fuel.max(0.0), target: m.target, owner: m.owner, misses: m.misses })
+        .collect();
+}
+
+/// The middle of a mesh's bounding box.
+fn mesh_centre(m: &Mesh) -> Option<Vec3> {
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        return None;
+    };
+    let (lo, hi) = ps.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))));
+    (!ps.is_empty()).then(|| (lo + hi) * 0.5)
+}
+
+/// Break the wrecks built last frame into pieces: the capsule, the two
+/// halves of the spine and the engines, each tumbling off on its own.
+pub fn split_wrecks(
+    mut commands: Commands,
+    wrecks: Query<(Entity, &Wreck, &Children)>,
+    parts: Query<(&Transform, Option<&Mesh3d>, Has<MainPlume>, Has<Glow>, Has<RcsPuff>)>,
+    meshes: Res<Assets<Mesh>>,
+) {
+    for (root, w, children) in wrecks.iter() {
+        let mut sections: [Vec<(Entity, Transform, Vec3)>; 4] = Default::default();
+        for &c in children {
+            let Ok((tr, mesh, plume, glow, puff)) = parts.get(c) else { continue };
+            // flames and glows are no use to a wreck
+            let centre = mesh.and_then(|m| meshes.get(&m.0)).and_then(mesh_centre);
+            let (Some(centre), false) = (centre, plume || glow || puff) else {
+                commands.entity(c).despawn();
+                continue;
+            };
+            let at = tr.transform_point(centre);
+            let s = w.cuts.iter().position(|&cut| at.z < cut).unwrap_or(3);
+            sections[s].push((c, *tr, at));
+        }
+        let mut rng = Rng::new(w.seed);
+        for parts in sections.iter().filter(|p| !p.is_empty()) {
+            let centre = parts.iter().map(|p| p.2).sum::<Vec3>() / parts.len() as f32;
+            let away = (centre.as_dvec3() * DVec3::new(1.0, 1.0, 0.3)).normalize_or(DVec3::Z);
+            let piece = commands
+                .spawn((
+                    Transform::default(),
+                    Visibility::Inherited,
+                    Debris {
+                        pos: w.pos + w.rot * centre.as_dvec3(),
+                        t: w.t,
+                        vel: w.vel + w.rot * (away * rng.range(2.0, 8.0)) + DVec3::new(rng.range(-1.5, 1.5), rng.range(-1.5, 1.5), rng.range(-1.5, 1.5)),
+                        rot: w.rot,
+                        spin: DVec3::new(rng.range(-0.25, 0.25), rng.range(-0.25, 0.25), rng.range(-0.25, 0.25)),
+                    },
+                    SystemEntity,
+                ))
+                .id();
+            for (c, tr, _) in parts {
+                commands.entity(*c).insert(Transform { translation: tr.translation - centre, ..*tr });
+                commands.entity(piece).add_child(*c);
+            }
+        }
+        commands.entity(root).despawn();
+    }
+}
+
+/// Put the missiles, the wreckage and the blasts where they are relative
+/// to the ship (the floating origin); fire the missiles' engines and
+/// thrusters; grow and fade the blasts.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn place(
+    mut commands: Commands,
+    time: Res<Time>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    missiles: Res<Missiles>,
+    mut models: Query<(&mut Transform, &mut Visibility), (With<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>, Without<MissilePuff>)>,
+    mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>)>,
+    mut blasts: Query<(Entity, &Blast, &mut Transform), (Without<MissileModel>, Without<Debris>)>,
+    mut plumes: Query<(&MissilePlume, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePuff>)>,
+    mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    camera: Single<&GlobalTransform, With<ShipCamera>>,
+) {
+    let now = time.elapsed_secs();
+    let flicker = 1.0 + 0.1 * (now * 61.0).sin() * (now * 37.0).cos();
+    let mut flames = std::collections::HashMap::new();
+    for m in &missiles.list {
+        if let Ok((mut tr, mut vis)) = models.get_mut(m.entity) {
+            tr.translation = (m.pos - ship.pos).as_vec3();
+            tr.rotation = m.rot.as_quat();
+            // a missile is a few metres long: seen from far off, drawn no
+            // smaller than a point of light would be
+            let d = (m.pos - ship.pos).as_vec3().distance(camera.translation());
+            tr.scale = Vec3::splat((d * 0.0006).max(1.0));
+            *vis = Visibility::Inherited;
+        }
+        flames.insert(m.entity, (m.burning, m.turning));
+    }
+    for (p, mut tr, mut vis) in plumes.iter_mut() {
+        let on = flames.get(&p.0).is_some_and(|f| f.0);
+        *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
+        tr.scale = Vec3::splat(0.17 * flicker);
+    }
+    for (p, mut tr, mut vis) in puffs.iter_mut() {
+        // the jets that turn the nose the way it is turning: the turn axis
+        // crossed with the nose gives the way the nose moves
+        let s = flames.get(&p.0).map_or(0.0, |f| f.1.cross(Vec3::NEG_Z).dot(p.1).max(0.0));
+        *vis = if s > 0.2 { Visibility::Inherited } else { Visibility::Hidden };
+        tr.scale = Vec3::splat(0.05 * s.sqrt() * flicker);
+    }
+    // wreckage drifts on, tumbling (game time; a piece made this frame
+    // catches up from when it broke off)
+    for (mut d, mut tr) in debris.iter_mut() {
+        let dt = (clock.t - d.t).max(0.0);
+        d.t = clock.t;
+        let v = d.vel;
+        d.pos += v * dt;
+        let w = d.spin;
+        if w.length() > 0.0 {
+            d.rot = (DQuat::from_scaled_axis(w * dt) * d.rot).normalize();
+        }
+        tr.translation = (d.pos - ship.pos).as_vec3();
+        tr.rotation = d.rot.as_quat();
+    }
+    // the blasts: a white ball swelling fast and fading
+    for (e, b, mut tr) in blasts.iter_mut() {
+        let u = (now - b.t0) / b.secs;
+        if u >= 1.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        tr.translation = (b.pos + b.vel * (clock.t - b.at) - ship.pos).as_vec3();
+        tr.scale = Vec3::splat(b.size * (0.25 + 0.75 * u.powf(0.35)));
+        if let Some(mut m) = materials.get_mut(&b.material) {
+            let k = 8.0 * (1.0 - u).powi(2);
+            m.base_color = Color::linear_rgb(k, k, k);
+        }
+    }
+}
+
+/// The wireframe pictures of the missiles, for the Weapon control
+/// window's tubes, by type, and an empty tube's.
+#[derive(Resource)]
+pub struct MissileIcons {
+    pub kinds: [Handle<Image>; N_MISSILES],
+    pub empty: Handle<Image>,
+}
+
+/// icon size on screen, px (drawn at twice that)
+const ICON: (u32, u32) = (20, 61);
+
+/// A missile drawn as lines, nose up, in an image `ICON` x 2: its outline,
+/// the rings round its body and a line down its middle, in green, with
+/// its type's bands in its colour. `kind` None: an empty tube's dim,
+/// dotted outline.
+fn icon(kind: Option<usize>) -> Image {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let (w, h) = (ICON.0 * 2, ICON.1 * 2);
+    // (laid out for an icon 30 x 92; drawn at the size it is)
+    const K: f32 = ICON.0 as f32 / 30.0;
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    let mut plot = |x: i32, y: i32, c: [u8; 4]| {
+        for dx in 0..2 {
+            for dy in 0..2 {
+                let (x, y) = (x + dx, y + dy);
+                if x >= 0 && y >= 0 && (x as u32) < w && (y as u32) < h {
+                    let i = ((y as u32 * w + x as u32) * 4) as usize;
+                    px[i..i + 4].copy_from_slice(&c);
+                }
+            }
+        }
+    };
+    let mut line = |a: (f32, f32), b: (f32, f32), c: [u8; 4], dotted: bool| {
+        let n = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) as i32).max(1);
+        for i in 0..=n {
+            if dotted && (i / 4) % 2 == 1 {
+                continue;
+            }
+            let t = i as f32 / n as f32;
+            plot((a.0 + (b.0 - a.0) * t).round() as i32, (a.1 + (b.1 - a.1) * t).round() as i32, c);
+        }
+    };
+    let green = [140, 255, 166, 255];
+    // proportions by type: half-width, nose length, fins (span, length),
+    // and forward fins
+    let (hw, nose, fin, fin_l, canard) = match kind {
+        Some(0) => (7.0 * K, 22.0 * K, 9.0 * K, 22.0 * K, false),
+        Some(1) => (9.0 * K, 28.0 * K, 12.0 * K, 28.0 * K, true),
+        Some(_) => (11.0 * K, 34.0 * K, 15.0 * K, 32.0 * K, true),
+        None => (9.0 * K, 28.0 * K, 12.0 * K, 28.0 * K, false),
+    };
+    let (cx, top, bottom) = (w as f32 / 2.0, 6.0 * K, h as f32 - 10.0 * K);
+    let body_top = top + nose;
+    let (c, dotted) = match kind {
+        Some(_) => (green, false),
+        None => ([60, 110, 75, 255], true),
+    };
+    // nose cone, body, nozzle
+    line((cx, top), (cx - hw, body_top), c, dotted);
+    line((cx, top), (cx + hw, body_top), c, dotted);
+    line((cx - hw, body_top), (cx - hw, bottom), c, dotted);
+    line((cx + hw, body_top), (cx + hw, bottom), c, dotted);
+    line((cx - hw, bottom), (cx + hw, bottom), c, dotted);
+    line((cx - hw * 0.6, bottom), (cx - hw * 0.8, bottom + 8.0 * K), c, dotted);
+    line((cx + hw * 0.6, bottom), (cx + hw * 0.8, bottom + 8.0 * K), c, dotted);
+    line((cx - hw * 0.8, bottom + 8.0 * K), (cx + hw * 0.8, bottom + 8.0 * K), c, dotted);
+    // tail fins
+    for s in [-1.0f32, 1.0] {
+        line((cx + s * hw, bottom - fin_l), (cx + s * (hw + fin), bottom - 4.0 * K), c, dotted);
+        line((cx + s * (hw + fin), bottom - 4.0 * K), (cx + s * (hw + fin), bottom + 4.0 * K), c, dotted);
+        line((cx + s * (hw + fin), bottom + 4.0 * K), (cx + s * hw, bottom), c, dotted);
+        if canard {
+            let y = body_top + 14.0 * K;
+            line((cx + s * hw, y), (cx + s * (hw + fin * 0.5), y + 10.0 * K), c, dotted);
+            line((cx + s * (hw + fin * 0.5), y + 10.0 * K), (cx + s * hw, y + 16.0 * K), c, dotted);
+        }
+    }
+    if let Some(k) = kind {
+        // the wireframe: a line down the middle, rings round the body
+        let faint = [70, 140, 90, 255];
+        line((cx, top + 4.0 * K), (cx, bottom - 2.0 * K), faint, false);
+        let rings = 5;
+        for r in 1..rings {
+            let y = body_top + (bottom - body_top) * r as f32 / rings as f32;
+            line((cx - hw, y), (cx + hw, y), faint, false);
+        }
+        // its type's bands, in its colour
+        let col = MISSILES[k].colour.map(|v| (v * 255.0) as u8);
+        let band = [col[0], col[1], col[2], 255];
+        for y in [body_top + 6.0 * K, bottom - fin_l - 8.0 * K] {
+            line((cx - hw, y), (cx + hw, y), band, false);
+            line((cx - hw, y + 3.0 * K), (cx + hw, y + 3.0 * K), band, false);
+        }
+    }
+    Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())
+}
+
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    commands.insert_resource(MissileIcons {
+        kinds: std::array::from_fn(|k| images.add(icon(Some(k)))),
+        empty: images.add(icon(None)),
+    });
+}
+
+/// The Weapon control window's point defence line, its text and its
+/// arm / make safe button.
+#[derive(Component)]
+pub struct PdsRow;
+#[derive(Component)]
+pub struct PdsText;
+/// a point defence mode's button
+#[derive(Component)]
+pub struct PdsButton(crate::pds::PdsMode);
+
+/// A bay's row in the Weapon control window, and a tube in it (bay, tube).
+#[derive(Component)]
+pub struct BayRow(usize);
+#[derive(Component)]
+pub struct Tube(usize, usize);
+
+/// The Weapon control window's contents: what the lock is doing, then
+/// each bay's tubes, a missile drawn in each loaded one (click it: it
+/// goes), and the lock and fire buttons.
+pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
+    let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
+    b.spawn((Text::new(""), text(14.0, Color::srgb(0.55, 1.0, 0.65)), WeaponsText));
+    // point defence: what the turrets are doing, and their mode
+    b.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), margin: UiRect::top(Val::Px(4.0)), ..default() }, PdsRow)).with_children(|r| {
+        r.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), PdsText));
+        r.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|row| {
+            for mode in crate::pds::PdsMode::ALL {
+                row.spawn((
+                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, justify_content: JustifyContent::Center, ..default() },
+                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                    BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
+                    PdsButton(mode),
+                ))
+                .with_children(|b| {
+                    b.spawn((Text::new(mode.label()), text(13.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE));
+                })
+                .observe(move |ev: On<bevy::picking::events::PointerClick>, mut guns: ResMut<crate::pds::Guns>, mut msg: ResMut<Message>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                        crate::pds::set_mode(&mut guns, mode, &mut msg);
+                    }
+                });
+            }
+        });
+    });
+    // the bays two to a line
+    b.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
+    for bay in 0..MAX_BAYS {
+        grid.spawn((Node { flex_direction: FlexDirection::Column, margin: UiRect::top(Val::Px(4.0)), ..default() }, BayRow(bay)))
+            .with_children(|r| {
+                r.spawn((Text::new(format!("BAY {}", bay + 1)), text(12.0, Color::srgb(0.5, 0.65, 0.58))));
+                r.spawn(Node { column_gap: Val::Px(2.0), ..default() }).with_children(|row| {
+                    for tube in 0..SLOTS {
+                        row.spawn((
+                            ImageNode::new(icons.empty.clone()),
+                            Node {
+                                width: Val::Px(ICON.0 as f32 + 6.0),
+                                height: Val::Px(ICON.1 as f32 + 4.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
+                            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                            Tube(bay, tube),
+                        ))
+                        .observe(move |ev: On<bevy::picking::events::PointerClick>, mut req: ResMut<FireRequest>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                req.0 = Some((bay, tube));
+                            }
+                        })
+                        .observe(|ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut BackgroundColor>| {
+                            if let Ok(mut bg) = q.get_mut(ev.entity) {
+                                bg.0 = Color::srgba(0.1, 0.3, 0.18, 0.8);
+                            }
+                        })
+                        .observe(|ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut BackgroundColor>| {
+                            if let Ok(mut bg) = q.get_mut(ev.entity) {
+                                bg.0 = Color::srgba(0.0, 0.0, 0.0, 0.25);
+                            }
+                        });
+                    }
+                });
+            });
+    }
+    });
+}
+
+/// The Weapon control window: shown with a missile bay; the lock, the
+/// bays' tubes as they are, the buttons dimmed when they can't work.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn status(
+    mut commands: Commands,
+    ship: Res<Ship>,
+    fleet: Res<crate::npc::Fleet>,
+    missiles: Res<Missiles>,
+    icons: Res<MissileIcons>,
+    mut windows: Query<&mut crate::hud_window::HudWindow>,
+    mut text: Single<&mut Text, With<WeaponsText>>,
+    mut rows: Query<(&BayRow, &mut Node), (Without<Tube>, Without<PdsRow>)>,
+    mut pds_row: Single<&mut Node, (With<PdsRow>, Without<BayRow>, Without<Tube>)>,
+    mut pds_text: Single<&mut Text, (With<PdsText>, Without<WeaponsText>)>,
+    mut pds_buttons: Query<(&PdsButton, &mut BackgroundColor)>,
+    guns: Res<crate::pds::Guns>,
+    mut tubes: Query<(&Tube, &mut ImageNode, &mut BorderColor)>,
+    lock_button: Single<(Entity, Has<crate::hud_window::Disabled>), With<LockButton>>,
+) {
+    let n = bays(&ship);
+    let pds = ship.fit.mk(crate::modules::Kind::Pds);
+    for mut w in windows.iter_mut() {
+        if w.id == crate::hud_window::Win::Weapons && w.available != armed(&ship) {
+            w.available = armed(&ship);
+        }
+    }
+    if !armed(&ship) {
+        return;
+    }
+    // point defence
+    let want = if pds > 0 { Display::Flex } else { Display::None };
+    if pds_row.display != want {
+        pds_row.display = want;
+    }
+    use crate::pds::PdsMode;
+    let s = format!(
+        "POINT DEFENCE x{pds}, {}: {}",
+        guns.mode.label().to_uppercase(),
+        if guns.mode == PdsMode::Off { "the turrets are off".into() } else { guns.doing.clone() }
+    );
+    if pds_text.0 != s {
+        pds_text.0 = s;
+    }
+    // the mode in force lit: red when the turrets may fire
+    for (b, mut bg) in pds_buttons.iter_mut() {
+        let colour = match (b.0 == guns.mode, b.0) {
+            (true, PdsMode::Off) => Color::srgba(0.12, 0.34, 0.2, 1.0),
+            (true, _) => Color::srgba(0.45, 0.08, 0.06, 1.0),
+            (false, _) => Color::srgba(0.05, 0.16, 0.1, 1.0),
+        };
+        if bg.0 != colour {
+            bg.0 = colour;
+        }
+    }
+    let locked = ship.lock.is_some() && ship.lock_t >= LOCK_SECS;
+    let set = |commands: &mut Commands, (e, off): (Entity, bool), want_off: bool| {
+        if want_off && !off {
+            commands.entity(e).insert(crate::hud_window::Disabled);
+        } else if !want_off && off {
+            commands.entity(e).remove::<crate::hud_window::Disabled>();
+        }
+    };
+    set(&mut commands, *lock_button, ship.lock.is_none() && can_lock(&ship, &fleet).is_err());
+    for (r, mut node) in rows.iter_mut() {
+        let want = if r.0 < n { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    for (t, mut img, mut border) in tubes.iter_mut() {
+        let kind = ship.bays[t.0][t.1];
+        let want = kind.map_or(&icons.empty, |k| &icons.kinds[k as usize]);
+        if &img.image != want {
+            img.image = want.clone();
+        }
+        // a loaded tube lights up when a click would fire it
+        let c = match kind {
+            Some(_) if locked && !ship.docked => Color::srgba(1.0, 0.35, 0.3, 0.9),
+            Some(_) => Color::srgba(0.55, 1.0, 0.65, 0.6),
+            None => Color::srgba(0.55, 1.0, 0.65, 0.2),
+        };
+        if border.top != c {
+            *border = BorderColor::all(c);
+        }
+    }
+    let mut s = match ship.lock {
+        Some(id) => {
+            let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+            let d = fleet.state(id).map_or(0.0, |(p, ..)| (p - ship.pos).length());
+            if locked {
+                format!("LOCKED: {name}, {}{}", crate::hud::fmt_dist(d), if n > 0 { "\nclick a missile to fire it" } else { "" })
+            } else {
+                format!("locking on {name}: {:.0}%", (ship.lock_t / LOCK_SECS * 100.0).min(99.0))
+            }
+        }
+        None => match can_lock(&ship, &fleet) {
+            Ok(_) => "no lock: K to lock on the target".to_string(),
+            Err(why) => why,
+        },
+    };
+    if n > 0 {
+        s += &format!("\n{} of {} tubes loaded", total(&ship), n * SLOTS);
+    }
+    if missiles.flying() {
+        s += &format!("\n{} in flight", missiles.count());
+    }
+    if text.0 != s {
+        text.0 = s;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missile(kind: usize, aim: DVec3) -> Missile {
+        Missile {
+            kind,
+            target: Side::Npc(0),
+            owner: Side::Player,
+            pos: DVec3::ZERO,
+            vel: DVec3::X * EJECT_SPEED,
+            rot: DQuat::IDENTITY,
+            fuel: MISSILES[kind].burn,
+            launched: 0.0,
+            aim,
+            coast_until: None,
+            nearest: f64::INFINITY,
+            misses: 0,
+            size: 40.0,
+            rng: Rng::new(aim.x.to_bits() ^ 0x5eed),
+            id: MISSILE_IDS,
+            burning: false,
+            turning: Vec3::ZERO,
+            entity: Entity::PLACEHOLDER,
+        }
+    }
+
+    /// What became of a shot.
+    struct Shot {
+        hit: bool,
+        /// relative speed at the hit
+        speed: f64,
+        /// passes missed before
+        misses: u32,
+        /// game seconds flown
+        secs: f64,
+    }
+
+    /// Fly at a target `dist` ahead and to the side, crossing at `speed`.
+    fn shoot(kind: usize, aim: DVec3, dist: f64, speed: f64) -> Shot {
+        let mut m = missile(kind, aim);
+        let start = DVec3::new(dist * 0.3, 0.0, -dist);
+        let v = DVec3::new(-speed, 0.0, speed * 0.2);
+        let target = |t: f64| Some((start + v * t, v, DQuat::IDENTITY));
+        let mut t = 0.0;
+        loop {
+            let e = m.fly(&target, &|_, _| DVec3::ZERO, 40.0, t, t + 0.5);
+            t += 0.5;
+            match e {
+                Event::Flying => {}
+                Event::Hit(_) => return Shot { hit: true, speed: (m.vel - v).length(), misses: m.misses, secs: t },
+                Event::Spent => return Shot { hit: false, speed: 0.0, misses: m.misses, secs: t },
+            }
+            assert!(t < 3600.0, "still flying after an hour");
+        }
+    }
+
+    /// Aimed at the middle, every type hits a ship crossing its path, at
+    /// about the speed its burn gives (it burns all the way in).
+    #[test]
+    fn hits_at_full_speed() {
+        for kind in 0..N_MISSILES {
+            for (dist, speed) in [(20_000.0, 0.0), (40_000.0, 300.0), (8_000.0, 1_000.0)] {
+                let shot = shoot(kind, DVec3::ZERO, dist, speed);
+                assert!(shot.hit && shot.misses == 0, "{} missed at {dist} m, {speed} m/s", MISSILES[kind].name);
+                // fast: most of the way to the speed a straight burn of
+                // that distance gives
+                let flat_out = (2.0 * MISSILES[kind].accel * dist).sqrt().min(MISSILES[kind].delta_v());
+                assert!(shot.speed > 0.6 * flat_out, "{}: {:.0} m/s, flat out {flat_out:.0}", MISSILES[kind].name, shot.speed);
+            }
+        }
+    }
+
+    /// Aimed off the middle by the type's accuracy, the cheaper ones miss
+    /// their first pass more often: about as often as `hit_chance` says.
+    /// Those that miss come round and try again, so more hit in the end,
+    /// and those that never do blow up when their fuel is gone.
+    #[test]
+    fn accuracy_decides_hits_and_misses_try_again() {
+        let mut rng = Rng::new(7);
+        let mut rates = Vec::new();
+        for (kind, ty) in MISSILES.iter().enumerate() {
+            let n = 100;
+            let (mut first, mut any) = (0, 0);
+            for _ in 0..n {
+                let aim = aim_off(&mut rng, kind, 40.0);
+                let shot = shoot(kind, aim, 20_000.0, 200.0);
+                first += (shot.hit && shot.misses == 0) as usize;
+                any += shot.hit as usize;
+                if !shot.hit {
+                    // it went round again, and blew up when it ran dry
+                    assert!(shot.misses > 0);
+                    assert!((shot.secs - ty.burn - EJECT_SECS).abs() < 1.0, "{}: spent after {} s", ty.name, shot.secs);
+                }
+            }
+            let rate = first as f64 / n as f64;
+            assert!((rate - ty.hit_chance()).abs() < 0.15, "{}: first pass hit {rate:.2}, expected {:.2}", ty.name, ty.hit_chance());
+            // (the Mk1 hasn't the fuel to come round from a pass at full
+            // speed; the others have)
+            assert!(kind == 0 || any > first || first == n, "{}: no second tries hit", ty.name);
+            rates.push(rate);
+        }
+        assert!(rates[0] < rates[1] && rates[1] <= rates[2], "{rates:?}");
+    }
+}

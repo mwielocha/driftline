@@ -14,6 +14,7 @@ mod market;
 mod module_model;
 mod modules;
 mod npc;
+mod pds;
 mod player;
 mod rng;
 mod ship_model;
@@ -23,6 +24,7 @@ mod station;
 mod station_ui;
 mod target_view;
 mod textures;
+mod weapons;
 mod world;
 
 use bevy::prelude::*;
@@ -50,9 +52,12 @@ fn main() {
         .init_resource::<market::Stocks>()
         .init_resource::<drone::Drone>()
         .init_resource::<drone::Deposits>()
+        .init_resource::<weapons::Missiles>()
+        .init_resource::<weapons::FireRequest>()
+        .init_resource::<pds::Guns>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, drone::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
+        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, drone::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
         .add_systems(
             Update,
             (
@@ -80,10 +85,10 @@ fn main() {
                 .chain(),
         )
         // the mining drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::flames, drone::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
+        .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::flames, drone::status, weapons::input, weapons::fly, pds::guns, weapons::split_wrecks, weapons::place, pds::show, weapons::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
-        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place)))
+        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages))
         .add_systems(
             PostUpdate,
             (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker).chain())

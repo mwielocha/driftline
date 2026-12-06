@@ -113,6 +113,10 @@ fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, drone: &crate::drone:
             crate::player::drone_state(ship, model, t)?;
             Some(("mining drone".into(), drone.rel(), Some(drone.attitude()), 2.8))
         }
+        Some(id) if crate::weapons::is_missile(id) => {
+            let m = ship.tracks.iter().find(|m| m.id == id)?;
+            Some((format!("{} missile", crate::weapons::MISSILES[m.kind].name), m.pos - ship.pos, Some(m.rot.as_quat()), 3.3))
+        }
         Some(id) => {
             let (p, _, q) = fleet.state(id)?;
             let n = fleet.npc(id)?;
@@ -150,7 +154,7 @@ pub fn update(
     mut picture: Single<(&mut ImageNode, &ComputedNode), With<TargetViewPicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let open = windows.iter().any(|w| w.id == Win::View && w.open && w.available) && **hud != Visibility::Hidden;
+    let open = windows.iter().any(|w| w.id == Win::Target && w.open && w.available) && **hud != Visibility::Hidden;
     let (ref mut cam, ref mut tr, ref mut proj, ref mut layers) = *camera;
     // with the camera off, the picture is left black
     let on = ship.fit.has(crate::modules::Kind::Targeting) && open && target(&ship, &model, &fleet, &drone, clock.t).is_some();
