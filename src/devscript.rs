@@ -11,7 +11,8 @@
 //! on the line it is on, at rest relative to it), `tasteroid` (target the
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
-//! module), `marks E T` (engines and thrusters of marks E and T), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! module), `marks E T` (engines and thrusters of marks E and T), `system N`
+//! (jump to system N, however far), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -98,6 +99,7 @@ fn run(
     model: Res<crate::world::SystemModel>,
     clock: Res<crate::player::SimClock>,
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
+    mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -240,6 +242,15 @@ fn run(
                 if let [e, t] = v[..] {
                     ship.fit.set(crate::modules::Kind::Engines, e.clamp(1, 3));
                     ship.fit.set(crate::modules::Kind::Thrusters, t.clamp(1, 3));
+                }
+            }
+            // jump to system N, however far
+            "system" => {
+                if let (Ok(n), Some(seq)) = (arg.trim().parse::<usize>(), seq.as_mut()) {
+                    ship.docked = false;
+                    ship.port = None;
+                    seq.stage = crate::jump_fx::Stage::Collapse(n);
+                    seq.t = 0.0;
                 }
             }
             // fly ship class N (ships.rs, smallest first)

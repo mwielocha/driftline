@@ -337,6 +337,22 @@ V matches its speed and the Target view window follows it. When it comes back ab
 asteroid. The ship can't jump or dock until it is
 back aboard. It moves across to any ship you change to.
 
+Stars come in five ordinary kinds, from red dwarfs to blue-white stars,
+and their light takes their colour: a red dwarf's worlds and stations lie
+in a dim red light, a blue-white star's in a bright cold one (the shadows
+are tinted a little too). About one system in ten is a pulsar: a neutron
+star 12 km across, too small to see from afar but for a bright point, its
+light faint and blue, sweeping two narrow beams of light round the sky
+as it spins (once a second or two). Its worlds are barren, their oceans
+long since stripped away. Its gravity is crushing close in, so jumps
+end, the autopilot stops and jumps are allowed as if it were a small
+sun. About one system in three is a binary, with a smaller second star:
+either close, inside the first planet's orbit, the planets going round
+both (jumps then end outside the pair), or far out beyond the planets. Each star
+lights the ship and everything round it from where it is, the light
+shared between them by how much of each reaches you. The system, its
+stars and its binary companion show in the star map's details.
+
 The star map (M) has three views. The galaxy view is 3D: systems lie up
 to 4 ly above or below the galactic plane, each on a stalk down to a grid
 on the plane numbered in light years, and a sphere shows how far the ship

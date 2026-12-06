@@ -72,6 +72,7 @@ fn main() {
                 ship_model::sync_player,
                 ship_model::animate,
                 world::spin,
+                world::spin_pulsars,
                 hud::update,
                 jump_fx::animate,
                 map::draw,

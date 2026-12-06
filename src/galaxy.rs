@@ -36,6 +36,8 @@ pub enum StarClass {
     G,
     F,
     A,
+    /// a neutron star: a pulsar, sweeping two beams round the sky
+    N,
 }
 
 impl StarClass {
@@ -46,16 +48,82 @@ impl StarClass {
             StarClass::G => "yellow star",
             StarClass::F => "white star",
             StarClass::A => "blue-white star",
+            StarClass::N => "pulsar",
+        }
+    }
+
+    /// mass (suns), radius (suns), colour, luminosity (suns)
+    fn params(self) -> (f64, f64, [f32; 3], f32) {
+        match self {
+            StarClass::M => (0.35, 0.45, [1.0, 0.45, 0.25], 0.05),
+            StarClass::K => (0.7, 0.8, [1.0, 0.7, 0.45], 0.4),
+            StarClass::G => (1.0, 1.0, [1.0, 0.93, 0.8], 1.0),
+            StarClass::F => (1.3, 1.3, [0.95, 0.96, 1.0], 2.5),
+            StarClass::A => (2.0, 1.8, [0.75, 0.82, 1.0], 12.0),
+            // 12 km across: hot and blue, but tiny, its light faint
+            StarClass::N => (1.4, 12_000.0 / SUN_RADIUS, [0.62, 0.75, 1.0], 0.002),
         }
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct StarInfo {
     pub class: StarClass,
     pub radius: f64,
     /// gravitational parameter G*M, m^3/s^2
     pub mu: f64,
     pub color: [f32; 3],
+    /// how bright it is, suns
+    pub lum: f32,
+    /// the size things keep their distance by (jumps, the autopilot): its
+    /// radius, but for a neutron star, which is crushingly dense for its
+    /// size, that of a small sun
+    pub standoff: f64,
+    pub pulsar: Option<Pulsar>,
+}
+
+impl StarInfo {
+    fn of(class: StarClass, rng: &mut Rng) -> StarInfo {
+        let (mass, radius, color, lum) = class.params();
+        let radius = radius * SUN_RADIUS;
+        StarInfo {
+            class,
+            radius,
+            mu: G * mass * SUN_MASS,
+            color,
+            lum,
+            standoff: if class == StarClass::N { 0.5 * SUN_RADIUS } else { radius },
+            pulsar: (class == StarClass::N).then(|| Pulsar {
+                period: rng.range(0.8, 2.5) as f32,
+                axis: [rng.range(-0.4, 0.4) as f32, 1.0, rng.range(-0.4, 0.4) as f32],
+                tilt: rng.range(0.35, 0.9) as f32,
+            }),
+        }
+    }
+}
+
+/// A pulsar's beams: they turn with it, about its spin axis.
+#[derive(Clone, Copy, Debug)]
+pub struct Pulsar {
+    /// seconds a turn (real time: faster would only flicker)
+    pub period: f32,
+    /// the spin axis (system frame, not normalised)
+    pub axis: [f32; 3],
+    /// the beams' angle off the spin axis, rad
+    pub tilt: f32,
+}
+
+/// A second star.
+#[derive(Clone, Debug)]
+pub struct Companion {
+    pub name: String,
+    pub star: StarInfo,
+    /// round the primary, m
+    pub orbit_radius: f64,
+    pub phase: f64,
+    /// close: inside the planets' orbits, which go round both stars; or
+    /// wide, out beyond them
+    pub close: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -230,10 +298,27 @@ pub fn fmt_population(p: f64) -> String {
 
 pub struct SystemInfo {
     pub star: StarInfo,
+    /// a binary's second star
+    pub companion: Option<Companion>,
     pub planets: Vec<PlanetInfo>,
     pub station: StationInfo,
     /// an asteroid belt's larger rocks, round the star
     pub asteroids: Vec<Satellite>,
+}
+
+impl SystemInfo {
+    /// "yellow star", or "binary: yellow star and red dwarf"
+    pub fn star_label(&self) -> String {
+        match &self.companion {
+            Some(c) => format!("binary: {} and {}", self.star.class.label(), c.star.class.label()),
+            None => self.star.class.label().to_string(),
+        }
+    }
+
+    /// the G*M the planets go round: both stars of a close binary
+    pub fn central_mu(&self) -> f64 {
+        self.star.mu + self.companion.as_ref().filter(|c| c.close).map_or(0.0, |c| c.star.mu)
+    }
 }
 
 const SYLLABLES: &[&str] = &[
@@ -326,19 +411,13 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         StarClass::F,
         StarClass::A,
     ]);
-    let (mass, radius, color, lum) = match class {
-        StarClass::M => (0.35, 0.45, [1.0, 0.45, 0.25], 0.05),
-        StarClass::K => (0.7, 0.8, [1.0, 0.7, 0.45], 0.4),
-        StarClass::G => (1.0, 1.0, [1.0, 0.93, 0.8], 1.0),
-        StarClass::F => (1.3, 1.3, [0.95, 0.96, 1.0], 2.5),
-        StarClass::A => (2.0, 1.8, [0.75, 0.82, 1.0], 12.0),
-    };
-    let star = StarInfo {
-        class,
-        radius: radius * SUN_RADIUS,
-        mu: G * mass * SUN_MASS,
-        color,
-    };
+    // neutron stars and binaries come from a generator of their own, so
+    // the rest of the system stays as it was
+    let mut xr = Rng::new(sys.seed ^ 0x0B1A_57A2);
+    let class = if xr.f64() < 0.09 { StarClass::N } else { class };
+    let star = StarInfo::of(class, &mut xr);
+    // planets are laid out by how bright the star was before it collapsed
+    let lum = if class == StarClass::N { 0.6 } else { star.lum };
 
     // planets on widening orbits; temperate around sqrt(luminosity) AU
     let temperate = (lum as f64).sqrt() * AU;
@@ -382,6 +461,24 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         });
         orbit *= rng.range(1.5, 2.1);
     }
+    // round a pulsar, no oceans: its wind has stripped them
+    if class == StarClass::N {
+        for p in planets.iter_mut().filter(|p| p.kind == PlanetKind::Ocean) {
+            p.kind = PlanetKind::Rocky;
+        }
+    }
+    // one system in three or so is a binary: a smaller second star close
+    // in, the planets going round both, or far out beyond them
+    let companion = (xr.f64() < 0.3).then(|| {
+        let class = *xr.pick(&[StarClass::M, StarClass::M, StarClass::K, StarClass::K, StarClass::G, StarClass::F]);
+        let c = StarInfo::of(class, &mut xr);
+        let snug = (planets[0].orbit_radius * xr.range(0.12, 0.2)).max((star.standoff + c.radius) * 6.0);
+        let wide = planets.last().unwrap().orbit_radius * xr.range(1.6, 2.6);
+        // close only where it fits well inside the first planet's orbit
+        let close = xr.f64() < 0.5 && snug < planets[0].orbit_radius * 0.3;
+        let orbit_radius = if close { snug } else { wide };
+        Companion { name: format!("{} B", sys.name), star: c, orbit_radius, phase: xr.range(0.0, std::f64::consts::TAU), close }
+    });
 
     // the station orbits the most habitable world
     let planet = planets
@@ -454,6 +551,7 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
 
     SystemInfo {
         star,
+        companion,
         planets,
         station,
         asteroids,
@@ -648,4 +746,24 @@ mod survey {
         }
         println!("{looks:?}\nrings {rings}, moons {moons}, captured rocks {rocks}, belts {belts}");
     }
+
+    /// Neutron stars and binaries turn up, but the start stays an ordinary
+    /// star with an inhabited world.
+    #[test]
+    fn neutron_stars_and_binaries() {
+        let g = generate_galaxy(GALAXY_SEED);
+        let infos: Vec<SystemInfo> = g.systems.iter().map(generate_system).collect();
+        let neutron = infos.iter().filter(|i| i.star.class == StarClass::N).count();
+        let binary = infos.iter().filter(|i| i.companion.is_some()).count();
+        let close = infos.iter().filter(|i| i.companion.as_ref().is_some_and(|c| c.close)).count();
+        assert!(neutron >= 4 && binary >= 20 && close >= 5, "{neutron} neutron, {binary} binary, {close} close");
+        assert_ne!(infos[g.start].star.class, StarClass::N);
+        for i in &infos {
+            if let Some(c) = i.companion.as_ref().filter(|c| c.close) {
+                // inside the first planet's orbit, well clear of the star
+                assert!(c.orbit_radius < i.planets[0].orbit_radius * 0.5 && c.orbit_radius > i.star.standoff * 3.0);
+            }
+        }
+    }
 }
+

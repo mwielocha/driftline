@@ -388,6 +388,7 @@ fn star_colour(class: StarClass) -> [f32; 3] {
         StarClass::G => [1.0, 0.95, 0.75],
         StarClass::F => [0.95, 0.97, 1.0],
         StarClass::A => [0.75, 0.85, 1.0],
+        StarClass::N => [0.6, 0.75, 1.0],
     }
 }
 
@@ -944,7 +945,7 @@ pub fn draw(
                 let mut d = format!(
                     "{}\n{} at ({:.1}, {:.1}, {:.1})\n{} planets, {} economy\n{} people\nstation: {}\n",
                     s.name,
-                    info.star.class.label(),
+                    info.star_label(),
                     s.pos.x,
                     s.pos.y,
                     s.pos.z,
@@ -1011,7 +1012,7 @@ pub fn draw(
                 let b = &shown.bodies[i];
                 let col = match b.kind {
                     BodyKind::Star => {
-                        let c = shown.info.star.color;
+                        let c = shown.star_info(i).color;
                         Color::srgb(c[0], c[1], c[2])
                     }
                     BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => look_colour(b.look),
@@ -1065,7 +1066,7 @@ pub fn draw(
             title.0 = format!(
                 "SYSTEM   {}   {}   {} planets{}",
                 galaxy.systems[shown.index].name,
-                shown.info.star.class.label(),
+                shown.info.star_label(),
                 shown.info.planets.len(),
                 away
             );
@@ -1129,7 +1130,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
     let mut planets: Vec<usize> = (0..model.bodies.len())
         .filter(|&i| {
             let b = &model.bodies[i];
-            b.kind != BodyKind::Station && b.orbit.is_some_and(|o| o.parent == 0)
+            b.kind != BodyKind::Station && b.kind != BodyKind::Star && b.orbit.is_some_and(|o| o.parent == 0)
         })
         .collect();
     planets.sort_by(|&a, &b| {
@@ -1236,7 +1237,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
             0,
             150.0,
             Color::srgb(star[0], star[1], star[2]),
-            model.info.star.class.label().to_string(),
+            model.info.star_label(),
             None,
             Vec::new(),
         );
@@ -1264,11 +1265,15 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
     let mut s = format!("{}\n", b.name);
     match b.kind {
         BodyKind::Star => {
-            s += &format!(
-                "{}\nradius {:.2} suns\n",
-                model.info.star.class.label(),
-                b.radius / 6.96e8
-            );
+            let st = model.star_info(i);
+            s += &if st.class == galaxy::StarClass::N {
+                format!("{}\nradius {}, spinning once in {:.1} s\n", st.class.label(), crate::hud::fmt_dist(b.radius), st.pulsar.map_or(0.0, |p| p.period))
+            } else {
+                format!("{}\nradius {:.2} suns\n", st.class.label(), b.radius / 6.96e8)
+            };
+            if let (Some(c), Some(o)) = (&model.info.companion, b.orbit) {
+                s += &format!("{} round {}, {:.2} AU\n", if c.close { "close companion" } else { "distant companion" }, model.bodies[o.parent].name, o.radius / galaxy::AU);
+            }
         }
         BodyKind::Planet => {
             let o = b.orbit.unwrap();

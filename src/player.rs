@@ -879,7 +879,7 @@ pub fn hyperspace(
     }
     for (i, b) in model.bodies.iter().enumerate() {
         let limit = match b.kind {
-            BodyKind::Star => b.radius * 10.0,
+            BodyKind::Star => model.standoff(i) * 10.0,
             BodyKind::Planet => b.radius * 3.0,
             BodyKind::Moon | BodyKind::Asteroid => b.radius * 2.0,
             BodyKind::Station => 50_000.0,
@@ -936,9 +936,11 @@ fn jump(
     let parent = new.bodies[new.station].orbit.unwrap().parent;
     let (pp, _) = new.state(parent, t);
     let out = pp.normalize_or(DVec3::X);
-    let r = new.bodies[0].radius * ARRIVAL_STAR_RADII;
+    // (clear of a close companion, going round both)
+    let close = new.info.companion.as_ref().filter(|c| c.close).map_or(0.0, |c| c.orbit_radius * 3.0);
+    let r = (new.standoff(0) * ARRIVAL_STAR_RADII).max(close);
     ship.pos = out * r;
-    ship.vel = DVec3::Y.cross(out) * (new.bodies[0].mu / r).sqrt();
+    ship.vel = DVec3::Y.cross(out) * (new.info.central_mu() / r).sqrt();
     ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -out);
     ship.spin = DVec3::ZERO;
     ship.autopilot = None;
@@ -961,33 +963,58 @@ pub fn place_visuals(
     clock: Res<SimClock>,
     ship: Res<Ship>,
     mut bodies: Query<
-        (&BodyVisual, &mut Transform, &mut Visibility),
+        (&BodyVisual, &mut Transform, &mut Visibility, Has<world::PointStar>),
         (Without<ShipCamera>, Without<StarLight>),
     >,
-    mut light: Query<&mut Transform, (With<StarLight>, Without<BodyVisual>, Without<ShipCamera>)>,
+    mut lights: Query<(&StarLight, &mut Transform, &mut DirectionalLight), (Without<BodyVisual>, Without<ShipCamera>)>,
+    mut ambient: ResMut<GlobalAmbientLight>,
     seq: Res<crate::jump_fx::JumpSeq>,
 ) {
     // just after a jump the star is drawn further off, rushing in
     let star_far = seq.star_distance_factor();
     let t = clock.t;
-    for (bv, mut tr, mut vis) in bodies.iter_mut() {
+    for (bv, mut tr, mut vis, point) in bodies.iter_mut() {
         if bv.0 >= model.bodies.len() {
             continue;
         }
         let (p, _) = model.state(bv.0, t);
         let rel = if model.bodies[bv.0].kind == BodyKind::Star { (p - ship.pos) * star_far } else { p - ship.pos };
         tr.translation = rel.as_vec3();
+        if point {
+            // a neutron star: never smaller than a bright point
+            tr.scale = Vec3::splat((model.bodies[bv.0].radius as f32).max(rel.length() as f32 * 0.0012));
+        }
         if model.bodies[bv.0].kind == BodyKind::Station {
             *vis = Visibility::Inherited;
             tr.rotation = model.station_frame(t).2.as_quat();
         }
     }
-    // sunlight from the star (at the origin of the system)
-    let dir = ship.pos.normalize_or_zero().as_vec3();
-    for mut tr in light.iter_mut() {
+    // starlight: each star's from where it is, coloured as it is, the
+    // daylight shared between them by how much of each reaches the ship
+    let stars: Vec<(DVec3, &crate::galaxy::StarInfo)> = model
+        .stars()
+        .map(|i| (model.state(i, t).0, model.star_info(i)))
+        .collect();
+    let flux: Vec<f64> = stars.iter().map(|(p, s)| s.lum as f64 / (p - ship.pos).length_squared().max(1.0)).collect();
+    let total: f64 = flux.iter().sum::<f64>().max(1e-300);
+    for (sl, mut tr, mut light) in lights.iter_mut() {
+        let Some((p, s)) = stars.get(sl.0) else {
+            light.illuminance = 0.0;
+            continue;
+        };
+        let dir = (ship.pos - *p).normalize_or_zero().as_vec3();
         if dir != Vec3::ZERO {
             *tr = Transform::default().looking_to(dir, Vec3::Y);
         }
+        let share = (flux[sl.0] / total) as f32;
+        light.illuminance = world::DAYLIGHT * world::star_brightness(s.lum) * share;
+        light.color = world::light_colour(s.color);
+    }
+    // the shadows a little lit by the main star's colour
+    let c = model.info.star.color;
+    let want = Color::srgb(0.6 + 0.4 * c[0], 0.6 + 0.4 * c[1], 0.6 + 0.4 * c[2]);
+    if ambient.color != want {
+        ambient.color = want;
     }
 }
 

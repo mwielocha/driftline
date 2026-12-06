@@ -72,7 +72,7 @@ pub fn stop_distance(model: &SystemModel, i: usize) -> f64 {
         BodyKind::Planet | BodyKind::Moon => b.radius * 1.25,
         // lumpy: a little further out
         BodyKind::Asteroid => b.radius * 1.6,
-        BodyKind::Star => b.radius * 4.0,
+        BodyKind::Star => model.standoff(i) * 4.0,
     }
 }
 

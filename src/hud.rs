@@ -536,7 +536,7 @@ pub fn update(
     let mut s = format!(
         "{}  ({})\n{}\n",
         sys.name,
-        model.info.star.class.label(),
+        model.info.star_label(),
         fmt_time(t)
     );
     let wanted = TIME_STEPS[clock.wanted];

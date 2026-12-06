@@ -659,7 +659,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let clear = (pp - l.pos).length() > model.bodies[planet].radius * 3.0
                     && model.bodies.iter().enumerate().all(|(i, b)| {
                     let limit = match b.kind {
-                        BodyKind::Star => b.radius * 10.0,
+                        BodyKind::Star => model.standoff(i) * 10.0,
                         BodyKind::Planet => b.radius * 3.0,
                         BodyKind::Moon | BodyKind::Asteroid => b.radius * 2.0,
                         BodyKind::Station => 50_000.0,

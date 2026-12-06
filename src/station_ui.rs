@@ -955,7 +955,7 @@ pub fn update(
         free,
         docked.len() + 1,
         sys.name,
-        model.info.star.class.label(),
+        model.info.star_label(),
         model.info.planets.len(),
         moons,
         if model.info.asteroids.is_empty() { String::new() } else { ", an asteroid belt".to_string() },

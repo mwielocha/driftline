@@ -92,7 +92,7 @@ impl SystemModel {
                 orbit: Some(Orbit {
                     parent: 0,
                     radius: p.orbit_radius,
-                    omega: (info.star.mu / p.orbit_radius.powi(3)).sqrt(),
+                    omega: (info.central_mu() / p.orbit_radius.powi(3)).sqrt(),
                     phase: p.phase,
                     tilt: flat,
                 }),
@@ -129,7 +129,7 @@ impl SystemModel {
             }
         }
         for a in &info.asteroids {
-            bodies.push(satellite(a, 0, info.star.mu, flat));
+            bodies.push(satellite(a, 0, info.central_mu(), flat));
         }
         let parent = 1 + info.station.planet;
         let r = info.station.orbit_radius;
@@ -152,6 +152,29 @@ impl SystemModel {
             ore: None,
         });
         let station = bodies.len() - 1;
+        // a binary's second star, last: round the first (both move round
+        // their middle, but the first is kept still, at the origin)
+        if let Some(c) = &info.companion {
+            bodies.push(Body {
+                name: c.name.clone(),
+                kind: BodyKind::Star,
+                radius: c.star.radius,
+                mu: c.star.mu,
+                orbit: Some(Orbit {
+                    parent: 0,
+                    radius: c.orbit_radius,
+                    omega: ((info.star.mu + c.star.mu) / c.orbit_radius.powi(3)).sqrt(),
+                    phase: c.phase,
+                    // a little out of the planets' plane
+                    tilt: DQuat::from_rotation_x(0.12),
+                }),
+                look: None,
+                seed: 0,
+                equator: DQuat::IDENTITY,
+                rings: None,
+                ore: None,
+            });
+        }
         SystemModel {
             index,
             info,
@@ -161,6 +184,28 @@ impl SystemModel {
             shape: Default::default(),
             occupied: Vec::new(),
         }
+    }
+
+    /// What star body `i` is (the first star for anything else).
+    pub fn star_info(&self, i: usize) -> &galaxy::StarInfo {
+        match &self.info.companion {
+            Some(c) if i != 0 && self.bodies[i].kind == BodyKind::Star => &c.star,
+            _ => &self.info.star,
+        }
+    }
+
+    /// The size things keep their distance from body `i` by: its radius,
+    /// but a neutron star's is that of a small sun.
+    pub fn standoff(&self, i: usize) -> f64 {
+        match self.bodies[i].kind {
+            BodyKind::Star => self.star_info(i).standoff,
+            _ => self.bodies[i].radius,
+        }
+    }
+
+    /// The star bodies.
+    pub fn stars(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.bodies.len()).filter(|&i| self.bodies[i].kind == BodyKind::Star)
     }
 
     /// The station's position, velocity and attitude at time `t`: its +Y
@@ -222,7 +267,7 @@ impl SystemModel {
         let look = b.look.map_or("", |l| l.label());
         let km = |m: f64| crate::hud::fmt_dist(m);
         match b.kind {
-            BodyKind::Star => format!("{}, radius {}", self.info.star.class.label(), km(b.radius)),
+            BodyKind::Star => format!("{}, radius {}", self.star_info(i).class.label(), km(b.radius)),
             BodyKind::Planet => {
                 let moons = self.bodies.iter().filter(|m| m.orbit.is_some_and(|o| o.parent == i) && m.kind == BodyKind::Moon).count();
                 let rocks = self.bodies.iter().filter(|m| m.orbit.is_some_and(|o| o.parent == i) && m.kind == BodyKind::Asteroid).count();
@@ -283,8 +328,92 @@ pub struct Spin(pub f32);
 #[derive(Component)]
 pub struct Sky;
 
+/// A star's light: the first star's (0) or a binary's second (1).
 #[derive(Component)]
-pub struct StarLight;
+pub struct StarLight(pub usize);
+
+/// A star too small to see from afar (a neutron star): drawn no smaller
+/// than a bright point.
+#[derive(Component)]
+pub struct PointStar;
+
+/// A pulsar's two beams, turning about its spin axis.
+#[derive(Component)]
+pub struct PulsarBeams {
+    axis: Vec3,
+    tilt: f32,
+    period: f32,
+}
+
+/// how far a pulsar's beams are drawn, m (some 4 AU)
+const BEAM_LENGTH: f32 = 6.0e11;
+/// full daylight, lux; a star's own brightness scales it (star_brightness)
+pub const DAYLIGHT: f32 = 12_000.0;
+
+/// How bright a star's light is drawn, for its luminosity: dim red
+/// dwarfs and pulsars, bright blue-white stars, but within a range you
+/// can still fly by.
+pub fn star_brightness(lum: f32) -> f32 {
+    lum.powf(0.15).clamp(0.3, 1.25)
+}
+
+/// The colour a star's light tints things: most of the way to its own.
+pub fn light_colour(c: [f32; 3]) -> Color {
+    let m = |x: f32| 1.0 + (x - 1.0) * 0.75;
+    Color::srgb(m(c[0]), m(c[1]), m(c[2]))
+}
+
+/// Two cones point to point along Y, a unit long each way, `half_angle`
+/// wide, bright at the star and fading out along their length (vertex
+/// colours, for an additive material).
+fn beam_mesh(half_angle: f32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let sides = 24;
+    let steps = 12;
+    let r_end = half_angle.tan();
+    let mut pos = Vec::new();
+    let mut col = Vec::new();
+    let mut nrm = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    for dir in [1.0f32, -1.0] {
+        let base = pos.len() as u32;
+        for i in 0..=steps {
+            let u = i as f32 / steps as f32;
+            // quickly from the star, then a long slow fade
+            let y = u * u;
+            let b = (1.0 - u).powf(1.5);
+            for j in 0..=sides {
+                let a = j as f32 / sides as f32 * std::f32::consts::TAU;
+                let (sn, cs) = a.sin_cos();
+                pos.push([cs * r_end * y, dir * y, sn * r_end * y]);
+                nrm.push([cs, 0.0, sn]);
+                col.push([b, b, b, 1.0]);
+            }
+        }
+        for i in 0..steps {
+            for j in 0..sides {
+                let a = base + i * (sides + 1) + j;
+                let b = a + sides + 1;
+                idx.extend([a, b, a + 1, a + 1, b, b + 1]);
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// Turn the pulsars' beams.
+pub fn spin_pulsars(time: Res<Time>, mut beams: Query<(&PulsarBeams, &mut Transform)>) {
+    for (p, mut tr) in beams.iter_mut() {
+        let a = time.elapsed_secs_wrapped() / p.period * std::f32::consts::TAU;
+        let rest = Quat::from_rotation_arc(Vec3::Y, p.axis) * Quat::from_rotation_x(p.tilt);
+        tr.rotation = Quat::from_axis_angle(p.axis, a) * rest;
+    }
+}
 
 pub fn setup_sky(
     mut commands: Commands,
@@ -307,16 +436,20 @@ pub fn setup_sky(
         NotShadowCaster,
         Sky,
     ));
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 12_000.0,
-            ..default()
-        },
-        Transform::default(),
-        // the scene, and the player's own ship
-        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::camera::OWN_SHIP_LAYER]),
-        StarLight,
-    ));
+    // a light for each star of a binary (the second dark when there is
+    // none); place_visuals aims and colours them
+    for k in 0..2 {
+        commands.spawn((
+            DirectionalLight {
+                illuminance: if k == 0 { DAYLIGHT } else { 0.0 },
+                ..default()
+            },
+            Transform::default(),
+            // the scene, and the player's own ship
+            bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::camera::OWN_SHIP_LAYER]),
+            StarLight(k),
+        ));
+    }
     commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,
         brightness: 4.0,
@@ -341,14 +474,15 @@ pub fn spawn_system_visuals(
     for (i, b) in model.bodies.iter().enumerate() {
         match b.kind {
             BodyKind::Star => {
-                let c = model.info.star.color;
+                let st = *model.star_info(i);
+                let c = st.color;
                 let mat = materials.add(StandardMaterial {
                     base_color: Color::srgb(c[0], c[1], c[2]),
                     emissive: LinearRgba::rgb(c[0] * 40.0, c[1] * 40.0, c[2] * 40.0),
                     unlit: true,
                     ..default()
                 });
-                commands.spawn((
+                let mut e = commands.spawn((
                     Mesh3d(sphere.clone()),
                     MeshMaterial3d(mat),
                     Transform::from_scale(Vec3::splat(b.radius as f32)),
@@ -356,6 +490,30 @@ pub fn spawn_system_visuals(
                     BodyVisual(i),
                     SystemEntity,
                 ));
+                if let Some(p) = st.pulsar {
+                    e.insert(PointStar);
+                    // the beams: a bright narrow core in a wider, fainter
+                    // sheath, both turning with the star
+                    let axis = Vec3::from(p.axis).normalize();
+                    for (half, k) in [(0.02, 1.4), (0.07, 0.3)] {
+                        let beam = materials.add(StandardMaterial {
+                            base_color: Color::linear_rgb(c[0] * k * 0.8, c[1] * k, c[2] * k * 1.5),
+                            unlit: true,
+                            alpha_mode: AlphaMode::Add,
+                            cull_mode: None,
+                            ..default()
+                        });
+                        commands.spawn((
+                            Mesh3d(meshes.add(beam_mesh(half))),
+                            MeshMaterial3d(beam),
+                            Transform::from_scale(Vec3::splat(BEAM_LENGTH)),
+                            NotShadowCaster,
+                            BodyVisual(i),
+                            PulsarBeams { axis, tilt: p.tilt, period: p.period },
+                            SystemEntity,
+                        ));
+                    }
+                }
             }
             BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => {
                 let look = b.look.unwrap_or(Look::Barren);
