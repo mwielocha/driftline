@@ -2,21 +2,25 @@
 //! the outside view. C switches between them. Outside,
 //! the camera orbits the ship: hold the left mouse button and drag to go
 //! round it, scroll to zoom. The orbit is fixed to the stars, not to the
-//! ship, so you see the ship turn. F is the target view: the same orbit,
-//! round the targeted ship (or station) instead.
+//! ship, so you see the ship turn. (The target has a view of its own, in
+//! a HUD window: target_view.rs.)
 
-use crate::npc::Fleet;
-use crate::player::{Ship, ShipCamera, SimClock};
-use crate::world::{BodyKind, SystemModel};
+use crate::player::{Ship, ShipCamera};
+use bevy::camera::visibility::RenderLayers;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 
 const MIN_DIST: f32 = 7.0;
 const MAX_DIST: f32 = 3_000.0;
-/// the target view can back off further, for stations
-const MAX_FOLLOW_DIST: f32 = 20_000.0;
 /// radians per pixel of drag
 const DRAG_TURN: f32 = 0.006;
+/// Render layers beyond the scene's own (0): atmospheres, which are drawn
+/// for the main camera only (their shader is given its position); and the
+/// player's ship and its drone aboard, which the cockpit view leaves out
+/// but the outside view and the target view show.
+pub const ATMOSPHERE_LAYER: usize = 4;
+pub const OWN_SHIP_LAYER: usize = 5;
+
 /// pixels a left button press may move and still count as a click
 pub const CLICK_SLOP: f32 = 4.0;
 
@@ -37,11 +41,6 @@ pub struct View {
     /// and undocking back, if docking was what switched it
     was_docked: bool,
     auto: bool,
-    /// F: the outside view orbits the target, at this distance; and whether
-    /// the outside view was on before
-    pub follow: bool,
-    follow_dist: f32,
-    pre_follow: bool,
 }
 
 impl Default for View {
@@ -56,9 +55,6 @@ impl Default for View {
             press_on_ui: false,
             was_docked: false,
             auto: false,
-            follow: false,
-            follow_dist: 40.0,
-            pre_follow: false,
         }
     }
 }
@@ -69,9 +65,9 @@ impl View {
         self.dist = (length * 1.5).max(26.0);
     }
 
-    /// how far the camera is from what it orbits
+    /// how far the camera is from the ship it orbits
     pub fn orbit_dist(&self) -> f32 {
-        if self.follow { self.follow_dist } else { self.dist }
+        self.dist
     }
 
     /// in the cockpit, looking back
@@ -105,25 +101,9 @@ pub fn setup(mut commands: Commands) {
         },
         Transform::default(),
         Visibility::Hidden,
+        RenderLayers::from_layers(&[0, OWN_SHIP_LAYER]),
         FillLight,
     ));
-}
-
-/// What the target view orbits: where it is relative to the ship, its
-/// attitude (ships), and its size (to fit it in). None if the target is
-/// not a ship or a station.
-pub fn follow_target(ship: &Ship, fleet: &Fleet, model: &SystemModel, t: f64) -> Option<(Vec3, Option<Quat>, f32)> {
-    if let Some(id) = ship.target_ship {
-        let (p, _, q) = fleet.state(id)?;
-        let len = fleet.npc(id).map_or(30.0, |n| crate::ships::CLASSES[n.class].length);
-        return Some(((p - ship.pos).as_vec3(), Some(q.as_quat()), len));
-    }
-    let i = ship.target?;
-    if model.bodies[i].kind != BodyKind::Station {
-        return None;
-    }
-    let (p, _) = model.state(i, t);
-    Some(((p - ship.pos).as_vec3(), None, model.shape.radius * 2.0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -135,40 +115,9 @@ pub fn controls(
     ship: Res<Ship>,
     mut view: ResMut<View>,
     map: Res<crate::map::MapState>,
-    fleet: Res<Fleet>,
-    model: Res<SystemModel>,
-    clock: Res<SimClock>,
-    mut msg: ResMut<crate::player::Message>,
     over_ui: Res<crate::hud::PointerOverUi>,
     screen: Res<crate::station_ui::StationScreen>,
 ) {
-    // F: the target view on and off; it ends when the target goes
-    let target = follow_target(&ship, &fleet, &model, clock.t);
-    if keys.just_pressed(KeyCode::KeyF) && !map.open {
-        if view.follow {
-            view.follow = false;
-            view.external = view.pre_follow;
-        } else if let Some((_, rot, size)) = target {
-            view.pre_follow = view.external;
-            view.follow = true;
-            view.external = true;
-            view.auto = false;
-            view.follow_dist = (size * 1.6).clamp(26.0, MAX_FOLLOW_DIST);
-            if let Some(q) = rot {
-                // behind it, off to one side and a little above, so its
-                // profile shows
-                let back = (q * Vec3::new(0.8, 0.35, 1.0)).normalize();
-                view.yaw = back.x.atan2(back.z);
-                view.pitch = -back.y.asin();
-            }
-        } else {
-            msg.show("Target view: select a ship or the station first.");
-        }
-    }
-    if view.follow && target.is_none() {
-        view.follow = false;
-        view.external = view.pre_follow;
-    }
     let behind = |view: &mut View| {
         // behind the ship and a little above it
         let back = (ship.rot.as_quat() * Vec3::new(0.0, 0.3, 1.0)).normalize();
@@ -176,11 +125,6 @@ pub fn controls(
         view.pitch = -back.y.asin();
     };
     if keys.just_pressed(KeyCode::KeyC) {
-        if view.follow {
-            // back to the ship's own outside view
-            view.follow = false;
-            view.external = false;
-        }
         view.external = !view.external;
         view.auto = false;
         if view.external {
@@ -189,9 +133,7 @@ pub fn controls(
     }
     if ship.docked != view.was_docked {
         view.was_docked = ship.docked;
-        if view.follow {
-            // the target view stays
-        } else if ship.docked && !view.external {
+        if ship.docked && !view.external {
             view.external = true;
             view.auto = true;
             view.dist = view.dist.max(40.0);
@@ -203,7 +145,6 @@ pub fn controls(
     }
     if keys.just_pressed(KeyCode::KeyB) {
         view.rear = !view.rear;
-        view.follow = false;
         if view.external {
             view.external = false;
             view.auto = false;
@@ -230,11 +171,7 @@ pub fn controls(
     };
     if lines != 0.0 && !over_ui.0 {
         let k = (-lines * 0.12).exp();
-        if view.follow {
-            view.follow_dist = (view.follow_dist * k).clamp(MIN_DIST, MAX_FOLLOW_DIST);
-        } else {
-            view.dist = (view.dist * k).clamp(MIN_DIST, MAX_DIST);
-        }
+        view.dist = (view.dist * k).clamp(MIN_DIST, MAX_DIST);
     }
 }
 
@@ -243,10 +180,7 @@ pub fn controls(
 pub fn place(
     ship: Res<Ship>,
     view: Res<View>,
-    fleet: Res<Fleet>,
-    model: Res<SystemModel>,
-    clock: Res<SimClock>,
-    mut camera: Single<&mut Transform, (With<ShipCamera>, Without<FillLight>)>,
+    mut camera: Single<(&mut Transform, &mut RenderLayers), (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
     mut crosshair: Single<&mut Visibility, (With<CrosshairRoot>, Without<RearLabel>)>,
     mut rear_label: Single<&mut Node, (With<RearLabel>, Without<CrosshairRoot>, Without<FillLight>)>,
@@ -255,15 +189,17 @@ pub fn place(
     if rear_label.display != want {
         rear_label.display = want;
     }
+    let (ref mut camera, ref mut layers) = *camera;
+    // the ship's own model is seen only from outside (from inside, the
+    // camera would be in it)
+    let want = if view.external { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER, OWN_SHIP_LAYER]) } else { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER]) };
+    if **layers != want {
+        **layers = want;
+    }
     if view.external {
         let rot = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
-        let centre = if view.follow {
-            follow_target(&ship, &fleet, &model, clock.t).map_or(Vec3::ZERO, |f| f.0)
-        } else {
-            Vec3::ZERO
-        };
         let dist = view.orbit_dist();
-        camera.translation = centre + rot * Vec3::new(0.0, 0.0, dist);
+        camera.translation = rot * Vec3::new(0.0, 0.0, dist);
         camera.rotation = rot;
         **crosshair = Visibility::Hidden;
         // lumens for FILL_LUX at the ship, whatever the zoom

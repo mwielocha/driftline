@@ -40,11 +40,11 @@ behind (no target picked, no camera turned).
 | P | autopilot to the target (P again, or any flying by hand, to stop) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
-| F | target view: the outside view round the targeted ship or station |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
+| G | send the mining drone down to the targeted asteroid (in orbit round it) |
 | O | station screen open / close (docked; it opens on docking): station, market, shipyard |
 | N / J | next hyperspace destination / jump (not too close to planets) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
@@ -206,8 +206,10 @@ bigger ships), in the same ten designs. A ship docks at a free port,
 unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
 show), and leaves 3 to 10 minutes after docking: it backs out of the
-port, burns clear of the planet and jumps. Ships jump in where you do,
-some 30 planet radii out, and fly in to the station with the same
+port, burns clear of the planet and jumps. Ships jump in some 30 radii
+out from the station's planet (not near the star, as you do: the
+timetable has them at the station within the hour), and fly in to the
+station with the same
 autopilot and docking computer as yours. When every port is taken they
 hold near the station until one frees up, and so must you: the docking
 computer says so, and the autopilot stops short and switches off. Ships
@@ -218,18 +220,28 @@ Their names show next to them within 100 km (docked ones only up close).
 Ships can be targeted: click one (or its label), or Tab through everything
 in range. The Target window (top right, its text always the same height; the
 scroll wheel over it scrolls it, when there is more; buttons below for
-the previous and next target, facing it, matching its speed, the
-autopilot and the target view) shows any target: for a ship
+the previous and next target, facing it, matching its speed and the
+autopilot) shows any target: for a ship
 its class, its mass (empty plus cargo), what it is doing (docked and
 unloading, waiting for cargo, undocking, leaving, inbound, holding for a
 free port, docking), where it is bound, its cargo, and its distance, speed
 relative to you and closing speed; for the station its economy and free
 docking ports; for a planet or star its size. T turns to face a targeted
 ship and V matches its velocity; the autopilot only flies to planets and
-stations. F switches to the target view, the outside view orbiting the
-target (drag to look round, scroll to zoom), so you can watch a freighter
-dock, or follow one out until it jumps. When a targeted ship jumps out of
-the system, the target is cleared.
+stations. When a targeted ship jumps out of the system, the target is
+cleared.
+
+The Target view window, under it, shows whatever is targeted: a planet,
+moon, asteroid, the star, the station, a ship or the mining drone, drawn
+by a camera of its own. Close by, the camera orbits the target, starting
+on its sunlit side toward the ship (a ship from behind and to one side):
+drag in the window to turn round it, scroll to zoom, so you can watch a
+freighter dock or the drone land. Further off than some 100,000 km it is
+a telescope from the ship, zoomed to fit the target (so a far moon shows
+the phase you see it in). Everything is drawn relative to the ship, to
+about one part in ten million, so a small rock an AU away can't be drawn
+honestly; the window says it is too far to make out. Atmospheres aren't
+drawn in it, and your own ship shows in it as in the outside view.
 
 A jump takes a few seconds to wind up: space round the ship falls in on
 itself as the drive bends it, like the view near a black hole. Stars swirl
@@ -237,15 +249,52 @@ in towards the middle of the view (space is wound round it, more the
 closer in, as round a spinning black hole), stretched round a ring of
 light, a black
 horizon opens, and everything is drawn into that point until it whites
-out; the ship jumps behind the flash, and in the new system space unfolds
-out of the point again. It is a full-screen shader
+out; the ship jumps at the flash, and the view cuts to the new system.
+Every jump ends near the star: in a circular orbit round it, 15 star
+radii out (clear of the ten within which the drive won't start), on the
+side of the station's planet, the ship facing the star. The star comes
+rushing in from far off to the middle of the screen, a point growing to
+full size in a second and a half, braking into place (it is drawn
+further off than it is, closing in; nothing else moves). It is a
+full-screen shader
 (assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
 middle of the screen, with spiral streaks towards it; the picture is
 mirrored at its edges as it is drawn in, so the screen stays full.
 
 Prices depend on a station's economy (agricultural, industrial, mining,
-high-tech). Jumps cost fuel by distance (0.45 t a light year, 8 ly at
-most).
+high-tech). There are six goods: grain, machinery, medicine and alloys,
+and ice and iron ore, which mining stations sell cheaply and industry
+(ore) and farms (ice) pay well for. Jumps cost fuel by distance (0.45 t
+a light year, 8 ly at most).
+
+Asteroids can be mined. Each is made of ice or iron ore (ice more often
+out where it is cold, round the giants; ice asteroids look icy), and the
+target window says which. A mining drone, from the Upgrades tab of a
+station's shipyard (6,000 cr; it sells back for half), rides on the side
+of the ship's crew capsule, in the middle of a straight section of it
+(the cone capsules and the Soyuz descent module have a cylindrical
+section for it before the heat shield, the domed module a longer
+cylinder; the sphere carries it on its equator; these longer cabins are
+light, so masses and performance are as they were): a small lander, a gold-foil octagonal
+descent stage on four splayed legs, an angular cabin on top (an
+original design in the manner of the lunar landers). Target an
+asteroid, get into orbit round it (the autopilot parks there), and press
+G or the Mining window's Launch button. The drone flies down, lands on
+the surface below the ship and rides it round as the asteroid tumbles,
+mines for two and a half minutes and flies back with a tonne of ice or
+ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
+2 km rock, several hundred in the biggest), which the target window
+shows and each trip runs down, until it is mined out. It all runs in
+game time, so time acceleration hurries it. The Mining window, shown
+only with a drone fitted, says what it is doing, or why it can't go (no
+asteroid targeted, not in orbit, hold full, mined out); its Launch
+button is greyed out while the drone is out, the hold is full or the
+asteroid is mined out. A label marks the drone on screen while it is
+out, and it can be targeted then like a ship (click it or its label,
+Tab, or ctrl+Tab): the target window says what it is doing, T faces it,
+V matches its speed and the Target view window follows it. When it comes back aboard the target goes back to the
+asteroid. The ship can't jump or dock until it is
+back aboard. It moves across to any ship you change to.
 
 The star map (M) has three views. The galaxy view is 3D: systems lie up
 to 4 ly above or below the galactic plane, each on a stalk down to a grid
@@ -296,6 +345,10 @@ and go back to now; each body trails a tenth of its orbit behind it.
   view.
 - `hud_window.rs`: the windows, the taskbar, and the buttons that press
   the game's keys.
+- `target_view.rs`: the Target view window's camera: an orbit round the
+  target close by, a telescope from the ship further off.
+- `drone.rs`: the mining drone: its model, its mount on the capsule, its
+  flights to and from the asteroid and what it brings back.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.

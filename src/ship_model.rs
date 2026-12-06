@@ -228,7 +228,15 @@ fn mat(materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, r
 
 /// The model's root; its parts are built by `rebuild` for the ship's class.
 pub fn spawn(mut commands: Commands) {
-    commands.spawn((Transform::default(), Visibility::Hidden, ShipModel, Drives::default()));
+    // on a layer of its own: the outside view and the target view show it,
+    // the cockpit view (whose camera is inside it) doesn't
+    commands.spawn((
+        Transform::default(),
+        Visibility::Inherited,
+        ShipModel,
+        Drives::default(),
+        bevy::app::Propagate(bevy::camera::visibility::RenderLayers::layer(crate::camera::OWN_SHIP_LAYER)),
+    ));
 }
 
 /// Build the parts of ship class `class` under `root`, with `shown`
@@ -564,6 +572,15 @@ fn build_freighter(
     // ---- the crew capsule, in the class's style
     let z0 = lay.nose;
     let ze = lay.capsule_end;
+    // the straight section the mining drone rides on (capsules.rs: the
+    // cones and the Soyuz descent module end this much earlier, and the
+    // shield's cylinder runs on to make it)
+    let bay = f.capsule.bay_extra(r);
+    let bands = |commands: &mut Commands, meshes: &mut Assets<Mesh>, from: f32, to: f32| {
+        for z in [from + 0.06, to - 0.18] {
+            part(commands, lathe(&[(r + 0.012, z), (r + 0.012, z + 0.12)], 48), &dark, Transform::default(), meshes);
+        }
+    };
     // the heat shield behind, the same for all
     #[allow(unused)]
     let shield = |commands: &mut Commands, meshes: &mut Assets<Mesh>, from: f32| {
@@ -595,14 +612,16 @@ fn build_freighter(
     match f.capsule {
         CapsuleKind::Blunt => {
             let (top_r, top_z) = (r * 0.58, z0 + 0.35);
+            let zc = ze - 0.12 - bay;
             part(commands, lathe(&[(0.0, z0), (r * 0.4, z0 + 0.03), (r * 0.52, z0 + 0.2), (top_r - 0.02, top_z - 0.02)], 48), &paint, Transform::default(), meshes);
             part(commands, lathe(&[(top_r - 0.02, top_z - 0.02), (top_r + 0.02, top_z + 0.03)], 48), &dark, Transform::default(), meshes);
-            part(commands, lathe(&[(top_r, top_z), (r, ze - 0.12)], 48), &paint, Transform::default(), meshes);
-            shield(commands, meshes, ze - 0.12);
+            part(commands, lathe(&[(top_r, top_z), (r, zc)], 48), &paint, Transform::default(), meshes);
+            shield(commands, meshes, zc);
+            bands(commands, meshes, zc, ze - 0.12);
             for a in [FRAC_PI_2 - 0.5, FRAC_PI_2 + 0.5, -FRAC_PI_2 - 0.5, -FRAC_PI_2 + 0.5] {
-                window(commands, meshes, on_cone(a, 0.35, top_r, top_z, r, ze - 0.12), 0.42, 0.5);
+                window(commands, meshes, on_cone(a, 0.35, top_r, top_z, r, zc), 0.42, 0.5);
             }
-            pods(commands, meshes, top_r, top_z, r, ze - 0.12, 0.55, 0.0);
+            pods(commands, meshes, top_r, top_z, r, zc, 0.55, 0.0);
         }
         CapsuleKind::Tall => {
             // a docking tunnel, then a steep cone
@@ -610,16 +629,18 @@ fn build_freighter(
             part(commands, lathe(&[(0.0, z0), (tun_r, z0), (tun_r, tun_z)], 32), &metal, Transform::default(), meshes);
             part(commands, lathe(&[(tun_r, tun_z), (r * 0.38, tun_z), (r * 0.38, tun_z + 0.1)], 32), &dark, Transform::default(), meshes);
             let (c0, cz) = (r * 0.38, tun_z + 0.1);
-            part(commands, lathe(&[(c0, cz), (r, ze - 0.1)], 48), &paint, Transform::default(), meshes);
+            let zc = ze - 0.1 - bay;
+            part(commands, lathe(&[(c0, cz), (r, zc)], 48), &paint, Transform::default(), meshes);
             // a painted band round the cone
-            let band_z = cz + (ze - 0.1 - cz) * 0.75;
+            let band_z = cz + (zc - cz) * 0.75;
             let band_r = c0 + (r - c0) * 0.75 + 0.015;
             part(commands, lathe(&[(band_r, band_z), (band_r + 0.04, band_z + 0.25)], 48), &accent, Transform::default(), meshes);
-            shield(commands, meshes, ze - 0.1);
+            shield(commands, meshes, zc);
+            bands(commands, meshes, zc, ze - 0.1);
             for a in [FRAC_PI_2 - 0.35, FRAC_PI_2 + 0.35] {
-                window(commands, meshes, on_cone(a, 0.3, c0, cz, r, ze - 0.1), 0.32, 0.55);
+                window(commands, meshes, on_cone(a, 0.3, c0, cz, r, zc), 0.32, 0.55);
             }
-            pods(commands, meshes, c0, cz, r, ze - 0.1, 0.5, std::f32::consts::FRAC_PI_4);
+            pods(commands, meshes, c0, cz, r, zc, 0.5, std::f32::consts::FRAC_PI_4);
         }
         CapsuleKind::Dome => {
             // a domed nose on a cylindrical crew module, a ring of windows
@@ -646,15 +667,20 @@ fn build_freighter(
         CapsuleKind::Faceted => {
             // eight flat panels, a flat nose plate
             let (top_r, top_z) = (r * 0.5, z0 + 0.25);
+            let zc = ze - 0.12 - bay;
             part(commands, lathe_flat(&[(0.0, z0), (top_r, z0), (top_r, top_z)], 8), &dark, Transform::default(), meshes);
-            part(commands, lathe_flat(&[(top_r, top_z), (r, ze - 0.12), (r, ze)], 8), &paint, Transform::default(), meshes);
+            part(commands, lathe_flat(&[(top_r, top_z), (r, zc), (r, ze)], 8), &paint, Transform::default(), meshes);
             part(commands, lathe_flat(&[(r, ze), (r * 0.9, ze + 0.1), (0.0, ze + 0.16)], 8), &paint, Transform::default(), meshes);
             // windows on the two upper panels, flat on them
             let apothem = (std::f32::consts::PI / 8.0).cos();
             for a in [FRAC_PI_2 - std::f32::consts::FRAC_PI_8, FRAC_PI_2 + std::f32::consts::FRAC_PI_8] {
-                window(commands, meshes, on_cone(a, 0.4, top_r * apothem, top_z, r * apothem, ze - 0.12), 0.5, 0.55);
+                window(commands, meshes, on_cone(a, 0.4, top_r * apothem, top_z, r * apothem, zc), 0.5, 0.55);
             }
-            pods(commands, meshes, top_r * apothem, top_z, r * apothem, ze - 0.12, 0.6, 0.0);
+            pods(commands, meshes, top_r * apothem, top_z, r * apothem, zc, 0.6, 0.0);
+            // dark bands round the drone's section, flat on the panels
+            for z in [zc + 0.06, ze - 0.3] {
+                part(commands, lathe_flat(&[(r + 0.012, z), (r + 0.012, z + 0.12)], 8), &dark, Transform::default(), meshes);
+            }
         }
         CapsuleKind::Soyuz => {
             // the orbital module: a slightly long ball at the nose
@@ -678,7 +704,7 @@ fn build_freighter(
             let neck = z0 + om_len;
             part(commands, lathe(&[(r * 0.32, neck - 0.05), (r * 0.32, neck + 0.2)], 24), &dark, Transform::default(), meshes);
             // the descent module: a bell (headlamp) widening to the shield
-            let (d0, d1) = (neck + 0.2, ze - 0.1);
+            let (d0, d1) = (neck + 0.2, ze - 0.1 - bay);
             let bell: Vec<(f32, f32)> = (0..=12)
                 .map(|i| {
                     let t = i as f32 / 12.0;
@@ -687,6 +713,7 @@ fn build_freighter(
                 .collect();
             part(commands, lathe(&bell, 48), &paint, Transform::default(), meshes);
             shield(commands, meshes, d1);
+            bands(commands, meshes, d1, ze - 0.1);
             for a in [FRAC_PI_2 - 0.4, FRAC_PI_2 + 0.4] {
                 window(commands, meshes, on_cone(a, 0.45, r * 0.6, d0 + (d1 - d0) * 0.2, r * 0.9, d0 + (d1 - d0) * 0.7), 0.26, 0.3);
             }
@@ -910,13 +937,8 @@ fn build_freighter(
 }
 
 /// The player's model follows the ship's attitude and engines.
-pub fn sync_player(
-    ship: Res<Ship>,
-    view: Res<crate::camera::View>,
-    mut root: Single<(&mut Transform, &mut Visibility, &mut Drives), With<ShipModel>>,
-) {
-    let (ref mut t, ref mut vis, ref mut drives) = *root;
-    **vis = if view.external { Visibility::Inherited } else { Visibility::Hidden };
+pub fn sync_player(ship: Res<Ship>, mut root: Single<(&mut Transform, &mut Drives), With<ShipModel>>) {
+    let (ref mut t, ref mut drives) = *root;
     t.translation = Vec3::ZERO;
     t.rotation = ship.rot.as_quat();
     **drives = Drives {

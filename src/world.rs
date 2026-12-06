@@ -46,6 +46,8 @@ pub struct Body {
     /// its equator: the way its pole leans (its rings lie in it)
     pub equator: DQuat,
     pub rings: Option<Rings>,
+    /// what an asteroid can be mined for (a good)
+    pub ore: Option<usize>,
 }
 
 #[derive(Resource)]
@@ -76,6 +78,7 @@ impl SystemModel {
             seed: 0,
             equator: DQuat::IDENTITY,
             rings: None,
+            ore: None,
         }];
         // the planets first (the station's planet is 1 + its index)
         let flat = DQuat::IDENTITY;
@@ -97,6 +100,7 @@ impl SystemModel {
                 seed: p.seed,
                 equator: DQuat::from_axis_angle(axis, p.tilt),
                 rings: p.rings,
+                ore: None,
             });
         }
         // their moons and rocks, in their equators
@@ -116,6 +120,7 @@ impl SystemModel {
             seed: s.seed,
             equator: DQuat::IDENTITY,
             rings: None,
+            ore: s.ore,
         };
         for (k, p) in info.planets.iter().enumerate() {
             let tilt = bodies[1 + k].equator;
@@ -144,6 +149,7 @@ impl SystemModel {
             seed: 0,
             equator: DQuat::IDENTITY,
             rings: None,
+            ore: None,
         });
         let station = bodies.len() - 1;
         SystemModel {
@@ -241,7 +247,8 @@ impl SystemModel {
             BodyKind::Asteroid => {
                 let parent = b.orbit.unwrap().parent;
                 let where_ = if parent == 0 { "in the asteroid belt".to_string() } else { format!("round {}", self.bodies[parent].name) };
-                format!("asteroid {} across, {where_}", km(b.radius * 2.0))
+                let ore = b.ore.map_or("rock".to_string(), |g| crate::market::GOODS[g].to_lowercase());
+                format!("{ore} asteroid {} across, {where_}", km(b.radius * 2.0))
             }
             BodyKind::Station => "station".into(),
         }
@@ -306,6 +313,8 @@ pub fn setup_sky(
             ..default()
         },
         Transform::default(),
+        // the scene, and the player's own ship
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::camera::OWN_SHIP_LAYER]),
         StarLight,
     ));
     commands.insert_resource(GlobalAmbientLight {
@@ -401,7 +410,15 @@ pub fn spawn_system_visuals(
                     });
                     let shell = sphere.clone();
                     e.with_children(|c| {
-                        c.spawn((Mesh3d(shell), MeshMaterial3d(air.clone()), Transform::from_scale(Vec3::splat(k)), NotShadowCaster, AtmosphereShell(i, air)));
+                        c.spawn((
+                            Mesh3d(shell),
+                            MeshMaterial3d(air.clone()),
+                            Transform::from_scale(Vec3::splat(k)),
+                            NotShadowCaster,
+                            AtmosphereShell(i, air),
+                            // the main camera's only: its shader is given that camera's place
+                            bevy::camera::visibility::RenderLayers::layer(crate::camera::ATMOSPHERE_LAYER),
+                        ));
                     });
                 }
                 if let Some(r) = b.rings {
@@ -481,19 +498,25 @@ fn ring_mesh(inner: f32, outer: f32) -> Mesh {
 /// A lumpy rock about a unit across: a sphere pushed in and out by noise,
 /// and squashed a little along two axes. It stays within about 1.15 of its
 /// radius, so the round collision shape is near enough.
+/// An asteroid's surface in its own frame, for radius 1: where the
+/// direction `v` (a unit vector) meets it. Its mesh is a sphere moved out
+/// to this.
+pub fn asteroid_surface(seed: u64, v: Vec3) -> Vec3 {
+    let mut rng = crate::rng::Rng::new(seed ^ 0xA57E);
+    let squash = Vec3::new(rng.range(1.0, 1.12) as f32, rng.range(0.72, 0.9) as f32, rng.range(0.8, 1.0) as f32);
+    let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
+    let big = crate::textures::fractal(seed, x * 1.5 + 5.0, y * 1.5 + 5.0, z * 1.5 + 5.0, 4);
+    let small = crate::textures::fractal(seed ^ 0x55, x * 5.0, y * 5.0, z * 5.0, 3);
+    let r = 0.85 + (big - 0.5) as f32 * 0.5 + (small - 0.5) as f32 * 0.12;
+    v * r * squash
+}
+
 fn asteroid_mesh(seed: u64) -> Mesh {
     use bevy::mesh::VertexAttributeValues;
     let mut m = Sphere::new(1.0).mesh().ico(5).unwrap();
-    let mut rng = crate::rng::Rng::new(seed ^ 0xA57E);
-    let squash = Vec3::new(rng.range(1.0, 1.12) as f32, rng.range(0.72, 0.9) as f32, rng.range(0.8, 1.0) as f32);
     if let Some(VertexAttributeValues::Float32x3(ps)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
         for p in ps.iter_mut() {
-            let v = Vec3::from(*p);
-            let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
-            let big = crate::textures::fractal(seed, x * 1.5 + 5.0, y * 1.5 + 5.0, z * 1.5 + 5.0, 4);
-            let small = crate::textures::fractal(seed ^ 0x55, x * 5.0, y * 5.0, z * 5.0, 3);
-            let r = 0.85 + (big - 0.5) as f32 * 0.5 + (small - 0.5) as f32 * 0.12;
-            *p = (v * r * squash).into();
+            *p = asteroid_surface(seed, Vec3::from(*p)).into();
         }
     }
     m.compute_smooth_normals();

@@ -49,6 +49,11 @@ pub enum CapsuleKind {
 impl CapsuleKind {
     /// its length along the ship, for a base radius `r`
     pub fn height(self, r: f32) -> f32 {
+        self.shape_height(r) + self.bay_extra(r)
+    }
+
+    /// its length without the straight section the drone rides on
+    fn shape_height(self, r: f32) -> f32 {
         match self {
             CapsuleKind::Blunt => 1.1 * r + 0.35,
             CapsuleKind::Tall => 1.45 * r + 0.6,
@@ -56,6 +61,29 @@ impl CapsuleKind {
             CapsuleKind::Faceted => 1.0 * r + 0.3,
             CapsuleKind::Soyuz => 2.3 * r + 0.25,
             CapsuleKind::Sphere => 2.0 * r + 0.3,
+        }
+    }
+
+    /// How much longer the capsule is made so the mining drone fits on a
+    /// straight stretch of it: the cones and the Soyuz descent module get
+    /// a cylindrical section before the heat shield; the domed module's
+    /// cylinder is lengthened to clear its ring of windows; the sphere has
+    /// room at its equator.
+    pub fn bay_extra(self, r: f32) -> f32 {
+        match self {
+            CapsuleKind::Blunt | CapsuleKind::Tall | CapsuleKind::Faceted | CapsuleKind::Soyuz => DRONE_BAY,
+            CapsuleKind::Dome => (DRONE_BAY + dome_ring_clear(r) - (0.8 * r - 0.05)).max(0.0),
+            CapsuleKind::Sphere => 0.0,
+        }
+    }
+
+    /// how far the heat shield starts before the capsule's end
+    pub fn shield_inset(self) -> f32 {
+        match self {
+            CapsuleKind::Blunt | CapsuleKind::Faceted => 0.12,
+            CapsuleKind::Tall | CapsuleKind::Soyuz => 0.1,
+            CapsuleKind::Dome => 0.05,
+            CapsuleKind::Sphere => 0.0,
         }
     }
 
@@ -72,6 +100,25 @@ impl CapsuleKind {
     pub fn shielded(self) -> bool {
         self != CapsuleKind::Sphere
     }
+}
+
+/// the straight stretch of capsule the mining drone needs, m (its feet
+/// span 2.8 m along the ship)
+pub const DRONE_BAY: f32 = 3.3;
+
+/// on the domed module, from the top of its cylinder to clear of its
+/// ring of windows, m
+pub fn dome_ring_clear(r: f32) -> f32 {
+    0.6 * r / 2.0 + 0.15
+}
+
+/// Where the mining drone rides on a capsule: along the ship (z), how far
+/// out, and round the axis (radians from +X).
+#[derive(Clone, Copy, Debug)]
+pub struct Bay {
+    pub z: f32,
+    pub radius: f32,
+    pub angle: f32,
 }
 
 /// A cargo ship's design.
@@ -110,6 +157,8 @@ pub struct Layout {
     pub bell_len: f32,
     /// half the widest part's width
     pub half_width: f32,
+    /// how much the capsule was lengthened for the drone
+    pub bay_extra: f32,
 }
 
 impl Freighter {
@@ -168,6 +217,28 @@ impl Freighter {
             .collect()
     }
 
+    /// Where the mining drone rides: the middle of the capsule's straight
+    /// section (on a flat panel of the faceted one), or the sphere's
+    /// equator.
+    pub fn drone_bay(&self) -> Bay {
+        let lay = self.layout();
+        let r = self.capsule_r;
+        let k = self.capsule;
+        let end = lay.capsule_end - k.shield_inset();
+        match k {
+            CapsuleKind::Sphere => Bay { z: lay.nose + r, radius: r, angle: 0.0 },
+            CapsuleKind::Dome => {
+                let top = lay.nose + 0.6 * r + dome_ring_clear(r);
+                Bay { z: (top + end) * 0.5, radius: r, angle: 0.0 }
+            }
+            CapsuleKind::Faceted => {
+                let eighth = std::f32::consts::PI / 8.0;
+                Bay { z: end - DRONE_BAY * 0.5, radius: r * eighth.cos(), angle: eighth }
+            }
+            _ => Bay { z: end - DRONE_BAY * 0.5, radius: r, angle: 0.0 },
+        }
+    }
+
     /// half the racks' width, m
     pub fn rack_half(&self) -> f32 {
         self.grid() as f32 * 0.5 * (CONTAINER_W + CONTAINER_GAP)
@@ -216,6 +287,7 @@ impl Freighter {
             bell_r,
             bell_len,
             half_width: r.max(rack).max(tanks),
+            bay_extra: self.capsule.bay_extra(r),
         }
     }
 }
@@ -319,8 +391,12 @@ fn freighter(name: &'static str, kind: &'static str, f: Freighter) -> ShipClass 
     // have bigger engines and thrusters, but not quite in proportion: empty,
     // the smallest pulls 3 g, the biggest a bit under 1.5 g, and turns
     // five times more slowly.
-    let s = ((lay.length - 11.0) / 40.0).clamp(0.0, 1.0) as f64;
-    let dry_t = (20.0 * (lay.length as f64 / 11.0).powi(2)).round();
+    // (by the hull as it was before the capsules grew a section for the
+    // mining drone: a light pressure shell, so masses and performance stay
+    // as they were)
+    let hull = (lay.length - lay.bay_extra) as f64;
+    let s = ((hull - 11.0) / 40.0).clamp(0.0, 1.0);
+    let dry_t = (20.0 * (hull / 11.0).powi(2)).round();
     let main = 30.0 - 16.0 * s;
     let empty = Perf {
         main,

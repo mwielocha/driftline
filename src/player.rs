@@ -72,6 +72,9 @@ const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
 /// credits to start with: for now, enough to buy any ship in the yard
 const START_CREDITS: i64 = 100_000;
+/// a jump ends in orbit round the star this many of its radii out (beyond
+/// the ten within which the drive won't start)
+const ARRIVAL_STAR_RADII: f64 = 15.0;
 /// tonnes of fuel per light year
 const FUEL_PER_LY: f64 = 0.45;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
@@ -106,7 +109,7 @@ pub struct Ship {
     /// hyperspace destination: a system index
     pub jump_dest: Option<usize>,
     pub credits: i64,
-    pub cargo: [u32; 4],
+    pub cargo: [u32; crate::market::N_GOODS],
     pub fuel: f32,
     // this frame's controls
     pub thrust: f64,
@@ -120,7 +123,23 @@ pub struct Ship {
     pub rcs: DVec3,
     /// which ship it is (ships.rs)
     pub class: usize,
+    /// a mining drone fitted (drone.rs)
+    pub drone: bool,
+    /// while the drone is out: the asteroid it works, and where it is and
+    /// how it moves relative to it (it can be targeted then, as ship
+    /// `DRONE_ID`)
+    pub drone_out: Option<(usize, DVec3, DVec3)>,
 }
+
+/// Where the mining drone is and how it moves, while it is out.
+pub fn drone_state(ship: &Ship, model: &SystemModel, t: f64) -> Option<(DVec3, DVec3)> {
+    let (i, p, v) = ship.drone_out?;
+    let (bp, bv) = model.state(i, t);
+    Some((bp + p, bv + v))
+}
+
+/// the mining drone's id among the ships that can be targeted
+pub const DRONE_ID: u32 = u32::MAX;
 
 impl Ship {
     pub fn cargo_used(&self) -> u32 {
@@ -202,7 +221,7 @@ pub fn setup(
         target_ship: None,
         jump_dest: dest,
         credits: START_CREDITS,
-        cargo: [0; 4],
+        cargo: [0; crate::market::N_GOODS],
         fuel: FUEL_CAPACITY,
         thrust: 0.0,
         match_velocity: false,
@@ -210,6 +229,8 @@ pub fn setup(
         docking: None,
         rcs: DVec3::ZERO,
         class: 0,
+        drone: false,
+        drone_out: None,
     });
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
@@ -398,6 +419,7 @@ fn aim(ship: &Ship, to: DVec3) -> DVec3 {
 /// Where the target is and how it moves: a body, or a ship in the system.
 pub fn target_state(model: &SystemModel, fleet: &Fleet, ship: &Ship, t: f64) -> Option<(DVec3, DVec3)> {
     match ship.target_ship {
+        Some(DRONE_ID) => drone_state(ship, model, t),
         Some(id) => fleet.state(id).map(|(p, v, _)| (p, v)),
         None => ship.target.map(|i| model.state(i, t)),
     }
@@ -412,6 +434,10 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
             (d.max(0.0), Ok(i))
         })
         .collect();
+    // the mining drone, while it is out
+    if let Some((p, _)) = drone_state(ship, model, t) {
+        list.push(((p - ship.pos).length(), Err(DRONE_ID)));
+    }
     list.extend(
         fleet
             .positions()
@@ -463,7 +489,9 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
         return;
     }
     ship.target_ship = Some(id);
-    if let Some(n) = fleet.npc(id) {
+    if id == DRONE_ID {
+        msg.show("Target: your mining drone");
+    } else if let Some(n) = fleet.npc(id) {
         msg.show(format!("Target: {} ({})", n.name, CLASSES[n.class].name));
     }
 }
@@ -693,7 +721,7 @@ pub fn physics(
                         ship.port = Some(free_port(&model));
                         ship.autopilot = None;
                         ship.docking = None;
-                        ship.cargo = [0; 4];
+                        ship.cargo = [0; crate::market::N_GOODS];
                         ship.credits = (ship.credits - 200).max(0);
                         msg.show(format!("You hit {name} at {into:.0} m/s. Rescued (200 cr), cargo lost."));
                     } else {
@@ -721,7 +749,7 @@ pub fn physics(
                 ship.port = Some(free_port(&model));
                 ship.autopilot = None;
                 ship.docking = None;
-                ship.cargo = [0; 4];
+                ship.cargo = [0; crate::market::N_GOODS];
                 ship.credits = (ship.credits - 200).max(0);
                 msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
                 break;
@@ -740,8 +768,13 @@ pub fn docking(
     clock: Res<SimClock>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
+    drone: Res<crate::drone::Drone>,
 ) {
     if !keys.just_pressed(KeyCode::KeyL) {
+        return;
+    }
+    if !ship.docked && ship.docking.is_none() && drone.out() {
+        msg.show("Wait for the mining drone to come back aboard before docking.");
         return;
     }
     let t = clock.t;
@@ -803,14 +836,16 @@ pub fn hyperspace(
     mut world_mats: ResMut<Assets<world::WorldMaterial>>,
     mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    drone: Res<crate::drone::Drone>,
 ) {
-    // the fall is complete: jump, and start unfolding in the new system
+    // the fall is complete: jump, and cut to the new system, where the
+    // star rushes in
     if let Some(dest) = seq.ready() {
         fleet.leave_system(clock.t);
         let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
         *model = new;
         crate::npc::enter_system(&mut fleet, &mut model, &ship, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);
-        seq.stage = crate::jump_fx::Stage::Emerge;
+        seq.stage = crate::jump_fx::Stage::Arrive;
         seq.t = 0.0;
         return;
     }
@@ -820,6 +855,10 @@ pub fn hyperspace(
         ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
     }
     if !keys.just_pressed(KeyCode::KeyJ) || seq.busy() {
+        return;
+    }
+    if drone.out() {
+        msg.show("Wait for the mining drone to come back aboard before jumping.");
         return;
     }
     let t = clock.t;
@@ -884,14 +923,16 @@ fn jump(
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
     ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
     let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
+    // every jump ends near the star: in a circular orbit round it (going
+    // the way the planets do), ARRIVAL_STAR_RADII out, on the side of the
+    // station's planet, facing the star
     let parent = new.bodies[new.station].orbit.unwrap().parent;
-    let (pp, pv) = new.state(parent, t);
-    let from_star = pp.normalize();
-    let side = from_star.cross(DVec3::Y).normalize();
-    let dir = (from_star * 0.5 + side).normalize();
-    ship.pos = pp + dir * new.bodies[parent].radius * 30.0;
-    ship.vel = pv;
-    ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
+    let (pp, _) = new.state(parent, t);
+    let out = pp.normalize_or(DVec3::X);
+    let r = new.bodies[0].radius * ARRIVAL_STAR_RADII;
+    ship.pos = out * r;
+    ship.vel = DVec3::Y.cross(out) * (new.bodies[0].mu / r).sqrt();
+    ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -out);
     ship.spin = DVec3::ZERO;
     ship.autopilot = None;
     ship.docking = None;
@@ -903,7 +944,7 @@ fn jump(
     ship.target_ship = None;
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);
-    msg.show(format!("Arrived in {} ({}).", galaxy.systems[dest].name, new.info.star.class.label()));
+    msg.show(format!("Arrived in {}, near its {}.", galaxy.systems[dest].name, new.info.star.class.label()));
     new
 }
 
@@ -917,14 +958,18 @@ pub fn place_visuals(
         (Without<ShipCamera>, Without<StarLight>),
     >,
     mut light: Query<&mut Transform, (With<StarLight>, Without<BodyVisual>, Without<ShipCamera>)>,
+    seq: Res<crate::jump_fx::JumpSeq>,
 ) {
+    // just after a jump the star is drawn further off, rushing in
+    let star_far = seq.star_distance_factor();
     let t = clock.t;
     for (bv, mut tr, mut vis) in bodies.iter_mut() {
         if bv.0 >= model.bodies.len() {
             continue;
         }
         let (p, _) = model.state(bv.0, t);
-        tr.translation = (p - ship.pos).as_vec3();
+        let rel = if model.bodies[bv.0].kind == BodyKind::Star { (p - ship.pos) * star_far } else { p - ship.pos };
+        tr.translation = rel.as_vec3();
         if model.bodies[bv.0].kind == BodyKind::Station {
             *vis = Visibility::Inherited;
             tr.rotation = model.station_frame(t).2.as_quat();

@@ -1,0 +1,211 @@
+//! The target view: a HUD window showing whatever is targeted (a planet,
+//! moon, asteroid, the star, the station, a ship, the mining drone),
+//! rendered by a camera of its own into an image.
+//!
+//! Close by, the camera orbits the target: drag in the window to turn
+//! round it, scroll to zoom; it starts on the side lit by the star, toward
+//! the ship. Far off it looks from the ship instead, a telescope zoomed to
+//! fit the target: everything is drawn relative to the ship, and a camera
+//! sent hundreds of millions of km away would run out of precision.
+
+use crate::camera::OWN_SHIP_LAYER;
+use crate::hud_window::{HudWindow, Win};
+use crate::npc::Fleet;
+use crate::player::{DRONE_ID, Ship, SimClock};
+use crate::world::{BodyKind, SystemModel};
+use bevy::camera::RenderTarget;
+use bevy::camera::visibility::RenderLayers;
+use bevy::input::mouse::MouseScrollUnit;
+use bevy::math::DVec3;
+use bevy::picking::events::{PointerDrag, PointerScroll};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureFormat};
+
+/// the orbiting camera's field of view, rad
+const FOV: f32 = 0.6;
+/// beyond this (target distance plus the orbit's), the telescope, m
+const ORBIT_LIMIT: f64 = 1.0e8;
+/// The telescope needs its target this big for its distance (across over
+/// distance): positions relative to the ship are only good to about one
+/// part in ten million, so a small rock an AU away would come out as a few
+/// jagged points.
+const RESOLVABLE: f64 = 1.0e-5;
+/// drag: radians per pixel
+const DRAG_TURN: f32 = 0.008;
+
+/// The image the view is drawn into, for the window.
+#[derive(Resource)]
+pub struct TargetViewImage(pub Handle<Image>);
+
+#[derive(Component)]
+pub struct TargetViewCamera;
+/// the window's picture, and its caption
+#[derive(Component)]
+pub struct TargetViewPicture;
+#[derive(Component)]
+pub struct TargetViewCaption;
+
+/// The orbit round the target, kept until the target changes.
+#[derive(Resource, Default)]
+pub struct Orbit {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    /// what it was set up for: (body, ship)
+    target: Option<(Option<usize>, Option<u32>)>,
+}
+
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let image = images.add(Image::new_target_texture(640, 360, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)));
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: -3,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        RenderTarget::Image(image.clone().into()),
+        Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.5, ..default() }),
+        bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
+        Transform::default(),
+        RenderLayers::from_layers(&[0, OWN_SHIP_LAYER]),
+        TargetViewCamera,
+    ));
+    commands.insert_resource(TargetViewImage(image));
+    commands.insert_resource(Orbit::default());
+}
+
+/// The window's contents: the picture (drag to turn, scroll to zoom) and
+/// a caption.
+pub fn window_body(b: &mut ChildSpawnerCommands, image: Handle<Image>, height: f32) {
+    b.spawn((
+        ImageNode::new(image),
+        Node { width: Val::Percent(100.0), height: Val::Px(height), ..default() },
+        TargetViewPicture,
+    ))
+    .observe(|ev: On<PointerDrag>, mut orbit: ResMut<Orbit>| {
+        orbit.yaw -= ev.delta.x * DRAG_TURN;
+        orbit.pitch = (orbit.pitch - ev.delta.y * DRAG_TURN).clamp(-1.5, 1.5);
+    })
+    .observe(|ev: On<PointerScroll>, mut orbit: ResMut<Orbit>| {
+        let lines = match ev.unit {
+            MouseScrollUnit::Line => ev.y,
+            MouseScrollUnit::Pixel => ev.y / 24.0,
+        };
+        orbit.zoom = (orbit.zoom * (-lines * 0.12).exp()).clamp(0.2, 6.0);
+    });
+    b.spawn((Text::new(""), crate::hud_window::text(13.0, Color::srgb(1.0, 0.8, 0.4)), TargetViewCaption));
+}
+
+/// What is targeted: its name, where it is relative to the ship, its
+/// attitude (ships), and how big it is across, m.
+fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(String, DVec3, Option<Quat>, f32)> {
+    match ship.target_ship {
+        Some(DRONE_ID) => {
+            let (p, _) = crate::player::drone_state(ship, model, t)?;
+            Some(("mining drone".into(), p - ship.pos, None, 2.8))
+        }
+        Some(id) => {
+            let (p, _, q) = fleet.state(id)?;
+            let n = fleet.npc(id)?;
+            Some((n.name.clone(), p - ship.pos, Some(q.as_quat()), crate::ships::CLASSES[n.class].length))
+        }
+        None => {
+            let i = ship.target?;
+            let b = &model.bodies[i];
+            let (p, _) = model.state(i, t);
+            let size = match b.kind {
+                BodyKind::Station => model.shape.radius * 2.0,
+                // lumpy, a little bigger than its radius in places
+                BodyKind::Asteroid => b.radius as f32 * 2.3,
+                _ => b.radius as f32 * 2.0,
+            };
+            Some((b.name.clone(), p - ship.pos, None, size))
+        }
+    }
+}
+
+/// Aim the view's camera at the target (or switch it off), and keep the
+/// picture the size it is shown at.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn update(
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    fleet: Res<Fleet>,
+    clock: Res<SimClock>,
+    mut orbit: ResMut<Orbit>,
+    windows: Query<&HudWindow>,
+    hud: Single<&Visibility, With<crate::hud::HudRoot>>,
+    mut camera: Single<(&mut Camera, &mut Transform, &mut Projection, &mut RenderLayers), With<TargetViewCamera>>,
+    mut caption: Single<&mut Text, With<TargetViewCaption>>,
+    picture: Single<(&ImageNode, &ComputedNode), With<TargetViewPicture>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let open = windows.iter().any(|w| w.id == Win::View && w.open && w.available) && **hud != Visibility::Hidden;
+    let (ref mut cam, ref mut tr, ref mut proj, ref mut layers) = *camera;
+    let Some((name, rel, rot, size)) = target(&ship, &model, &fleet, clock.t).filter(|_| open) else {
+        cam.is_active = false;
+        caption.0 = "No target.".into();
+        return;
+    };
+    cam.is_active = true;
+
+    // the picture renders at its size on screen, in pixels
+    let (img, node) = *picture;
+    let px = node.size().round().as_uvec2();
+    if px.x > 0 && px.y > 0 && images.get(&img.image).is_some_and(|i| i.size() != px) {
+        if let Some(mut i) = images.get_mut(&img.image) {
+            i.resize(Extent3d { width: px.x, height: px.y, depth_or_array_layers: 1 });
+        }
+    }
+
+    // a new target: look at it from its sunlit side, toward the ship (a
+    // ship from behind and to one side, so its profile shows)
+    let key = (ship.target, ship.target_ship);
+    if orbit.target != Some(key) {
+        orbit.target = Some(key);
+        orbit.zoom = 1.0;
+        let to_ship = (-rel).normalize_or(DVec3::Z).as_vec3();
+        let to_sun = (-(ship.pos + rel)).normalize_or(DVec3::Z).as_vec3();
+        let dir = match rot {
+            Some(q) => (q * Vec3::new(0.8, 0.35, 1.0)).normalize(),
+            None => (to_ship + to_sun).normalize_or(to_ship),
+        };
+        orbit.yaw = dir.x.atan2(dir.z);
+        orbit.pitch = -dir.y.asin();
+    }
+
+    let dist = size * 0.5 / (FOV * 0.5).tan() * 1.3 * orbit.zoom;
+    let d = rel.length();
+    let Projection::Perspective(p) = &mut **proj else { return };
+    if d + dist as f64 > ORBIT_LIMIT && (size as f64) / d < RESOLVABLE {
+        // too small for its distance to draw: an empty view
+        let want = RenderLayers::none();
+        if **layers != want {
+            **layers = want;
+        }
+        caption.0 = format!("{name}, {}: too far to make out", crate::hud::fmt_dist(d));
+    } else if d + dist as f64 > ORBIT_LIMIT {
+        // the telescope: from the ship, zoomed to fit it
+        let fov = (2.0 * (size as f64 * 0.65 / d.max(1.0)).atan() * orbit.zoom as f64).clamp(1e-6, 1.2) as f32;
+        p.fov = fov;
+        **tr = Transform::default().looking_to(rel.normalize().as_vec3(), Vec3::Y);
+        // (the ship's own model is round the camera: leave it out)
+        let want = RenderLayers::layer(0);
+        if **layers != want {
+            **layers = want;
+        }
+        caption.0 = format!("{name}, {} (seen from the ship)", crate::hud::fmt_dist(d));
+    } else {
+        p.fov = FOV;
+        let q = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
+        tr.translation = rel.as_vec3() + q * Vec3::Z * dist;
+        tr.rotation = q;
+        let want = RenderLayers::from_layers(&[0, OWN_SHIP_LAYER]);
+        if **layers != want {
+            **layers = want;
+        }
+        caption.0 = format!("{name}, {}   drag: turn, scroll: zoom", crate::hud::fmt_dist(d));
+    }
+}

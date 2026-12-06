@@ -8,7 +8,9 @@
 //! position), `press X Y` (the left button down there, held), `lhold` /
 //! `lrel` (left button down / up), `drag DX DY` (mouse motion
 //! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
-//! on the line it is on, at rest relative to it), `shot PATH` (screenshot) and `quit`.
+//! on the line it is on, at rest relative to it), `tasteroid` (target the
+//! nearest asteroid that can be mined), `park` (a circular orbit round the
+//! target, 1.6 radii out), `drone` (fit a mining drone), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -189,6 +191,46 @@ fn run(
                     ship.port = None;
                     ship.pos = tp + from * d;
                     ship.vel = tv;
+                }
+            }
+            // mining: target the nearest asteroid that can be mined
+            "tasteroid" => {
+                let near = (0..model.bodies.len())
+                    .filter(|&i| model.bodies[i].ore.is_some())
+                    .min_by(|&a, &b| {
+                        let d = |i: usize| (model.state(i, clock.t).0 - ship.pos).length();
+                        d(a).partial_cmp(&d(b)).unwrap()
+                    });
+                if let Some(i) = near {
+                    ship.target = Some(i);
+                    ship.target_ship = None;
+                    info!("devscript: target {} (radius {:.0} m)", model.bodies[i].name, model.bodies[i].radius);
+                }
+            }
+            // park in a circular orbit round the target, 1.6 radii out, sunward
+            "park" => {
+                if let Some(t) = ship.target {
+                    let b = &model.bodies[t];
+                    let (tp, tv) = model.state(t, clock.t);
+                    let d = b.radius * 1.6;
+                    // on the sunlit side (the star is at the origin), a little off
+                    // the line to it
+                    let sun = (-tp).normalize_or(bevy::math::DVec3::X);
+                    let out = (sun + sun.any_orthonormal_vector() * 0.4 + bevy::math::DVec3::Y * 0.2).normalize();
+                    let side = out.cross(bevy::math::DVec3::Y).normalize();
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = tp + out * d;
+                    ship.vel = tv + side * (b.mu / d).sqrt();
+                    ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -out);
+                }
+            }
+            // fit a mining drone
+            "drone" => ship.drone = true,
+            // fly ship class N (ships.rs, smallest first)
+            "ship" => {
+                if let Ok(n) = arg.trim().parse::<usize>() {
+                    ship.class = n.min(crate::ships::CLASSES.len() - 1);
                 }
             }
             // NPC traffic: the docked ships leave now; the arriving ones are

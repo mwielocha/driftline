@@ -140,6 +140,22 @@ pub struct Satellite {
     pub seed: u64,
     /// a small irregular body rather than a round moon
     pub asteroid: bool,
+    /// what an asteroid can be mined for (a good: market::ICE or IRON_ORE)
+    pub ore: Option<usize>,
+}
+
+/// What an asteroid is made of, from its seed: ice or iron ore, ice more
+/// often out where it is cold. (A hash of the seed, so the generators'
+/// sequences, and everything else in the galaxy, stay as they were.)
+fn asteroid_ore(seed: u64, cold: bool) -> usize {
+    let h = (seed ^ 0x0E5_1CE).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40;
+    let ice_share = if cold { 0.6 } else { 0.35 };
+    if (h as f64) / ((1u64 << 24) as f64) < ice_share { crate::market::ICE } else { crate::market::IRON_ORE }
+}
+
+/// how an asteroid made of `ore` looks: ice shows as ice
+fn ore_look(ore: usize) -> Look {
+    if ore == crate::market::ICE { Look::Ice } else { Look::Rock }
 }
 
 pub struct PlanetInfo {
@@ -545,15 +561,20 @@ fn dress_planet(p: &mut PlanetInfo, has_station: bool, station_orbit: f64, star_
             _ => 3200.0,
         };
         let name = if asteroid { format!("{} {}", make_name(&mut rng), rng.int(100, 9999)) } else { make_name(&mut rng) };
+        // (drawn in the order the fields used to be)
+        let phase = rng.range(0.0, std::f64::consts::TAU);
+        let seed = rng.next_u64();
+        let ore = asteroid.then(|| asteroid_ore(seed, rel > 1.6 || p.kind == PlanetKind::Gas));
         p.moons.push(Satellite {
             name,
-            look,
+            look: ore.map_or(look, ore_look),
             radius,
             mu: body(radius, density),
             orbit_radius: r,
-            phase: rng.range(0.0, std::f64::consts::TAU),
-            seed: rng.next_u64(),
+            phase,
+            seed,
             asteroid,
+            ore,
         });
         r *= rng.range(1.4, 2.0);
     }
@@ -575,15 +596,21 @@ fn belt(seed: u64, planets: &[PlanetInfo]) -> Vec<Satellite> {
     (0..n)
         .map(|_| {
             let radius = 10f64.powf(rng.range(3.8, 5.6));
+            let name = format!("{} {}", make_name(&mut rng), rng.int(100, 9999));
+            let orbit_radius = centre * rng.range(0.9, 1.1);
+            let phase = rng.range(0.0, std::f64::consts::TAU);
+            let seed = rng.next_u64();
+            let ore = asteroid_ore(seed, false);
             Satellite {
-                name: format!("{} {}", make_name(&mut rng), rng.int(100, 9999)),
-                look: Look::Rock,
+                name,
+                look: ore_look(ore),
                 radius,
                 mu: body(radius, 2200.0),
-                orbit_radius: centre * rng.range(0.9, 1.1),
-                phase: rng.range(0.0, std::f64::consts::TAU),
-                seed: rng.next_u64(),
+                orbit_radius,
+                phase,
+                seed,
                 asteroid: true,
+                ore: Some(ore),
             }
         })
         .collect()

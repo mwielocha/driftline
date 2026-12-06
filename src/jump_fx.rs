@@ -2,8 +2,11 @@
 //! on itself as the drive bends it. Stars slide in towards the middle of
 //! the view, stretched round a growing ring of light, a black horizon
 //! opens at the centre, and everything is drawn into that point until it
-//! whites out. The ship jumps behind the flash, and in the new system the
-//! same happens backwards: space unfolds out of the point.
+//! whites out. The ship jumps at the flash, and the view cuts to the new
+//! system, the ship facing its star: the star comes rushing in from far
+//! off, a point growing to its full size at the middle of the screen,
+//! fast at first and braking into place (player.rs draws it further off
+//! than it is, closing in).
 //!
 //! The effect is a full-screen shader (assets/shaders/jump_lens.wgsl)
 //! after the scene is drawn: a gravitational lens at the middle of the
@@ -15,9 +18,11 @@ use bevy::render::{RenderApp, extract_component::ExtractComponent, render_resour
 use bevy::shader::ShaderRef;
 use bevy::window::PrimaryWindow;
 
-/// real seconds of the fall before the jump, and of the unfolding after
+/// real seconds of the fall before the jump, and of the star's arrival
 pub const COLLAPSE_SECS: f32 = 4.0;
-pub const EMERGE_SECS: f32 = 3.0;
+pub const ARRIVE_SECS: f32 = 1.6;
+/// the star starts this many times further off than it is
+const ARRIVE_FROM: f64 = 300.0;
 
 /// The lens, on the ship's camera.
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType)]
@@ -66,7 +71,8 @@ pub enum Stage {
     Idle,
     /// falling in, to jump to the system when it ends
     Collapse(usize),
-    Emerge,
+    /// in the new system, the star rushing in
+    Arrive,
 }
 
 /// Where the jump sequence is.
@@ -81,6 +87,20 @@ impl JumpSeq {
     pub fn busy(&self) -> bool {
         self.stage != Stage::Idle
     }
+    /// While the star arrives: how many times further off than it is to
+    /// draw it. Its distance falls geometrically, the rate easing off, so
+    /// it comes in at a tremendous speed and brakes into place.
+    pub fn star_distance_factor(&self) -> f64 {
+        match self.stage {
+            Stage::Arrive => {
+                let u = (self.t / ARRIVE_SECS).clamp(0.0, 1.0) as f64;
+                let k = 1.0 - (1.0 - u).powi(3);
+                ARRIVE_FROM.powf(1.0 - k)
+            }
+            _ => 1.0,
+        }
+    }
+
     /// the system to jump to, once the fall is complete
     pub fn ready(&self) -> Option<usize> {
         match self.stage {
@@ -97,20 +117,20 @@ pub fn animate(
     window: Single<&Window, With<PrimaryWindow>>,
     mut lens: Single<&mut JumpLens>,
 ) {
-    seq.t += time.delta_secs();
+    // (a frame counts for at most a thirtieth of a second: the one that
+    // loads the new system takes a while, and would eat the arrival)
+    seq.t += time.delta_secs().min(1.0 / 30.0);
     // how far in the fall is: 0 nothing, 1 the jump
     let s = match seq.stage {
         Stage::Idle => 0.0,
-        // speeding up into the jump...
+        // speeding up into the jump
         Stage::Collapse(_) => (seq.t / COLLAPSE_SECS).min(1.0).powf(2.2),
-        // ...and slowing down out of it
-        Stage::Emerge => {
-            if seq.t >= EMERGE_SECS {
+        // the star arriving (player.rs moves it): no lens
+        Stage::Arrive => {
+            if seq.t >= ARRIVE_SECS {
                 seq.stage = Stage::Idle;
-                0.0
-            } else {
-                (1.0 - seq.t / EMERGE_SECS).powf(2.2)
             }
+            0.0
         }
     };
     let size = window.size();

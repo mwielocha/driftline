@@ -533,15 +533,56 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
                         });
                 });
             });
-            p.spawn((panel(Node { display: Display::None, padding: UiRect::all(Val::Px(16.0)), ..default() }), YardPage(Yard::Upgrades)))
-                .with_children(|u| {
-                    u.spawn((Text::new("No upgrades on offer yet."), text(15.0, DIM)));
+            p.spawn((
+                panel(Node { display: Display::None, flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(16.0)), ..default() }),
+                YardPage(Yard::Upgrades),
+            ))
+            .with_children(|u| {
+                u.spawn((Text::new("MINING DRONE"), text(15.0, AMBER)));
+                u.spawn((
+                    Text::new(
+                        "A small lander that rides on the side of your cabin. In orbit round an asteroid, send it down (G):\n\
+                         it lands, mines for a couple of minutes and flies back, filling your free hold with what the\n\
+                         asteroid is made of: ice or iron ore, to sell at a station. It moves to any ship you change to.",
+                    ),
+                    text(14.0, GREEN),
+                ));
+                u.spawn(Node { column_gap: Val::Px(10.0), align_items: AlignItems::Center, ..default() }).with_children(|r| {
+                    r.spawn((Text::new(""), text(14.0, GREEN), Node { width: Val::Px(320.0), ..default() }, UpgradeText));
+                    button(r, "Buy", ()).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                        if left(&ev) && ship.docked {
+                            if ship.drone {
+                                msg.show("A mining drone is fitted already.");
+                            } else if ship.credits < crate::drone::DRONE_PRICE {
+                                msg.show("Not enough credits for a mining drone.");
+                            } else {
+                                ship.credits -= crate::drone::DRONE_PRICE;
+                                ship.drone = true;
+                                msg.show(format!("Mining drone fitted for {} cr.", crate::drone::DRONE_PRICE));
+                            }
+                        }
+                    });
+                    button(r, "Sell", ()).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                        if left(&ev) && ship.docked {
+                            if ship.drone {
+                                ship.drone = false;
+                                ship.credits += crate::drone::DRONE_PRICE / 2;
+                                msg.show(format!("Mining drone sold for {} cr.", crate::drone::DRONE_PRICE / 2));
+                            } else {
+                                msg.show("No mining drone to sell.");
+                            }
+                        }
+                    });
                 });
+            });
         });
 }
 
 #[derive(Component)]
 pub struct BuyShipButton;
+/// the upgrades page: the drone's price and whether it is fitted
+#[derive(Component)]
+pub struct UpgradeText;
 
 /// What the market buttons work on.
 #[derive(bevy::ecs::system::SystemParam)]
@@ -578,7 +619,7 @@ impl Trade<'_> {
         }
         self.ship.cargo[g] += n;
         self.ship.credits -= price * n as i64;
-        let mut delta = [0; 4];
+        let mut delta = [0; market::N_GOODS];
         delta[g] = -(n as i64);
         self.stocks.change(self.model.index, usual, self.clock.t, delta);
         self.msg.show(format!("Bought {n} t of {good} for {} cr.", price * n as i64));
@@ -598,7 +639,7 @@ impl Trade<'_> {
         }
         self.ship.cargo[g] -= n;
         self.ship.credits += price * n as i64;
-        let mut delta = [0; 4];
+        let mut delta = [0; market::N_GOODS];
         delta[g] = n as i64;
         let usual = market::usual_stock_at(&self.model);
         self.stocks.change(self.model.index, usual, self.clock.t, delta);
@@ -697,7 +738,7 @@ pub struct ScreenUi<'w, 's> {
     tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<YardButton>>,
     yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<TabButton>>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
-    texts: Query<'w, 's, (&'static mut Text, Option<&'static TitleText>, Option<&'static StatusText>, Option<&'static StationInfoText>, Option<&'static ShipInfoText>, Option<&'static MarketCell>), Without<DockedCell>>,
+    texts: Query<'w, 's, (&'static mut Text, Option<&'static TitleText>, Option<&'static StatusText>, Option<&'static StationInfoText>, Option<&'static ShipInfoText>, Option<&'static MarketCell>, Option<&'static UpgradeText>), Without<DockedCell>>,
     buy_label: Query<'w, 's, &'static Children, With<BuyShipButton>>,
     ui_scale: ResMut<'w, UiScale>,
     window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -839,8 +880,15 @@ pub fn update(
     };
     let buy_text = ui.buy_label.iter().next().and_then(|ch| ch.first().copied());
 
-    for (mut t, title_m, status_m, info_m, ship_m, market_m) in ui.texts.iter_mut() {
-        let s = if title_m.is_some() {
+    let upgrade = if ship.drone {
+        format!("fitted: sells back for {} cr", crate::drone::DRONE_PRICE / 2)
+    } else {
+        format!("price {} cr", crate::drone::DRONE_PRICE)
+    };
+    for (mut t, title_m, status_m, info_m, ship_m, market_m, upgrade_m) in ui.texts.iter_mut() {
+        let s = if upgrade_m.is_some() {
+            upgrade.clone()
+        } else if title_m.is_some() {
             title.clone()
         } else if status_m.is_some() {
             status.clone()

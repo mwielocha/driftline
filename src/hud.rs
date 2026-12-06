@@ -117,9 +117,11 @@ Every action has a button in the windows; the keys do the same.
 
 FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer   T (hold): face target   V (hold): match velocity
-          B: rear view   C: outside view   F: target view (left drag: look round, scroll: zoom)
+          B: rear view   C: outside view (left drag: look round, scroll: zoom)
           Z X: time slower / faster   P: autopilot to the target
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
+          the Target view window shows it (drag in it to turn, scroll to zoom)
+MINING    G: send the mining drone down to the targeted asteroid (in orbit round it)
 STATION   L: dock (within 5 km, under 150 m/s) / undock   O: station screen (docked)
 JUMP      N: next destination   J: jump (away from planets)
           M: star map (F2 galaxy, F3 system, F4 profile)
@@ -153,8 +155,11 @@ fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
     ))
 }
 
+/// the target view's picture height, px
+const VIEW_H: f32 = 190.0;
+
 /// The windows and the taskbar.
-fn spawn_windows(commands: &mut Commands) {
+fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>) {
     use KeyCode as K;
     column(commands, Node { top: Val::Px(8.0), left: Val::Px(8.0), width: Val::Px(LEFT_W), ..default() }).with_children(|c| {
         win::window(c, Win::Flight, true, Node::default(), |b| {
@@ -192,12 +197,17 @@ fn spawn_windows(commands: &mut Commands) {
                 row_label(r, "view");
                 key_button(r, "Rear (B)", &[K::KeyB]);
                 key_button(r, "Outside (C)", &[K::KeyC]);
-                key_button(r, "Target (F)", &[K::KeyF]);
             });
             win::button_row(b, |r| {
                 row_label(r, "time");
                 key_button(r, "Slower (Z)", &[K::KeyZ]);
                 key_button(r, "Faster (X)", &[K::KeyX]);
+            });
+        });
+        win::window(c, Win::Mining, true, Node::default(), |b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), crate::drone::MiningText));
+            win::button_row(b, |r| {
+                win::key_button_with(r, "Launch drone (G)", &[K::KeyG], false, crate::drone::LaunchButton);
             });
         });
     });
@@ -241,8 +251,10 @@ fn spawn_windows(commands: &mut Commands) {
                 hold_button(r, "Face (T)", &[K::KeyT]);
                 hold_button(r, "Match speed (V)", &[K::KeyV]);
                 key_button(r, "Autopilot (P)", &[K::KeyP]);
-                key_button(r, "View (F)", &[K::KeyF]);
             });
+        });
+        win::window(c, Win::View, true, Node::default(), |b| {
+            crate::target_view::window_body(b, view_image.clone(), VIEW_H);
         });
     });
 
@@ -296,7 +308,7 @@ fn spawn_windows(commands: &mut Commands) {
     win::taskbar(commands);
 }
 
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_image: Res<crate::target_view::TargetViewImage>) {
     commands.spawn((
         Camera3d::default(),
         Camera {
@@ -312,10 +324,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         bevy::post_process::bloom::Bloom::NATURAL,
         Transform::default(),
         crate::jump_fx::JumpLens::default(),
+        // the scene and atmospheres; outside, the ship too (camera.rs)
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::camera::ATMOSPHERE_LAYER]),
         ShipCamera,
     ));
 
-    spawn_windows(&mut commands);
+    spawn_windows(&mut commands, view_image.0.clone());
 
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)
@@ -503,6 +517,8 @@ pub fn update(
     mut lines: Query<(&MessageLine, &mut TextSpan, &mut TextColor)>,
     mut windows: Query<&mut HudWindow>,
     fleet: Res<crate::npc::Fleet>,
+    drone: Res<crate::drone::Drone>,
+    deposits: Res<crate::drone::Deposits>,
 ) {
     let t = clock.t;
     if keys.just_pressed(KeyCode::F1) {
@@ -581,7 +597,7 @@ pub fn update(
         perf.main / 9.81,
         perf.turn_rate.to_degrees()
     );
-    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, t)
+    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drone, &deposits, t)
         .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());
 
     // where the ship is, and where it can jump to
@@ -643,12 +659,15 @@ pub fn scroll_target(
 }
 
 /// The target window: what the target is, and how it moves relative to us.
-fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> Option<String> {
+#[allow(clippy::too_many_arguments)]
+fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, drone: &crate::drone::Drone, deposits: &crate::drone::Deposits, t: f64) -> Option<String> {
     let (tp, tv) = crate::player::target_state(model, fleet, ship, t)?;
     let mut s;
     // how far to its surface
     let mut surface = (tp - ship.pos).length();
-    if let Some(id) = ship.target_ship {
+    if ship.target_ship == Some(crate::player::DRONE_ID) {
+        s = format!("TARGET  mining drone\nyours, a lander 2 m tall\n{}\n", drone.doing(model, t));
+    } else if let Some(id) = ship.target_ship {
         let n = fleet.npc(id)?;
         let c = &crate::ships::CLASSES[n.class];
         let load: u32 = n.cargo.iter().sum();
@@ -665,7 +684,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                 None => {}
             }
         }
-        let goods: Vec<String> = (0..4).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
+        let goods: Vec<String> = (0..market::N_GOODS).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
         s += &if goods.is_empty() { "hold empty\n".to_string() } else { format!("cargo {}\n", goods.join(", ")) };
     } else {
         let i = ship.target?;
@@ -688,6 +707,12 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
             _ => {
                 surface -= b.radius;
                 s += &format!("{}\n", model.describe(i));
+                if b.ore.is_some() {
+                    match deposits.left(model.index, i, b.radius) {
+                        0 => s += "mined out\n",
+                        n => s += &format!("deposit: {n} t left\n"),
+                    }
+                }
             }
         }
     }
@@ -838,6 +863,9 @@ pub fn velocity_markers(
 
 /// how big the target is, m (across), and how far its surface is
 fn target_size(model: &SystemModel, fleet: &crate::npc::Fleet, ship: &Ship, centre_dist: f64) -> (f64, f64) {
+    if ship.target_ship == Some(crate::player::DRONE_ID) {
+        return (2.6, centre_dist);
+    }
     if let Some(id) = ship.target_ship {
         let len = fleet.npc(id).map_or(30.0, |n| crate::ships::CLASSES[n.class].length as f64);
         return (len, centre_dist);
@@ -1033,8 +1061,10 @@ pub fn click_select(
             best = Some((Ok(i), score));
         }
     }
-    // ships in sensor range: on them, or on their label
-    for (id, p) in fleet.positions() {
+    // ships in sensor range, and the mining drone while it is out: on
+    // them, or on their label
+    let drone = crate::player::drone_state(&ship, &model, t).map(|(p, _)| (crate::player::DRONE_ID, p));
+    for (id, p) in fleet.positions().chain(drone) {
         let rel = p - ship.pos;
         if rel.length() > crate::npc::SENSOR_RANGE || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
             continue;

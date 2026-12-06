@@ -34,12 +34,14 @@ pub enum Win {
     Controls,
     Navigation,
     Target,
+    View,
+    Mining,
     Messages,
     Help,
 }
 
 impl Win {
-    pub const ALL: [Win; 7] = [Win::Flight, Win::Ship, Win::Controls, Win::Navigation, Win::Target, Win::Messages, Win::Help];
+    pub const ALL: [Win; 9] = [Win::Flight, Win::Ship, Win::Controls, Win::Navigation, Win::Target, Win::View, Win::Mining, Win::Messages, Win::Help];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -48,18 +50,28 @@ impl Win {
             Win::Controls => "Controls",
             Win::Navigation => "Navigation",
             Win::Target => "Target",
+            Win::View => "Target view",
+            Win::Mining => "Mining",
             Win::Messages => "Messages",
             Win::Help => "Help",
         }
     }
 }
 
-/// A window, open or closed.
+/// A window, open or closed; one that is not available (the Mining
+/// window without a drone) is hidden, taskbar button and all.
 #[derive(Component)]
 pub struct HudWindow {
     pub id: Win,
     pub open: bool,
+    pub available: bool,
 }
+
+/// A button that does nothing for now: drawn dimmed, clicks ignored.
+#[derive(Component)]
+pub struct Disabled;
+
+const DISABLED_TEXT: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
 
 /// the taskbar along the bottom
 #[derive(Component)]
@@ -124,7 +136,7 @@ pub fn window(parent: &mut ChildSpawnerCommands, id: Win, open: bool, node: Node
         },
         BorderColor::all(FRAME),
         BackgroundColor(BODY),
-        HudWindow { id, open },
+        HudWindow { id, open, available: true },
     ));
     w.with_children(|w| {
         // the title bar: the name, and the close box
@@ -208,17 +220,18 @@ fn spawn_button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: im
 
 /// A button that taps `keys` when clicked.
 pub fn key_button(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode]) {
-    key_button_with(parent, label, keys, false);
+    key_button_with(parent, label, keys, false, ());
 }
 
 /// A button that holds `keys` down while the mouse button is down on it.
 pub fn hold_button(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode]) {
-    key_button_with(parent, label, keys, true);
+    key_button_with(parent, label, keys, true, ());
 }
 
-fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], hold: bool) {
-    spawn_button(parent, label, KeyButton { keys: keys.to_vec(), hold }, true)
-        .observe(|ev: On<PointerPress>, q: Query<&KeyButton>, mut vk: ResMut<VirtualKeys>, mut bg: Query<&mut BackgroundColor>| {
+/// A key button with `extra` components (a marker to find it by).
+pub fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], hold: bool, extra: impl Bundle) {
+    spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold }, extra), true)
+        .observe(|ev: On<PointerPress>, q: Query<&KeyButton, Without<Disabled>>, mut vk: ResMut<VirtualKeys>, mut bg: Query<&mut BackgroundColor>| {
             if !left(ev.button) {
                 return;
             }
@@ -232,10 +245,10 @@ fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCo
                 b.0 = BUTTON_DOWN;
             }
         })
-        .observe(|ev: On<PointerRelease>, q: Query<&KeyButton>, mut vk: ResMut<VirtualKeys>, mut bg: Query<&mut BackgroundColor>| {
+        .observe(|ev: On<PointerRelease>, q: Query<&KeyButton>, mut vk: ResMut<VirtualKeys>, mut bg: Query<(&mut BackgroundColor, Has<Disabled>)>| {
             let_go(ev.entity, &q, &mut vk);
-            if let Ok(mut b) = bg.get_mut(ev.entity) {
-                b.0 = BUTTON_HOVER;
+            if let Ok((mut b, off)) = bg.get_mut(ev.entity) {
+                b.0 = if off { BUTTON } else { BUTTON_HOVER };
             }
         });
     // (a held button stays down until the mouse button comes up, even if
@@ -252,7 +265,7 @@ fn let_go(e: Entity, q: &Query<&KeyButton>, vk: &mut VirtualKeys) {
     }
 }
 
-fn hover_in(ev: On<PointerOver>, mut q: Query<(&mut BackgroundColor, &ButtonColour)>) {
+fn hover_in(ev: On<PointerOver>, mut q: Query<(&mut BackgroundColor, &ButtonColour), Without<Disabled>>) {
     if let Ok((mut bg, c)) = q.get_mut(ev.entity) {
         if bg.0 == c.0 {
             bg.0 = BUTTON_HOVER;
@@ -310,22 +323,41 @@ pub fn toggle(q: &mut Query<&mut HudWindow>, id: Win) {
     }
 }
 
-/// Show the open windows, and light their taskbar buttons.
+/// Show the open windows, and light their taskbar buttons; hide what is
+/// not available.
 #[allow(clippy::type_complexity)]
 fn show_windows(
     windows: Query<(&HudWindow, &mut Node), Changed<HudWindow>>,
-    mut buttons: Query<(&TaskButton, &mut BackgroundColor, &mut ButtonColour)>,
+    mut buttons: Query<(&TaskButton, &mut BackgroundColor, &mut ButtonColour, &mut Node), Without<HudWindow>>,
     all: Query<&HudWindow>,
+    disabled: Query<(Entity, &Children, Has<Disabled>), With<KeyButton>>,
+    mut labels: Query<&mut TextColor>,
 ) {
     for (w, mut node) in windows {
-        node.display = if w.open { Display::Flex } else { Display::None };
+        node.display = if w.open && w.available { Display::Flex } else { Display::None };
     }
-    for (b, mut bg, mut c) in buttons.iter_mut() {
+    for (b, mut bg, mut c, mut node) in buttons.iter_mut() {
+        let available = all.iter().any(|w| w.id == b.0 && w.available);
+        let want = if available { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
         let open = all.iter().any(|w| w.id == b.0 && w.open);
         let want = if open { TASK_OPEN } else { BUTTON };
         if c.0 != want {
             c.0 = want;
             bg.0 = want;
+        }
+    }
+    // disabled buttons: their labels dimmed
+    for (_, children, off) in disabled.iter() {
+        for ch in children.iter() {
+            if let Ok(mut col) = labels.get_mut(ch) {
+                let want = if off { DISABLED_TEXT } else { GREEN };
+                if col.0 != want {
+                    col.0 = want;
+                }
+            }
         }
     }
 }
