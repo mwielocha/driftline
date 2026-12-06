@@ -669,7 +669,48 @@ pub fn asteroid_surface(seed: u64, v: Vec3) -> Vec3 {
     v * r * squash
 }
 
-fn asteroid_mesh(seed: u64) -> Mesh {
+/// Where the line out from an asteroid's centre along `dir` meets its
+/// surface as drawn (the mesh's flat facets, not the smooth shape they
+/// approximate, so a lander stands on what is seen), and the facet's
+/// outward normal: both in the asteroid's own frame, radius 1.
+pub fn asteroid_ground(seed: u64, dir: Vec3) -> (Vec3, Vec3) {
+    use bevy::mesh::{Indices, VertexAttributeValues};
+    let dir = dir.normalize_or(Vec3::Y);
+    let m = asteroid_mesh_shape(seed);
+    let (Some(VertexAttributeValues::Float32x3(ps)), Some(Indices::U32(idx))) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.indices()) else {
+        return (asteroid_surface(seed, dir), dir);
+    };
+    for tri in idx.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(ps[tri[k] as usize]));
+        // Moller-Trumbore, the ray from the origin
+        let (e1, e2) = (b - a, c - a);
+        let h = dir.cross(e2);
+        let det = e1.dot(h);
+        if det.abs() < 1e-9 {
+            continue;
+        }
+        let f = 1.0 / det;
+        let s = -a;
+        let u = f * s.dot(h);
+        if !(0.0..=1.0).contains(&u) {
+            continue;
+        }
+        let q = s.cross(e1);
+        let v = f * dir.dot(q);
+        if v < 0.0 || u + v > 1.0 {
+            continue;
+        }
+        let t = f * e2.dot(q);
+        if t > 0.0 {
+            let n = e1.cross(e2).normalize_or(dir);
+            return (dir * t, if n.dot(dir) < 0.0 { -n } else { n });
+        }
+    }
+    (asteroid_surface(seed, dir), dir)
+}
+
+/// The asteroid's shape: an icosphere pushed in and out.
+fn asteroid_mesh_shape(seed: u64) -> Mesh {
     use bevy::mesh::VertexAttributeValues;
     let mut m = Sphere::new(1.0).mesh().ico(5).unwrap();
     if let Some(VertexAttributeValues::Float32x3(ps)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
@@ -677,6 +718,11 @@ fn asteroid_mesh(seed: u64) -> Mesh {
             *p = asteroid_surface(seed, Vec3::from(*p)).into();
         }
     }
+    m
+}
+
+fn asteroid_mesh(seed: u64) -> Mesh {
+    let mut m = asteroid_mesh_shape(seed);
     m.compute_smooth_normals();
     m.generate_tangents().unwrap();
     m
@@ -885,4 +931,3 @@ pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, mut q: Query<(&m
         t.rotate_local_y(s.0 * dt.min(10.0));
     }
 }
-

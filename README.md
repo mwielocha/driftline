@@ -322,7 +322,17 @@ original design in the manner of the lunar landers). Target an
 asteroid, get into orbit round it (the autopilot parks there), and press
 G or the Mining window's Launch button. The drone flies down, lands on
 the surface below the ship and rides it round as the asteroid tumbles,
-mines for two and a half minutes and flies back with a tonne of ice or
+anchored to it: it stands on the ground as drawn (the rock's facets, not
+the smooth shape they approximate), square to its slope. It never flies
+through the rock: it keeps some 1.45 radii from its middle (the lumps
+reach about 1.3) as it goes round to its spot, which the turning
+asteroid carries along, comes straight down from there on its descent
+engine, and going back lifts straight off on it and goes round to the
+ship, wherever the ship has got to. Its flames show: the descent engine
+under its bell coming down and lifting off, and the thruster quads at
+its corners pushing it along round the asteroid, speeding up and
+slowing down. The Target view frames it in its own frame (feet down),
+from beside it, at each leg of the trip. It mines for two and a half minutes and flies back with a tonne of ice or
 ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
 2 km rock, several hundred in the biggest), which the target window
 shows and each trip runs down, until it is mined out. It all runs in

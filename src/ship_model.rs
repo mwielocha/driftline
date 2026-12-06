@@ -155,7 +155,7 @@ fn lathe_flat(profile: &[(f32, f32)], sides: usize) -> Mesh {
 /// its edges. Nested shells, each faint, add up to the bright core and soft
 /// sides; the colour is in the vertices and fades along the length, so
 /// with additive blending and bloom it glows rather than looks solid.
-fn flame(shells: bool) -> Mesh {
+pub(crate) fn flame(shells: bool) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut col: Vec<[f32; 4]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
@@ -305,7 +305,7 @@ pub fn rebuild(
     }
 }
 
-fn flame_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+pub(crate) fn flame_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
     // unlit and added on top; the flame's colours are in its vertices and
     // this scales them up so the core feeds the bloom
     materials.add(StandardMaterial {

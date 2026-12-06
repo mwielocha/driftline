@@ -19,7 +19,7 @@ use crate::world::{BodyKind, BodyVisual, SystemModel};
 use bevy::app::Propagate;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
-use bevy::math::DVec3;
+use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -76,8 +76,14 @@ pub struct Drone {
     pub body: usize,
     /// where the leg under way starts, relative to the asteroid
     from: DVec3,
-    /// its landing spot: a direction in the asteroid's own frame
+    /// its landing spot on the surface as drawn, and the ground's slope
+    /// there (its normal), in the asteroid's own frame at radius 1
     spot: Vec3,
+    normal: Vec3,
+    /// what its engines are doing (for the flames): the descent engine,
+    /// 0..1, and the way the attitude thrusters push, in its own frame
+    pub main: f32,
+    pub push: Vec3,
     /// the leg under way, game time
     t0: f64,
     t1: f64,
@@ -91,11 +97,34 @@ pub struct Drone {
 
 impl Default for Drone {
     fn default() -> Self {
-        Drone { phase: Phase::Stowed, body: 0, from: DVec3::ZERO, spot: Vec3::Y, t0: 0.0, t1: 0.0, pos: DVec3::ZERO, rot: Quat::IDENTITY, last_t: 0.0 }
+        Drone {
+            phase: Phase::Stowed,
+            body: 0,
+            from: DVec3::ZERO,
+            spot: Vec3::Y,
+            normal: Vec3::Y,
+            main: 0.0,
+            push: Vec3::ZERO,
+            t0: 0.0,
+            t1: 0.0,
+            pos: DVec3::ZERO,
+            rot: Quat::IDENTITY,
+            last_t: 0.0,
+        }
     }
 }
 
 impl Drone {
+    /// where its model is drawn, relative to the ship
+    pub fn rel(&self) -> DVec3 {
+        self.pos
+    }
+
+    /// its attitude (feet down, toward the ground)
+    pub fn attitude(&self) -> Quat {
+        self.rot
+    }
+
     /// away from the ship
     pub fn out(&self) -> bool {
         self.phase != Phase::Stowed
@@ -126,6 +155,54 @@ pub struct MiningText;
 
 fn flight_secs(dist: f64) -> f64 {
     (FLIGHT_BASE + dist / FLIGHT_SPEED).min(FLIGHT_MAX)
+}
+
+/// The drone keeps this many radii from an asteroid's centre while it
+/// flies round it (its lumps reach some 1.3), and comes down vertically
+/// from there.
+const CLEAR_RADII: f64 = 1.45;
+/// the share of a flight spent coming down to the ground (or going up
+/// from it), on the descent engine
+const VERTICAL: f64 = 0.25;
+
+/// `a` turned toward `b` by `k` (0..1) of the angle between them, round
+/// the shorter way.
+fn turn_toward(a: DVec3, b: DVec3, k: f64) -> DVec3 {
+    let angle = a.angle_between(b);
+    if angle < 1e-9 {
+        return a;
+    }
+    let axis = a.cross(b).try_normalize().unwrap_or_else(|| a.any_orthonormal_vector());
+    DQuat::from_axis_angle(axis, angle * k) * a
+}
+
+/// A flight between `far` (off the surface: the ship's side) and the
+/// ground `low`, both relative to the asteroid's centre, `k` 0..1 of the
+/// way from `far` (going down) or, `up`, from `low` (going up): round the
+/// asteroid at `clear` from its centre, never through it, and vertically
+/// between there and the ground.
+fn route(far: DVec3, low: DVec3, clear: f64, k: f64, up: bool) -> DVec3 {
+    let above = low.normalize_or(DVec3::Y) * clear.max(low.length());
+    // the way round: from far (out at its own height) to above the spot
+    let round = |u: f64| {
+        let u = smooth(u);
+        turn_toward(far.normalize_or(DVec3::Y), above.normalize_or(DVec3::Y), u) * (far.length() + (above.length() - far.length()) * u)
+    };
+    let drop = |u: f64| above.lerp(low, smooth(u));
+    if up {
+        // up from the ground, then round to the ship
+        if k < VERTICAL { drop(1.0 - k / VERTICAL) } else { round(1.0 - (k - VERTICAL) / (1.0 - VERTICAL)) }
+    } else if k < 1.0 - VERTICAL {
+        round(k / (1.0 - VERTICAL))
+    } else {
+        drop((k - (1.0 - VERTICAL)) / VERTICAL)
+    }
+}
+
+/// how long a route is, roughly, m
+fn route_len(far: DVec3, low: DVec3, clear: f64) -> f64 {
+    let r = clear.max(low.length());
+    far.angle_between(low) * r + (far.length() - r).abs() + (r - low.length())
 }
 
 /// Where the drone sits on ship class `class`: on the middle of its crew
@@ -200,9 +277,11 @@ pub fn launch(
             let rel = ship.pos - ap;
             // land below the ship: its direction in the asteroid's frame
             let rot = bodies.iter().find(|(bv, _)| bv.0 == i).map_or(Quat::IDENTITY, |(_, tr)| tr.rotation);
-            let spot = (rot.inverse() * rel.as_vec3()).normalize_or(Vec3::Y);
-            let dist = rel.length() - model.bodies[i].radius;
-            *drone = Drone { phase: Phase::Outbound, body: i, from: rel, spot, t0: t, t1: t + flight_secs(dist), ..default() };
+            let b = &model.bodies[i];
+            let (spot, normal) = crate::world::asteroid_ground(b.seed, rot.inverse() * rel.as_vec3());
+            let low = (rot * spot * b.radius as f32).as_dvec3();
+            let dist = route_len(rel, low, b.radius * CLEAR_RADII);
+            *drone = Drone { phase: Phase::Outbound, body: i, from: rel, spot, normal, t0: t, t1: t + flight_secs(dist), ..default() };
             let what = market::GOODS[model.bodies[i].ore.unwrap()].to_lowercase();
             msg.show(format!("Drone away to {} ({what}).", model.bodies[i].name));
         }
@@ -239,35 +318,49 @@ pub fn fly(
     let (ap, _) = model.state(i, t);
     // the landing spot as the asteroid turns
     let rot = bodies.iter().find(|(bv, _)| bv.0 == i).map_or(Quat::IDENTITY, |(_, tr)| tr.rotation);
-    let ground = ap + (rot * crate::world::asteroid_surface(b.seed, drone.spot) * b.radius as f32).as_dvec3();
-    let up = (ground - ap).normalize_or(DVec3::Y);
-    let u = (t - drone.t0) / (drone.t1 - drone.t0).max(1e-3);
+    // the landing spot, and the ground's slope there, as the asteroid turns
+    let low = (rot * drone.spot * b.radius as f32).as_dvec3();
+    let ground = ap + low;
+    let normal = (rot * drone.normal).as_dvec3();
+    let clear = b.radius * CLEAR_RADII;
+    let u = ((t - drone.t0) / (drone.t1 - drone.t0).max(1e-3)).clamp(0.0, 1.0);
+    let ship_rel = ship.pos - ap;
+    // where it is along its flight at `k` (relative to the asteroid)
+    let at = |k: f64, drone: &Drone| match drone.phase {
+        Phase::Outbound => route(drone.from, low, clear, k, false),
+        Phase::Returning => route(ship_rel, drone.from, clear, k, true),
+        _ => low,
+    };
+    let rel_now = at(u, &drone);
+    // which way it is heading, to fire its thrusters by
+    let ahead = at((u + 0.01).min(1.0), &drone) - at((u - 0.01).max(0.0), &drone);
+    let vertical = match drone.phase {
+        Phase::Outbound => u > 1.0 - VERTICAL,
+        Phase::Returning => u < VERTICAL,
+        _ => false,
+    };
     let pos = match drone.phase {
         Phase::Stowed => return,
         Phase::Outbound => {
-            let start = ap + drone.from;
             if u >= 1.0 {
                 drone.phase = Phase::Mining;
                 drone.t0 = t;
                 drone.t1 = t + MINE_SECS;
-                msg.show(format!("Drone down on {}, mining.", b.name));
+                msg.show(format!("Drone down on {}: anchored, mining.", b.name));
             }
-            // an arc out over the surface, so it doesn't cut through it
-            let k = smooth(u);
-            start.lerp(ground, k) + up * (std::f64::consts::PI * k).sin() * start.distance(ground) * 0.15
+            ap + rel_now
         }
         Phase::Mining => {
             if u >= 1.0 {
                 drone.phase = Phase::Returning;
-                drone.from = ground - ap;
+                drone.from = low;
                 drone.t0 = t;
-                drone.t1 = t + flight_secs(ground.distance(ship.pos));
+                drone.t1 = t + flight_secs(route_len(ship_rel, low, clear));
                 msg.show(format!("Drone lifting off {}, loaded.", b.name));
             }
             ground
         }
         Phase::Returning => {
-            let start = ap + drone.from;
             if u >= 1.0 {
                 drone.phase = Phase::Stowed;
                 // targeted, the target goes back to the asteroid
@@ -283,9 +376,8 @@ pub fn fly(
                     msg.show(format!("Drone aboard with {n} t of {}; {} has {left} t left.", market::GOODS[g].to_lowercase(), b.name));
                 }
             }
-            // to the ship, wherever it has got to
-            let k = smooth(u);
-            start.lerp(ship.pos, k) + up * (std::f64::consts::PI * k).sin() * start.distance(ship.pos) * 0.15
+            // round to the ship, wherever it has got to
+            ap + rel_now
         }
     };
     // where it is relative to the asteroid (both race round the star at
@@ -302,8 +394,34 @@ pub fn fly(
     drone.last_t = clock.t;
     ship.drone_out = if drone.out() { Some((i, rel, vel)) } else { None };
     drone.pos = pos - ship.pos;
-    // feet to the ground, top to the sky
+    // feet down: on the ground (and coming down to it, going up from it)
+    // square to its slope, flying round with its feet to the asteroid
+    let radial = (pos - ap).normalize_or(DVec3::Y);
+    let up = if drone.phase == Phase::Mining || vertical { normal } else { radial };
     drone.rot = Quat::from_rotation_arc(Vec3::Y, up.as_vec3());
+    // the descent engine holds it up going down and lifts it off, hardest
+    // near the ground; the thrusters push it along round the asteroid,
+    // speeding up the first half of the way and slowing down the second
+    let near = |k: f64| (1.0 - k).max(0.25) as f32;
+    (drone.main, drone.push) = match drone.phase {
+        Phase::Outbound if vertical => (near((1.0 - u) / VERTICAL), Vec3::ZERO),
+        Phase::Returning if vertical => (near(u / VERTICAL), Vec3::ZERO),
+        Phase::Outbound | Phase::Returning => {
+            let k = if drone.phase == Phase::Outbound { u / (1.0 - VERTICAL) } else { (u - VERTICAL) / (1.0 - VERTICAL) };
+            let local = drone.rot.inverse() * ahead.as_vec3();
+            let side = Vec3::new(local.x, 0.0, local.z);
+            // speeding up, slowing down, coasting in the middle
+            let sign = if k < 0.3 { 1.0 } else if k > 0.7 { -1.0 } else { 0.0 };
+            if side.length() > 0.3 * local.length() {
+                // round the asteroid: the thrusters
+                (0.0, side.normalize() * sign)
+            } else {
+                // straight in or out: the descent engine, which pushes up
+                (if local.y * sign > 0.0 { 0.6 } else { 0.0 }, Vec3::ZERO)
+            }
+        }
+        _ => (0.0, Vec3::ZERO),
+    };
 }
 
 /// Put the model where the drone is: on its mount (seen from outside),
@@ -419,7 +537,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
             bevy::app::Propagate(RenderLayers::layer(crate::camera::OWN_SHIP_LAYER)),
         ))
         .id();
-    build_lander(&mut commands, root, &mut meshes, &mut materials);
+    build_lander(&mut commands, root, &mut meshes, &mut materials, true);
     commands.spawn((
         Text::new(""),
         TextFont::from_font_size(13.0),
@@ -431,7 +549,44 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
 
 /// The lander, about 2 m tall and 2.6 m across its feet: origin at the
 /// soles of its feet, up +Y, its front (hatch and windows) +Z.
-pub fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
+/// The descent engine's flame, under its bell.
+#[derive(Component)]
+pub struct DronePlume;
+/// An attitude thruster's puff: which way its exhaust goes (the drone's
+/// frame).
+#[derive(Component)]
+pub struct DronePuff(Vec3);
+
+/// Show the drone's engines firing: the descent engine going down to the
+/// ground and lifting off, the thrusters pushing it round the asteroid.
+pub fn flames(
+    time: Res<Time>,
+    drone: Res<Drone>,
+    mut plume: Query<(&mut Transform, &mut Visibility), (With<DronePlume>, Without<DronePuff>)>,
+    mut puffs: Query<(&DronePuff, &mut Transform, &mut Visibility), Without<DronePlume>>,
+) {
+    let flicker = 1.0 + 0.1 * (time.elapsed_secs() * 53.0).sin() * (time.elapsed_secs() * 29.0).cos();
+    for (mut tr, mut vis) in plume.iter_mut() {
+        let on = drone.out() && drone.main > 0.0;
+        *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
+        tr.scale = Vec3::splat(0.26 * (0.6 + 0.4 * drone.main) * flicker);
+    }
+    for (p, mut tr, mut vis) in puffs.iter_mut() {
+        let s = (-p.0).dot(drone.push).max(0.0);
+        let on = drone.out() && s > 0.3;
+        *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
+        tr.scale = Vec3::splat(0.05 * s.sqrt() * flicker);
+    }
+}
+
+/// `flames`: with the engine's and thrusters' flames (hidden until they
+/// fire), for the drone itself; not for pictures of it.
+pub fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, flames: bool) {
+    let (flame_mesh, flame_mat) = if flames {
+        (Some(meshes.add(crate::ship_model::flame(true))), Some(crate::ship_model::flame_material(materials)))
+    } else {
+        (None, None)
+    };
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
@@ -461,6 +616,20 @@ pub fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<M
     }
     let bell = crate::ship_model::lathe(&[(0.13, 0.0), (0.2, 0.12), (0.28, 0.24)], 20);
     add(commands, bell, &dark, Transform::from_xyz(0.0, stage_lo, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+    if let (Some(m), Some(f)) = (&flame_mesh, &flame_mat) {
+        // the flame burns along +Z: point it down out of the bell
+        let e = commands
+            .spawn((
+                Mesh3d(m.clone()),
+                MeshMaterial3d(f.clone()),
+                Transform::from_xyz(0.0, stage_lo - 0.2, 0.0).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::NEG_Y)),
+                Visibility::Hidden,
+                NotShadowCaster,
+                DronePlume,
+            ))
+            .id();
+        commands.entity(root).add_child(e);
+    }
 
     // four legs, front, back and sides: a main strut down and out to a
     // footpad, braced from below the stage
@@ -500,9 +669,74 @@ pub fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<M
     // attitude thruster quads at the cabin's four corners
     for (x, z) in [(-0.55f32, 0.38f32), (0.55, 0.38), (-0.55, -0.48), (0.55, -0.48)] {
         add(commands, Mesh::from(Cuboid::new(0.1, 0.1, 0.1)), &silver, Transform::from_xyz(x, cabin_y + 0.2, z));
-        for d in [Vec3::X * x.signum(), Vec3::Y, Vec3::NEG_Y] {
+        for d in [Vec3::X * x.signum(), Vec3::Z, Vec3::NEG_Z, Vec3::Y, Vec3::NEG_Y] {
             let nozzle = crate::ship_model::lathe(&[(0.015, 0.0), (0.03, 0.06)], 8);
-            add(commands, nozzle, &dark, Transform::from_translation(Vec3::new(x, cabin_y + 0.2, z) + d * 0.05).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)));
+            let at = Vec3::new(x, cabin_y + 0.2, z) + d * 0.05;
+            add(commands, nozzle, &dark, Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)));
+            if let (Some(m), Some(f)) = (&flame_mesh, &flame_mat) {
+                let e = commands
+                    .spawn((
+                        Mesh3d(m.clone()),
+                        MeshMaterial3d(f.clone()),
+                        Transform::from_translation(at + d * 0.06).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)),
+                        Visibility::Hidden,
+                        NotShadowCaster,
+                        DronePuff(d),
+                    ))
+                    .id();
+                commands.entity(root).add_child(e);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From anywhere round an asteroid to a spot on the far side and back,
+    /// the drone stays outside it all the way down to the ground, which it
+    /// meets on the surface as drawn.
+    #[test]
+    fn flies_round_never_through() {
+        let seed = 0x1234_5678;
+        let radius = 2000.0;
+        let r_max = (0..2000)
+            .map(|i| {
+                let a = i as f32 * 2.399;
+                let y = 1.0 - 2.0 * (i as f32 + 0.5) / 2000.0;
+                let s = (1.0 - y * y).sqrt();
+                crate::world::asteroid_surface(seed, Vec3::new(a.cos() * s, y, a.sin() * s)).length() as f64
+            })
+            .fold(0.0, f64::max);
+        assert!(r_max < CLEAR_RADII, "lumps reach {r_max} radii");
+        for (ship_dir, spot_dir) in [(DVec3::X, DVec3::NEG_X), (DVec3::Y, DVec3::new(-0.3, -1.0, 0.2)), (DVec3::Z, DVec3::Z)] {
+            let ship = ship_dir * radius * 1.6;
+            let (spot, normal) = crate::world::asteroid_ground(seed, spot_dir.as_vec3());
+            assert!(normal.dot(spot.normalize()) > 0.2, "the ground faces out");
+            let low = spot.as_dvec3() * radius;
+            // the ground is straight out along the spot's direction, on the
+            // lumpy shape (not the fallback, which isn't)
+            assert!(low.normalize().dot(spot_dir.normalize()) > 0.9999);
+            assert!((0.5..r_max + 1e-3).contains(&(low.length() / radius)));
+            for up in [false, true] {
+                for k in 0..=400 {
+                    let k = k as f64 / 400.0;
+                    let p = route(ship, low, radius * CLEAR_RADII, k, up);
+                    let near_end = if up { k < VERTICAL } else { k > 1.0 - VERTICAL };
+                    if !near_end {
+                        assert!(p.length() >= radius * r_max, "inside the asteroid at k {k}: {} m", p.length());
+                    } else {
+                        // coming straight down to the spot, above the ground
+                        let along = (p - low).dot(low.normalize());
+                        assert!(along >= -1e-6, "below the ground at k {k}");
+                    }
+                }
+                let end = route(ship, low, radius * CLEAR_RADII, if up { 0.0 } else { 1.0 }, up);
+                assert!(end.distance(low) < 1e-6);
+                let start = route(ship, low, radius * CLEAR_RADII, if up { 1.0 } else { 0.0 }, up);
+                assert!(start.distance(ship) < 1e-6);
+            }
         }
     }
 }

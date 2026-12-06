@@ -82,7 +82,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         // the lander, its feet 1.2 m below the middle
         let feet = commands.spawn((Transform::from_xyz(0.0, -1.2, 0.0), Visibility::Inherited)).id();
         commands.entity(root).add_child(feet);
-        crate::drone::build_lander(commands, feet, meshes, materials);
+        crate::drone::build_lander(commands, feet, meshes, materials, false);
         return 1.6;
     }
     let mut p = Parts { commands, root, meshes, materials };

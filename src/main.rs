@@ -80,7 +80,7 @@ fn main() {
                 .chain(),
         )
         // the mining drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
+        .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::flames, drone::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place)))

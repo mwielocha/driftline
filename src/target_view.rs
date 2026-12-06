@@ -52,8 +52,12 @@ pub struct Orbit {
     yaw: f32,
     pitch: f32,
     zoom: f32,
-    /// what it was set up for: (body, ship)
-    target: Option<(Option<usize>, Option<u32>)>,
+    /// the frame the orbit turns in: the drone's own (its feet down on the
+    /// screen), or the system's
+    frame: Quat,
+    /// what it was set up for: (body, ship, and for the drone the leg of
+    /// its trip, so the view frames it again as it lands and lifts off)
+    target: Option<(Option<usize>, Option<u32>, u8)>,
 }
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -102,11 +106,12 @@ pub fn window_body(b: &mut ChildSpawnerCommands, image: Handle<Image>, height: f
 
 /// What is targeted: its name, where it is relative to the ship, its
 /// attitude (ships), and how big it is across, m.
-fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(String, DVec3, Option<Quat>, f32)> {
+fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, drone: &crate::drone::Drone, t: f64) -> Option<(String, DVec3, Option<Quat>, f32)> {
     match ship.target_ship {
         Some(DRONE_ID) => {
-            let (p, _) = crate::player::drone_state(ship, model, t)?;
-            Some(("mining drone".into(), p - ship.pos, None, 2.8))
+            // where its model is: drawn there this frame
+            crate::player::drone_state(ship, model, t)?;
+            Some(("mining drone".into(), drone.rel(), Some(drone.attitude()), 2.8))
         }
         Some(id) => {
             let (p, _, q) = fleet.state(id)?;
@@ -135,6 +140,7 @@ pub fn update(
     ship: Res<Ship>,
     model: Res<SystemModel>,
     fleet: Res<Fleet>,
+    drone: Res<crate::drone::Drone>,
     clock: Res<SimClock>,
     mut orbit: ResMut<Orbit>,
     windows: Query<&HudWindow>,
@@ -147,7 +153,7 @@ pub fn update(
     let open = windows.iter().any(|w| w.id == Win::View && w.open && w.available) && **hud != Visibility::Hidden;
     let (ref mut cam, ref mut tr, ref mut proj, ref mut layers) = *camera;
     // with the camera off, the picture is left black
-    let on = ship.fit.has(crate::modules::Kind::Targeting) && open && target(&ship, &model, &fleet, clock.t).is_some();
+    let on = ship.fit.has(crate::modules::Kind::Targeting) && open && target(&ship, &model, &fleet, &drone, clock.t).is_some();
     let tint = if on { Color::WHITE } else { Color::NONE };
     if picture.0.color != tint {
         picture.0.color = tint;
@@ -157,7 +163,7 @@ pub fn update(
         caption.0 = "No targeting computer fitted: the view needs one.\nA shipyard can fit it (Upgrades).".into();
         return;
     }
-    let Some((name, rel, rot, size)) = target(&ship, &model, &fleet, clock.t).filter(|_| open) else {
+    let Some((name, rel, rot, size)) = target(&ship, &model, &fleet, &drone, clock.t).filter(|_| open) else {
         cam.is_active = false;
         caption.0 = "No target.".into();
         return;
@@ -175,20 +181,34 @@ pub fn update(
 
     // a new target: look at it from its sunlit side, toward the ship (a
     // ship from behind and to one side, so its profile shows)
-    let key = (ship.target, ship.target_ship);
+    let leg = if ship.target_ship == Some(DRONE_ID) { drone.phase as u8 } else { 0 };
+    let key = (ship.target, ship.target_ship, leg);
     if orbit.target != Some(key) {
         orbit.target = Some(key);
         orbit.zoom = 1.0;
         let to_ship = (-rel).normalize_or(DVec3::Z).as_vec3();
         let to_sun = (-(ship.pos + rel)).normalize_or(DVec3::Z).as_vec3();
         let dir = match rot {
+            // the drone from beside it, a little above: over the ground it
+            // stands on
+            Some(q) if ship.target_ship == Some(DRONE_ID) => (q * Vec3::new(0.8, 0.45, 1.0)).normalize(),
             Some(q) => (q * Vec3::new(0.8, 0.35, 1.0)).normalize(),
             None => (to_ship + to_sun).normalize_or(to_ship),
         };
+        orbit.frame = match rot {
+            Some(q) if ship.target_ship == Some(DRONE_ID) => q,
+            _ => Quat::IDENTITY,
+        };
+        let dir = orbit.frame.inverse() * dir;
         orbit.yaw = dir.x.atan2(dir.z);
         orbit.pitch = -dir.y.asin();
     }
 
+    // the drone: the view turns with it, so it keeps its feet down on the
+    // screen as the asteroid it stands on turns
+    if let (Some(q), Some(DRONE_ID)) = (rot, ship.target_ship) {
+        orbit.frame = q;
+    }
     let dist = size * 0.5 / (FOV * 0.5).tan() * 1.3 * orbit.zoom;
     let d = rel.length();
     let Projection::Perspective(p) = &mut **proj else { return };
@@ -212,7 +232,7 @@ pub fn update(
         caption.0 = format!("{name}, {} (seen from the ship)", crate::hud::fmt_dist(d));
     } else {
         p.fov = FOV;
-        let q = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
+        let q = orbit.frame * Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
         tr.translation = rel.as_vec3() + q * Vec3::Z * dist;
         tr.rotation = q;
         let want = RenderLayers::from_layers(&[0, OWN_SHIP_LAYER]);
