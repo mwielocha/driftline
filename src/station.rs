@@ -884,6 +884,22 @@ pub fn spawn(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) -> (Vec<DockPort>, StationShape) {
+    let (root, ports, shape) = build(commands, seed, size, meshes, materials, images);
+    commands.entity(root).insert((crate::world::BodyVisual(index), crate::world::SystemEntity, StationRoot));
+    (ports, shape)
+}
+
+/// Build the station from `seed` under a new root entity (at the origin,
+/// +Y out), with its ports and shape: the one in the system, or a model of
+/// it for the station screen.
+pub fn build(
+    commands: &mut Commands,
+    seed: u64,
+    size: f32,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> (Entity, Vec<DockPort>, StationShape) {
     let b = Builder::build(seed, size);
     let ports = b.ports.clone();
     let shape = b.shape();
@@ -949,15 +965,7 @@ pub fn spawn(
         ..default()
     });
 
-    let root = commands
-        .spawn((
-            Transform::default(),
-            Visibility::default(),
-            crate::world::BodyVisual(index),
-            crate::world::SystemEntity,
-            StationRoot,
-        ))
-        .id();
+    let root = commands.spawn((Transform::default(), Visibility::default())).id();
     let mut children = Vec::new();
     for (m, mesh) in b.parts {
         children.push(
@@ -1002,7 +1010,7 @@ pub fn spawn(
         children.push(e.id());
     }
     commands.entity(root).add_children(&children);
-    (ports, shape)
+    (root, ports, shape)
 }
 
 /// Turn the solar wings to face the star, and flash the lights.

@@ -30,6 +30,9 @@ pub struct View {
     dist: f32,
     /// how far the pointer has moved since the left button went down
     pub drag: f32,
+    /// the left button went down on a HUD window: no camera drag, no
+    /// target pick, until it comes up
+    pub press_on_ui: bool,
     /// docking switches to the outside view (to see the ship on its port),
     /// and undocking back, if docking was what switched it
     was_docked: bool,
@@ -50,6 +53,7 @@ impl Default for View {
             pitch: -0.25,
             dist: 26.0,
             drag: 0.0,
+            press_on_ui: false,
             was_docked: false,
             auto: false,
             follow: false,
@@ -76,7 +80,7 @@ impl View {
     }
 }
 
-/// "REAR VIEW" across the top of the screen, while looking back.
+/// "REAR VIEW" in the flight window, while looking back.
 #[derive(Component)]
 pub struct RearLabel;
 
@@ -136,6 +140,7 @@ pub fn controls(
     clock: Res<SimClock>,
     mut msg: ResMut<crate::player::Message>,
     over_ui: Res<crate::hud::PointerOverUi>,
+    screen: Res<crate::station_ui::StationScreen>,
 ) {
     // F: the target view on and off; it ends when the target goes
     let target = follow_target(&ship, &fleet, &model, clock.t);
@@ -207,11 +212,13 @@ pub fn controls(
     }
     if mouse.just_pressed(MouseButton::Left) {
         view.drag = 0.0;
+        view.press_on_ui = over_ui.0;
     }
-    if !view.external || map.open {
+    // the station screen's 3D views take the mouse while it is open
+    if !view.external || map.open || screen.open {
         return;
     }
-    if mouse.pressed(MouseButton::Left) {
+    if mouse.pressed(MouseButton::Left) && !view.press_on_ui {
         let d = motion.delta;
         view.drag += d.length();
         view.yaw -= d.x * DRAG_TURN;
@@ -242,9 +249,12 @@ pub fn place(
     mut camera: Single<&mut Transform, (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
     mut crosshair: Single<&mut Visibility, (With<CrosshairRoot>, Without<RearLabel>)>,
-    mut rear_label: Single<&mut Visibility, (With<RearLabel>, Without<CrosshairRoot>, Without<FillLight>)>,
+    mut rear_label: Single<&mut Node, (With<RearLabel>, Without<CrosshairRoot>, Without<FillLight>)>,
 ) {
-    **rear_label = if view.looking_back() { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if view.looking_back() { Display::Flex } else { Display::None };
+    if rear_label.display != want {
+        rear_label.display = want;
+    }
     if view.external {
         let rot = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
         let centre = if view.follow {

@@ -106,6 +106,10 @@ pub struct Fleet {
     /// the system flown for real, and the game time it has been run to
     system: usize,
     run_to: f64,
+    /// goods the ships flying in the player's system have unloaded at its
+    /// station (positive) or loaded there (negative), not yet put to the
+    /// station's stock
+    pub traded: [i64; 4],
 }
 
 impl Leg {
@@ -191,7 +195,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, COME_TIME) };
         }
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0 }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, traded: [0; 4] }
 }
 
 impl Fleet {
@@ -460,7 +464,8 @@ fn step_for(mode: &Mode) -> f64 {
 }
 
 /// Fly one ship from `t0` to `t1`. Returns true when it has jumped away.
-fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], t0: f64, t1: f64) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; 4], t0: f64, t1: f64) -> bool {
     let class = &CLASSES[npc.class];
     let station = model.station;
     let mut t = t0;
@@ -483,11 +488,17 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 (l.pos, l.vel, l.rot) = (p, v, q);
                 l.spin = DVec3::ZERO;
                 if unload_at >= 0.0 && t >= unload_at {
+                    for g in 0..4 {
+                        traded[g] += npc.cargo[g] as i64;
+                    }
                     npc.cargo = [0; 4];
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at, until };
                 } else if load_at >= 0.0 && t >= load_at {
                     // load for the next run
                     l.to = plan(npc, model.index, ports).unwrap_or(model.index);
+                    for g in 0..4 {
+                        traded[g] -= npc.cargo[g] as i64;
+                    }
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at: -1.0, until };
                 } else if t >= until {
                     let (_, dir) = model.port_frame(port, t);
@@ -622,11 +633,11 @@ impl Fleet {
         if t_end <= t0 {
             return gone;
         }
-        let Fleet { npcs, live, ports, .. } = self;
+        let Fleet { npcs, live, ports, traded, .. } = self;
         let mut k = 0;
         while k < live.len() {
             let l = &mut live[k];
-            if fly(l, &mut npcs[l.idx], model, held, ports, t0, t_end) {
+            if fly(l, &mut npcs[l.idx], model, held, ports, traded, t0, t_end) {
                 gone.push(live.remove(k).entity);
             } else {
                 k += 1;
@@ -726,12 +737,18 @@ pub fn simulate(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut stocks: ResMut<crate::market::Stocks>,
 ) {
     let targeted = ship.target_ship.filter(|&id| fleet.state(id).is_some());
     for e in fleet.advance(&mut model, held(&ship), clock.t) {
         if e != Entity::PLACEHOLDER {
             commands.entity(e).despawn();
         }
+    }
+    // what they unloaded and loaded goes in and out of the station's stock
+    let traded = std::mem::take(&mut fleet.traded);
+    if traded != [0; 4] {
+        stocks.change(model.index, crate::market::usual_stock_at(&model), clock.t, traded);
     }
     spawn_models(&mut fleet, &mut commands, &mut meshes, &mut materials, &mut images);
     // a targeted ship that has jumped out

@@ -5,7 +5,8 @@
 //!
 //! Actions: `tap KEY`, `hold KEY`, `rel KEY` (KEY: a letter, a digit,
 //! Tab, Shift, Up/Down/Left/Right, F1), `click X Y` (left click at a window
-//! position), `lhold` / `lrel` (left button), `drag DX DY` (mouse motion
+//! position), `press X Y` (the left button down there, held), `lhold` /
+//! `lrel` (left button down / up), `drag DX DY` (mouse motion
 //! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
 //! on the line it is on, at rest relative to it), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
@@ -143,8 +144,9 @@ fn run(
                     .spawn(Screenshot::primary_window())
                     .observe(save_to_disk(arg.to_string()));
             }
-            "click" => {
-                // left click at window position "X Y" (logical pixels)
+            "click" | "press" => {
+                // left click at window position "X Y" (logical pixels); a
+                // press holds the button down until `lrel`
                 let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
                 if let (Some(x), Some(y)) = (it.next(), it.next()) {
                     for (e, mut w) in windows.iter_mut() {
@@ -162,11 +164,11 @@ fn run(
                         }));
                     }
                     mouse.press(MouseButton::Left);
-                    script.release_mouse = true;
+                    script.release_mouse = verb == "click";
                 }
             }
             "lhold" => mouse.press(MouseButton::Left),
-            "lrel" => mouse.release(MouseButton::Left),
+            "lrel" => script.release_mouse = true,
             "drag" => {
                 let v: Vec<f32> = arg.split_whitespace().filter_map(|v| v.parse().ok()).collect();
                 if v.len() == 2 {

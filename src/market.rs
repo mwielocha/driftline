@@ -1,7 +1,10 @@
-//! Goods and their prices at a station.
+//! Goods and their prices at a station, and what each station has in
+//! stock.
 
 use crate::galaxy::Economy;
 use crate::rng::Rng;
+use bevy::prelude::Resource;
+use std::collections::HashMap;
 
 pub const GOODS: &[&str] = &["Grain", "Machinery", "Medicine", "Alloys"];
 const BASE_PRICE: [f64; 4] = [20.0, 120.0, 200.0, 70.0];
@@ -9,14 +12,20 @@ const BASE_PRICE: [f64; 4] = [20.0, 120.0, 200.0, 70.0];
 pub const FUEL_PRICE: i64 = 40;
 pub const SELL_FACTOR: f64 = 0.92;
 
-/// what each good costs to buy at a station with this economy
-pub fn prices(economy: Economy, station_seed: u64) -> [i64; 4] {
-    let factor: [f64; 4] = match economy {
+/// what each economy pays for each good, relative to its base price: under
+/// 1 for what it makes, over 1 for what it needs
+fn factors(economy: Economy) -> [f64; 4] {
+    match economy {
         Economy::Agricultural => [0.55, 1.35, 1.1, 1.25],
         Economy::Industrial => [1.3, 0.7, 1.05, 0.8],
         Economy::Mining => [1.4, 1.25, 1.2, 0.55],
         Economy::HighTech => [1.2, 0.9, 0.6, 1.15],
-    };
+    }
+}
+
+/// what each good costs to buy at a station with this economy
+pub fn prices(economy: Economy, station_seed: u64) -> [i64; 4] {
+    let factor = factors(economy);
     let mut rng = Rng::new(station_seed ^ 0x9A1C);
     let mut p = [0i64; 4];
     for i in 0..4 {
@@ -27,4 +36,84 @@ pub fn prices(economy: Economy, station_seed: u64) -> [i64; 4] {
 
 pub fn sell_price(buy: i64) -> i64 {
     ((buy as f64) * SELL_FACTOR).floor() as i64
+}
+
+/// How many tonnes of each good a station keeps when left alone: lots of
+/// what its economy makes, little of what it needs, more for a big station
+/// (`size` 0 to 1).
+pub fn usual_stock(economy: Economy, size: f32) -> [i64; 4] {
+    let f = factors(economy);
+    let scale = 30.0 + 570.0 * size as f64;
+    std::array::from_fn(|i| {
+        let k = if f[i] < 0.8 { 3.0 } else if f[i] < 1.15 { 1.0 } else { 0.35 };
+        (scale * k).round() as i64
+    })
+}
+
+/// the usual stock of the station of the system the ship is in
+pub fn usual_stock_at(model: &crate::world::SystemModel) -> [i64; 4] {
+    usual_stock(model.info.station.economy, model.info.station.size())
+}
+
+/// game seconds for a station's stock to get two thirds of the way back
+/// to its usual level, as it makes and uses goods
+const RESTOCK_SECS: f64 = 6.0 * 3600.0;
+
+#[derive(Clone, Copy)]
+struct Stock {
+    qty: [f64; 4],
+    /// the game time it was brought up to
+    t: f64,
+}
+
+/// What each station (by system index) has in its warehouses. A station is
+/// stocked at its usual level the first time it is asked about; trade
+/// moves it, and in time it drifts back.
+#[derive(Resource, Default)]
+pub struct Stocks {
+    by_system: HashMap<usize, Stock>,
+}
+
+impl Stocks {
+    fn bring_up(&mut self, sys: usize, usual: [i64; 4], t: f64) -> &mut Stock {
+        let s = self.by_system.entry(sys).or_insert(Stock { qty: usual.map(|q| q as f64), t });
+        let dt = (t - s.t).max(0.0);
+        if dt > 0.0 {
+            let k = 1.0 - (-dt / RESTOCK_SECS).exp();
+            for i in 0..4 {
+                s.qty[i] += (usual[i] as f64 - s.qty[i]) * k;
+            }
+            s.t = t;
+        }
+        s
+    }
+
+    /// whole tonnes of each good at system `sys`'s station at game time `t`
+    pub fn get(&mut self, sys: usize, usual: [i64; 4], t: f64) -> [i64; 4] {
+        self.bring_up(sys, usual, t).qty.map(|q| q.max(0.0).floor() as i64)
+    }
+
+    /// goods brought in (positive) or taken away (negative)
+    pub fn change(&mut self, sys: usize, usual: [i64; 4], t: f64, delta: [i64; 4]) {
+        let s = self.bring_up(sys, usual, t);
+        for i in 0..4 {
+            s.qty[i] = (s.qty[i] + delta[i] as f64).max(0.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_drifts_back() {
+        let usual = [100, 50, 20, 10];
+        let mut s = Stocks::default();
+        assert_eq!(s.get(3, usual, 0.0), usual);
+        s.change(3, usual, 0.0, [-100, 0, 0, 40]);
+        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50]);
+        let later = s.get(3, usual, RESTOCK_SECS * 10.0);
+        assert!(later[0] >= 99 && later[3] <= 11, "{later:?}");
+    }
 }

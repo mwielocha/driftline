@@ -445,6 +445,8 @@ fn container_sides() -> Mesh {
 /// +Z). One mesh, centred like the sides.
 fn container_hardware() -> Mesh {
     let (h, l) = (CONTAINER_W * 0.5, CONTAINER_L * 0.5);
+    // the steel's sizes, in proportion to a 2.5 m wide container
+    let k = CONTAINER_W / 2.5;
     let mut m = Mesh::from(Cuboid::new(0.01, 0.01, 0.01));
     let mut add = |mesh: Mesh| {
         let _ = m.merge(&mesh);
@@ -452,24 +454,24 @@ fn container_hardware() -> Mesh {
     for x in [-1.0f32, 1.0] {
         for y in [-1.0f32, 1.0] {
             // the rail along the length and the corner castings
-            add(Mesh::from(Cuboid::new(0.12, 0.12, CONTAINER_L)).translated_by(Vec3::new(x * (h - 0.04), y * (h - 0.04), 0.0)));
+            add(Mesh::from(Cuboid::new(0.12 * k, 0.12 * k, CONTAINER_L)).translated_by(Vec3::new(x * (h - 0.04 * k), y * (h - 0.04 * k), 0.0)));
             for z in [-1.0f32, 1.0] {
-                add(Mesh::from(Cuboid::new(0.2, 0.2, 0.22)).translated_by(Vec3::new(x * (h - 0.06), y * (h - 0.06), z * (l - 0.08))));
+                add(Mesh::from(Cuboid::new(0.2 * k, 0.2 * k, 0.22 * k)).translated_by(Vec3::new(x * (h - 0.06 * k), y * (h - 0.06 * k), z * (l - 0.08 * k))));
             }
         }
     }
     for z in [-1.0f32, 1.0] {
         // the end frames
         for (x, y, sx, sy) in [(0.0, 1.0, 1.0, 0.0), (0.0, -1.0, 1.0, 0.0), (1.0, 0.0, 0.0, 1.0), (-1.0, 0.0, 0.0, 1.0)] {
-            let size = Vec3::new(if sx > 0.0 { CONTAINER_W } else { 0.14 }, if sy > 0.0 { CONTAINER_W } else { 0.14 }, 0.1);
-            add(Mesh::from(Cuboid::from_size(size)).translated_by(Vec3::new(x * (h - 0.07), y * (h - 0.07), z * (l - 0.02))));
+            let size = Vec3::new(if sx > 0.0 { CONTAINER_W } else { 0.14 * k }, if sy > 0.0 { CONTAINER_W } else { 0.14 * k }, 0.1 * k);
+            add(Mesh::from(Cuboid::from_size(size)).translated_by(Vec3::new(x * (h - 0.07 * k), y * (h - 0.07 * k), z * (l - 0.02 * k))));
         }
     }
     // four locking bars across the doors, with handles
     for i in 0..4 {
         let x = -h + CONTAINER_W * (0.14 + 0.24 * i as f32);
-        add(Mesh::from(Cylinder::new(0.025, CONTAINER_W - 0.2)).translated_by(Vec3::new(x, 0.0, l + 0.04)));
-        add(Mesh::from(Cuboid::new(0.05, 0.3, 0.05)).translated_by(Vec3::new(x + 0.06, -0.1, l + 0.07)));
+        add(Mesh::from(Cylinder::new(0.025 * k, CONTAINER_W - 0.2 * k)).translated_by(Vec3::new(x, 0.0, l + 0.04 * k)));
+        add(Mesh::from(Cuboid::new(0.05 * k, 0.3 * k, 0.05 * k)).translated_by(Vec3::new(x + 0.06 * k, -0.1 * k, l + 0.07 * k)));
     }
     m
 }
@@ -783,9 +785,8 @@ fn build_freighter(
         }
     }
     if f.layers > 0 {
-        // the containers, layer by layer, with frames between
+        // the containers, layer by layer, packed round the spine
         let slots = f.slot_offsets();
-        let rack_half = if f.ring { CONTAINER_W * 1.5 + 0.15 } else { CONTAINER_W + 0.1 };
         let sides_mesh = meshes.add(container_sides());
         let doors_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
         let front_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
@@ -795,7 +796,7 @@ fn build_freighter(
         let layer_z = |l: usize| s0 + 0.5 + l as f32 * LAYER + LAYER * 0.5;
         for l in 0..f.layers {
             let zc = layer_z(l);
-            for (j, &(a, b)) in slots.iter().enumerate() {
+            for (j, &(a, b, dz)) in slots.iter().enumerate() {
                 if !loaded.contains(&(l, j)) {
                     continue;
                 }
@@ -810,7 +811,7 @@ fn build_freighter(
                     n => (n as usize * 3 + j) % CONTAINER_COLOURS.len(),
                 };
                 let [side_m, door_m, front_m, steel_m] = &containers[colour];
-                let at = Vec3::new(a, b, zc);
+                let at = Vec3::new(a, b, zc + dz);
                 for (mesh, m, tr) in [
                     (&sides_mesh, side_m, Transform::from_translation(at)),
                     (&doors_mesh, door_m, Transform::from_translation(at + Vec3::Z * (CONTAINER_L * 0.5 + 0.005))),
@@ -819,18 +820,6 @@ fn build_freighter(
                 ] {
                     let e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
                     commands.entity(root).add_child(e);
-                }
-            }
-            for zf in [zc - LAYER * 0.5 + 0.1, zc + LAYER * 0.5 - 0.1] {
-                let c = [
-                    Vec3::new(-rack_half, -rack_half, zf),
-                    Vec3::new(rack_half, -rack_half, zf),
-                    Vec3::new(rack_half, rack_half, zf),
-                    Vec3::new(-rack_half, rack_half, zf),
-                ];
-                for i in 0..4 {
-                    let (m, t) = beam(c[i], c[(i + 1) % 4], 0.16);
-                    part(commands, m, &dark, t, meshes);
                 }
             }
         }

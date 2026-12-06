@@ -13,8 +13,20 @@ builds, so the first build takes a few minutes.
 
 ## Playing
 
-You start docked at a station with 1000 credits. Buy goods cheap, fly
+You start docked at a station with 100,000 credits (for now, enough
+to buy any ship in the shipyard). Buy goods cheap, fly
 them to a system whose economy pays more, sell, repeat.
+
+The HUD is a set of windows, each with a title bar and an x to close
+it: Flight (where you are, time, speed, what the ship is doing), Ship
+(credits, fuel, cargo, mass and performance), Controls, Navigation (docking,
+the station screen, autopilot, jump destination, jump, star map), Target,
+Messages (the last few) and Help. The taskbar along the bottom lists them
+all, lit when open; click one to open or close it. Every action has a
+button in the windows, so the game can be played with the mouse alone:
+the thrust, turning, face-target and match-velocity buttons act while
+held down, like their keys. Clicks on the windows don't reach the view
+behind (no target picked, no camera turned).
 
 | Keys | |
 |---|---|
@@ -29,16 +41,14 @@ them to a system whose economy pays more, sell, repeat.
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
 | F | target view: the outside view round the targeted ship or station |
-| K (or the ship button) | next ship (until ships can be bought) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| 1-4, shift+1-4 | buy / sell a tonne of a good (docked) |
-| R | refuel (docked) |
+| O | station screen open / close (docked; it opens on docking): station, market, shipyard |
 | N / J | next hyperspace destination / jump (not too close to planets) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
-| F1 | hide / show help |
+| F1 | help window open / close |
 
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
@@ -49,7 +59,7 @@ fixed strength, so what you feel is force over mass: empty, the smallest
 pulls about 3 g and turns 70 degrees a second, the biggest under 1.5 g and
 a few times slower. Cargo adds its tonnes, and everything goes slower in
 proportion: accelerating, braking, starting a turn and stopping it, and
-the docking computer's moves. The flight panel shows the ship's mass, its
+the docking computer's moves. The Ship window shows the ship's mass, its
 acceleration and its turn rate. The autopilot plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
@@ -64,12 +74,14 @@ crew capsule (in one of four styles: a blunt cone under a nose cap, a tall
 cone with a docking tunnel, a cylindrical module with a domed nose and a
 ring of windows, or a faceted frustum) with windows and thruster pods, a
 trunk, and for the
-bigger ones an open truss spine carrying shipping containers (2 x 2 or a
-ring of eight per layer), then propellant tanks round the spine and a
-cluster of one to six engines. The hold takes 8 t a container and 4 t more in the trunk, and the
-containers aboard follow the load: any cargo shows a container, and one
-more for every 8 t, on the racks front layer first and balanced side to
-side; sell it and the racks empty. Each is
+bigger ones an open truss spine with small cargo containers (1.25 x
+1.25 x 3 m) packed round it, two deep in each layer along it: a 4 x 4
+block or, on the bulk carriers, a 6 x 6 one, less the middle where the
+spine runs. Then come propellant tanks round the spine and a cluster of
+one to six engines. The hold takes 1 t a container and 4 t more in the
+trunk, and the containers aboard follow the load, a container for every
+tonne: front layer first, close to the spine first, each one balanced by
+one on the opposite side; sell it and the spine empties. Each is
 built in code from a few numbers (ships.rs), which also give its cargo
 capacity, docking probe and collision shape. In the
 outside view you can watch the main engine burn and the attitude
@@ -89,21 +101,22 @@ or behind, a yellow arrow at the edge points the way to turn to it, with
 the distance beside it. When the nose lines up with the direction of travel,
 the crosshair and the ring turn yellow.
 
-B switches the cockpit view to look back past the engine; a banner across
-the top says so. The middle of the screen is then where the tail points,
+B switches the cockpit view to look back past the engine; the Flight
+window says so. The middle of the screen is then where the tail points,
 and the controls move the view the same way as looking forward. Turn until
-the green ring sits in the middle: everything turns yellow and a hint
-says the ship is lined up to brake, so a burn on W slows it down.
+the green ring sits in the middle: everything turns yellow and the
+Flight window says the ship is lined up to brake, so a burn on W slows it down.
 
 The autopilot (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
 At a station it stops within docking range and docks; at a planet or
 moon it stops at a quarter of the radius above the surface and burns
 sideways into a circular orbit (an asteroid: a little further out, as it
-is lumpy; a star: a few radii out). Engaging it
-runs time as fast as it may go (Z slows it): flying itself, the ship
-turns and thrusts in the physics steps, so any rate is safe, and only
-being near a planet or station holds it down. Leaving a station, it first
+is lumpy; a star: a few radii out). It leaves the time rate as you set
+it (X speeds it up): flying itself, the ship turns and thrusts in the
+physics steps, so any rate is safe, and only being near a planet or
+station holds it down. The game never speeds time up by itself; it only
+slows it, near bodies and on arriving, docking or jumping. Leaving a station, it first
 slides clear on the thrusters if the station is in the way; arriving at
 one, it hands over to the docking computer. The HUD shows what it is
 doing.
@@ -163,8 +176,29 @@ slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). It then switches to the outside view; L
 again undocks, and springs push the ship gently off. Stations are solid:
 touching one gently stops the ship, hitting it at more than 3 m/s wrecks
-it (you are rescued, minus 200 credits and the cargo). The market panel shows the population and the number of
-ports.
+it (you are rescued, minus 200 credits and the cargo).
+
+The station screen opens when you dock (O opens and closes it, Esc
+closes it, L or its Undock button undocks). It has three tabs:
+
+- Station: a 3D model of the station (left drag turns it, the wheel
+  zooms; left alone it turns slowly), what kind of station it is, its
+  economy, planet, population and docking ports, the system's star and
+  worlds, and the ships docked there, updated as they come and go, with
+  what each is doing and where it is bound.
+- Market: each good's buying and selling price, the tonnes the station
+  has and the tonnes in your hold, with Buy and Sell buttons (a tonne a
+  click, ten with shift), and fuel.
+- Shipyard: every ship class with its hold, empty mass, acceleration
+  empty and full, and price; click one to see it in 3D (racks full) with
+  its turn rates, and buy it, your present ship going in part exchange
+  at 80% of its price (the cargo moves across, so it must fit). The
+  upgrades tab is empty for now.
+
+Stations keep stock: plenty of what their economy makes, little of what
+it needs, more at bigger stations. Buying and selling moves it, as do
+the freighters unloading and loading there, and over some hours it
+drifts back to the usual level.
 
 Other freighters ply the trade routes. Each system has its own fleet, two
 ships for an outpost and up to fourteen for a big world (bigger worlds see
@@ -182,8 +216,10 @@ are away; jumping in brings them to life where the timetable has them.
 Their names show next to them within 100 km (docked ones only up close).
 
 Ships can be targeted: click one (or its label), or Tab through everything
-in range. The target window (bottom right, always the same size; the
-scroll wheel over it scrolls it, when there is more) shows any target: for a ship
+in range. The Target window (top right, its text always the same height; the
+scroll wheel over it scrolls it, when there is more; buttons below for
+the previous and next target, facing it, matching its speed, the
+autopilot and the target view) shows any target: for a ship
 its class, its mass (empty plus cargo), what it is doing (docked and
 unloading, waiting for cargo, undocking, leaving, inbound, holding for a
 free port, docking), where it is bound, its cargo, and its distance, speed
@@ -256,7 +292,13 @@ and go back to now; each body trails a tenth of its orbit behind it.
   scene, with UI for names and panels.
 - `station.rs`: stations, assembled from a seed; every part claims a box
   of space so nothing overlaps.
-- `hud.rs`: flight data, labels, market and jump panel.
+- `hud.rs`: what the HUD windows show, and the markers and labels in the
+  view.
+- `hud_window.rs`: the windows, the taskbar, and the buttons that press
+  the game's keys.
+- `station_ui.rs`: the station screen; its 3D views are cameras
+  rendering their own models (on their own render layers) into images.
+- `market.rs`: goods, prices and each station's stock.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
   normal map, lava glow), rings and the starfield, generated in code.
 - `assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what

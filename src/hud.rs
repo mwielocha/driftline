@@ -1,32 +1,40 @@
-//! Heads-up display: flight data, target, labels on bodies, the station
-//! market and the jump panel, messages and help.
+//! Heads-up display: windows for flight data, the ship, the controls,
+//! navigation, the target, messages and help (hud_window.rs), with a
+//! taskbar to open and close them; and the markers in the view: the
+//! crosshair, the direction of travel, the target, labels on bodies.
 
 use crate::galaxy::{self, Galaxy};
 use crate::market;
 use crate::player::{
     FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
 };
+use crate::hud_window::{self as win, HudWindow, Win, hold_button, key_button};
 use crate::world::{BodyKind, SystemModel};
+use bevy::picking::Pickable;
 use bevy::prelude::*;
+
+pub use crate::hud_window::PointerOverUi;
 
 #[derive(Component)]
 pub struct FlightText;
+/// the ship window's text
+#[derive(Component)]
+pub struct ShipText;
+/// the navigation window's text
 #[derive(Component)]
 pub struct PanelText;
+/// line `.0` of the message log
 #[derive(Component)]
-pub struct MessageText;
+pub struct MessageLine(usize);
+/// a window that shows over the map and the station screen too
 #[derive(Component)]
-pub struct HelpText;
+pub struct OverScreens;
 /// the target window: a box of fixed size, its text scrolling inside
 #[derive(Component)]
 pub struct TargetBox;
 #[derive(Component)]
 pub struct TargetText;
 
-/// The pointer is over a HUD window that takes the scroll wheel (the
-/// outside view's zoom leaves it alone then).
-#[derive(Resource, Default)]
-pub struct PointerOverUi(pub bool);
 
 /// the yellow square round the target, its distance, and the arrow at the
 /// edge of the screen when the target is off it
@@ -40,8 +48,6 @@ pub struct TargetArrow;
 const SQUARE_MIN: f32 = 28.0;
 const SQUARE_MAX: f32 = 240.0;
 
-const TARGET_W: f32 = 340.0;
-const TARGET_H: f32 = 214.0;
 /// label for body `.0`
 #[derive(Component)]
 pub struct Label(pub usize);
@@ -59,19 +65,16 @@ pub struct ProgradeDot;
 /// screen
 #[derive(Component)]
 pub struct ProgradeArrow;
-/// The ship button: shows the ship, and switches to the next (K).
-#[derive(Component)]
-pub struct ShipButtonText;
 
 /// The flight display's root, hidden while the map is open.
 #[derive(Component)]
 pub struct HudRoot;
 
 /// Put the flight display's nodes under one root (all but the messages,
-/// which show over the map too).
+/// which show over the map and the station screen too).
 pub fn parent_hud(
     mut commands: Commands,
-    nodes: Query<Entity, (With<Node>, Without<ChildOf>, Without<MessageText>, Without<crate::map::MapRoot>)>,
+    nodes: Query<Entity, (With<Node>, Without<ChildOf>, Without<OverScreens>, Without<crate::map::MapRoot>)>,
 ) {
     let root = commands
         .spawn((
@@ -81,6 +84,7 @@ pub fn parent_hud(
                 height: Val::Percent(100.0),
                 ..default()
             },
+            Pickable::IGNORE,
             HudRoot,
         ))
         .id();
@@ -109,14 +113,187 @@ const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 
 const HELP: &str = "\
-FLIGHT  W thrust   S retro   arrows / A D: turn   Q E: roll   right mouse drag: steer
-        T (hold): face target   B: rear view   V (hold): match velocity   Tab / shift+Tab: next / previous target (ctrl: ships only)   P: autopilot   Z X: time -/+
-        left click: select target (bodies, ships)   K: next ship   C: outside view   F: target view (left drag: look around, scroll: zoom)
-STATION L: dock (within 5 km, under 150 m/s) / undock   1-4 buy   shift+1-4 sell   R refuel
-JUMP    N: next destination   J: jump (away from planets)   M: star map (F2 galaxy, F3 system, F4 profile)   F1: this help";
+Every action has a button in the windows; the keys do the same.
 
-fn text(size: f32, color: Color) -> (TextFont, TextColor) {
-    (TextFont::from_font_size(size), TextColor(color))
+FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
+          right mouse drag: steer   T (hold): face target   V (hold): match velocity
+          B: rear view   C: outside view   F: target view (left drag: look round, scroll: zoom)
+          Z X: time slower / faster   P: autopilot to the target
+TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
+STATION   L: dock (within 5 km, under 150 m/s) / undock   O: station screen (docked)
+JUMP      N: next destination   J: jump (away from planets)
+          M: star map (F2 galaxy, F3 system, F4 profile)
+WINDOWS   the taskbar opens and closes them; the x closes one   F1: this help";
+
+use crate::hud_window::text;
+
+/// the windows' widths, px
+const LEFT_W: f32 = 370.0;
+const RIGHT_W: f32 = 350.0;
+/// the target window's text box height, px
+const TARGET_TEXT_H: f32 = 170.0;
+
+/// A label at the start of a row of buttons.
+fn row_label(parent: &mut ChildSpawnerCommands, s: &str) {
+    parent.spawn((Text::new(s), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { width: Val::Px(46.0), align_self: AlignSelf::Center, ..default() }, Pickable::IGNORE));
+}
+
+/// A column of windows down one side of the screen.
+fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(8.0),
+            ..node
+        },
+        Pickable::IGNORE,
+        // over the labels on bodies and ships
+        ZIndex(1),
+    ))
+}
+
+/// The windows and the taskbar.
+fn spawn_windows(commands: &mut Commands) {
+    use KeyCode as K;
+    column(commands, Node { top: Val::Px(8.0), left: Val::Px(8.0), width: Val::Px(LEFT_W), ..default() }).with_children(|c| {
+        win::window(c, Win::Flight, true, Node::default(), |b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), FlightText));
+            b.spawn((
+                Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
+                text(13.0, AMBER),
+                Node { display: Display::None, ..default() },
+                crate::camera::RearLabel,
+            ));
+            b.spawn((Text::new("lined up to brake: burn W"), text(13.0, YELLOW), Node { display: Display::None, ..default() }, BrakeHint));
+        });
+        win::window(c, Win::Ship, true, Node::default(), |b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), ShipText));
+        });
+        win::window(c, Win::Controls, true, Node::default(), |b| {
+            win::button_row(b, |r| {
+                row_label(r, "engine");
+                hold_button(r, "Thrust (W)", &[K::KeyW]);
+                hold_button(r, "Retro (S)", &[K::KeyS]);
+            });
+            win::button_row(b, |r| {
+                row_label(r, "turn");
+                hold_button(r, "Up", &[K::ArrowUp]);
+                hold_button(r, "Down", &[K::ArrowDown]);
+                hold_button(r, "Left", &[K::ArrowLeft]);
+                hold_button(r, "Right", &[K::ArrowRight]);
+            });
+            win::button_row(b, |r| {
+                row_label(r, "roll");
+                hold_button(r, "Left (Q)", &[K::KeyQ]);
+                hold_button(r, "Right (E)", &[K::KeyE]);
+            });
+            win::button_row(b, |r| {
+                row_label(r, "view");
+                key_button(r, "Rear (B)", &[K::KeyB]);
+                key_button(r, "Outside (C)", &[K::KeyC]);
+                key_button(r, "Target (F)", &[K::KeyF]);
+            });
+            win::button_row(b, |r| {
+                row_label(r, "time");
+                key_button(r, "Slower (Z)", &[K::KeyZ]);
+                key_button(r, "Faster (X)", &[K::KeyX]);
+            });
+        });
+    });
+
+    column(commands, Node { top: Val::Px(8.0), right: Val::Px(8.0), width: Val::Px(RIGHT_W), ..default() }).with_children(|c| {
+        win::window(c, Win::Navigation, true, Node::default(), |b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), PanelText));
+            win::button_row(b, |r| {
+                key_button(r, "Dock / undock (L)", &[K::KeyL]);
+                key_button(r, "Station (O)", &[K::KeyO]);
+            });
+            win::button_row(b, |r| {
+                key_button(r, "Autopilot (P)", &[K::KeyP]);
+                key_button(r, "Star map (M)", &[K::KeyM]);
+            });
+            win::button_row(b, |r| {
+                key_button(r, "Next destination (N)", &[K::KeyN]);
+                key_button(r, "Jump (J)", &[K::KeyJ]);
+            });
+        });
+        win::window(c, Win::Target, true, Node::default(), |b| {
+            b.spawn((
+                Node {
+                    height: Val::Px(TARGET_TEXT_H),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                ScrollPosition::default(),
+                TargetBox,
+            ))
+            .with_children(|t| {
+                t.spawn((Text::new(""), text(14.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
+            });
+            win::button_row(b, |r| {
+                key_button(r, "Previous", &[K::ShiftLeft, K::Tab]);
+                key_button(r, "Next (Tab)", &[K::Tab]);
+                key_button(r, "Next ship", &[K::ControlLeft, K::Tab]);
+            });
+            win::button_row(b, |r| {
+                hold_button(r, "Face (T)", &[K::KeyT]);
+                hold_button(r, "Match speed (V)", &[K::KeyV]);
+                key_button(r, "Autopilot (P)", &[K::KeyP]);
+                key_button(r, "View (F)", &[K::KeyF]);
+            });
+        });
+    });
+
+    // the messages, over the map and the station screen too
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(win::TASKBAR_H + 8.0),
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            GlobalZIndex(6),
+            OverScreens,
+        ))
+        .with_children(|c| {
+            win::window(c, Win::Messages, true, Node { width: Val::Px(560.0), ..default() }, |b| {
+                b.spawn((Text::new(""), text(14.0, AMBER), Pickable::IGNORE)).with_children(|t| {
+                    for i in 0..crate::player::MESSAGE_LOG {
+                        t.spawn((TextSpan::new(""), text(14.0, AMBER), MessageLine(i)));
+                    }
+                });
+                win::button_row(b, |r| {
+                    key_button(r, "Station (O)", &[K::KeyO]);
+                    key_button(r, "Dock / undock (L)", &[K::KeyL]);
+                });
+            });
+        });
+
+    // help, in the middle, closed to start with
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(90.0),
+                width: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ZIndex(2),
+        ))
+        .with_children(|c| {
+            win::window(c, Win::Help, false, Node::default(), |b| {
+                b.spawn((Text::new(HELP), text(13.0, Color::srgb(0.75, 0.85, 0.8))));
+            });
+        });
+
+    win::taskbar(commands);
 }
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -138,79 +315,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         ShipCamera,
     ));
 
-    commands.spawn((
-        Text::new(""),
-        text(15.0, GREEN),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            left: Val::Px(14.0),
-            ..default()
-        },
-        FlightText,
-    ));
-    commands.spawn((
-        Text::new(""),
-        text(15.0, GREEN),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(14.0),
-            padding: UiRect::all(Val::Px(8.0)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.0, 0.05, 0.02, 0.55)),
-        PanelText,
-    ));
-    commands.spawn((
-        Text::new(""),
-        text(18.0, AMBER),
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(70.0),
-            width: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-        MessageText,
-    ));
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: Val::Px(110.0),
-                right: Val::Px(14.0),
-                width: Val::Px(TARGET_W),
-                height: Val::Px(TARGET_H),
-                padding: UiRect::all(Val::Px(8.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                overflow: Overflow::scroll_y(),
-                // scrolled text stops at the padding, not the border
-                overflow_clip_margin: OverflowClipMargin::content_box(),
-                flex_direction: FlexDirection::Column,
-                display: Display::None,
-                ..default()
-            },
-            ScrollPosition::default(),
-            BorderColor::all(Color::srgba(1.0, 0.8, 0.4, 0.5)),
-            BackgroundColor(Color::srgba(0.05, 0.03, 0.0, 0.6)),
-            TargetBox,
-        ))
-        .with_children(|b| {
-            b.spawn((Text::new(""), text(14.0, AMBER), Node { flex_shrink: 0.0, ..default() }, TargetText));
-        });
-    commands.spawn((
-        Text::new(HELP),
-        text(13.0, Color::srgb(0.7, 0.8, 0.75)),
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(10.0),
-            left: Val::Px(14.0),
-            ..default()
-        },
-        HelpText,
-    ));
+    spawn_windows(&mut commands);
+
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)
     let ring = |color: Color| {
@@ -310,60 +416,6 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         TargetSquareDist,
     ));
 
-    // the ship, and a button to switch to the next one
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                right: Val::Px(14.0),
-                bottom: Val::Px(12.0),
-                padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BorderColor::all(GREEN),
-            BackgroundColor(Color::srgba(0.0, 0.05, 0.02, 0.7)),
-        ))
-        .observe(
-            |_: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                crate::player::next_ship(&mut ship, &mut msg)
-            },
-        )
-        .with_children(|b| {
-            b.spawn((Text::new(""), text(14.0, GREEN), ShipButtonText));
-        });
-
-    // looking back: a banner, and a hint when lined up for a braking burn
-    commands.spawn((
-        Text::new("REAR VIEW  -  the middle is behind the engine  (B: forward)"),
-        text(16.0, AMBER),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            width: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-        Visibility::Hidden,
-        crate::camera::RearLabel,
-    ));
-    commands.spawn((
-        Text::new("lined up to brake: burn W"),
-        text(14.0, YELLOW),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Percent(50.0),
-            margin: UiRect::top(Val::Px(CROSSHAIR * 0.5 + 10.0)),
-            width: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-        Visibility::Hidden,
-        BrakeHint,
-    ));
-
     // the crosshair: four bars around a gap, in the middle of the screen
     commands
         .spawn((
@@ -375,6 +427,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 align_items: AlignItems::Center,
                 ..default()
             },
+            Pickable::IGNORE,
             crate::camera::CrosshairRoot,
         ))
         .with_children(|c| {
@@ -445,19 +498,15 @@ pub fn update(
     mut msg: ResMut<Message>,
     mut flight: Single<&mut Text, With<FlightText>>,
     mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
-    mut message: Single<&mut Text, (With<MessageText>, Without<FlightText>, Without<PanelText>)>,
-    mut help: Single<&mut Visibility, With<HelpText>>,
-    mut ship_button: Single<&mut Text, (With<ShipButtonText>, Without<FlightText>, Without<PanelText>, Without<MessageText>)>,
-    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<MessageText>, Without<ShipButtonText>)>,
-    mut target_box: Single<&mut Node, With<TargetBox>>,
+    mut ship_text: Single<&mut Text, (With<ShipText>, Without<FlightText>, Without<PanelText>)>,
+    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<ShipText>)>,
+    mut lines: Query<(&MessageLine, &mut TextSpan, &mut TextColor)>,
+    mut windows: Query<&mut HudWindow>,
     fleet: Res<crate::npc::Fleet>,
 ) {
     let t = clock.t;
     if keys.just_pressed(KeyCode::F1) {
-        **help = match **help {
-            Visibility::Hidden => Visibility::Inherited,
-            _ => Visibility::Hidden,
-        };
+        win::toggle(&mut windows, Win::Help);
     }
 
     // flight data
@@ -477,7 +526,7 @@ pub fn update(
             s += &format!(" (x{wanted:.0} too close)");
         }
     }
-    s += "\n\n";
+    s += "\n";
     if ship.docked {
         s += "DOCKED\n";
     } else {
@@ -514,10 +563,15 @@ pub fn update(
             s += &format!("DOCKING at port {}: {}\n", d.port + 1, d.status());
         }
     }
+    flight.0 = s.trim_end().to_string();
+
+    // the ship
     let c = &crate::ships::CLASSES[ship.class];
     let perf = ship.perf();
-    s += &format!(
-        "\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\n",
+    ship_text.0 = format!(
+        "{} ({})\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\n",
+        c.name,
+        c.kind,
         ship.credits,
         ship.fuel,
         FUEL_CAPACITY,
@@ -527,55 +581,35 @@ pub fn update(
         perf.main / 9.81,
         perf.turn_rate.to_degrees()
     );
-    match target_window(&model, &galaxy, &fleet, &ship, t) {
-        Some(w) => {
-            target_box.display = Display::Flex;
-            target_text.0 = w;
-        }
-        None => target_box.display = Display::None,
-    }
-    flight.0 = s;
-    ship_button.0 = format!("ship: {} ({}, {} t)   K: next", c.name, c.role, c.capacity);
+    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, t)
+        .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());
 
-    // market when docked, otherwise jump info
+    // where the ship is, and where it can jump to
     let mut p = String::new();
     if ship.docked {
-        let st = &model.info.station;
-        p += &format!(
-            "{}\n{} economy\n{} below, {} docking ports\n\n",
-            st.name,
-            st.economy.label(),
-            galaxy::fmt_population(st.population),
-            model.ports.len()
-        );
-        p += "     good         buy   sell  hold\n";
-        let prices = market::prices(st.economy, st.seed);
-        for (i, g) in market::GOODS.iter().enumerate() {
-            p += &format!(
-                "  {}  {:<10} {:>5} {:>6} {:>5}\n",
-                i + 1,
-                g,
-                prices[i],
-                market::sell_price(prices[i]),
-                ship.cargo[i]
-            );
+        p += &format!("docked at {}, port {}\n", model.info.station.name, ship.port.map_or(0, |p| p + 1));
+    }
+    match ship.jump_dest {
+        Some(j) => {
+            let d = galaxy.systems[j].pos.distance(galaxy.systems[model.index].pos);
+            p += &format!("jump to {}: {:.1} ly, {:.1} t of fuel", galaxy.systems[j].name, d, d * 0.45);
         }
-        p += &format!("\n  R  fuel   {} cr / t\n", market::FUEL_PRICE);
-    } else {
-        p += "HYPERSPACE\n";
-        match ship.jump_dest {
-            Some(j) => {
-                let d = galaxy.systems[j].pos.distance(galaxy.systems[model.index].pos);
-                p += &format!("> {}  {:.1} ly  {:.1} t\n", galaxy.systems[j].name, d, d * 0.45);
-            }
-            None => p += "no destination\n",
-        }
-        p += "M: star map";
+        None => p += "no system within jump range",
     }
     panel.0 = p;
 
+    // the message log, the latest bright while it is new
     msg.remaining -= time.delta_secs();
-    message.0 = if msg.remaining > 0.0 { msg.text.clone() } else { String::new() };
+    let n = msg.log.len();
+    for (l, mut span, mut colour) in lines.iter_mut() {
+        let Some((m, count)) = msg.log.get(l.0) else {
+            span.0 = String::new();
+            continue;
+        };
+        let line = if *count > 1 { format!("{m} (x{count})") } else { m.clone() };
+        span.0 = if l.0 + 1 < n { format!("{line}\n") } else { line };
+        colour.0 = if l.0 + 1 == n && msg.remaining > 0.0 { AMBER } else { Color::srgb(0.6, 0.7, 0.62) };
+    }
 }
 
 /// The scroll wheel over the target window scrolls it; a new target starts
@@ -584,19 +618,17 @@ pub fn scroll_target(
     scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
     window: Single<&Window, With<bevy::window::PrimaryWindow>>,
     ship: Res<Ship>,
-    mut over: ResMut<PointerOverUi>,
     mut shown: Local<(Option<usize>, Option<u32>)>,
-    mut q: Single<(&Node, &ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TargetBox>>,
+    mut q: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TargetBox>>,
 ) {
-    let (node, computed, transform, ref mut pos) = *q;
+    let (computed, transform, ref mut pos) = *q;
     let target = (ship.target, ship.target_ship);
     if *shown != target {
         *shown = target;
         pos.0.y = 0.0;
     }
-    over.0 = node.display != Display::None
-        && window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
-    if !over.0 {
+    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
+    if !over {
         return;
     }
     let lines = match scroll.unit {
@@ -620,7 +652,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let n = fleet.npc(id)?;
         let c = &crate::ships::CLASSES[n.class];
         let load: u32 = n.cargo.iter().sum();
-        s = format!("TARGET  {}\n{}, {}, {:.0} m\n", n.name, c.name, c.role, c.length);
+        s = format!("TARGET  {}\n{}, {}, {:.0} m\n", n.name, c.name, c.kind, c.length);
         s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
         if let Some((what, bound)) = fleet.activity(id) {
             s += &format!("{what}\n");
@@ -700,7 +732,7 @@ pub fn velocity_markers(
     mut retro: Single<&mut Node, (With<Retrograde>, Without<Prograde>, Without<ProgradeSpeed>, Without<ProgradeArrow>)>,
     mut speed: Single<(&mut Node, &mut Text, &mut TextColor), (With<ProgradeSpeed>, Without<Prograde>, Without<Retrograde>, Without<ProgradeArrow>)>,
     mut crosshair: Query<&mut BackgroundColor, (With<Crosshair>, Without<ProgradeDot>)>,
-    mut brake_hint: Single<&mut Visibility, With<BrakeHint>>,
+    mut brake_hint: Single<&mut Node, (With<BrakeHint>, Without<Prograde>, Without<Retrograde>, Without<ProgradeSpeed>, Without<ProgradeArrow>)>,
     fleet: Res<crate::npc::Fleet>,
 ) {
     let (cam, cam_gt) = *camera;
@@ -798,7 +830,10 @@ pub fn velocity_markers(
         }
     }
     set_colours(aligned, &mut pro.1, &mut dot, &mut crosshair, &mut speed.2);
-    **brake_hint = if aligned && view.looking_back() { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if aligned && view.looking_back() { Display::Flex } else { Display::None };
+    if brake_hint.display != want {
+        brake_hint.display = want;
+    }
 }
 
 /// how big the target is, m (across), and how far its surface is
@@ -934,8 +969,10 @@ pub fn click_select(
     camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
     map: Res<crate::map::MapState>,
     fleet: Res<crate::npc::Fleet>,
+    screen: Res<crate::station_ui::StationScreen>,
+    over_ui: Res<PointerOverUi>,
 ) {
-    if map.open {
+    if map.open || screen.open || over_ui.0 || view.press_on_ui {
         return;
     }
     // outside, left drag turns the camera: select on a release that did not drag

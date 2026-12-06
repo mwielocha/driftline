@@ -6,6 +6,7 @@ mod devscript;
 mod docking;
 mod galaxy;
 mod hud;
+mod hud_window;
 mod jump_fx;
 mod map;
 mod market;
@@ -15,6 +16,7 @@ mod rng;
 mod ship_model;
 mod ships;
 mod station;
+mod station_ui;
 mod textures;
 mod world;
 
@@ -37,10 +39,13 @@ fn main() {
         .add_plugins(MaterialPlugin::<world::AtmosphereMaterial>::default())
         .init_resource::<jump_fx::JumpSeq>()
         .init_resource::<camera::View>()
-        .init_resource::<hud::PointerOverUi>()
+        .add_plugins(hud_window::HudWindowPlugin)
         .init_resource::<map::MapState>()
+        .init_resource::<station_ui::StationScreen>()
+        .init_resource::<market::Stocks>()
+        .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud).chain())
+        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup).chain())
         .add_systems(
             Update,
             (
@@ -49,7 +54,6 @@ fn main() {
                 camera::controls,
                 player::controls,
                 player::docking,
-                player::trading,
                 player::hyperspace,
                 player::physics,
                 npc::simulate,
@@ -67,6 +71,8 @@ fn main() {
             )
                 .chain(),
         )
+        // the station screen, over the HUD
+        .add_systems(Update, (station_ui::input, station_ui::update).chain().after(map::draw))
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place)))
         .add_systems(
             PostUpdate,

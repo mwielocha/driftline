@@ -287,9 +287,8 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
             .observe(
                 |_: On<PointerClick>,
                  mut ship: ResMut<Ship>,
-                 mut clock: ResMut<SimClock>,
                  model: Res<SystemModel>,
-                 mut msg: ResMut<Message>| { engage(&mut ship, &mut clock, &model, &mut msg) },
+                 mut msg: ResMut<Message>| { engage(&mut ship, &model, &mut msg) },
             )
             .with_children(|b| {
                 b.spawn((Text::new("Autopilot (P)"), text(14.0, AMBER)));
@@ -571,11 +570,11 @@ fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
     }
 }
 
-fn engage(ship: &mut Ship, clock: &mut SimClock, model: &SystemModel, msg: &mut Message) {
+fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
     if ship.docked {
         msg.show("Undock first (L).");
     } else if let Some(t) = ship.target {
-        crate::player::engage_autopilot(ship, clock, t);
+        crate::player::engage_autopilot(ship, t);
         msg.show(format!("Autopilot: flying to {}.", model.bodies[t].name));
     }
 }

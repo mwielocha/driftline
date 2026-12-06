@@ -1,11 +1,10 @@
 //! The player's ship: controls, Newtonian flight with time acceleration,
-//! docking, trading and hyperspace jumps.
+//! docking and hyperspace jumps.
 
 use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::autopilot::{self, Autopilot, Phase};
 use crate::docking::{self, Docking};
 use crate::npc::Fleet;
-use crate::market;
 use crate::ships::CLASSES;
 use crate::world::{self, BodyKind, BodyVisual, StarLight, SystemEntity, SystemModel};
 use bevy::input::mouse::AccumulatedMouseMotion;
@@ -24,19 +23,11 @@ const AP_SLEW: f64 = 1.0;
 /// hitting a station faster than this (towards it) is a crash, m/s
 const CRASH_SPEED: f64 = 3.0;
 
-/// Engage the autopilot to `target`, with time running as fast as it
-/// allows (Z brings it down).
-pub fn engage_autopilot(ship: &mut Ship, clock: &mut SimClock, target: usize) {
+/// Engage the autopilot to `target`. Time runs at the rate the player
+/// set: the game only ever slows it down, never speeds it up.
+pub fn engage_autopilot(ship: &mut Ship, target: usize) {
     ship.autopilot = Some(Autopilot::new(target));
     ship.docking = None;
-    clock.wanted = TIME_STEPS.len() - 1;
-}
-
-/// Switch to the next ship class.
-pub fn next_ship(ship: &mut Ship, msg: &mut Message) {
-    ship.class = (ship.class + 1) % CLASSES.len();
-    let c = &CLASSES[ship.class];
-    msg.show(format!("Ship: {}, {}, {} m, carries {} t.", c.name, c.role, c.length.round(), c.capacity));
 }
 
 /// Turn the nose towards `to` at the autopilot's game-time rate.
@@ -79,6 +70,8 @@ const DOCK_SPEED: f64 = 150.0;
 /// how fast the docking springs push a ship off, m/s
 const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
+/// credits to start with: for now, enough to buy any ship in the yard
+const START_CREDITS: i64 = 100_000;
 /// tonnes of fuel per light year
 const FUEL_PER_LY: f64 = 0.45;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
@@ -153,13 +146,28 @@ impl Ship {
 /// A message shown for a few seconds of real time.
 #[derive(Resource, Default)]
 pub struct Message {
-    pub text: String,
+    /// the latest messages, oldest first, and how many times each came in
+    /// a row
+    pub log: std::collections::VecDeque<(String, u32)>,
+    /// seconds the latest stays highlighted
     pub remaining: f32,
 }
 
+/// how many messages the log keeps
+pub const MESSAGE_LOG: usize = 5;
+
 impl Message {
     pub fn show(&mut self, text: impl Into<String>) {
-        self.text = text.into();
+        let text = text.into();
+        match self.log.back_mut() {
+            Some((last, n)) if *last == text => *n += 1,
+            _ => {
+                self.log.push_back((text, 1));
+                if self.log.len() > MESSAGE_LOG {
+                    self.log.pop_front();
+                }
+            }
+        }
         self.remaining = 4.0;
     }
 }
@@ -193,7 +201,7 @@ pub fn setup(
         target: Some(model.station),
         target_ship: None,
         jump_dest: dest,
-        credits: 1_000,
+        credits: START_CREDITS,
         cargo: [0; 4],
         fuel: FUEL_CAPACITY,
         thrust: 0.0,
@@ -212,7 +220,7 @@ pub fn setup(
         autopilot_cap: false,
     });
     let mut msg = Message::default();
-    msg.show("Docked. Press L to undock, F1 for help.");
+    msg.show("Docked. O: station screen, L: undock, F1: help.");
     commands.insert_resource(msg);
 }
 
@@ -257,10 +265,6 @@ pub fn controls(
         cycle_target(&mut ship, &model, &fleet, clock.t, back, ships_only, &mut msg);
     }
 
-    // K: the next ship (until ships can be bought)
-    if keys.just_pressed(KeyCode::KeyK) {
-        next_ship(&mut ship, &mut msg);
-    }
     if keys.just_pressed(KeyCode::KeyP) {
         if ship.autopilot.take().is_some() {
             msg.show("Autopilot off.");
@@ -269,7 +273,7 @@ pub fn controls(
         } else if ship.target_ship.is_some() {
             msg.show("The autopilot flies to planets and stations. To keep with a ship: T to face it, V to match its speed.");
         } else if let Some(target) = ship.target {
-            engage_autopilot(&mut ship, &mut clock, target);
+            engage_autopilot(&mut ship, target);
             msg.show(format!("Autopilot: flying to {}.", model.bodies[target].name));
         } else {
             msg.show("Select a target first.");
@@ -741,16 +745,10 @@ pub fn docking(
         return;
     }
     let t = clock.t;
-    let (sp, sv, q) = model.station_frame(t);
+    let (sp, sv, _) = model.station_frame(t);
     let name = model.bodies[model.station].name.clone();
     if ship.docked {
-        // the latches let go and springs push the ship gently back
-        let port = model.ports[ship.port.unwrap_or(0)];
-        ship.docked = false;
-        ship.port = None;
-        ship.vel = sv + q * port.dir.as_dvec3() * UNDOCK_SPEED;
-        ship.spin = DVec3::ZERO;
-        msg.show(format!("Undocked from {name}."));
+        undock(&model, t, &mut ship, &mut msg);
         return;
     }
     if ship.docking.take().is_some() {
@@ -776,55 +774,15 @@ pub fn docking(
     }
 }
 
-/// While docked: 1-4 buy a tonne, shift+1-4 sell one, R refuels.
-pub fn trading(
-    keys: Res<ButtonInput<KeyCode>>,
-    model: Res<SystemModel>,
-    mut ship: ResMut<Ship>,
-    mut msg: ResMut<Message>,
-) {
-    if !ship.docked {
-        return;
-    }
-    let prices = market::prices(model.info.station.economy, model.info.station.seed);
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
-    for (i, k) in digits.iter().enumerate() {
-        if !keys.just_pressed(*k) {
-            continue;
-        }
-        let good = market::GOODS[i];
-        if shift {
-            if ship.cargo[i] == 0 {
-                msg.show(format!("No {good} to sell."));
-            } else {
-                ship.cargo[i] -= 1;
-                ship.credits += market::sell_price(prices[i]);
-                msg.show(format!("Sold 1 t of {good}."));
-            }
-        } else if ship.cargo_used() >= ship.capacity() {
-            msg.show("Cargo hold full.");
-        } else if ship.credits < prices[i] {
-            msg.show("Not enough credits.");
-        } else {
-            ship.cargo[i] += 1;
-            ship.credits -= prices[i];
-            msg.show(format!("Bought 1 t of {good}."));
-        }
-    }
-    if keys.just_pressed(KeyCode::KeyR) {
-        let need = FUEL_CAPACITY - ship.fuel;
-        let cost = (need as f64 * market::FUEL_PRICE as f64).ceil() as i64;
-        if need <= 0.01 {
-            msg.show("Fuel tank already full.");
-        } else if ship.credits < cost {
-            msg.show("Not enough credits for fuel.");
-        } else {
-            ship.credits -= cost;
-            ship.fuel = FUEL_CAPACITY;
-            msg.show(format!("Refuelled for {cost} cr."));
-        }
-    }
+/// The latches let go and springs push the ship gently back off its port.
+pub fn undock(model: &SystemModel, t: f64, ship: &mut Ship, msg: &mut Message) {
+    let (_, sv, q) = model.station_frame(t);
+    let port = model.ports[ship.port.unwrap_or(0)];
+    ship.docked = false;
+    ship.port = None;
+    ship.vel = sv + q * port.dir.as_dvec3() * UNDOCK_SPEED;
+    ship.spin = DVec3::ZERO;
+    msg.show(format!("Undocked from {}.", model.bodies[model.station].name));
 }
 
 /// N: next destination in range; J: jump there.
@@ -978,5 +936,17 @@ pub fn place_visuals(
         if dir != Vec3::ZERO {
             *tr = Transform::default().looking_to(dir, Vec3::Y);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// For now the player starts able to buy any ship outright.
+    #[test]
+    fn can_afford_any_ship() {
+        let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
+        assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
     }
 }

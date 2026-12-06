@@ -13,14 +13,19 @@
 
 use std::sync::LazyLock;
 
-/// a shipping container: across, and long, m
-pub const CONTAINER_W: f32 = 2.5;
-pub const CONTAINER_L: f32 = 6.1;
-/// one rack layer along the spine, m
+/// a cargo container: across, and long, m
+pub const CONTAINER_W: f32 = 1.25;
+pub const CONTAINER_L: f32 = 3.0;
+/// the gap between neighbouring containers, m
+const CONTAINER_GAP: f32 = 0.05;
+/// one rack layer along the spine, m: two containers deep
 pub const LAYER: f32 = 6.6;
+const DEEP: usize = 2;
 /// tonnes a container carries, and the trunk
-const CONTAINER_T: u32 = 8;
+const CONTAINER_T: u32 = 1;
 const TRUNK_T: u32 = 4;
+/// the share of its price the shipyard gives for a ship in part exchange
+const TRADE_IN: f64 = 0.8;
 
 /// The crew capsule's style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,28 +118,59 @@ impl Freighter {
     }
 
     pub fn per_layer(&self) -> usize {
-        if self.ring { 8 } else { 4 }
+        self.slot_offsets().len()
     }
 
-    /// The order racks are filled in, as (layer, slot): from the front
-    /// layer back, each layer opposite sides in turn, so the load stays
+    /// containers across the spine, each way: a grid of this many, less
+    /// the middle 2 x 2 the spine runs through
+    fn grid(&self) -> usize {
+        if self.ring { 6 } else { 4 }
+    }
+
+    /// The order the racks fill in, as (layer, slot): from the front layer
+    /// back, each layer front row first, close to the spine first, each
+    /// container followed by the one opposite it, so the load stays
     /// balanced. Slots are numbered as `slot_offsets` lists them.
     pub fn fill_order(&self) -> Vec<(usize, usize)> {
-        // slots: 2 x 2 as (-,-) (-,+) (+,-) (+,+); the ring as the 3 x 3
-        // grid without its middle, row by row
-        let order: &[usize] = if self.ring { &[1, 6, 3, 4, 0, 7, 2, 5] } else { &[0, 3, 1, 2] };
-        (0..self.layers).flat_map(|l| order.iter().map(move |&s| (l, s))).collect()
+        let slots = self.slot_offsets();
+        // the front row's slots (the rows behind repeat them)
+        let per_row = slots.len() / DEEP;
+        // one of each opposite pair, inner ones first, round the spine
+        let mut half: Vec<usize> = (0..per_row).filter(|&i| (slots[i].0, slots[i].1) > (-slots[i].0, -slots[i].1)).collect();
+        let key = |i: usize| {
+            let (x, y, _) = slots[i];
+            (x.abs().max(y.abs()), y.atan2(x))
+        };
+        half.sort_by(|&a, &b| key(a).partial_cmp(&key(b)).unwrap());
+        let opposite = |i: usize| {
+            let (x, y, z) = slots[i];
+            slots[..per_row].iter().position(|s| (s.0 + x).abs() < 1e-3 && (s.1 + y).abs() < 1e-3 && (s.2 - z).abs() < 1e-3).unwrap()
+        };
+        let row: Vec<usize> = half.iter().flat_map(|&i| [i, opposite(i)]).collect();
+        (0..self.layers)
+            .flat_map(|l| (0..DEEP).flat_map(move |d| (0..per_row).map(move |k| (l, d, k))))
+            .map(|(l, d, k)| (l, d * per_row + row[k]))
+            .collect()
     }
 
-    /// The racks' slots across the spine (x, y), m.
-    pub fn slot_offsets(&self) -> Vec<(f32, f32)> {
-        if self.ring {
-            let o = [-(CONTAINER_W + 0.05), 0.0, CONTAINER_W + 0.05];
-            o.iter().flat_map(|&a| o.iter().map(move |&b| (a, b))).filter(|&(a, b)| a != 0.0 || b != 0.0).collect()
-        } else {
-            let o = [-(CONTAINER_W * 0.5 + 0.05), CONTAINER_W * 0.5 + 0.05];
-            o.iter().flat_map(|&a| o.iter().map(move |&b| (a, b))).collect()
-        }
+    /// The racks' slots in a layer: across the spine (x, y) and along it
+    /// from the layer's middle (z), m; row by row, front row first.
+    pub fn slot_offsets(&self) -> Vec<(f32, f32, f32)> {
+        let n = self.grid();
+        let pitch = CONTAINER_W + CONTAINER_GAP;
+        let at = |i: usize| (i as f32 - (n as f32 - 1.0) * 0.5) * pitch;
+        let mid = |i: usize| i == n / 2 - 1 || i == n / 2;
+        (0..DEEP)
+            .flat_map(|d| {
+                let z = (d as f32 - (DEEP as f32 - 1.0) * 0.5) * (CONTAINER_L + 0.3);
+                (0..n).flat_map(move |i| (0..n).map(move |j| (i, j))).filter(move |&(i, j)| !(mid(i) && mid(j))).map(move |(i, j)| (at(i), at(j), z))
+            })
+            .collect()
+    }
+
+    /// half the racks' width, m
+    pub fn rack_half(&self) -> f32 {
+        self.grid() as f32 * 0.5 * (CONTAINER_W + CONTAINER_GAP)
     }
 
     pub fn layout(&self) -> Layout {
@@ -165,10 +201,8 @@ impl Freighter {
         let prop_end = spine_end + prop;
         let rack = if self.layers == 0 {
             0.0
-        } else if self.ring {
-            CONTAINER_W * 1.5 + 0.2
         } else {
-            CONTAINER_W + 0.15
+            self.rack_half() + 0.1
         };
         let tanks = if self.tanks > 0 { 0.9 + tank_r * 2.0 } else { 0.0 };
         Layout {
@@ -194,7 +228,8 @@ pub enum Design {
 #[derive(Clone, Debug)]
 pub struct ShipClass {
     pub name: &'static str,
-    pub role: &'static str,
+    /// what sort of ship it is, e.g. "bulk carrier"
+    pub kind: &'static str,
     pub design: Design,
     /// tonnes of cargo
     pub capacity: u32,
@@ -241,14 +276,26 @@ impl ShipClass {
         }
     }
 
+    /// what the shipyard asks for it, cr: by its hold and its size,
+    /// rounded to a hundred
+    pub fn price(&self) -> i64 {
+        let raw = 1_500.0 + self.capacity as f64 * 180.0 + self.dry_t * 40.0;
+        ((raw / 100.0).round() * 100.0) as i64
+    }
+
+    /// what the shipyard gives for it in part exchange, cr
+    pub fn trade_in(&self) -> i64 {
+        ((self.price() as f64 * TRADE_IN / 100.0).round() * 100.0) as i64
+    }
+
     /// tonnes, with `cargo_t` aboard
     pub fn mass(&self, cargo_t: u32) -> f64 {
         self.dry_t + cargo_t as f64
     }
 
     /// How many containers ride on the spine with `tonnes` aboard: one for
-    /// every 8 t or part of it, so any cargo shows; the trunk's 4 t is the
-    /// last to fill, once the racks are full.
+    /// every tonne, so any cargo shows; the trunk's 4 t is the last to
+    /// fill, once the racks are full.
     pub fn containers_loaded(&self, tonnes: u32) -> usize {
         match &self.design {
             Design::Freighter(f) => (tonnes.div_ceil(CONTAINER_T) as usize).min(f.containers()),
@@ -256,7 +303,7 @@ impl ShipClass {
     }
 }
 
-fn freighter(name: &'static str, role: &'static str, f: Freighter) -> ShipClass {
+fn freighter(name: &'static str, kind: &'static str, f: Freighter) -> ShipClass {
     let lay = f.layout();
     let probe = 0.5;
     let r = lay.half_width * 1.05;
@@ -284,7 +331,7 @@ fn freighter(name: &'static str, role: &'static str, f: Freighter) -> ShipClass 
     };
     ShipClass {
         name,
-        role,
+        kind,
         dry_t,
         empty,
         capacity: TRUNK_T + f.containers() as u32 * CONTAINER_T,
@@ -336,3 +383,26 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
     classes
 });
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every rack slot is filled once, and the load stays balanced: each
+    /// container is followed by the one opposite it.
+    #[test]
+    fn racks_fill_balanced() {
+        for c in CLASSES.iter() {
+            let Design::Freighter(f) = &c.design;
+            let order = f.fill_order();
+            assert_eq!(order.len(), f.containers(), "{}", c.name);
+            let set: std::collections::HashSet<_> = order.iter().collect();
+            assert_eq!(set.len(), order.len(), "{}", c.name);
+            let slots = f.slot_offsets();
+            for pair in order.chunks(2) {
+                let (a, b) = (slots[pair[0].1], slots[pair[1].1]);
+                assert!((a.0 + b.0).abs() < 1e-3 && (a.1 + b.1).abs() < 1e-3, "{}", c.name);
+            }
+        }
+    }
+}
