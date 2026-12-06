@@ -30,10 +30,28 @@ use bevy::prelude::*;
 /// how long a ship stays docked, s
 const STAY_MIN: f64 = 3.0 * 60.0;
 const STAY_MAX: f64 = 10.0 * 60.0;
-/// how long the timetable allows to leave a system, and to come in from
-/// the arrival point to the station, s
+/// how long the timetable allows to leave a system, s
 const LEAVE_TIME: f64 = 40.0 * 60.0;
-const COME_TIME: f64 = 70.0 * 60.0;
+/// Ships jump in this many radii of the station's planet out from it.
+const ARRIVAL_RADII: f64 = 30.0;
+/// How long a ship takes to fly in, s, from `dist` metres out with a main
+/// engine of `accel` m/s^2, docking included: measured by flying ships of
+/// every size, empty and full, in for real (within some 8%).
+fn come_secs(dist: f64, accel: f64) -> f64 {
+    2.45 * (dist / accel.max(0.1)).sqrt()
+}
+
+/// and how far out a ship is with `secs` of that left to go
+fn come_dist(secs: f64, accel: f64) -> f64 {
+    (secs.max(0.0) / 2.45).powi(2) * accel
+}
+
+impl Npc {
+    /// its main engine, laden as it is, m/s^2
+    fn accel(&self) -> f64 {
+        CLASSES[self.class].perf(self.cargo.iter().sum()).main
+    }
+}
 /// waiting for a port, the timetable looks again after this long, s
 const RETRY: f64 = 10.0 * 60.0;
 /// backing out of a port, s
@@ -96,6 +114,15 @@ struct Port {
     /// docking ports the timetable assumes
     ports: usize,
     near: Vec<usize>,
+    /// how far from the station ships jump in, m
+    arrival: f64,
+}
+
+impl Port {
+    /// how long `npc` takes to come in from the arrival point, s
+    fn come_secs(&self, npc: &Npc) -> f64 {
+        come_secs(self.arrival, npc.accel())
+    }
 }
 
 #[derive(Resource)]
@@ -160,6 +187,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             seed: info.station.seed,
             ports: 1 + (size * 5.0).round() as usize,
             near: galaxy::neighbours(&galaxy.systems, i, JUMP_RANGE).into_iter().map(|n| n.0).collect(),
+            arrival: info.planets[info.station.planet].radius * ARRIVAL_RADII,
         });
         let count = 2 + (size * 12.0).round() as usize;
         for _ in 0..count {
@@ -192,7 +220,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             if let Some(&from) = ports[sys].near.first() {
                 plan(npc, from, &ports);
             }
-            npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, COME_TIME) };
+            let come = ports[sys].come_secs(npc);
+            npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, come) };
         }
     }
     Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, traded: [0; market::N_GOODS] }
@@ -224,7 +253,7 @@ impl Fleet {
                         None => npc.leg = Leg::Docked { sys, until: until + STAY_MAX },
                     },
                     Leg::Leaving { to, jump_at, .. } if t >= jump_at => {
-                        let dock_at = jump_at + COME_TIME * npc.rng.range(0.7, 1.3);
+                        let dock_at = jump_at + ports[to].come_secs(npc) * npc.rng.range(0.9, 1.1);
                         npc.leg = Leg::Approaching { sys: to, dock_at };
                     }
                     Leg::Approaching { sys, dock_at } if t >= dock_at => {
@@ -246,14 +275,16 @@ impl Fleet {
 
     /// The ships flying in the player's system go back to the timetable
     /// (the player is leaving it); their entities go with the system's.
-    pub fn leave_system(&mut self, t: f64) {
+    pub fn leave_system(&mut self, model: &SystemModel, t: f64) {
         let sys = self.system;
+        let sp = model.station_frame(t).0;
         for l in std::mem::take(&mut self.live) {
             let npc = &mut self.npcs[l.idx];
             npc.leg = match l.mode {
                 Mode::Docked { until, .. } => Leg::Docked { sys, until },
                 Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t + LEAVE_TIME * 0.3 },
-                _ => Leg::Approaching { sys, dock_at: t + COME_TIME * 0.3 },
+                // the rest of its way in, from where it is
+                _ => Leg::Approaching { sys, dock_at: t + come_secs((l.pos - sp).length(), npc.accel()) },
             };
         }
         self.system = usize::MAX;
@@ -315,9 +346,10 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
     let npc = &mut fleet.npcs[i];
     let mut rng = Rng::new(npc.rng.next_u64());
     let nose = CLASSES[npc.class].nose;
-    // ships come in from where the jump drops them, as the player does: some
-    // 30 planet radii out
-    let arrival = pp + random_dir(&mut rng) * pr * 30.0;
+    // ships come in from where the jump drops them, some 30 planet radii out
+    let dir = random_dir(&mut rng);
+    let arrival_dist = pr * ARRIVAL_RADII;
+    let accel = npc.accel();
     let (pos, vel, rot, mode, to) = match npc.leg {
         Leg::Docked { until, .. } => match free_port(model, held, sp, t) {
             Some(port) => {
@@ -342,9 +374,10 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
             (p, v, DQuat::from_rotation_arc(DVec3::NEG_Z, dir), Mode::Departing { to, out: dir }, to)
         }
         Leg::Approaching { dock_at, .. } => {
-            // between the arrival point and the station, by its timetable
-            let f = ((dock_at - t) / COME_TIME).clamp(0.05, 1.0);
-            let p = sp + (arrival - sp) * f;
+            // as far out as the time it has left would put it (no further
+            // than the arrival point)
+            let d = come_dist(dock_at - t, accel).clamp(5_000.0, arrival_dist);
+            let p = sp + dir * d;
             let rot = DQuat::from_rotation_arc(DVec3::NEG_Z, (sp - p).normalize());
             (p, pv, rot, Mode::Arriving(Autopilot::new(model.station)), model.index)
         }
@@ -375,13 +408,22 @@ pub fn enter_system(
     for i in here {
         go_live(fleet, i, model, held(ship), t);
     }
-    spawn_models(fleet, commands, meshes, materials, images);
+    spawn_models(fleet, ship.pos, commands, meshes, materials, images);
 }
 
 /// Models for the live ships that have none yet, and new ones for those
 /// whose load has changed.
+/// A ship's model is built when it comes this near the player, m, and
+/// dropped when it goes this far: further off it is far smaller than a
+/// pixel (and can't be targeted or labelled), and at high time
+/// acceleration ships come and go so often that building every one's
+/// model, hundreds of parts each, took most of the frame.
+const MODEL_NEAR: f64 = 150_000.0;
+const MODEL_FAR: f64 = 200_000.0;
+
 fn spawn_models(
     fleet: &mut Fleet,
+    player: DVec3,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -390,8 +432,16 @@ fn spawn_models(
     let Fleet { npcs, live, .. } = fleet;
     for l in live.iter_mut() {
         let npc = &npcs[l.idx];
+        let d = (l.pos - player).length();
         if l.entity == Entity::PLACEHOLDER {
-            (l.entity, l.shown) = spawn_model(commands, meshes, materials, images, npc);
+            if d < MODEL_NEAR {
+                (l.entity, l.shown) = spawn_model(commands, meshes, materials, images, npc);
+            }
+            continue;
+        }
+        if d > MODEL_FAR {
+            commands.entity(l.entity).despawn();
+            l.entity = Entity::PLACEHOLDER;
             continue;
         }
         let shown = CLASSES[npc.class].containers_loaded(npc.cargo.iter().sum());
@@ -463,9 +513,17 @@ fn step_for(mode: &Mode) -> f64 {
     }
 }
 
+/// Within this distance of the station the player can see the ships round
+/// it, and they dock, undock and hold station for real, in tenth-of-a-second
+/// steps; further off (where time can run faster than x100) those
+/// manoeuvres are done at a stroke: at x10000 a single ship working to the
+/// tenth of a second took thousands of steps a frame.
+const WATCH_RANGE: f64 = 200_000.0;
+
 /// Fly one ship from `t0` to `t1`. Returns true when it has jumped away.
+/// `watched`: the player is near enough the station to see it.
 #[allow(clippy::too_many_arguments)]
-fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], t0: f64, t1: f64) -> bool {
+fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], watched: bool, t0: f64, t1: f64) -> bool {
     let class = &CLASSES[npc.class];
     let station = model.station;
     let mut t = t0;
@@ -474,7 +532,66 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
         if t >= t1 {
             break;
         }
-        let h = step_for(&l.mode).min(t1 - t);
+        if !watched {
+            // nobody to see the fine work at the station: do it at once
+            match l.mode {
+                Mode::Docking(d) => {
+                    // latched
+                    let (p, v, q) = model.docked_pose(d.port, t, class.nose);
+                    (l.pos, l.vel, l.rot) = (p, v, q);
+                    l.spin = DVec3::ZERO;
+                    let stay = npc.rng.range(STAY_MIN, STAY_MAX);
+                    l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.7, until: t + stay };
+                    continue;
+                }
+                Mode::Undocking { port, .. } => {
+                    // backed out clear of the port
+                    let (face, dir) = model.port_frame(port, t);
+                    let (_, sv, _) = model.station_frame(t);
+                    l.pos = face + dir * (class.nose + 60.0);
+                    l.vel = sv + dir * 3.0;
+                    l.spin = DVec3::ZERO;
+                    model.occupied[port] = None;
+                    l.mode = Mode::Departing { to: l.to, out: dir };
+                    continue;
+                }
+                Mode::Arriving(_) if (l.pos - model.station_frame(t).0).length() < 20_000.0 => {
+                    // arrived: holding beside the station (what the
+                    // autopilot hands over to, after settling)
+                    l.vel = model.station_frame(t).1;
+                    l.mode = Mode::Waiting;
+                    continue;
+                }
+                Mode::Waiting => {
+                    // holding beside the station until a port frees up
+                    let (sp0, _, _) = model.station_frame(t);
+                    let (sp1, sv1, _) = model.station_frame(t1);
+                    l.pos += sp1 - sp0;
+                    l.vel = sv1;
+                    l.spin = DVec3::ZERO;
+                    t = t1;
+                    if let Some(port) = free_port(model, held, l.pos, t) {
+                        model.occupied[port] = Some(npc.id);
+                        l.mode = Mode::Docking(Docking::new(port));
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let h = if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. }) {
+            // unwatched, out in open space: steps in which it moves a
+            // twentieth of its distance from the station (within a second
+            // and five minutes), shrinking as it closes in; at x10000
+            // dozens of ships can be flying in
+            let (sp, sv) = model.state(station, t);
+            let d = (l.pos - sp).length();
+            let v = (l.vel - sv).length().max(100.0);
+            (0.05 * d / v).clamp(1.0, 300.0)
+        } else {
+            step_for(&l.mode)
+        }
+        .min(t1 - t);
         let tp = t;
         t += h;
         l.thrust = 0.0;
@@ -537,8 +654,10 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     a += fwd * p.main * k;
                     l.thrust = k;
                 }
-                // clear of everything: jump
-                let clear = model.bodies.iter().enumerate().all(|(i, b)| {
+                // clear of everything: jump (its own planet first, the
+                // nearest; only past that is the rest worth checking)
+                let clear = (pp - l.pos).length() > model.bodies[planet].radius * 3.0
+                    && model.bodies.iter().enumerate().all(|(i, b)| {
                     let limit = match b.kind {
                         BodyKind::Star => b.radius * 10.0,
                         BodyKind::Planet => b.radius * 3.0,
@@ -548,7 +667,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     (model.state(i, tp).0 - l.pos).length() > limit
                 });
                 if clear {
-                    let dock_at = t + COME_TIME * npc.rng.range(0.7, 1.3);
+                    let dock_at = t + ports[to].come_secs(npc) * npc.rng.range(0.9, 1.1);
                     npc.leg = Leg::Approaching { sys: to, dock_at };
                     return true;
                 }
@@ -604,7 +723,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
     npc.leg = match l.mode {
         Mode::Docked { until, .. } => Leg::Docked { sys, until },
         Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t1 + LEAVE_TIME * 0.3 },
-        _ => Leg::Approaching { sys, dock_at: t1 + COME_TIME * 0.3 },
+        _ => Leg::Approaching { sys, dock_at: t1 + come_secs((l.pos - model.station_frame(t1).0).length(), npc.accel()) },
     };
     false
 }
@@ -613,7 +732,7 @@ impl Fleet {
     /// Run everything to game time `t_end`: the timetable, and the ships in
     /// the player's system, flown for real (those jumping in appear at the
     /// arrival point). Returns the models of the ships that jumped away.
-    fn advance(&mut self, model: &mut SystemModel, held: Held, t_end: f64) -> Vec<Entity> {
+    fn advance(&mut self, model: &mut SystemModel, held: Held, watched: bool, t_end: f64) -> Vec<Entity> {
         let mut gone = Vec::new();
         if self.system != model.index {
             return gone;
@@ -623,7 +742,8 @@ impl Fleet {
             if self.npcs[i].leg.sys() == model.index && !self.live.iter().any(|l| l.idx == i) {
                 // just jumped in
                 if let Leg::Approaching { .. } = self.npcs[i].leg {
-                    self.npcs[i].leg = Leg::Approaching { sys: model.index, dock_at: t_end + COME_TIME };
+                    let come = self.ports[model.index].come_secs(&self.npcs[i]);
+                    self.npcs[i].leg = Leg::Approaching { sys: model.index, dock_at: t_end + come };
                 }
                 go_live(self, i, model, held, t_end);
             }
@@ -637,7 +757,7 @@ impl Fleet {
         let mut k = 0;
         while k < live.len() {
             let l = &mut live[k];
-            if fly(l, &mut npcs[l.idx], model, held, ports, traded, t0, t_end) {
+            if fly(l, &mut npcs[l.idx], model, held, ports, traded, watched, t0, t_end) {
                 gone.push(live.remove(k).entity);
             } else {
                 k += 1;
@@ -740,7 +860,8 @@ pub fn simulate(
     mut stocks: ResMut<crate::market::Stocks>,
 ) {
     let targeted = ship.target_ship.filter(|&id| fleet.state(id).is_some());
-    for e in fleet.advance(&mut model, held(&ship), clock.t) {
+    let watched = (model.station_frame(clock.t).0 - ship.pos).length() < WATCH_RANGE;
+    for e in fleet.advance(&mut model, held(&ship), watched, clock.t) {
         if e != Entity::PLACEHOLDER {
             commands.entity(e).despawn();
         }
@@ -750,7 +871,7 @@ pub fn simulate(
     if traded != [0; market::N_GOODS] {
         stocks.change(model.index, crate::market::usual_stock_at(&model), clock.t, traded);
     }
-    spawn_models(&mut fleet, &mut commands, &mut meshes, &mut materials, &mut images);
+    spawn_models(&mut fleet, ship.pos, &mut commands, &mut meshes, &mut materials, &mut images);
     // a targeted ship that has jumped out
     if let Some(id) = targeted {
         if fleet.state(id).is_none() {
@@ -840,6 +961,42 @@ pub fn place(
 mod tests {
     use super::*;
 
+    /// The timetable's flight in from the arrival point matches the real
+    /// one (flown with the autopilot and docking computer, as when the
+    /// player is far away): ships of every size, empty and full.
+    #[test]
+    fn timetable_matches_arrivals() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let sys = g.start;
+        let mut model = SystemModel::new(&g, sys);
+        let (ports, shape) = crate::station::layout(model.info.station.seed, model.info.station.size());
+        model.occupied = vec![None; ports.len()];
+        model.ports = ports;
+        model.shape = shape;
+        for (class, full) in [(0, false), (6, true), (12, true)] {
+            let mut fleet = generate(&g);
+            fleet.system = sys;
+            model.occupied = vec![None; model.ports.len()];
+            let i = 0;
+            fleet.npcs[i].class = class;
+            fleet.npcs[i].cargo = [0; market::N_GOODS];
+            if full {
+                fleet.npcs[i].cargo[0] = CLASSES[class].capacity;
+            }
+            let expect = fleet.ports[sys].come_secs(&fleet.npcs[i]);
+            fleet.npcs[i].leg = Leg::Approaching { sys, dock_at: expect };
+            go_live(&mut fleet, i, &mut model, [None, None], 0.0);
+            let Fleet { npcs, live, ports, traded, .. } = &mut fleet;
+            let mut t = 0.0;
+            while t < 12.0 * 3600.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
+                fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, false, t, t + 60.0);
+                t += 60.0;
+            }
+            let err = (t - expect).abs() / expect;
+            assert!(err < 0.15, "class {class} full {full}: took {:.0} min, timetable {:.0} min", t / 60.0, expect / 60.0);
+        }
+    }
+
     /// A few hours of traffic at the starting station: ships dock, load,
     /// leave and jump, others jump in and dock, and no port is ever held
     /// by two ships.
@@ -868,7 +1025,7 @@ mod tests {
         let mut t = 0.0;
         while t < 8.0 * 3600.0 {
             t += 10.0;
-            left += fleet.advance(&mut model, held, t).len();
+            left += fleet.advance(&mut model, held, true, t).len();
             let now = was_docked(&fleet);
             docked += now.iter().filter(|id| !before.contains(id)).count();
             before = now;

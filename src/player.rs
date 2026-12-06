@@ -841,7 +841,7 @@ pub fn hyperspace(
     // the fall is complete: jump, and cut to the new system, where the
     // star rushes in
     if let Some(dest) = seq.ready() {
-        fleet.leave_system(clock.t);
+        fleet.leave_system(&model, clock.t);
         let new = jump(&galaxy, &model, dest, &mut ship, &mut clock, &mut msg, &mut commands, &old, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
         *model = new;
         crate::npc::enter_system(&mut fleet, &mut model, &ship, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);

@@ -207,10 +207,12 @@ unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
 show), and leaves 3 to 10 minutes after docking: it backs out of the
 port, burns clear of the planet and jumps. Ships jump in some 30 radii
-out from the station's planet (not near the star, as you do: the
-timetable has them at the station within the hour), and fly in to the
-station with the same
-autopilot and docking computer as yours. When every port is taken they
+out from the station's planet (not near the star, as you do), and fly in
+to the station with the same autopilot and docking computer as yours.
+The timetable that runs them in systems you are not in allows each the
+time that really takes, measured by flying ships of every size in for
+real: an hour and a half for a light runner, nearly four for a laden
+super freighter. When every port is taken they
 hold near the station until one frees up, and so must you: the docking
 computer says so, and the autopilot stops short and switches off. Ships
 in other systems run on a timetable, so the traffic carries on while you
