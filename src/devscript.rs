@@ -11,7 +11,7 @@
 //! on the line it is on, at rest relative to it), `tasteroid` (target the
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
-//! module), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! module), `marks E T` (engines and thrusters of marks E and T), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -232,6 +232,14 @@ fn run(
             "fitall" => {
                 for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone] {
                     ship.fit.set(k, 1);
+                }
+            }
+            // engines and thrusters of marks E and T
+            "marks" => {
+                let v: Vec<u8> = arg.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                if let [e, t] = v[..] {
+                    ship.fit.set(crate::modules::Kind::Engines, e.clamp(1, 3));
+                    ship.fit.set(crate::modules::Kind::Thrusters, t.clamp(1, 3));
                 }
             }
             // fly ship class N (ships.rs, smallest first)

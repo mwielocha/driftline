@@ -122,6 +122,7 @@ FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
           the Target view window shows it, with a targeting computer (drag: turn, scroll: zoom)
 MINING    G: send the mining drone down to the targeted asteroid (in orbit round it)
+SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 STATION   L: dock (within 5 km, under 150 m/s) / undock   O: station screen (docked)
 JUMP      N: next destination   J: jump (away from planets; needs a jump drive)
 UPGRADES  bought at a station: shipyard, Upgrades tab
@@ -176,6 +177,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>) {
         });
         win::window(c, Win::Ship, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), ShipText));
+            win::button_row(b, |r| {
+                key_button(r, "Ship screen (I)", &[K::KeyI]);
+            });
         });
         win::window(c, Win::Controls, true, Node::default(), |b| {
             win::button_row(b, |r| {
@@ -1003,7 +1007,7 @@ pub fn click_select(
     screen: Res<crate::station_ui::StationScreen>,
     over_ui: Res<PointerOverUi>,
 ) {
-    if map.open || screen.open || over_ui.0 || view.press_on_ui {
+    if map.open || screen.covers() || over_ui.0 || view.press_on_ui {
         return;
     }
     // outside, left drag turns the camera: select on a release that did not drag

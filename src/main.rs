@@ -17,6 +17,7 @@ mod npc;
 mod player;
 mod rng;
 mod ship_model;
+mod ship_screen;
 mod ships;
 mod station;
 mod station_ui;
@@ -51,7 +52,7 @@ fn main() {
         .init_resource::<drone::Deposits>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, drone::setup, hud::parent_hud, station_ui::setup).chain())
+        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, drone::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
         .add_systems(
             Update,
             (
@@ -80,7 +81,7 @@ fn main() {
         // the mining drone: launched, flown, drawn, reported
         .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
         // the station screen, over the HUD
-        .add_systems(Update, (station_ui::input, station_ui::update).chain().after(map::draw))
+        .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place)))
         .add_systems(
             PostUpdate,

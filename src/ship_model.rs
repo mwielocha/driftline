@@ -239,8 +239,27 @@ pub fn spawn(mut commands: Commands) {
     ));
 }
 
+/// The marks of the engines and thrusters a model is built with: they
+/// show (modules.rs).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Marks {
+    pub engines: u8,
+    pub thrusters: u8,
+}
+
+impl Marks {
+    /// the standard fit, Mk1s
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1 };
+
+    pub fn of(fit: &crate::modules::Fit) -> Marks {
+        use crate::modules::Kind;
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1) }
+    }
+}
+
 /// Build the parts of ship class `class` under `root`, with `shown`
-/// containers aboard.
+/// containers aboard and engines and thrusters of `marks`.
+#[allow(clippy::too_many_arguments)]
 pub fn build_ship(
     commands: &mut Commands,
     root: Entity,
@@ -249,9 +268,10 @@ pub fn build_ship(
     images: &mut Assets<Image>,
     class: usize,
     shown: usize,
+    marks: Marks,
 ) {
     match &CLASSES[class].design {
-        Design::Freighter(f) => build_freighter(commands, root, meshes, materials, images, f, shown),
+        Design::Freighter(f) => build_freighter(commands, root, meshes, materials, images, f, shown, marks),
     }
 }
 
@@ -260,7 +280,7 @@ pub fn build_ship(
 pub fn rebuild(
     mut commands: Commands,
     ship: Res<Ship>,
-    mut built: Local<Option<(usize, usize)>>,
+    mut built: Local<Option<(usize, usize, Marks)>>,
     root: Single<Entity, With<ShipModel>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -269,15 +289,16 @@ pub fn rebuild(
 ) {
     // the containers aboard follow the load
     let shown = CLASSES[ship.class].containers_loaded(ship.cargo_used());
-    if *built == Some((ship.class, shown)) {
+    let marks = Marks::of(&ship.fit);
+    if *built == Some((ship.class, shown, marks)) {
         return;
     }
     let new_class = built.map(|b| b.0) != Some(ship.class);
-    *built = Some((ship.class, shown));
+    *built = Some((ship.class, shown, marks));
     let root = *root;
     commands.entity(root).despawn_related::<Children>();
     let class = &CLASSES[ship.class];
-    build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, ship.class, shown);
+    build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, ship.class, shown, marks);
     // the outside view backs off to fit a new ship
     if new_class {
         view.fit(class.length);
@@ -367,7 +388,12 @@ fn add_quad(
     centre: Vec3,
     out: Vec3,
     k: f32,
+    quads: &QuadLook,
 ) {
+    // better marks: bigger blocks, nozzles in pairs (Mk2 on), a stripe of
+    // the mark's colour and a propellant sphere on the block (Mk3)
+    let mk = quads.mk;
+    let k = k * [1.0, 1.2, 1.4][(mk.clamp(1, 3) - 1) as usize];
     let tangent = Vec3::Z.cross(out).normalize_or(Vec3::X);
     let block = meshes.add(Cuboid::new(0.55 * k, 0.3 * k, 0.55 * k));
     let nozzle = meshes.add(Cylinder::new(0.05 * k, 0.22 * k));
@@ -375,34 +401,64 @@ fn add_quad(
         let e = commands.spawn(b).id();
         commands.entity(root).add_child(e);
     };
-    spawn(
-        commands,
-        (Mesh3d(block), MeshMaterial3d(block_mat.clone()), Transform::from_translation(centre).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), NotShadowCaster),
-    );
-    for dir in [Vec3::Z, -Vec3::Z, tangent, -tangent] {
-        let tip = centre + dir * 0.38 * k;
-        spawn(
-            commands,
-            (
-                Mesh3d(nozzle.clone()),
-                MeshMaterial3d(nozzle_mat.clone()),
-                Transform::from_translation(centre + dir * 0.3 * k).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)),
-                NotShadowCaster,
-            ),
-        );
-        // the flame burns along +Z; point it along the exhaust
-        let e = commands
-            .spawn((
-                Mesh3d(flame_mesh.clone()),
-                MeshMaterial3d(flame_mat.clone()),
-                Transform::from_translation(tip).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)),
-                Visibility::Hidden,
-                NotShadowCaster,
-                RcsPuff { owner: root, pos: tip, exhaust: dir, size: 0.09 * k },
-            ))
-            .id();
-        commands.entity(root).add_child(e);
+    let facing = Quat::from_rotation_arc(Vec3::Y, out);
+    spawn(commands, (Mesh3d(block), MeshMaterial3d(block_mat.clone()), Transform::from_translation(centre).with_rotation(facing), NotShadowCaster));
+    if let Some(stripe) = &quads.stripe {
+        let band = meshes.add(Cuboid::new(0.57 * k, 0.07 * k, 0.57 * k));
+        spawn(commands, (Mesh3d(band), MeshMaterial3d(stripe.clone()), Transform::from_translation(centre + out * 0.06 * k).with_rotation(facing), NotShadowCaster));
     }
+    if mk >= 3 {
+        let tank = meshes.add(Sphere::new(0.16 * k).mesh().uv(16, 8));
+        spawn(commands, (Mesh3d(tank), MeshMaterial3d(quads.tank.clone()), Transform::from_translation(centre + out * 0.25 * k), NotShadowCaster));
+    }
+    for dir in [Vec3::Z, -Vec3::Z, tangent, -tangent] {
+        // in pairs, side by side across the nozzle's direction
+        let across = dir.cross(out).normalize_or(out);
+        let offsets: &[f32] = if mk >= 2 { &[-0.12, 0.12] } else { &[0.0] };
+        for &o in offsets {
+            let at = centre + across * o * k;
+            let tip = at + dir * 0.38 * k;
+            spawn(
+                commands,
+                (
+                    Mesh3d(nozzle.clone()),
+                    MeshMaterial3d(nozzle_mat.clone()),
+                    Transform::from_translation(at + dir * 0.3 * k).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)),
+                    NotShadowCaster,
+                ),
+            );
+            // the flame burns along +Z; point it along the exhaust
+            let e = commands
+                .spawn((
+                    Mesh3d(flame_mesh.clone()),
+                    MeshMaterial3d(flame_mat.clone()),
+                    Transform::from_translation(tip).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)),
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    RcsPuff { owner: root, pos: tip, exhaust: dir, size: 0.09 * k },
+                ))
+                .id();
+            commands.entity(root).add_child(e);
+        }
+    }
+}
+
+/// How a model's thruster quads look, by the thrusters' mark.
+struct QuadLook {
+    mk: u8,
+    /// the mark's stripe (Mk2 on)
+    stripe: Option<Handle<StandardMaterial>>,
+    tank: Handle<StandardMaterial>,
+}
+
+/// A glowing band of mark `mk`'s colour.
+fn mark_material(materials: &mut Assets<StandardMaterial>, mk: u8) -> Handle<StandardMaterial> {
+    let c = crate::module_model::mark_colour(mk);
+    materials.add(StandardMaterial {
+        base_color: Color::srgb(c[0], c[1], c[2]),
+        emissive: LinearRgba::rgb(c[0] * 1.2, c[1] * 1.2, c[2] * 1.2),
+        ..default()
+    })
 }
 
 
@@ -505,6 +561,7 @@ fn build_freighter(
     images: &mut Assets<Image>,
     f: &Freighter,
     shown: usize,
+    marks: Marks,
 ) {
     let lay = f.layout();
     let r = f.capsule_r;
@@ -566,6 +623,11 @@ fn build_freighter(
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(root).add_child(e);
     };
+    let quads = QuadLook {
+        mk: marks.thrusters,
+        stripe: (marks.thrusters >= 2).then(|| mark_material(materials, marks.thrusters)),
+        tank: mat(materials, [0.86, 0.86, 0.84], 0.3, 0.4),
+    };
     let flame_mat = flame_material(materials);
     let flame_mesh = meshes.add(flame(true));
 
@@ -606,7 +668,7 @@ fn build_freighter(
             let z = za + (zb - za) * frac;
             let rad = r0 + (r1 - r0) * frac;
             let out = Vec3::new(a.cos(), a.sin(), 0.0);
-            add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (rad + 0.12 * k) + Vec3::Z * z, out, k);
+            add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (rad + 0.12 * k) + Vec3::Z * z, out, k, &quads);
         }
     };
     match f.capsule {
@@ -744,7 +806,7 @@ fn build_freighter(
             for i in 0..4 {
                 let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
                 let out = Vec3::new(a.cos(), a.sin(), 0.0);
-                add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (r + 0.05) + Vec3::Z * c, out, k);
+                add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (r + 0.05) + Vec3::Z * c, out, k, &quads);
             }
             // the neck to the spine
             part(commands, lathe(&[(r * 0.42, c + r * 0.85), (r * 0.42, ze + 0.16)], 32), &metal, Transform::default(), meshes);
@@ -904,14 +966,18 @@ fn build_freighter(
     for i in 0..4 {
         let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
         let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (plate_r + 0.2 * k) + Vec3::Z * (p1 - 0.6), out, k);
+        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (plate_r + 0.2 * k) + Vec3::Z * (p1 - 0.6), out, k, &quads);
     }
 
-    // ---- the engines
+    // ---- the engines: better marks have longer, wider bells, with cooling
+    // bands and a stripe of the mark's colour at the throat
+    let mk = marks.engines.clamp(1, 3) as usize;
+    let bell_r = lay.bell_r * [1.0, 1.08, 1.16][mk - 1];
+    let bell_len = lay.bell_len * [1.0, 1.2, 1.38][mk - 1];
     let spots: Vec<Vec2> = match f.engines {
         1 => vec![Vec2::ZERO],
         n => {
-            let rr = if n <= 4 { lay.bell_r * 1.3 } else { lay.bell_r * 2.2 };
+            let rr = if n <= 4 { bell_r * 1.3 } else { bell_r * 2.2 };
             (0..n)
                 .map(|i| {
                     let a = i as f32 / n as f32 * TAU + 0.3;
@@ -920,19 +986,36 @@ fn build_freighter(
                 .collect()
         }
     };
+    let bell_at = |s: f32| bell_r * (0.3 + 0.7 * s.powf(0.6));
     let bell_profile: Vec<(f32, f32)> = (0..=16)
         .map(|i| {
             let s = i as f32 / 16.0;
-            (lay.bell_r * (0.3 + 0.7 * s.powf(0.6)), p1 + lay.bell_len * s)
+            (bell_at(s), p1 + bell_len * s)
         })
         .collect();
     let bell = meshes.add(lathe(&bell_profile, 32));
+    let bands: &[f32] = match mk {
+        1 => &[],
+        2 => &[0.35, 0.7],
+        _ => &[0.25, 0.5, 0.75, 0.97],
+    };
+    let stripe = (mk >= 2).then(|| mark_material(materials, mk as u8));
     for p in &spots {
         let e = commands
             .spawn((Mesh3d(bell.clone()), MeshMaterial3d(bell_mat.clone()), Transform::from_xyz(p.x, p.y, 0.0), NotShadowCaster))
             .id();
         commands.entity(root).add_child(e);
-        add_drive_glow(commands, root, meshes, materials, images, p.extend(p1 + lay.bell_len), lay.bell_r);
+        let ring = |r: f32, t: f32| Mesh::from(Torus::new(r - t * 0.3, r + t));
+        let along = Quat::from_rotation_x(FRAC_PI_2);
+        for &b in bands {
+            let tr = Transform::from_xyz(p.x, p.y, p1 + bell_len * b).with_rotation(along);
+            part(commands, ring(bell_at(b), 0.025 * bell_r), &metal, tr, meshes);
+        }
+        if let Some(stripe) = &stripe {
+            let tr = Transform::from_xyz(p.x, p.y, p1 + bell_len * 0.08).with_rotation(along);
+            part(commands, ring(bell_at(0.08), 0.04 * bell_r), stripe, tr, meshes);
+        }
+        add_drive_glow(commands, root, meshes, materials, images, p.extend(p1 + bell_len), bell_r);
     }
 }
 

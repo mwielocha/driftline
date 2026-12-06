@@ -66,7 +66,7 @@ impl Parts<'_, '_, '_> {
 }
 
 /// The mark's colour, on the stripes round each module of that mark.
-fn mark_colour(mk: u8) -> [f32; 3] {
+pub(crate) fn mark_colour(mk: u8) -> [f32; 3] {
     match mk {
         1 => [0.2, 0.75, 0.35],
         2 => [0.95, 0.65, 0.15],

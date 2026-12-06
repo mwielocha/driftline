@@ -1,0 +1,214 @@
+//! The ship screen (I, anywhere): your ship in 3D in the middle, as it is
+//! fitted and loaded (drag to turn it, scroll to zoom), its figures down
+//! the left (masses, hold, fuel, how it flies, what it is worth) and its
+//! modules down the right, fitted or not.
+//!
+//! Its 3D view is one of the station screen's views (station_ui.rs), which
+//! also scales both screens to the window.
+
+use crate::galaxy::JUMP_RANGE;
+use crate::market;
+use crate::modules::{Kind, MODULES};
+use crate::player::{FUEL_CAPACITY, FUEL_PER_LY, Ship};
+use crate::ships::CLASSES;
+use crate::station_ui::{OWN_VIEW, OwnImage, Preview, StationScreen, button, heading, left, panel, spawn_view_node, text};
+use bevy::picking::events::PointerClick;
+use bevy::prelude::*;
+
+const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
+const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+
+#[derive(Component)]
+pub struct ShipScreenRoot;
+#[derive(Component)]
+pub struct Title;
+#[derive(Component)]
+pub struct Figures;
+#[derive(Component)]
+pub struct Under;
+/// a module's line: module, column (0 name, 1 state)
+#[derive(Component)]
+pub struct ModuleCell(usize, usize);
+
+pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
+    let image = image.0.clone();
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                padding: UiRect::all(Val::Px(16.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.0, 0.02, 0.03)),
+            GlobalZIndex(4),
+            ShipScreenRoot,
+        ))
+        .with_children(|r| {
+            r.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0), ..default() }).with_children(|h| {
+                h.spawn((Text::new(""), text(22.0, AMBER), Node { flex_grow: 1.0, ..default() }, Title));
+                button(h, "Close (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                    if left(&ev) {
+                        screen.ship_open = false;
+                    }
+                });
+            });
+            r.spawn(Node { column_gap: Val::Px(14.0), flex_grow: 1.0, ..default() }).with_children(|row| {
+                // the figures
+                row.spawn(panel(Node { width: Val::Px(300.0), padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }))
+                    .with_children(|p| {
+                        p.spawn(heading("THE SHIP"));
+                        p.spawn((Text::new(""), text(14.0, GREEN), Figures));
+                    });
+                // the ship, and a line under it
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }).with_children(|c| {
+                    spawn_view_node(c, Preview::Own, image, OWN_VIEW);
+                    c.spawn((Text::new(""), text(13.0, DIM), Under));
+                });
+                // the modules
+                row.spawn(panel(Node { flex_grow: 1.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }))
+                    .with_children(|p| {
+                        p.spawn(heading("MODULES"));
+                        let mut last = None;
+                        for (i, m) in MODULES.iter().enumerate() {
+                            // one line per kind: engines and thrusters show their mark
+                            if last == Some(m.kind) {
+                                continue;
+                            }
+                            last = Some(m.kind);
+                            p.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::top(Val::Px(6.0)), ..default() }).with_children(|l| {
+                                l.spawn((Text::new(""), text(15.0, GREEN), ModuleCell(i, 0)));
+                                l.spawn((Text::new(""), text(13.0, DIM), ModuleCell(i, 1)));
+                            });
+                        }
+                        p.spawn((
+                            Text::new("Modules are fitted at a station:\nshipyard, Upgrades tab."),
+                            text(13.0, DIM),
+                            Node { margin: UiRect::top(Val::Px(12.0)), ..default() },
+                        ));
+                    });
+            });
+            r.spawn((Text::new("left drag on the ship: turn it   scroll: zoom   I or Esc: close"), text(13.0, DIM)));
+        });
+}
+
+/// What a module of `kind` does for this ship, fitted or not.
+fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
+    let mk = ship.fit.mk(kind);
+    let name = ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string());
+    let what = match kind {
+        Kind::Engines => format!("main engine and retros x{:.2}", [1.0, 1.3, 1.65][(mk.max(1) - 1) as usize]),
+        Kind::Thrusters => format!("turning and side push x{:.1}", [1.0, 1.5, 2.1][(mk.max(1) - 1) as usize]),
+        Kind::Targeting => "the Target view window".to_string(),
+        Kind::Autopilot => "flies to the target (P)".to_string(),
+        Kind::JumpDrive => format!("jumps to other systems (J), {JUMP_RANGE:.0} ly"),
+        Kind::Drone => "mines asteroids (G)".to_string(),
+    };
+    if mk > 0 {
+        (name, what, true)
+    } else {
+        (format!("{}: not fitted", capitalise(kind.label())), format!("would give: {what}"), false)
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+pub fn update(
+    screen: Res<StationScreen>,
+    map: Res<crate::map::MapState>,
+    ship: Res<Ship>,
+    mut root: Single<&mut Node, With<ShipScreenRoot>>,
+    mut texts: Query<(&mut Text, &mut TextColor, Option<&Title>, Option<&Figures>, Option<&Under>, Option<&ModuleCell>)>,
+) {
+    let shown = screen.ship_shown(&map);
+    let want = if shown { Display::Flex } else { Display::None };
+    if root.display != want {
+        root.display = want;
+    }
+    if !shown {
+        return;
+    }
+    let c = &CLASSES[ship.class];
+    let load = ship.cargo_used();
+    let perf = |t: u32| ship.fit.apply(c.perf(t));
+    let (now, empty, full) = (perf(load), perf(0), perf(c.capacity));
+    let g = |a: f64| a / 9.81;
+    let mut cargo = String::new();
+    for (i, &n) in ship.cargo.iter().enumerate() {
+        if n > 0 {
+            cargo += &format!("\n  {:<10}{n} t", market::GOODS[i]);
+        }
+    }
+    if cargo.is_empty() {
+        cargo = "\n  empty".to_string();
+    }
+    let reach = (ship.fuel as f64 / FUEL_PER_LY).min(JUMP_RANGE);
+    let figures = format!(
+        "{}, {}\nlength {:.0} m\n\nMASS\nempty {:.0} t, now {:.0} t\nfull {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
+        c.name,
+        c.kind,
+        c.length,
+        c.dry_t,
+        c.mass(load),
+        c.mass(c.capacity),
+        load,
+        c.capacity,
+        cargo,
+        ship.fuel,
+        FUEL_CAPACITY,
+        if ship.fit.has(Kind::JumpDrive) { format!("jumps up to {reach:.1} ly on it") } else { "no jump drive".to_string() },
+        g(now.main),
+        g(empty.main),
+        g(full.main),
+        g(now.retro),
+        now.turn_rate.to_degrees(),
+        empty.turn_rate.to_degrees(),
+        full.turn_rate.to_degrees(),
+        now.rcs,
+        ship.credits,
+        c.trade_in(),
+    );
+    let title = format!("YOUR SHIP  -  {} ({})", c.name, c.kind);
+    let under = format!(
+        "as she is: {} container{} aboard, engines Mk{} and thrusters Mk{}{}",
+        c.containers_loaded(load),
+        if c.containers_loaded(load) == 1 { "" } else { "s" },
+        ship.fit.mk(Kind::Engines),
+        ship.fit.mk(Kind::Thrusters),
+        if ship.fit.has(Kind::Drone) { ", the drone on her cabin" } else { "" },
+    );
+    for (mut t, mut col, title_m, fig_m, under_m, cell) in texts.iter_mut() {
+        let (s, colour) = if title_m.is_some() {
+            (title.clone(), None)
+        } else if fig_m.is_some() {
+            (figures.clone(), None)
+        } else if under_m.is_some() {
+            (under.clone(), None)
+        } else if let Some(&ModuleCell(i, column)) = cell {
+            let (name, what, on) = module_lines(&ship, MODULES[i].kind);
+            if column == 0 {
+                (name, Some(if on { GREEN } else { DIM }))
+            } else {
+                (what, None)
+            }
+        } else {
+            continue;
+        };
+        if t.0 != s {
+            t.0 = s;
+        }
+        if let Some(c) = colour {
+            if col.0 != c {
+                col.0 = c;
+            }
+        }
+    }
+}

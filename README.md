@@ -46,6 +46,7 @@ behind (no target picked, no camera turned).
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | G | send the mining drone down to the targeted asteroid (in orbit round it) |
 | O | station screen open / close (docked; it opens on docking): station, market, shipyard |
+| I | the ship screen |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -217,6 +218,21 @@ autopilot, no jump drive, no Target view until you fit them. Buttons for
 what isn't fitted are greyed out, and the keys say what is missing.
 The figures in the shipyard's ship list are with Mk1s.
 
+Engines and thrusters show on the ship: better engines have longer,
+wider nozzle bells with cooling bands and a stripe of the mark's colour
+(amber Mk2, red Mk3) at the throat; better thrusters have bigger blocks
+with their nozzles in pairs and the mark's stripe, and Mk3 a propellant
+sphere on each.
+
+The ship screen (I, or the Ship window's button, or Your ship on the
+station screen) shows your ship in 3D in the middle, as fitted and
+loaded, drone and all (drag to turn it, scroll to zoom); its figures down
+the left (length, masses empty, now and full, the hold and what is in
+it, fuel and the jump range it gives, the main engine's and retros'
+acceleration and the turn rates now, empty and full, the side push, and
+what the yard would give for it); and down the right every kind of
+module, what is fitted and what it does, or what it would.
+
 Stations keep stock: plenty of what their economy makes, little of what
 it needs, more at bigger stations. Buying and selling moves it, as do
 the freighters unloading and loading there, and over some hours it
@@ -375,6 +391,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `modules.rs`: the modules a ship is fitted with, their prices, and
   what engines and thrusters do to how it flies.
 - `module_model.rs`: the modules' 3D models, for the Upgrades tab.
+- `ship_screen.rs`: the ship screen.
 - `drone.rs`: the mining drone: its model, its mount on the capsule, its
   flights to and from the asteroid and what it brings back.
 - `station_ui.rs`: the station screen; its 3D views are cameras

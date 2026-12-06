@@ -156,7 +156,7 @@ pub fn controls(
         view.press_on_ui = over_ui.0;
     }
     // the station screen's 3D views take the mouse while it is open
-    if !view.external || map.open || screen.open {
+    if !view.external || map.open || screen.covers() {
         return;
     }
     if mouse.pressed(MouseButton::Left) && !view.press_on_ui {

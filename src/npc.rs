@@ -310,7 +310,7 @@ fn spawn_model(
     let root = commands
         .spawn((Transform::default(), Visibility::default(), NpcModel(npc.id), Drives::default(), SystemEntity))
         .id();
-    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown);
+    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, ship_model::Marks::STANDARD);
     (root, shown)
 }
 
@@ -448,7 +448,7 @@ fn spawn_models(
         if shown != l.shown {
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
-            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown);
+            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, ship_model::Marks::STANDARD);
         }
     }
 }

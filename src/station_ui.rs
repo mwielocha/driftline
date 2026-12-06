@@ -28,6 +28,7 @@ use bevy::window::PrimaryWindow;
 const STATION_LAYER: usize = 2;
 const SHIP_LAYER: usize = 3;
 const MODULE_LAYER: usize = 6;
+const OWN_LAYER: usize = 7;
 /// The screen is laid out for a window this big, logical px, and scaled
 /// with the window (keeping its proportions) to fill it.
 const DESIGN_SIZE: Vec2 = Vec2::new(1280.0, 800.0);
@@ -36,6 +37,7 @@ const DESIGN_SIZE: Vec2 = Vec2::new(1280.0, 800.0);
 const STATION_VIEW: Vec2 = Vec2::new(560.0, 360.0);
 const SHIP_VIEW: Vec2 = Vec2::new(440.0, 300.0);
 const MODULE_VIEW: Vec2 = Vec2::new(480.0, 300.0);
+pub(crate) const OWN_VIEW: Vec2 = Vec2::new(600.0, 560.0);
 const VIEW_FOV: f32 = 0.6;
 /// drag: radians per pixel
 const DRAG_TURN: f32 = 0.008;
@@ -83,6 +85,8 @@ impl Default for Orbit {
 #[derive(Resource)]
 pub struct StationScreen {
     pub open: bool,
+    /// the ship screen (ship_screen.rs), open instead
+    pub ship_open: bool,
     tab: Tab,
     yard: Yard,
     /// the ship class picked in the shipyard
@@ -92,6 +96,7 @@ pub struct StationScreen {
     station_orbit: Orbit,
     ship_orbit: Orbit,
     module_orbit: Orbit,
+    own_orbit: Orbit,
     was_docked: bool,
 }
 
@@ -99,6 +104,7 @@ impl Default for StationScreen {
     fn default() -> Self {
         StationScreen {
             open: false,
+            ship_open: false,
             tab: Tab::Station,
             yard: Yard::Ships,
             pick: 0,
@@ -106,6 +112,7 @@ impl Default for StationScreen {
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
+            own_orbit: Orbit::default(),
             // the game starts docked, with the screen closed
             was_docked: true,
         }
@@ -114,6 +121,9 @@ impl Default for StationScreen {
 
 #[derive(Component)]
 pub struct ScreenRoot;
+/// the image the ship screen's view renders into
+#[derive(Resource)]
+pub struct OwnImage(pub Handle<Image>);
 #[derive(Component)]
 pub struct TabButton(Tab);
 #[derive(Component)]
@@ -151,6 +161,8 @@ pub enum Preview {
     Station,
     Ship,
     Module,
+    /// your own ship, on the ship screen
+    Own,
 }
 #[derive(Component)]
 pub struct PreviewCamera(Preview);
@@ -167,12 +179,12 @@ pub struct PreviewModel {
     fresh: bool,
 }
 
-fn text(size: f32, color: Color) -> (TextFont, TextColor) {
+pub(crate) fn text(size: f32, color: Color) -> (TextFont, TextColor) {
     (TextFont::from_font_size(size), TextColor(color))
 }
 
 /// A box of text `width` px wide (0: as wide as its text).
-fn cell(width: f32, s: &str, size: f32, color: Color) -> impl Bundle {
+pub(crate) fn cell(width: f32, s: &str, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(s),
         text(size, color),
@@ -201,7 +213,7 @@ fn button_node(colour: Color) -> impl Bundle {
 }
 
 /// Spawn a button labelled `label`; the caller adds what a click does.
-fn button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle) -> EntityCommands<'a> {
+pub(crate) fn button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle) -> EntityCommands<'a> {
     let mut e = parent.spawn((button_node(BUTTON), extra));
     e.with_children(|b| {
         b.spawn((Text::new(label), text(14.0, GREEN), Pickable::IGNORE));
@@ -225,7 +237,7 @@ fn hover_out(ev: On<PointerOut>, mut q: Query<(&mut BackgroundColor, &ButtonColo
     }
 }
 
-fn left(ev: &PointerClick) -> bool {
+pub(crate) fn left(ev: &PointerClick) -> bool {
     ev.button == PointerButton::Primary
 }
 
@@ -281,6 +293,9 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     spawn_view(&mut commands, Preview::Station, STATION_LAYER, station_image.clone(), -2);
     spawn_view(&mut commands, Preview::Ship, SHIP_LAYER, ship_image.clone(), -1);
     spawn_view(&mut commands, Preview::Module, MODULE_LAYER, module_image.clone(), -4);
+    let own_image = view_image(&mut images, OWN_VIEW);
+    spawn_view(&mut commands, Preview::Own, OWN_LAYER, own_image.clone(), -5);
+    commands.insert_resource(OwnImage(own_image));
 
     let root = commands
         .spawn((
@@ -307,6 +322,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             button(h, "Undock (L)", ()).observe(|ev: On<PointerClick>, model: Res<SystemModel>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                 if left(&ev) && ship.docked {
                     crate::player::undock(&model, clock.t, &mut ship, &mut msg);
+                }
+            });
+            button(h, "Your ship (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                if left(&ev) {
+                    screen.open = false;
+                    screen.ship_open = true;
                 }
             });
             button(h, "Close (O)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
@@ -341,7 +362,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 /// A 3D view on screen: drag to turn it, scroll to zoom.
-fn spawn_view_node(parent: &mut ChildSpawnerCommands, which: Preview, image: Handle<Image>, size: Vec2) {
+pub(crate) fn spawn_view_node(parent: &mut ChildSpawnerCommands, which: Preview, image: Handle<Image>, size: Vec2) {
     parent
         .spawn((
             ImageNode::new(image),
@@ -377,6 +398,7 @@ impl StationScreen {
             Preview::Station => &mut self.station_orbit,
             Preview::Ship => &mut self.ship_orbit,
             Preview::Module => &mut self.module_orbit,
+            Preview::Own => &mut self.own_orbit,
         }
     }
 
@@ -384,14 +406,24 @@ impl StationScreen {
     pub fn shown(&self, map: &crate::map::MapState) -> bool {
         self.open && !map.open
     }
+
+    /// the ship screen shows
+    pub fn ship_shown(&self, map: &crate::map::MapState) -> bool {
+        self.ship_open && !map.open
+    }
+
+    /// either screen is open, covering the view
+    pub fn covers(&self) -> bool {
+        self.open || self.ship_open
+    }
 }
 
 /// a dark box laid out as `node`
-fn panel(node: Node) -> impl Bundle {
+pub(crate) fn panel(node: Node) -> impl Bundle {
     (node, BackgroundColor(PANEL))
 }
 
-fn heading(s: &str) -> impl Bundle {
+pub(crate) fn heading(s: &str) -> impl Bundle {
     (Text::new(s), text(13.0, DIM))
 }
 
@@ -742,18 +774,29 @@ pub fn input(
         screen.was_docked = ship.docked;
         screen.open = ship.docked;
         if ship.docked {
+            screen.ship_open = false;
             screen.tab = Tab::Station;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        screen.ship_open = !screen.ship_open;
+        if screen.ship_open {
+            screen.open = false;
         }
     }
     if keys.just_pressed(KeyCode::KeyO) {
         if ship.docked {
             screen.open = !screen.open;
+            if screen.open {
+                screen.ship_open = false;
+            }
         } else {
             msg.show("The station screen opens when docked.");
         }
     }
     if keys.just_pressed(KeyCode::Escape) {
         screen.open = false;
+        screen.ship_open = false;
     }
 }
 
@@ -817,9 +860,10 @@ pub fn update(
     mut previews: Previews,
 ) {
     let shown = screen.shown(&map);
+    let ship_shown = screen.ship_shown(&map);
     ui.root.display = if shown { Display::Flex } else { Display::None };
-    // scale the screen to the window (the HUD and map keep their size)
-    let scale = if shown {
+    // scale the screens to the window (the HUD and map keep their size)
+    let scale = if shown || ship_shown {
         (ui.window.width() / DESIGN_SIZE.x).min(ui.window.height() / DESIGN_SIZE.y).max(0.5)
     } else {
         1.0
@@ -827,10 +871,11 @@ pub fn update(
     if (ui.ui_scale.0 - scale).abs() > 1e-3 {
         ui.ui_scale.0 = scale;
     }
-    if shown {
+    if shown || ship_shown {
         **ui.hud = Visibility::Hidden;
     }
-    previews.update(&mut commands, &mut screen, &model, shown, time.delta_secs());
+    let own = ship_shown.then(|| OwnShip::of(&ship));
+    previews.update(&mut commands, &mut screen, &model, shown, own, time.delta_secs());
     if !shown {
         return;
     }
@@ -1083,6 +1128,32 @@ pub fn update(
     }
 }
 
+/// Your ship as the ship screen shows it.
+#[derive(Clone, Copy)]
+pub struct OwnShip {
+    class: usize,
+    /// containers aboard
+    shown: usize,
+    marks: crate::ship_model::Marks,
+    drone: bool,
+}
+
+impl OwnShip {
+    fn of(ship: &Ship) -> OwnShip {
+        OwnShip {
+            class: ship.class,
+            shown: CLASSES[ship.class].containers_loaded(ship.cargo_used()),
+            marks: crate::ship_model::Marks::of(&ship.fit),
+            drone: ship.fit.has(modules::Kind::Drone),
+        }
+    }
+
+    /// what the model was built for, to tell when it must be built again
+    fn key(&self) -> usize {
+        self.class * 10_000_000 + self.shown * 1000 + self.marks.engines as usize * 100 + self.marks.thrusters as usize * 10 + self.drone as usize
+    }
+}
+
 /// The 3D views: their cameras, lights and models.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Previews<'w, 's> {
@@ -1096,7 +1167,7 @@ pub struct Previews<'w, 's> {
 }
 
 impl Previews<'_, '_> {
-    fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, shown: bool, dt: f32) {
+    fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, shown: bool, own: Option<OwnShip>, dt: f32) {
         let want_station = shown && screen.tab == Tab::Station;
         let want_ship = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Ships;
         let want_module = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Upgrades;
@@ -1104,6 +1175,7 @@ impl Previews<'_, '_> {
             Preview::Station => want_station,
             Preview::Ship => want_ship,
             Preview::Module => want_module,
+            Preview::Own => own.is_some(),
         };
 
         // each view renders at its size on screen, in physical pixels, so it
@@ -1122,13 +1194,14 @@ impl Previews<'_, '_> {
 
         // (re)build the models for this system's station and the ship
         // picked, while their views are open
-        let mut have = (false, false, false);
+        let mut have = (false, false, false, false);
         for (e, mut m, mut vis) in self.models.iter_mut() {
             let wanted = wants(m.which);
             let of = match m.which {
                 Preview::Station => model.index,
                 Preview::Ship => screen.pick,
                 Preview::Module => screen.module,
+                Preview::Own => own.map_or(m.of, |o| o.key()),
             };
             if m.of != of {
                 commands.entity(e).despawn();
@@ -1138,6 +1211,7 @@ impl Previews<'_, '_> {
                 Preview::Station => have.0 = true,
                 Preview::Ship => have.1 = true,
                 Preview::Module => have.2 = true,
+                Preview::Own => have.3 = true,
             }
             // its parts go on its render layer a frame after it is built:
             // hidden until then, so the main camera never sees it
@@ -1166,7 +1240,7 @@ impl Previews<'_, '_> {
                 .id();
             // racks full, to show what it carries
             let full = c.containers_loaded(c.capacity);
-            crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, screen.pick, full);
+            crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, screen.pick, full, crate::ship_model::Marks::STANDARD);
         }
         if want_module && !have.2 {
             let root = commands.spawn((Transform::default(), Visibility::Hidden, Propagate(RenderLayers::layer(MODULE_LAYER)))).id();
@@ -1174,12 +1248,32 @@ impl Previews<'_, '_> {
             commands.entity(root).insert(PreviewModel { which: Preview::Module, of: screen.module, size, fresh: true });
         }
 
-        let mut sizes = (300.0, 30.0, 2.0);
+        if let Some(o) = own.filter(|_| !have.3) {
+            let root = commands
+                .spawn((
+                    Transform::default(),
+                    Visibility::Hidden,
+                    crate::ship_model::Drives::default(),
+                    Propagate(RenderLayers::layer(OWN_LAYER)),
+                    PreviewModel { which: Preview::Own, of: o.key(), size: CLASSES[o.class].length * 0.5, fresh: true },
+                ))
+                .id();
+            crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, o.class, o.shown, o.marks);
+            if o.drone {
+                let (at, r) = crate::drone::mount(o.class);
+                let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
+                commands.entity(root).add_child(bay);
+                crate::drone::build_lander(commands, bay, &mut self.meshes, &mut self.materials);
+            }
+        }
+
+        let mut sizes = (300.0, 30.0, 2.0, 30.0);
         for (_, m, _) in self.models.iter() {
             match m.which {
                 Preview::Station => sizes.0 = m.size,
                 Preview::Ship => sizes.1 = m.size,
                 Preview::Module => sizes.2 = m.size,
+                Preview::Own => sizes.3 = m.size,
             }
         }
         for (pc, mut cam, mut tr) in self.cameras.iter_mut() {
@@ -1188,6 +1282,7 @@ impl Previews<'_, '_> {
                 Preview::Station => sizes.0,
                 Preview::Ship => sizes.1,
                 Preview::Module => sizes.2,
+                Preview::Own => sizes.3,
             };
             cam.is_active = active;
             if !active {
@@ -1205,6 +1300,7 @@ impl Previews<'_, '_> {
             let fill = match pc.0 {
                 Preview::Station => 0.75,
                 Preview::Ship => 0.9,
+                Preview::Own => 1.15,
                 // sized by eye, a margin round them
                 Preview::Module => 1.3,
             };

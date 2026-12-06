@@ -77,7 +77,7 @@ const START_CREDITS: i64 = 100_000;
 /// the ten within which the drive won't start)
 const ARRIVAL_STAR_RADII: f64 = 15.0;
 /// tonnes of fuel per light year
-const FUEL_PER_LY: f64 = 0.45;
+pub const FUEL_PER_LY: f64 = 0.45;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
 
 #[derive(Resource)]
