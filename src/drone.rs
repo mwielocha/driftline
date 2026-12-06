@@ -23,8 +23,6 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// what the shipyard asks for a drone, cr; it buys one back for half
-pub const DRONE_PRICE: i64 = 6_000;
 /// tonnes it brings back from a trip
 const LOAD_T: u32 = 1;
 
@@ -143,7 +141,7 @@ pub fn mount(class: usize) -> (Vec3, Quat) {
 
 /// Can the drone go now? The asteroid it would mine, or why not.
 pub fn can_launch(ship: &Ship, drone: &Drone, model: &SystemModel, deposits: &Deposits, t: f64) -> Result<usize, String> {
-    if !ship.drone {
+    if !ship.fit.has(crate::modules::Kind::Drone) {
         return Err("No mining drone fitted: a station shipyard sells them (Upgrades).".into());
     }
     if drone.out() {
@@ -328,7 +326,7 @@ pub fn place(
     let (ref mut node, ref mut text, ref mut colour) = *label;
     colour.0 = if ship.target_ship == Some(DRONE_ID) { Color::srgb(1.0, 0.8, 0.4) } else { Color::srgba(0.55, 1.0, 0.65, 0.75) };
     node.display = Display::None;
-    if !ship.drone {
+    if !ship.fit.has(crate::modules::Kind::Drone) {
         **vis = Visibility::Hidden;
         return;
     }
@@ -372,8 +370,8 @@ pub fn status(
     button: Single<(Entity, Has<crate::hud_window::Disabled>), With<LaunchButton>>,
 ) {
     for mut w in windows.iter_mut() {
-        if w.id == crate::hud_window::Win::Mining && w.available != ship.drone {
-            w.available = ship.drone;
+        if w.id == crate::hud_window::Win::Mining && w.available != ship.fit.has(crate::modules::Kind::Drone) {
+            w.available = ship.fit.has(crate::modules::Kind::Drone);
         }
     }
     let t = clock.t;
@@ -433,7 +431,7 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
 
 /// The lander, about 2 m tall and 2.6 m across its feet: origin at the
 /// soles of its feet, up +Y, its front (hatch and windows) +Z.
-fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
+pub fn build_lander(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };

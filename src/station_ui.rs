@@ -9,6 +9,7 @@
 
 use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::market::{self, Stocks};
+use crate::modules::{self, MODULES};
 use crate::npc::Fleet;
 use crate::player::{FUEL_CAPACITY, Message, SimClock, Ship};
 use crate::ships::CLASSES;
@@ -26,6 +27,7 @@ use bevy::window::PrimaryWindow;
 
 const STATION_LAYER: usize = 2;
 const SHIP_LAYER: usize = 3;
+const MODULE_LAYER: usize = 6;
 /// The screen is laid out for a window this big, logical px, and scaled
 /// with the window (keeping its proportions) to fill it.
 const DESIGN_SIZE: Vec2 = Vec2::new(1280.0, 800.0);
@@ -33,6 +35,7 @@ const DESIGN_SIZE: Vec2 = Vec2::new(1280.0, 800.0);
 /// follow their size on screen, in physical pixels)
 const STATION_VIEW: Vec2 = Vec2::new(560.0, 360.0);
 const SHIP_VIEW: Vec2 = Vec2::new(440.0, 300.0);
+const MODULE_VIEW: Vec2 = Vec2::new(480.0, 300.0);
 const VIEW_FOV: f32 = 0.6;
 /// drag: radians per pixel
 const DRAG_TURN: f32 = 0.008;
@@ -84,8 +87,11 @@ pub struct StationScreen {
     yard: Yard,
     /// the ship class picked in the shipyard
     pick: usize,
+    /// the module picked in the upgrades list (modules.rs)
+    module: usize,
     station_orbit: Orbit,
     ship_orbit: Orbit,
+    module_orbit: Orbit,
     was_docked: bool,
 }
 
@@ -96,8 +102,10 @@ impl Default for StationScreen {
             tab: Tab::Station,
             yard: Yard::Ships,
             pick: 0,
+            module: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
+            module_orbit: Orbit::default(),
             // the game starts docked, with the screen closed
             was_docked: true,
         }
@@ -137,11 +145,12 @@ pub struct ShipInfoText;
 #[derive(Component)]
 pub struct ButtonColour(Color);
 
-/// Which 3D view: the station's or the shipyard's.
+/// Which 3D view: the station's, the shipyard's ships' or its modules'.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Preview {
     Station,
     Ship,
+    Module,
 }
 #[derive(Component)]
 pub struct PreviewCamera(Preview);
@@ -268,8 +277,10 @@ fn spawn_view(commands: &mut Commands, which: Preview, layer: usize, image: Hand
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let station_image = view_image(&mut images, STATION_VIEW);
     let ship_image = view_image(&mut images, SHIP_VIEW);
+    let module_image = view_image(&mut images, MODULE_VIEW);
     spawn_view(&mut commands, Preview::Station, STATION_LAYER, station_image.clone(), -2);
     spawn_view(&mut commands, Preview::Ship, SHIP_LAYER, ship_image.clone(), -1);
+    spawn_view(&mut commands, Preview::Module, MODULE_LAYER, module_image.clone(), -4);
 
     let root = commands
         .spawn((
@@ -320,7 +331,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         r.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
             station_page(pages, station_image);
             market_page(pages);
-            shipyard_page(pages, ship_image);
+            shipyard_page(pages, ship_image, module_image);
         });
         r.spawn((
             Text::new("left drag on a view: turn it   scroll: zoom   O: close   L: undock"),
@@ -365,6 +376,7 @@ impl StationScreen {
         match which {
             Preview::Station => &mut self.station_orbit,
             Preview::Ship => &mut self.ship_orbit,
+            Preview::Module => &mut self.module_orbit,
         }
     }
 
@@ -469,7 +481,7 @@ const SHIP_COLUMNS: [(f32, &str); 7] = [
     (80.0, "price, cr"),
 ];
 
-fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
+fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_image: Handle<Image>) {
     pages
         .spawn((Node { display: Display::None, flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
         .with_children(|p| {
@@ -525,7 +537,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
                     side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }))
                         .with_children(|i| {
                             i.spawn((Text::new(""), text(14.0, GREEN), ShipInfoText));
-                            button(i, "", BuyShipButton).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                            button(i, "", DynLabel::Ship).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                 if left(&ev) && ship.docked {
                                     buy_ship(screen.pick, &mut ship, &mut msg);
                                 }
@@ -533,56 +545,82 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
                         });
                 });
             });
-            p.spawn((
-                panel(Node { display: Display::None, flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(16.0)), ..default() }),
-                YardPage(Yard::Upgrades),
-            ))
-            .with_children(|u| {
-                u.spawn((Text::new("MINING DRONE"), text(15.0, AMBER)));
-                u.spawn((
-                    Text::new(
-                        "A small lander that rides on the side of your cabin. In orbit round an asteroid, send it down (G):\n\
-                         it lands, mines for a couple of minutes and flies back, filling your free hold with what the\n\
-                         asteroid is made of: ice or iron ore, to sell at a station. It moves to any ship you change to.",
-                    ),
-                    text(14.0, GREEN),
-                ));
-                u.spawn(Node { column_gap: Val::Px(10.0), align_items: AlignItems::Center, ..default() }).with_children(|r| {
-                    r.spawn((Text::new(""), text(14.0, GREEN), Node { width: Val::Px(320.0), ..default() }, UpgradeText));
-                    button(r, "Buy", ()).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                        if left(&ev) && ship.docked {
-                            if ship.drone {
-                                msg.show("A mining drone is fitted already.");
-                            } else if ship.credits < crate::drone::DRONE_PRICE {
-                                msg.show("Not enough credits for a mining drone.");
-                            } else {
-                                ship.credits -= crate::drone::DRONE_PRICE;
-                                ship.drone = true;
-                                msg.show(format!("Mining drone fitted for {} cr.", crate::drone::DRONE_PRICE));
+            // upgrades: the modules, and the one picked in 3D
+            p.spawn((Node { display: Display::None, column_gap: Val::Px(14.0), ..default() }, YardPage(Yard::Upgrades))).with_children(|row| {
+                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }))
+                    .with_children(|list| {
+                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), ..default() }).with_children(|h| {
+                            for (w, s) in MODULE_COLUMNS {
+                                h.spawn(cell(w, s, 13.0, DIM));
                             }
+                        });
+                        for (k, m) in MODULES.iter().enumerate() {
+                            list.spawn((
+                                Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)), ..default() },
+                                BackgroundColor(Color::NONE),
+                                ModuleRow(k),
+                            ))
+                            .with_children(|r| {
+                                r.spawn(cell(MODULE_COLUMNS[0].0, m.name, 14.0, GREEN));
+                                r.spawn(cell(MODULE_COLUMNS[1].0, &m.price.to_string(), 14.0, GREEN));
+                                r.spawn((cell(MODULE_COLUMNS[2].0, "", 14.0, AMBER), ModuleFitted(k)));
+                            })
+                            .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                                if left(&ev) {
+                                    screen.module = k;
+                                }
+                            });
                         }
+                        list.spawn((
+                            Text::new("Engines and thrusters can only be exchanged for\nanother mark. The yard buys modules back for half,\nand they move to any ship you change to."),
+                            text(13.0, DIM),
+                            Node { margin: UiRect::top(Val::Px(10.0)), ..default() },
+                        ));
                     });
-                    button(r, "Sell", ()).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                        if left(&ev) && ship.docked {
-                            if ship.drone {
-                                ship.drone = false;
-                                ship.credits += crate::drone::DRONE_PRICE / 2;
-                                msg.show(format!("Mining drone sold for {} cr.", crate::drone::DRONE_PRICE / 2));
-                            } else {
-                                msg.show("No mining drone to sell.");
-                            }
-                        }
-                    });
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }).with_children(|side| {
+                    spawn_view_node(side, Preview::Module, module_image, MODULE_VIEW);
+                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }))
+                        .with_children(|i| {
+                            i.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|r| {
+                                button(r, "", DynLabel::ModuleBuy).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                    if left(&ev) && ship.docked {
+                                        let ship = &mut *ship;
+                                        msg.show(modules::buy(&mut ship.fit, &mut ship.credits, &MODULES[screen.module]).0);
+                                    }
+                                });
+                                button(r, "", DynLabel::ModuleSell).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                    if left(&ev) && ship.docked {
+                                        let ship = &mut *ship;
+                                        msg.show(modules::sell(&mut ship.fit, &mut ship.credits, &MODULES[screen.module]));
+                                    }
+                                });
+                            });
+                            // (under the buttons, so they stay put from one module to the next)
+                            i.spawn((Text::new(""), text(14.0, GREEN), ModuleInfoText));
+                        });
                 });
             });
         });
 }
 
+const MODULE_COLUMNS: [(f32, &str); 3] = [(170.0, "module"), (80.0, "price, cr"), (70.0, "")];
+
+/// a row of the upgrades list: module
 #[derive(Component)]
-pub struct BuyShipButton;
-/// the upgrades page: the drone's price and whether it is fitted
+pub struct ModuleRow(usize);
+/// a row's "fitted" mark
 #[derive(Component)]
-pub struct UpgradeText;
+pub struct ModuleFitted(usize);
+#[derive(Component)]
+pub struct ModuleInfoText;
+/// a button whose label follows the ship and the pick
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum DynLabel {
+    Ship,
+    ModuleBuy,
+    ModuleSell,
+}
+
 
 /// What the market buttons work on.
 #[derive(bevy::ecs::system::SystemParam)]
@@ -738,8 +776,23 @@ pub struct ScreenUi<'w, 's> {
     tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<YardButton>>,
     yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<TabButton>>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
-    texts: Query<'w, 's, (&'static mut Text, Option<&'static TitleText>, Option<&'static StatusText>, Option<&'static StationInfoText>, Option<&'static ShipInfoText>, Option<&'static MarketCell>, Option<&'static UpgradeText>), Without<DockedCell>>,
-    buy_label: Query<'w, 's, &'static Children, With<BuyShipButton>>,
+    module_rows: Query<'w, 's, (&'static ModuleRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>, Without<ShipRow>)>,
+    texts: Query<
+        'w,
+        's,
+        (
+            &'static mut Text,
+            Option<&'static TitleText>,
+            Option<&'static StatusText>,
+            Option<&'static StationInfoText>,
+            Option<&'static ShipInfoText>,
+            Option<&'static MarketCell>,
+            Option<&'static ModuleInfoText>,
+            Option<&'static ModuleFitted>,
+        ),
+        Without<DockedCell>,
+    >,
+    labels: Query<'w, 's, (&'static Children, &'static DynLabel)>,
     ui_scale: ResMut<'w, UiScale>,
     window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
 }
@@ -800,6 +853,15 @@ pub fn update(
             c.0 = want;
             bg.0 = want;
         }
+    }
+    for (r, mut bg) in ui.module_rows.iter_mut() {
+        bg.0 = if r.0 == screen.module {
+            SELECTED
+        } else if ship.fit.fitted(&MODULES[r.0]) {
+            Color::srgba(0.1, 0.18, 0.12, 1.0)
+        } else {
+            Color::NONE
+        };
     }
     for (r, mut bg) in ui.rows.iter_mut() {
         bg.0 = if r.0 == screen.pick {
@@ -878,16 +940,48 @@ pub fn update(
         let cost = exchange_cost(&ship, screen.pick);
         if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Change, and get {} cr", -cost) }
     };
-    let buy_text = ui.buy_label.iter().next().and_then(|ch| ch.first().copied());
 
-    let upgrade = if ship.drone {
-        format!("fitted: sells back for {} cr", crate::drone::DRONE_PRICE / 2)
-    } else {
-        format!("price {} cr", crate::drone::DRONE_PRICE)
+    // the module picked: what it does, and what it would do for this ship
+    let m = &MODULES[screen.module];
+    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about);
+    if matches!(m.kind, modules::Kind::Engines | modules::Kind::Thrusters) {
+        let base = c.perf(ship.cargo_used());
+        let mut with = ship.fit;
+        with.set(m.kind, m.mk);
+        let (now, then) = (ship.fit.apply(base), with.apply(base));
+        module_info += &format!(
+            "\nyour {} as laden: {:.2} g, turns {:.0} deg/s\nwith this: {:.2} g, turns {:.0} deg/s\n",
+            c.name,
+            now.main / 9.81,
+            now.turn_rate.to_degrees(),
+            then.main / 9.81,
+            then.turn_rate.to_degrees()
+        );
+    }
+    module_info += &match ship.fit.current(m.kind) {
+        Some(cur) if cur.mk == m.mk => "\nFITTED".to_string(),
+        Some(cur) => format!("\nfitted now: {} (part exchange {} cr)", cur.name, cur.resale()),
+        None => "\nnot fitted".to_string(),
     };
-    for (mut t, title_m, status_m, info_m, ship_m, market_m, upgrade_m) in ui.texts.iter_mut() {
-        let s = if upgrade_m.is_some() {
-            upgrade.clone()
+    let module_buy = if ship.fit.fitted(m) {
+        "Fitted".to_string()
+    } else {
+        let cost = modules::exchange_cost(&ship.fit, m);
+        if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Exchange, and get {} cr", -cost) }
+    };
+    let module_sell = if !ship.fit.fitted(m) {
+        "Sell".to_string()
+    } else if m.kind.required() {
+        "Exchange only".to_string()
+    } else {
+        format!("Sell for {} cr", m.resale())
+    };
+
+    for (mut t, title_m, status_m, info_m, ship_m, market_m, module_m, fitted_m) in ui.texts.iter_mut() {
+        let s = if module_m.is_some() {
+            module_info.clone()
+        } else if let Some(f) = fitted_m {
+            if ship.fit.fitted(&MODULES[f.0]) { "fitted".to_string() } else { String::new() }
         } else if title_m.is_some() {
             title.clone()
         } else if status_m.is_some() {
@@ -920,10 +1014,22 @@ pub fn update(
             t.0 = s;
         }
     }
-    if let Some(e) = buy_text {
+    let labels: Vec<(Entity, String)> = ui
+        .labels
+        .iter()
+        .filter_map(|(ch, which)| {
+            let s = match which {
+                DynLabel::Ship => &buy_label,
+                DynLabel::ModuleBuy => &module_buy,
+                DynLabel::ModuleSell => &module_sell,
+            };
+            ch.first().map(|&e| (e, s.clone()))
+        })
+        .collect();
+    for (e, s) in labels {
         if let Ok((mut t, ..)) = ui.texts.get_mut(e) {
-            if t.0 != buy_label {
-                t.0 = buy_label;
+            if t.0 != s {
+                t.0 = s;
             }
         }
     }
@@ -993,6 +1099,12 @@ impl Previews<'_, '_> {
     fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, shown: bool, dt: f32) {
         let want_station = shown && screen.tab == Tab::Station;
         let want_ship = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Ships;
+        let want_module = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Upgrades;
+        let wants = |w: Preview| match w {
+            Preview::Station => want_station,
+            Preview::Ship => want_ship,
+            Preview::Module => want_module,
+        };
 
         // each view renders at its size on screen, in physical pixels, so it
         // stays sharp however big the window is
@@ -1010,11 +1122,13 @@ impl Previews<'_, '_> {
 
         // (re)build the models for this system's station and the ship
         // picked, while their views are open
-        let mut have = (false, false);
+        let mut have = (false, false, false);
         for (e, mut m, mut vis) in self.models.iter_mut() {
-            let (wanted, of) = match m.which {
-                Preview::Station => (want_station, model.index),
-                Preview::Ship => (want_ship, screen.pick),
+            let wanted = wants(m.which);
+            let of = match m.which {
+                Preview::Station => model.index,
+                Preview::Ship => screen.pick,
+                Preview::Module => screen.module,
             };
             if m.of != of {
                 commands.entity(e).despawn();
@@ -1023,6 +1137,7 @@ impl Previews<'_, '_> {
             match m.which {
                 Preview::Station => have.0 = true,
                 Preview::Ship => have.1 = true,
+                Preview::Module => have.2 = true,
             }
             // its parts go on its render layer a frame after it is built:
             // hidden until then, so the main camera never sees it
@@ -1053,18 +1168,26 @@ impl Previews<'_, '_> {
             let full = c.containers_loaded(c.capacity);
             crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, screen.pick, full);
         }
+        if want_module && !have.2 {
+            let root = commands.spawn((Transform::default(), Visibility::Hidden, Propagate(RenderLayers::layer(MODULE_LAYER)))).id();
+            let size = crate::module_model::build(commands, root, &mut self.meshes, &mut self.materials, screen.module);
+            commands.entity(root).insert(PreviewModel { which: Preview::Module, of: screen.module, size, fresh: true });
+        }
 
-        let mut sizes = (300.0, 30.0);
+        let mut sizes = (300.0, 30.0, 2.0);
         for (_, m, _) in self.models.iter() {
             match m.which {
                 Preview::Station => sizes.0 = m.size,
                 Preview::Ship => sizes.1 = m.size,
+                Preview::Module => sizes.2 = m.size,
             }
         }
         for (pc, mut cam, mut tr) in self.cameras.iter_mut() {
-            let (active, size) = match pc.0 {
-                Preview::Station => (want_station, sizes.0),
-                Preview::Ship => (want_ship, sizes.1),
+            let active = wants(pc.0);
+            let size = match pc.0 {
+                Preview::Station => sizes.0,
+                Preview::Ship => sizes.1,
+                Preview::Module => sizes.2,
             };
             cam.is_active = active;
             if !active {
@@ -1082,6 +1205,8 @@ impl Previews<'_, '_> {
             let fill = match pc.0 {
                 Preview::Station => 0.75,
                 Preview::Ship => 0.9,
+                // sized by eye, a margin round them
+                Preview::Module => 1.3,
             };
             let dist = size / (VIEW_FOV * 0.5).tan() * fill * o.zoom;
             *tr = Transform::from_translation(rot * Vec3::Z * dist).looking_at(Vec3::ZERO, Vec3::Y);

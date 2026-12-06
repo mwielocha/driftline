@@ -3,6 +3,7 @@
 
 use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::autopilot::{self, Autopilot, Phase};
+use crate::modules::Kind;
 use crate::docking::{self, Docking};
 use crate::npc::Fleet;
 use crate::ships::CLASSES;
@@ -123,8 +124,8 @@ pub struct Ship {
     pub rcs: DVec3,
     /// which ship it is (ships.rs)
     pub class: usize,
-    /// a mining drone fitted (drone.rs)
-    pub drone: bool,
+    /// the modules fitted (modules.rs)
+    pub fit: crate::modules::Fit,
     /// while the drone is out: the asteroid it works, and where it is and
     /// how it moves relative to it (it can be targeted then, as ship
     /// `DRONE_ID`)
@@ -148,7 +149,7 @@ impl Ship {
 
     /// how the ship flies, laden as it is
     pub fn perf(&self) -> crate::ships::Perf {
-        CLASSES[self.class].perf(self.cargo_used())
+        self.fit.apply(CLASSES[self.class].perf(self.cargo_used()))
     }
 
     /// seconds a turn round takes, for the autopilot's planning
@@ -229,7 +230,7 @@ pub fn setup(
         docking: None,
         rcs: DVec3::ZERO,
         class: 0,
-        drone: false,
+        fit: crate::modules::Fit::default(),
         drone_out: None,
     });
     commands.insert_resource(model);
@@ -241,7 +242,7 @@ pub fn setup(
         autopilot_cap: false,
     });
     let mut msg = Message::default();
-    msg.show("Docked. O: station screen, L: undock, F1: help.");
+    msg.show("Docked. O: station screen, L: undock, F1: help. Your ship has engines and thrusters only: the shipyard's Upgrades fit an autopilot, a jump drive, a targeting computer and more.");
     commands.insert_resource(msg);
 }
 
@@ -289,6 +290,8 @@ pub fn controls(
     if keys.just_pressed(KeyCode::KeyP) {
         if ship.autopilot.take().is_some() {
             msg.show("Autopilot off.");
+        } else if !ship.fit.has(Kind::Autopilot) {
+            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
         } else if ship.docked {
             msg.show("Undock first (L).");
         } else if ship.target_ship.is_some() {
@@ -857,6 +860,10 @@ pub fn hyperspace(
     if !keys.just_pressed(KeyCode::KeyJ) || seq.busy() {
         return;
     }
+    if !ship.fit.has(Kind::JumpDrive) {
+        msg.show("No jump drive fitted: a shipyard can fit one (Upgrades).");
+        return;
+    }
     if drone.out() {
         msg.show("Wait for the mining drone to come back aboard before jumping.");
         return;
@@ -988,10 +995,13 @@ pub fn place_visuals(
 mod tests {
     use super::*;
 
-    /// For now the player starts able to buy any ship outright.
+    /// For now the player starts able to buy any ship outright, or to fit
+    /// out the one they have with every module.
     #[test]
     fn can_afford_any_ship() {
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
+        let best: i64 = crate::modules::MODULES.iter().filter(|m| m.mk == 1 && !m.kind.required() || m.mk == 3).map(|m| m.price).sum();
+        assert!(START_CREDITS >= best, "{START_CREDITS} < {best}");
     }
 }

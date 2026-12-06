@@ -10,7 +10,8 @@
 //! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
 //! on the line it is on, at rest relative to it), `tasteroid` (target the
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
-//! target, 1.6 radii out), `drone` (fit a mining drone), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
+//! module), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -226,7 +227,13 @@ fn run(
                 }
             }
             // fit a mining drone
-            "drone" => ship.drone = true,
+            "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
+            // every optional module
+            "fitall" => {
+                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone] {
+                    ship.fit.set(k, 1);
+                }
+            }
             // fly ship class N (ships.rs, smallest first)
             "ship" => {
                 if let Ok(n) = arg.trim().parse::<usize>() {

@@ -571,7 +571,9 @@ fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
 }
 
 fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
-    if ship.docked {
+    if !ship.fit.has(crate::modules::Kind::Autopilot) {
+        msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+    } else if ship.docked {
         msg.show("Undock first (L).");
     } else if let Some(t) = ship.target {
         crate::player::engage_autopilot(ship, t);

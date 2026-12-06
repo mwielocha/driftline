@@ -118,16 +118,18 @@ Every action has a button in the windows; the keys do the same.
 FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer   T (hold): face target   V (hold): match velocity
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          Z X: time slower / faster   P: autopilot to the target
+          Z X: time slower / faster   P: autopilot to the target (an upgrade)
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
-          the Target view window shows it (drag in it to turn, scroll to zoom)
+          the Target view window shows it, with a targeting computer (drag: turn, scroll: zoom)
 MINING    G: send the mining drone down to the targeted asteroid (in orbit round it)
 STATION   L: dock (within 5 km, under 150 m/s) / undock   O: station screen (docked)
-JUMP      N: next destination   J: jump (away from planets)
+JUMP      N: next destination   J: jump (away from planets; needs a jump drive)
+UPGRADES  bought at a station: shipyard, Upgrades tab
           M: star map (F2 galaxy, F3 system, F4 profile)
 WINDOWS   the taskbar opens and closes them; the x closes one   F1: this help";
 
 use crate::hud_window::text;
+use crate::modules::{Kind, Needs};
 
 /// the windows' widths, px
 const LEFT_W: f32 = 370.0;
@@ -220,12 +222,12 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>) {
                 key_button(r, "Station (O)", &[K::KeyO]);
             });
             win::button_row(b, |r| {
-                key_button(r, "Autopilot (P)", &[K::KeyP]);
+                win::key_button_with(r, "Autopilot (P)", &[K::KeyP], false, Needs(Kind::Autopilot));
                 key_button(r, "Star map (M)", &[K::KeyM]);
             });
             win::button_row(b, |r| {
                 key_button(r, "Next destination (N)", &[K::KeyN]);
-                key_button(r, "Jump (J)", &[K::KeyJ]);
+                win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Needs(Kind::JumpDrive));
             });
         });
         win::window(c, Win::Target, true, Node::default(), |b| {
@@ -250,7 +252,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>) {
             win::button_row(b, |r| {
                 hold_button(r, "Face (T)", &[K::KeyT]);
                 hold_button(r, "Match speed (V)", &[K::KeyV]);
-                key_button(r, "Autopilot (P)", &[K::KeyP]);
+                win::key_button_with(r, "Autopilot (P)", &[K::KeyP], false, Needs(Kind::Autopilot));
             });
         });
         win::window(c, Win::View, true, Node::default(), |b| {
@@ -585,7 +587,7 @@ pub fn update(
     let c = &crate::ships::CLASSES[ship.class];
     let perf = ship.perf();
     ship_text.0 = format!(
-        "{} ({})\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\n",
+        "{} ({})\ncredits {}\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\nfitted: {}",
         c.name,
         c.kind,
         ship.credits,
@@ -595,7 +597,8 @@ pub fn update(
         ship.capacity(),
         c.mass(ship.cargo_used()),
         perf.main / 9.81,
-        perf.turn_rate.to_degrees()
+        perf.turn_rate.to_degrees(),
+        ship.fit.summary()
     );
     target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drone, &deposits, t)
         .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());

@@ -37,7 +37,7 @@ behind (no target picked, no camera turned).
 | T (hold) | turn to face the target |
 | B | rear view: look back past the engine, to line up a braking burn |
 | V (hold) | match velocity with the target |
-| P | autopilot to the target (P again, or any flying by hand, to stop) |
+| P | autopilot to the target (P again, or any flying by hand, to stop; needs an autopilot) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
@@ -46,7 +46,7 @@ behind (no target picked, no camera turned).
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | G | send the mining drone down to the targeted asteroid (in orbit round it) |
 | O | station screen open / close (docked; it opens on docking): station, market, shipyard |
-| N / J | next hyperspace destination / jump (not too close to planets) |
+| N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
 
@@ -193,7 +193,29 @@ closes it, L or its Undock button undocks). It has three tabs:
   empty and full, and price; click one to see it in 3D (racks full) with
   its turn rates, and buy it, your present ship going in part exchange
   at 80% of its price (the cargo moves across, so it must fit). The
-  upgrades tab is empty for now.
+  Upgrades tab sells modules (below).
+
+Ships are fitted with modules, bought in the Upgrades tab: click one in
+the list to see it in 3D (drag to turn it, scroll to zoom) with what it
+does and, for engines and thrusters, how your ship would fly with it.
+The yard buys a module back for half its price, and modules move across
+to any ship you change to.
+
+| module | price, cr | what it does |
+|---|---|---|
+| Engines Mk1 / Mk2 / Mk3 | 4,000 / 14,000 / 32,000 | main engine and retro thrust x1 / x1.3 / x1.65 (one, two or three chambers on a thrust frame) |
+| Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
+| Targeting computer | 3,000 | the Target view window (a tracking telescope on a turret) |
+| Autopilot | 8,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer) |
+| Jump drive | 15,000 | J: hyperspace jumps (a glowing field core in three coils, with capacitor banks) |
+| Mining drone | 6,000 | mining asteroids (below) |
+
+Every ship has engines and thrusters, so they can only be exchanged for
+another mark (the old one goes in part exchange at half price). A new
+game starts with Mk1 engines and thrusters and nothing else: no
+autopilot, no jump drive, no Target view until you fit them. Buttons for
+what isn't fitted are greyed out, and the keys say what is missing.
+The figures in the shipyard's ship list are with Mk1s.
 
 Stations keep stock: plenty of what their economy makes, little of what
 it needs, more at bigger stations. Buying and selling moves it, as do
@@ -233,7 +255,8 @@ ship and V matches its velocity; the autopilot only flies to planets and
 stations. When a targeted ship jumps out of the system, the target is
 cleared.
 
-The Target view window, under it, shows whatever is targeted: a planet,
+The Target view window, under it (with a targeting computer fitted;
+without one it says so), shows whatever is targeted: a planet,
 moon, asteroid, the star, the station, a ship or the mining drone, drawn
 by a camera of its own. Close by, the camera orbits the target, starting
 on its sunlit side toward the ship (a ship from behind and to one side):
@@ -349,6 +372,9 @@ and go back to now; each body trails a tenth of its orbit behind it.
   the game's keys.
 - `target_view.rs`: the Target view window's camera: an orbit round the
   target close by, a telescope from the ship further off.
+- `modules.rs`: the modules a ship is fitted with, their prices, and
+  what engines and thrusters do to how it flies.
+- `module_model.rs`: the modules' 3D models, for the Upgrades tab.
 - `drone.rs`: the mining drone: its model, its mount on the capsule, its
   flights to and from the asteroid and what it brings back.
 - `station_ui.rs`: the station screen; its 3D views are cameras

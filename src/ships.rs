@@ -330,6 +330,13 @@ pub struct Perf {
     pub turn_rate: f64,
 }
 
+/// The turn rate a pilot allows with angular acceleration `ang`: what the
+/// thrusters can stop in a third of a radian, up to 1.2 rad/s (times
+/// `limit_k`: better thrusters, a higher limit).
+pub fn turn_rate(ang: f64, limit_k: f64) -> f64 {
+    (2.0 * ang * 0.35).sqrt().min(1.2 * limit_k)
+}
+
 impl ShipClass {
     /// How the ship flies with `cargo_t` tonnes aboard. Force over mass:
     /// thrust and the thrusters' torque are fixed, the mass (and with it the
@@ -344,7 +351,7 @@ impl ShipClass {
             retro: self.empty.retro * k,
             rcs: self.empty.rcs * k,
             ang,
-            turn_rate: (2.0 * ang * 0.35).sqrt().min(1.2),
+            turn_rate: turn_rate(ang, 1.0),
         }
     }
 

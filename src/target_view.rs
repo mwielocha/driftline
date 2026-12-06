@@ -1,6 +1,7 @@
 //! The target view: a HUD window showing whatever is targeted (a planet,
 //! moon, asteroid, the star, the station, a ship, the mining drone),
-//! rendered by a camera of its own into an image.
+//! rendered by a camera of its own into an image. It needs a targeting
+//! computer (modules.rs): without one the window says so.
 //!
 //! Close by, the camera orbits the target: drag in the window to turn
 //! round it, scroll to zoom; it starts on the side lit by the star, toward
@@ -82,6 +83,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands, image: Handle<Image>, height: f
     b.spawn((
         ImageNode::new(image),
         Node { width: Val::Percent(100.0), height: Val::Px(height), ..default() },
+        BackgroundColor(Color::BLACK),
         TargetViewPicture,
     ))
     .observe(|ev: On<PointerDrag>, mut orbit: ResMut<Orbit>| {
@@ -139,11 +141,22 @@ pub fn update(
     hud: Single<&Visibility, With<crate::hud::HudRoot>>,
     mut camera: Single<(&mut Camera, &mut Transform, &mut Projection, &mut RenderLayers), With<TargetViewCamera>>,
     mut caption: Single<&mut Text, With<TargetViewCaption>>,
-    picture: Single<(&ImageNode, &ComputedNode), With<TargetViewPicture>>,
+    mut picture: Single<(&mut ImageNode, &ComputedNode), With<TargetViewPicture>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let open = windows.iter().any(|w| w.id == Win::View && w.open && w.available) && **hud != Visibility::Hidden;
     let (ref mut cam, ref mut tr, ref mut proj, ref mut layers) = *camera;
+    // with the camera off, the picture is left black
+    let on = ship.fit.has(crate::modules::Kind::Targeting) && open && target(&ship, &model, &fleet, clock.t).is_some();
+    let tint = if on { Color::WHITE } else { Color::NONE };
+    if picture.0.color != tint {
+        picture.0.color = tint;
+    }
+    if !ship.fit.has(crate::modules::Kind::Targeting) {
+        cam.is_active = false;
+        caption.0 = "No targeting computer fitted: the view needs one.\nA shipyard can fit it (Upgrades).".into();
+        return;
+    }
     let Some((name, rel, rot, size)) = target(&ship, &model, &fleet, clock.t).filter(|_| open) else {
         cam.is_active = false;
         caption.0 = "No target.".into();
@@ -152,7 +165,7 @@ pub fn update(
     cam.is_active = true;
 
     // the picture renders at its size on screen, in pixels
-    let (img, node) = *picture;
+    let (ref img, node) = *picture;
     let px = node.size().round().as_uvec2();
     if px.x > 0 && px.y > 0 && images.get(&img.image).is_some_and(|i| i.size() != px) {
         if let Some(mut i) = images.get_mut(&img.image) {
