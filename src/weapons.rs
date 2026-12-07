@@ -458,6 +458,12 @@ impl Missiles {
         !self.list.is_empty()
     }
 
+    /// a missile in the player's fight: after it, or its own, or within
+    /// `range` of `at` (a fight between others far off is theirs)
+    pub fn near(&self, at: DVec3, range: f64) -> bool {
+        self.list.iter().any(|m| m.target == Side::Player || m.owner == Side::Player || (m.pos - at).length() < range)
+    }
+
     pub fn count(&self) -> usize {
         self.list.len()
     }

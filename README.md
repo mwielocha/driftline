@@ -721,7 +721,7 @@ it is. One that misses comes round for another try, aiming afresh, and
 another, until its fuel runs out; then it blows itself up (the Mk1 has
 too little fuel to come back from a pass at full speed; a Mk2 hits some
 three times in four in the end, a Mk3 all but always). While missiles
-fly time runs at x1 (the rate picked comes back when the fight is over).
+fly in your fight (after you, yours, or within 50 km of you; others' fights farther off don't count) time runs at x1 (the rate picked comes back when the fight is over).
 
 Point defence turrets (an external slot each, like the bays) are
 gatlings: a ball turret raised 0.8 m off the capsule on a squat mount

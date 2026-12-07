@@ -1039,6 +1039,10 @@ fn time_cap(model: &SystemModel, ship: &Ship, t: f64) -> f64 {
     cap
 }
 
+/// shots this near the ship hold time at x1, m (farther off, others'
+/// fights don't)
+const COMBAT_NEAR: f64 = 50_000.0;
+
 /// Advance game time: gravity, thrust and collisions, in sub-steps.
 pub fn physics(
     time: Res<Time>,
@@ -1055,7 +1059,8 @@ pub fn physics(
     let mut cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
     // missiles in flight, or gunfire: real time, so a fight is fought as
     // it happens (the rate picked comes back when it is over)
-    let fighting = missiles.flying() || guns.active() || rail.active();
+    // (the player's fight only: what is after it, or its own, or near it)
+    let fighting = missiles.near(ship.pos, COMBAT_NEAR) || guns.near(ship.pos, COMBAT_NEAR) || rail.near(ship.pos, COMBAT_NEAR);
     clock.missile_cap = fighting && cap > 1.0;
     if fighting {
         cap = cap.min(1.0);

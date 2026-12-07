@@ -89,9 +89,9 @@ impl Default for Rail {
 }
 
 impl Rail {
-    /// any slugs flying (time is held down while they are)
-    pub fn active(&self) -> bool {
-        !self.slugs.is_empty()
+    /// slugs in the player's fight: its own, or within `range` of `at`
+    pub fn near(&self, at: DVec3, range: f64) -> bool {
+        self.slugs.iter().any(|s| s.owner == Side::Player || (s.pos - at).length() < range)
     }
 }
 
