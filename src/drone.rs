@@ -210,6 +210,15 @@ pub struct Drones {
 }
 
 impl Drones {
+    /// None any more (a new run): their models and labels go (`keep`
+    /// makes those fitted anew)
+    pub fn clear(&mut self, commands: &mut Commands) {
+        for u in self.units.drain(..) {
+            commands.entity(u.entity).despawn();
+            commands.entity(u.label).despawn();
+        }
+    }
+
     /// any away from the ship
     pub fn any_out(&self) -> bool {
         self.units.iter().any(|u| u.out())

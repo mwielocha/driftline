@@ -891,6 +891,9 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     let Fx { commands, meshes, materials, images, .. } = fx;
     wreck(commands, meshes, materials, images, &mut wrng, class, cargo, pos, vel, rot, t);
     msg.show(format!("{name} destroyed."));
+    if by == Side::Player {
+        ship.run.kills += 1;
+    }
     if ship.target_ship == Some(id) {
         ship.target_ship = None;
     }

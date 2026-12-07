@@ -77,26 +77,6 @@ pub fn lost(ship: &mut Ship, by: &str) {
     ship.lock = None;
 }
 
-/// After the death screen: the insurer puts you back at the station in a
-/// ship like the one lost, fitted as it was, for 10% of its price; its
-/// cargo and missiles are gone.
-pub fn recover(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
-    ship.wrecked = None;
-    let c = &CLASSES[ship.class];
-    let excess = c.price() / 10;
-    let rescued = rescue(ship, model, t);
-    ship.cargo = [0; crate::market::N_GOODS];
-    ship.bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
-    ship.hull = 1.0;
-    ship.lock = None;
-    ship.target_ship = None;
-    ship.credits = (ship.credits - excess).max(0);
-    msg.show(if rescued {
-        format!("The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.", c.name, model.bodies[ship.station].name)
-    } else {
-        format!("With no station in the system, the insurer's tug patched up a new {} where it was ({excess} cr excess); cargo and missiles lost.", c.name)
-    });
-}
 
 /// The port of station `st` to dock at: the one whose line-up point is
 /// nearest.
@@ -245,9 +225,11 @@ pub struct Ship {
     /// lock has got, real seconds
     pub lock: Option<u32>,
     pub lock_t: f32,
-    /// destroyed, by what: the death screen shows until Continue, which
-    /// puts you back in a new ship (`recover`)
+    /// destroyed, by what: the death screen shows the run's summary until
+    /// Continue, which goes back to the start screen
     pub wrecked: Option<String>,
+    /// how this run has gone
+    pub run: RunStats,
 }
 
 /// Where drone `id` is and how it moves, while it is out.
@@ -348,24 +330,27 @@ impl Message {
 #[derive(Component)]
 pub struct ShipCamera;
 
-pub fn setup(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut world_mats: ResMut<Assets<world::WorldMaterial>>,
-    mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
-    let mut model = SystemModel::new(&galaxy, galaxy.start);
-    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
+/// How a run has gone, for the summary when it ends: ships shot down,
+/// light years jumped, and the credits and game time it began with.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct RunStats {
+    pub kills: u32,
+    pub ly: f64,
+    pub start_credits: i64,
+    pub start_t: f64,
+}
+
+/// A new ship for a new run, docked at the start system's station at
+/// game time `t`: a Sokol, armed (the start screen refits it).
+pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
     // a new game starts in a Sokol, armed: a missile bay of Mk3s, two
     // point defence turrets, and an autopilot, a targeting computer and a
     // jump drive
     let class = crate::ships::start_class();
     // (the start system has a station)
     let home = model.hub.expect("the start system has a station");
-    let (pos, vel, rot) = model.docked_pose(home, 0, 0.0, CLASSES[class].nose);
+    let port = free_port(model, home);
+    let (pos, vel, rot) = model.docked_pose(home, port, t, CLASSES[class].nose);
     let mut fit = crate::modules::Fit::default();
     {
         use crate::modules::Kind;
@@ -380,7 +365,7 @@ pub fn setup(
     let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
         .first()
         .map(|n| n.0);
-    commands.insert_resource(Ship {
+    Ship {
         pos,
         vel,
         rot,
@@ -388,7 +373,7 @@ pub fn setup(
         torque: DVec3::ZERO,
         docked: true,
         station: home,
-        port: Some(0),
+        port: Some(port),
         target: Some(home),
         target_ship: None,
         jump_dest: dest,
@@ -417,7 +402,23 @@ pub fn setup(
         lock: None,
         lock_t: 0.0,
         wrecked: None,
-    });
+        run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
+    }
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut world_mats: ResMut<Assets<world::WorldMaterial>>,
+    mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+    let mut model = SystemModel::new(&galaxy, galaxy.start);
+    world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
+    let ship = new_ship(&galaxy, &model, 0.0);
+    commands.insert_resource(ship);
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
     commands.insert_resource(SimClock {
@@ -1428,6 +1429,7 @@ fn jump(
     let t = clock.t;
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
     ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
+    ship.run.ly += ly;
     let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
     // every jump ends near the star: in a circular orbit round it (going
     // the way the planets do), ARRIVAL_STAR_RADII out, on the side of the
