@@ -901,10 +901,16 @@ it, and a pirate syndicate preys on them all:
 
 Each has its own logo (drawn in its colour). Every station belongs to
 one (a mining station to a mining corporation, a world's station mostly
-to a trading house, sometimes a navy) or to none; every ship of the
-traffic flies for one (warships for a navy or the pirates, whose ships
-go by "Raider"; freighters mostly for a trading house) or for itself,
-and belongs to its home system's station. The Target window says whose
+to a trading house, sometimes a navy, now and then a raiding faction's
+haven) or to none; every ship of the traffic flies for one (warships on
+patrol for a navy; freighters mostly for a trading house) or for
+itself, and belongs to its home system's station. Each faction does its
+own work: the miners mine, the navies patrol, the trading houses
+trade, and a faction that raids (the Black Comet Syndicate; any faction
+can be made one) keeps a few havens, each with three to five raiders
+("Raider ..."): fast attack ships (patrol boats and gunboats) with the
+best engines, missile bays full of good missiles, a turret and a drone
+to fetch the cargo of what they bring down. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on

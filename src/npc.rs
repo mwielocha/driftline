@@ -185,6 +185,8 @@ pub struct Npc {
     /// a miner: it works the asteroids of its home system, and brings the
     /// ore to its station
     pub miner: bool,
+    /// a raider: it flies scavenger runs from its haven (its faction raids)
+    pub raider: bool,
     rng: Rng,
 }
 
@@ -201,6 +203,8 @@ pub struct Arms {
     /// its engines' and its jump drive's marks
     pub engines: u8,
     pub drive: u8,
+    /// drones aboard, to fetch the cargo of what it brings down
+    pub drones: u8,
 }
 
 impl Arms {
@@ -255,6 +259,21 @@ impl Arms {
         for _ in 0..a.bays as usize * crate::weapons::SLOTS {
             let r = rng.f64();
             a.missiles.push(if r < 0.6 { 0 } else if r < 0.9 { 1 } else { 2 });
+        }
+        a
+    }
+
+    /// A raider's: the best engines and a long-reaching drive, a drone in
+    /// one slot, a turret in another, the rest missile bays full of good
+    /// missiles.
+    fn raider(id: u32, class: usize) -> Arms {
+        let mut rng = Rng::new((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x4A_1D);
+        let slots = CLASSES[class].external_slots() as i64;
+        let mut a = Arms { engines: 3, drive: if rng.f64() < 0.5 { 2 } else { 3 }, drones: 1, ..default() };
+        a.turrets.push(if rng.f64() < 0.5 { 2 } else { 3 });
+        a.bays = (slots - 2).max(1) as u8;
+        for _ in 0..a.bays as usize * crate::weapons::SLOTS {
+            a.missiles.push(if rng.f64() < 0.4 { 1 } else { 2 });
         }
         a
     }
@@ -526,6 +545,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 faction,
                 home: i,
                 miner: false,
+                raider: false,
                 rng: Rng::new(rng.next_u64()),
             });
         }
@@ -554,6 +574,37 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     faction: crate::factions::ship_owner(false, true, rng.f64()),
                     home: i,
                     miner: true,
+                    raider: false,
+                    rng: Rng::new(rng.next_u64()),
+                });
+            }
+        }
+        // a raiding faction's haven: its raiders, fast attack ships (patrol
+        // boats and gunboats), armed, each with a drone
+        let owner = hub.and_then(crate::factions::station_owner);
+        if let Some(f) = owner.filter(|&f| crate::factions::FACTIONS[f as usize].raids) {
+            let fast: Vec<usize> = ["Kestrel", "Lancer"].iter().filter_map(|n| CLASSES.iter().position(|c| c.name == *n)).collect();
+            for _ in 0..rng.int(3, 5) {
+                let id = npcs.len() as u32;
+                let class = fast[rng.int(0, fast.len() as i64 - 1) as usize];
+                npcs.push(Npc {
+                    id,
+                    name: format!("Raider {}", galaxy::make_name(&mut rng)),
+                    class,
+                    cargo: [0; market::N_GOODS],
+                    leg: Leg::Docked { sys: i, until: rng.range(0.0, STAY_MAX) },
+                    hull: 1.0,
+                    arms: Arms::raider(id, class),
+                    alert_until: 0.0,
+                    health: crate::systems::Health::default(),
+                    next_fire: 0.0,
+                    next_rail: 0.0,
+                    fuel: NPC_TANK,
+                    patrol: None,
+                    faction: Some(f),
+                    home: i,
+                    miner: false,
+                    raider: true,
                     rng: Rng::new(rng.next_u64()),
                 });
             }
@@ -562,7 +613,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     // the warships' rounds: from home, a few jumps on, each to a system
     // not yet on it, as far as its drive reaches; then back the way it
     // came (so the round closes, whatever the map)
-    for npc in npcs.iter_mut().filter(|n| n.is_warship()) {
+    for npc in npcs.iter_mut().filter(|n| n.is_warship() && !n.raider) {
         let home = npc.leg.sys();
         let mut route = vec![home];
         let hops = npc.rng.int(3, 5) as usize;
@@ -583,7 +634,9 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     for npc in npcs.iter_mut() {
         let sys = npc.leg.sys();
         let r = npc.rng.f64();
-        if npc.miner {
+        if npc.raider {
+            // (at home, to start)
+        } else if npc.miner {
             // (some out at their rocks, on their way back)
             if r < 0.5 {
                 npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, MINE_TRIP) };
@@ -622,6 +675,10 @@ impl Fleet {
                     break;
                 }
                 match npc.leg {
+                    // a raider: at home, for now
+                    Leg::Docked { sys, until } if t >= until && npc.raider => {
+                        npc.leg = Leg::Docked { sys, until: until + STAY_MAX };
+                    }
                     // a miner: out to its rocks, and back with a load
                     Leg::Docked { sys, until } if t >= until && npc.miner => {
                         docked[sys] -= 1;
@@ -1055,11 +1112,14 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 } else if load_at >= 0.0 && t >= load_at {
                     // load for the next run (a miner: none; it is off to
                     // its rocks)
-                    l.to = if npc.miner { model.index } else { next_stop(npc, model.index, ports).unwrap_or(model.index) };
+                    l.to = if npc.miner || npc.raider { model.index } else { next_stop(npc, model.index, ports).unwrap_or(model.index) };
                     for g in 0..market::N_GOODS {
                         traded[g] -= npc.cargo[g] as i64;
                     }
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at: -1.0, until };
+                } else if t >= until && npc.raider {
+                    // (a raider: at home, for now)
+                    l.mode = Mode::Docked { port, unload_at: -1.0, load_at: -1.0, until: t + STAY_MAX };
                 } else if t >= until {
                     let (_, dir) = model.port_frame(hub(model), port, t);
                     l.vel = v + dir * 2.0;
@@ -1688,7 +1748,7 @@ mod tests {
     fn patrols_go_round() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         let mut fleet = generate(&g);
-        let warships: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].is_warship()).collect();
+        let warships: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].is_warship() && !fleet.npcs[i].raider).collect();
         assert!(!warships.is_empty());
         for &i in &warships {
             let n = &fleet.npcs[i];
@@ -1711,6 +1771,24 @@ mod tests {
         }
         let moved = warships.iter().filter(|&&i| fleet.npcs[i].patrol.as_ref().unwrap().at != 0).count();
         assert!(moved * 2 > warships.len(), "{moved} of {} moved on", warships.len());
+    }
+
+    /// Raiders: some havens in the galaxy, each with a few fast attack
+    /// ships of a raiding faction, armed, a drone each, on no patrol; and
+    /// no patrol flies for a raiding faction.
+    #[test]
+    fn raiders_from_havens() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let fleet = generate(&g);
+        let raiders: Vec<&Npc> = fleet.npcs.iter().filter(|n| n.raider).collect();
+        assert!(raiders.len() >= 6, "{} raiders", raiders.len());
+        for r in &raiders {
+            assert!(r.faction.is_some_and(|f| crate::factions::FACTIONS[f as usize].raids));
+            assert!(matches!(CLASSES[r.class].name, "Kestrel" | "Lancer"), "{}", CLASSES[r.class].name);
+            assert!(r.arms.drones >= 1 && r.arms.bays >= 1 && !r.arms.missiles.is_empty());
+            assert!(r.patrol.is_none());
+        }
+        assert!(fleet.npcs.iter().filter(|n| n.patrol.is_some()).all(|n| n.faction.is_none_or(|f| !crate::factions::FACTIONS[f as usize].raids)));
     }
 
     /// Miners: in systems with a station and rocks, flying for a mining

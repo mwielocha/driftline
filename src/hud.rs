@@ -1190,6 +1190,9 @@ fn arms(a: &crate::npc::Arms, hostile: bool) -> String {
     if a.railgun > 0 {
         parts.push(format!("railgun Mk{}", a.railgun));
     }
+    if a.drones > 0 {
+        parts.push(format!("{} drone{}", a.drones, if a.drones == 1 { "" } else { "s" }));
+    }
     let mut s = if parts.is_empty() { "none".to_string() } else { parts.join(", ") };
     if hostile {
         s += "  HOSTILE";

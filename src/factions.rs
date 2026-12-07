@@ -38,6 +38,10 @@ pub struct Faction {
     pub about: &'static str,
     /// where the player stands with it at the start of a run
     pub start: f32,
+    /// it raids: it keeps a few remote stations (havens), and flies fast
+    /// attack ships from them on scavenger runs (jump to a system near,
+    /// wait by its star, fall on whatever comes, and take its cargo home)
+    pub raids: bool,
 }
 
 pub const N_FACTIONS: usize = 7;
@@ -51,6 +55,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [1.0, 0.55, 0.15],
         about: "The biggest of the asteroid miners: rigs and ore haulers in every belt worth working, and a grudge against anyone who poaches its rocks.",
         start: 0.0,
+        raids: false,
     },
     Faction {
         name: "Halvorsen Minerals",
@@ -59,6 +64,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.95, 0.85, 0.3],
         about: "An old family firm of ice and metal miners, small stations on far moons, slow to trust and slow to forget.",
         start: 0.0,
+        raids: false,
     },
     Faction {
         name: "Meridian Trade Combine",
@@ -67,6 +73,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.35, 0.6, 1.0],
         about: "The great merchant house: it owns most of the orbital cities and the freighters between them, and likes a trader who keeps its markets moving.",
         start: 10.0,
+        raids: false,
     },
     Faction {
         name: "Lantern Freight Lines",
@@ -75,6 +82,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.3, 0.9, 0.85],
         about: "Haulers of everything to everywhere, fast couriers and long-haul barges; its captains talk to each other.",
         start: 0.0,
+        raids: false,
     },
     Faction {
         name: "Aegis Security Directorate",
@@ -83,6 +91,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.85, 0.88, 0.95],
         about: "The corporations' police: patrols that keep the lanes open and the pirates down, and take a dim view of anyone who shoots first.",
         start: 10.0,
+        raids: false,
     },
     Faction {
         name: "Vanguard Compact",
@@ -91,6 +100,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.9, 0.2, 0.2],
         about: "A navy for hire, guarding the systems that pay it; hard men in heavy ships, quicker on the trigger than Aegis.",
         start: 0.0,
+        raids: false,
     },
     Faction {
         name: "Black Comet Syndicate",
@@ -99,6 +109,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         colour: [0.7, 0.3, 0.95],
         about: "Pirates: raiders who take what they want from freighters and miners alike, and see a lone ship as cargo with a crew.",
         start: -60.0,
+        raids: true,
     },
 ];
 
@@ -112,9 +123,15 @@ fn hash(seed: u64, salt: u64) -> f64 {
     ((seed ^ salt).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64
 }
 
+/// the factions that raid
+pub fn raiders() -> impl Iterator<Item = u8> {
+    (0..N_FACTIONS as u8).filter(|&f| FACTIONS[f as usize].raids)
+}
+
 /// Who owns a station (from its seed, and what it is): a mining station a
 /// mining corporation's (or nobody's); a world's station mostly a
-/// trading house's, sometimes a navy's, now and then nobody's.
+/// trading house's, sometimes a navy's, now and then a raiding faction's
+/// haven, or nobody's.
 pub fn station_owner(st: &crate::galaxy::StationInfo) -> Option<u8> {
     let u = hash(st.seed, 0xFAC7_10);
     if st.produce.is_some() {
@@ -133,14 +150,18 @@ pub fn station_owner(st: &crate::galaxy::StationInfo) -> Option<u8> {
         Some(4)
     } else if u < 0.88 {
         Some(5)
+    } else if u < 0.96 {
+        // (a haven: of one of the raiding factions)
+        let r: Vec<u8> = raiders().collect();
+        (!r.is_empty()).then(|| r[(hash(st.seed, 0x4A7E_11) * r.len() as f64) as usize % r.len()])
     } else {
         None
     }
 }
 
-/// Who a ship of the traffic flies for, from a roll 0..1: a warship a
-/// navy's, or the pirates', or its own; a freighter a trading house's
-/// mostly; a miner a mining corporation's.
+/// Who a ship of the traffic flies for, from a roll 0..1: a warship on
+/// patrol a navy's, or its own; a freighter a trading house's mostly; a
+/// miner a mining corporation's. (Raiders fly from their havens.)
 pub fn ship_owner(warship: bool, miner: bool, u: f64) -> Option<u8> {
     if miner {
         if u < 0.5 {
@@ -151,12 +172,10 @@ pub fn ship_owner(warship: bool, miner: bool, u: f64) -> Option<u8> {
             None
         }
     } else if warship {
-        if u < 0.38 {
+        if u < 0.52 {
             Some(4)
-        } else if u < 0.66 {
-            Some(5)
         } else if u < 0.92 {
-            Some(PIRATES)
+            Some(5)
         } else {
             None
         }
