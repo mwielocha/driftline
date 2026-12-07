@@ -16,8 +16,10 @@ builds, so the first build takes a few minutes.
 The game opens on the start screen: one of the galaxy's stars, picked
 at random, glowing in the dark with a few of its own worlds going round
 it as they look in the game, the camera drifting slowly round; over it
-the title and a choice of how to start (click one, or 1, 2, 3):
+the title and a choice of how to start (click one, or 1 to 4):
 
+- **Default**: the cheapest ship there is (a Skiff), an autopilot and a
+  jump drive Mk1, and 100 credits; everything else is to be earned.
 - **Mining**: a Sokol courier with two drones (to mine asteroids and
   salvage containers), autopilot, targeting computer, jump drive Mk1
   and a point defence turret.
@@ -698,8 +700,8 @@ fine streak of light, too, so it shows far off), flying out from the
 muzzle; a hit flashes. While a
 slug flies time runs at most ten times faster.
 
-The Flight window has a warning line under a warning sign (a triangle
-with a "!"), blinking: UNDER FIRE when anyone shoots at you (a
+The Systems window has a warning bar across the top of the ship's
+profile, under a warning sign (a triangle with a "!"), blinking: UNDER FIRE when anyone shoots at you (a
 warship's railgun, a missile launched at you, a ship's point defence
 guns turned on you), HIT with the hull left once something strikes
 home, how many missiles are coming for you, and LOCKED ON (amber) while
@@ -731,7 +733,8 @@ limping.
 
 The Systems window (in place of the old Ship window) shows the ship's
 profile, a wireframe drawn from its own 3D model (each part's outline
-and sharp edges from the side), with a marker on each part out on the
+and sharp edges from the side), green turning through amber to red as
+the hull is damaged, with a marker on each part out on the
 hull, coloured by its durability from green through amber to red; the
 hull, and every system with a bar and its percentage; credits and
 cargo. The Target window lists a ship's damaged systems. The
@@ -846,7 +849,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
-- `alarm.rs`: the Flight window's warning line.
+- `alarm.rs`: the warning bar on the Systems window's profile.
 - `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.
 - `status.rs`: the Systems window (the profile drawn from the model) and the repairs list.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a

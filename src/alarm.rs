@@ -1,5 +1,5 @@
-//! The warning, a line in the Flight window under a warning sign (a
-//! triangle with a "!"): UNDER FIRE when anyone shoots at you, HIT (with
+//! The warning, a bar across the top of the Systems window's profile,
+//! with a warning sign (a triangle with a "!"): UNDER FIRE when anyone shoots at you, HIT (with
 //! the hull left) when something strikes home, LOCKED ON while a hostile
 //! ship has you in its weapons' reach, and how many missiles are coming;
 //! blinking, red (amber for a lock alone). The first shot after a quiet
@@ -52,6 +52,7 @@ pub fn update(
     missiles: Res<Missiles>,
     fleet: Res<crate::npc::Fleet>,
     mut icon: Single<(&mut Visibility, &mut ImageNode), With<WarnIcon>>,
+    mut row: Single<(&mut Node, &mut BorderColor), With<WarnRow>>,
     mut text: Single<(&mut Text, &mut TextColor), With<WarnText>>,
 ) {
     let t = clock.t;
@@ -88,6 +89,13 @@ pub fn update(
     if tc.0 != c {
         tc.0 = c;
     }
+    // the bar: shown with anything to say, its frame the warning's colour
+    let (ref mut rnode, ref mut rborder) = *row;
+    let want = if s.is_empty() { Display::None } else { Display::Flex };
+    if rnode.display != want {
+        rnode.display = want;
+    }
+    **rborder = BorderColor::all(colour);
     let (ref mut vis, ref mut img) = *icon;
     let want = if s.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
     if **vis != want {

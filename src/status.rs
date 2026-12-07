@@ -38,7 +38,21 @@ pub struct Footer;
 
 /// The window's body, in the Systems window `b`.
 pub fn spawn(b: &mut ChildSpawnerCommands) {
-    b.spawn((Node { width: Val::Px(PW), height: Val::Px(PH), margin: UiRect::vertical(Val::Px(4.0)), ..default() }, ProfileImage));
+    // the profile, and across its top the warning bar (alarm.rs): shown
+    // when fired on, hit, locked on or with missiles coming
+    b.spawn(Node { width: Val::Px(PW), height: Val::Px(PH), margin: UiRect::vertical(Val::Px(4.0)), ..default() }).with_children(|p| {
+        p.spawn((Node { width: Val::Px(PW), height: Val::Px(PH), ..default() }, ProfileImage));
+        p.spawn((
+            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(PW), height: Val::Px(22.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, column_gap: Val::Px(6.0), border: UiRect::all(Val::Px(1.0)), display: Display::None, ..default() },
+            BorderColor::all(Color::srgb(1.0, 0.35, 0.3)),
+            BackgroundColor(Color::srgba(0.3, 0.02, 0.02, 0.8)),
+            crate::alarm::WarnRow,
+        ))
+        .with_children(|w| {
+            w.spawn((Node { width: Val::Px(18.0), height: Val::Px(16.0), ..default() }, crate::alarm::WarnIcon));
+            w.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.35, 0.3)), crate::alarm::WarnText));
+        });
+    });
     // the hull
     b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|r| {
         r.spawn((Text::new("HULL"), text(13.0, DIM), Node { width: Val::Px(165.0), ..default() }));
@@ -160,12 +174,13 @@ pub fn profile(
         for (a, b, s) in &lines {
             if *s == strong {
                 let (pa, pb) = (mapping.at(*a) * 2.0, mapping.at(*b) * 2.0);
-                c.line((pa.x, pa.y), (pb.x, pb.y), if strong { crate::wire::GREEN } else { crate::wire::FAINT });
+                // (in greys: tinted green to red by the hull)
+                c.line((pa.x, pa.y), (pb.x, pb.y), if strong { [235, 235, 235, 255] } else { [110, 110, 110, 255] });
             }
         }
     }
     let image = images.add(c.image());
-    commands.entity(holder).insert(ImageNode::new(image)).despawn_related::<Children>();
+    commands.entity(holder).insert(ImageNode { image, color: systems::colour(ship.hull), ..default() }).despawn_related::<Children>();
     job.mapping = mapping;
     // a marker on each system out on the hull
     let fitted = ship.fitted();
@@ -246,6 +261,7 @@ pub fn update(
     mut pcts: Query<(&SysPct, &mut Text, &mut TextColor), (Without<HullText>, Without<SysName>, Without<Footer>)>,
     mut markers: Query<(&Marker, &mut BackgroundColor), Without<SysFill>>,
     mut footer: Single<&mut Text, (With<Footer>, Without<HullText>, Without<SysPct>, Without<SysName>)>,
+    mut picture: Query<&mut ImageNode, With<ProfileImage>>,
 ) {
     let systems = ship.fitted().systems();
     if *listed != systems {
@@ -267,6 +283,13 @@ pub fn update(
         ht.0 = s;
     }
     hc.0 = systems::colour(hull);
+    // the profile green to red with the hull
+    for mut img in picture.iter_mut() {
+        let c = systems::colour(hull);
+        if img.color != c {
+            img.color = c;
+        }
+    }
     for (mut node, mut bg, sys, is_hull) in fills.iter_mut() {
         let h = match (sys, is_hull) {
             (Some(f), _) => ship.health.get(f.0),
