@@ -311,10 +311,10 @@ mod tests {
     fn flies_to_a_station_and_stops() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         let model = SystemModel::new(&g, g.start);
-        let (sp, sv) = model.state(model.station, 0.0);
+        let (sp, sv) = model.state(model.hub.unwrap(), 0.0);
         // 80 km out, drifting sideways
         let start = sp + DVec3::new(60_000.0, 0.0, 50_000.0);
-        let (ap, dist, speed, _) = fly(&model, model.station, start, sv + DVec3::new(0.0, 0.0, 200.0), 400.0);
+        let (ap, dist, speed, _) = fly(&model, model.hub.unwrap(), start, sv + DVec3::new(0.0, 0.0, 200.0), 400.0);
         assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
         assert!((dist - STATION_STOP).abs() < 60.0, "stopped {dist} m away");
         assert!(speed < 3.0, "still moving at {speed} m/s");
@@ -325,12 +325,12 @@ mod tests {
     fn heavy_freighter_flies_to_a_station() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         let model = SystemModel::new(&g, g.start);
-        let (sp, sv) = model.state(model.station, 0.0);
+        let (sp, sv) = model.state(model.hub.unwrap(), 0.0);
         let c = crate::ships::CLASSES.last().unwrap();
         let p = c.perf(c.capacity);
         let start = sp + DVec3::new(60_000.0, 0.0, 50_000.0);
         let flip = crate::player::flip_secs(p);
-        let (ap, dist, speed, _) = fly_as(&model, model.station, start, sv + DVec3::new(0.0, 0.0, 200.0), 900.0, p.main, p.retro, p.turn_rate.min(1.0), flip);
+        let (ap, dist, speed, _) = fly_as(&model, model.hub.unwrap(), start, sv + DVec3::new(0.0, 0.0, 200.0), 900.0, p.main, p.retro, p.turn_rate.min(1.0), flip);
         assert!(ap.is_none(), "still flying: {ap:?} {dist} m, {speed} m/s");
         assert!((dist - STATION_STOP).abs() < 80.0, "stopped {dist} m away");
         assert!(speed < 3.0, "still moving at {speed} m/s");
@@ -359,7 +359,7 @@ mod tests {
     fn flies_to_a_planet_and_orbits() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         let model = SystemModel::new(&g, g.start);
-        let planet = model.bodies[model.station].orbit.unwrap().parent;
+        let planet = model.bodies[model.hub.unwrap()].orbit.unwrap().parent;
         let (pp, pv) = model.state(planet, 0.0);
         let r = model.bodies[planet].radius;
         let start = pp + DVec3::new(r * 6.0, 0.0, r * 2.0);

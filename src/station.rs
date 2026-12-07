@@ -880,11 +880,12 @@ pub fn spawn(
     index: usize,
     seed: u64,
     size: f32,
+    shipyard: bool,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) -> (Vec<DockPort>, StationShape) {
-    let (root, ports, shape) = build(commands, seed, size, meshes, materials, images);
+    let (root, ports, shape) = build(commands, seed, size, shipyard, meshes, materials, images);
     commands.entity(root).insert((crate::world::BodyVisual(index), crate::world::SystemEntity, StationRoot));
     (ports, shape)
 }
@@ -896,13 +897,14 @@ pub fn build(
     commands: &mut Commands,
     seed: u64,
     size: f32,
+    shipyard: bool,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) -> (Entity, Vec<DockPort>, StationShape) {
     let b = Builder::build(seed, size);
     let ports = b.ports.clone();
-    let shape = b.shape();
+    let mut shape = b.shape();
     let surface = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial {
             base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
@@ -1009,8 +1011,112 @@ pub fn build(
         }
         children.push(e.id());
     }
+    if shipyard {
+        add_shipyard(commands, &mut children, &mut shape, &ports, &mats, meshes, materials);
+    }
     commands.entity(root).add_children(&children);
     (root, ports, shape)
+}
+
+/// A shipyard, for a big station: an open dock frame on a boom out of the
+/// station (on the side its docking ports face least), a half-built hull
+/// in it on its cradles, plated at one end and bare ribs at the other,
+/// two gantry cranes over it with their trolleys, floodlights at its
+/// corners. Solid, as the station is.
+#[allow(clippy::too_many_arguments)]
+fn add_shipyard(
+    commands: &mut Commands,
+    children: &mut Vec<Entity>,
+    shape: &mut StationShape,
+    ports: &[DockPort],
+    mats: &HashMap<Mat, Handle<StandardMaterial>>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let r = shape.radius;
+    // the side the ports face least
+    let dir = *AXES
+        .iter()
+        .min_by(|a, b| {
+            let worst = |d: &Vec3| ports.iter().map(|p| p.dir.dot(*d)).fold(-1.0f32, f32::max);
+            worst(a).partial_cmp(&worst(b)).unwrap()
+        })
+        .unwrap();
+    let len = (r * 0.8).clamp(45.0, 140.0);
+    let w = len * 0.42;
+    let centre = dir * (r + len * 0.5 + 10.0);
+    let q = Quat::from_rotation_arc(Vec3::Z, dir);
+    let hull = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.58, 0.6), metallic: 0.5, perceptual_roughness: 0.5, double_sided: true, cull_mode: None, ..default() });
+    let yellow = materials.add(StandardMaterial { base_color: Color::srgb(0.9, 0.7, 0.12), metallic: 0.2, perceptual_roughness: 0.6, ..default() });
+    let metal = mats[&Mat::Metal].clone();
+    let lamp = mats.get(&Mat::LitGlass).cloned().unwrap_or_else(|| materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.9, 0.7), emissive: LinearRgba::rgb(6.0, 5.0, 3.0), ..default() }));
+    let mut put = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, at: Vec3, rot: Quat| {
+        children.push(commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), Transform::from_translation(centre + q * at).with_rotation(q * rot), NotShadowCaster)).id());
+    };
+    let beam = |a: Vec3, b: Vec3, t: f32| {
+        let d = b - a;
+        (Mesh::from(Cuboid::new(t, t, d.length())), (a + b) * 0.5, Quat::from_rotation_arc(Vec3::Z, d.normalize()))
+    };
+    let hw = w * 0.5;
+    let hl = len * 0.5;
+    // the frame: four beams along it, square frames across every so often
+    for (x, y) in [(-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw)] {
+        let (m, at, rot) = beam(Vec3::new(x, y, -hl), Vec3::new(x, y, hl), 1.2);
+        put(commands, m, &yellow, at, rot);
+    }
+    let frames = 6;
+    for k in 0..=frames {
+        let z = -hl + len * k as f32 / frames as f32;
+        let c = [Vec3::new(-hw, -hw, z), Vec3::new(hw, -hw, z), Vec3::new(hw, hw, z), Vec3::new(-hw, hw, z)];
+        for i in 0..4 {
+            let (m, at, rot) = beam(c[i], c[(i + 1) % 4], 0.8);
+            put(commands, m, &metal, at, rot);
+        }
+    }
+    // the boom back to the station
+    let (m, at, rot) = beam(Vec3::new(0.0, 0.0, -hl - 10.0 - r * 0.3), Vec3::new(0.0, 0.0, -hl), 2.0);
+    put(commands, m, &metal, at, rot);
+    // the hull being built: plated for its first half, bare ribs after,
+    // on cradles
+    let hr = w * 0.24;
+    let hull_len = len * 0.62;
+    let along = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    put(commands, Mesh::from(Cylinder::new(hr, hull_len * 0.5)), &hull, Vec3::new(0.0, -hw * 0.2, -hull_len * 0.25), along);
+    put(commands, Mesh::from(Sphere::new(hr).mesh().uv(20, 10)), &hull, Vec3::new(0.0, -hw * 0.2, -hull_len * 0.5), Quat::IDENTITY);
+    let ribs = 7;
+    for k in 0..ribs {
+        let z = hull_len * (k as f32 + 0.5) / ribs as f32 * 0.5;
+        put(commands, Mesh::from(Torus::new(hr * 0.95, hr)), &metal, Vec3::new(0.0, -hw * 0.2, z), along);
+    }
+    let (m, at, rot) = beam(Vec3::new(0.0, -hw * 0.2 + hr * 0.9, 0.0), Vec3::new(0.0, -hw * 0.2 + hr * 0.9, hull_len * 0.5), 0.5);
+    put(commands, m, &metal, at, rot);
+    for z in [-hull_len * 0.35, 0.0, hull_len * 0.35] {
+        let (m, at, rot) = beam(Vec3::new(0.0, -hw, z), Vec3::new(0.0, -hw * 0.2 - hr, z), 1.0);
+        put(commands, m, &metal, at, rot);
+    }
+    // the gantry cranes across the top, their trolleys
+    for (k, z) in [-hl * 0.45, hl * 0.35].into_iter().enumerate() {
+        let (m, at, rot) = beam(Vec3::new(-hw, hw + 1.5, z), Vec3::new(hw, hw + 1.5, z), 1.4);
+        put(commands, m, &yellow, at, rot);
+        let x = if k == 0 { -hw * 0.2 } else { hw * 0.3 };
+        put(commands, Mesh::from(Cuboid::new(3.0, 2.0, 3.0)), &metal, Vec3::new(x, hw + 0.2, z), Quat::IDENTITY);
+        let (m, at, rot) = beam(Vec3::new(x, hw - 0.8, z), Vec3::new(x, -hw * 0.2 + hr + 1.0, z), 0.2);
+        put(commands, m, &metal, at, rot);
+    }
+    // floodlights at the corners
+    for (x, y) in [(-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw)] {
+        for z in [-hl, hl] {
+            put(commands, Mesh::from(Cuboid::new(1.6, 1.6, 1.6)), &lamp, Vec3::new(x, y, z), Quat::IDENTITY);
+        }
+    }
+    // solid: the frame's box (the boom too)
+    let half = (q * Vec3::new(hw + 1.0, hw + 3.0, hl + 1.0)).abs();
+    shape.boxes.push((centre - half, centre + half));
+    let boom_end = dir * (r * 0.7);
+    let bmin = boom_end.min(centre - dir * hl) - Vec3::splat(1.5);
+    let bmax = boom_end.max(centre - dir * hl) + Vec3::splat(1.5);
+    shape.boxes.push((bmin, bmax));
+    shape.radius = shape.radius.max(centre.length() + half.length());
 }
 
 /// Turn the solar wings to face the star, and flash the lights.
@@ -1018,18 +1124,17 @@ pub fn animate(
     model: Res<SystemModel>,
     clock: Res<SimClock>,
     time: Res<Time>,
-    root: Query<&Transform, (With<StationRoot>, Without<SolarWing>)>,
-    mut wings: Query<(&SolarWing, &mut Transform)>,
+    roots: Query<(&Transform, &crate::world::BodyVisual), (With<StationRoot>, Without<SolarWing>)>,
+    mut wings: Query<(&SolarWing, &ChildOf, &mut Transform)>,
     mut lights: Query<(&Blink, &mut Visibility)>,
 ) {
-    if let Ok(rt) = root.single() {
-        let p = model.state(model.station, clock.t).0;
+    // each station's wings, turned to the star from where it is
+    for (w, parent, mut t) in wings.iter_mut() {
+        let Ok((rt, bv)) = roots.get(parent.parent()) else { continue };
+        let p = model.state(bv.0, clock.t).0;
         let sun = (-p).normalize_or_zero().as_vec3();
-        let local = rt.rotation.inverse() * sun;
-        for (w, mut t) in wings.iter_mut() {
-            if let Some(r) = wing_rotation(w.base, w.axis, local) {
-                t.rotation = r;
-            }
+        if let Some(r) = wing_rotation(w.base, w.axis, rt.rotation.inverse() * sun) {
+            t.rotation = r;
         }
     }
     let now = time.elapsed_secs();

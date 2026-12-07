@@ -130,7 +130,7 @@ fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(St
             let b = &model.bodies[i];
             let (p, _) = model.state(i, t);
             let size = match b.kind {
-                BodyKind::Station => model.shape.radius * 2.0,
+                BodyKind::Station => model.dock(i).shape.radius * 2.0,
                 // lumpy, a little bigger than its radius in places
                 BodyKind::Asteroid => b.radius as f32 * 2.3,
                 _ => b.radius as f32 * 2.0,

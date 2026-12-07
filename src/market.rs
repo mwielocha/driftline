@@ -61,9 +61,31 @@ pub fn usual_stock(economy: Economy, size: f32) -> [i64; N_GOODS] {
     })
 }
 
-/// the usual stock of the station of the system the ship is in
-pub fn usual_stock_at(model: &crate::world::SystemModel) -> [i64; N_GOODS] {
-    usual_stock(model.info.station.economy, model.info.station.size())
+/// the usual stock of station body `b` of the system the ship is in: by
+/// its economy and size, and plenty of what a mining station ships
+pub fn usual_stock_at(model: &crate::world::SystemModel, b: usize) -> [i64; N_GOODS] {
+    let st = model.station_info(b);
+    let mut s = usual_stock(st.economy, st.size());
+    if let Some(g) = st.produce {
+        s[g] = s[g].max(200) * 3;
+    }
+    s
+}
+
+/// the key a station's stock is kept by: its system, and which of its
+/// stations it is
+pub fn stock_key(sys: usize, station: usize) -> usize {
+    sys * 8 + station
+}
+
+/// what station `st`'s goods cost: by its economy; what a mining station
+/// ships, cheaper still
+pub fn station_prices(st: &crate::galaxy::StationInfo) -> [i64; N_GOODS] {
+    let mut p = prices(st.economy, st.seed);
+    if let Some(g) = st.produce {
+        p[g] = ((p[g] as f64) * 0.6).round().max(1.0) as i64;
+    }
+    p
 }
 
 /// game seconds for a station's stock to get two thirds of the way back

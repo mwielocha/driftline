@@ -699,10 +699,12 @@ impl Trade<'_> {
         if !self.ship.docked {
             return;
         }
-        let st = &self.model.info.station;
-        let price = market::prices(st.economy, st.seed)[g];
-        let usual = market::usual_stock_at(&self.model);
-        let stock = self.stocks.get(self.model.index, usual, self.clock.t)[g].max(0) as u32;
+        let here = self.ship.station;
+        let st = self.model.station_info(here);
+        let price = market::station_prices(st)[g];
+        let usual = market::usual_stock_at(&self.model, here);
+        let key = market::stock_key(self.model.index, self.model.station_no(here));
+        let stock = self.stocks.get(key, usual, self.clock.t)[g].max(0) as u32;
         let room = self.ship.capacity() - self.ship.cargo_used();
         let afford = (self.ship.credits.max(0) / price) as u32;
         let n = want.min(stock).min(room).min(afford);
@@ -721,7 +723,7 @@ impl Trade<'_> {
         self.ship.credits -= price * n as i64;
         let mut delta = [0; market::N_GOODS];
         delta[g] = -(n as i64);
-        self.stocks.change(self.model.index, usual, self.clock.t, delta);
+        self.stocks.change(key, usual, self.clock.t, delta);
         self.msg.show(format!("Bought {n} t of {good} for {} cr.", price * n as i64));
     }
 
@@ -729,8 +731,9 @@ impl Trade<'_> {
         if !self.ship.docked {
             return;
         }
-        let st = &self.model.info.station;
-        let price = market::sell_price(market::prices(st.economy, st.seed)[g]);
+        let here = self.ship.station;
+        let st = self.model.station_info(here);
+        let price = market::sell_price(market::station_prices(st)[g]);
         let n = want.min(self.ship.cargo[g]);
         let good = market::GOODS[g];
         if n == 0 {
@@ -741,8 +744,8 @@ impl Trade<'_> {
         self.ship.credits += price * n as i64;
         let mut delta = [0; market::N_GOODS];
         delta[g] = n as i64;
-        let usual = market::usual_stock_at(&self.model);
-        self.stocks.change(self.model.index, usual, self.clock.t, delta);
+        let usual = market::usual_stock_at(&self.model, here);
+        self.stocks.change(market::stock_key(self.model.index, self.model.station_no(here)), usual, self.clock.t, delta);
         self.msg.show(format!("Sold {n} t of {good} for {} cr.", price * n as i64));
     }
 
@@ -868,7 +871,7 @@ pub struct ScreenUi<'w, 's> {
     hud: Single<'w, 's, &'static mut Visibility, (With<crate::hud::HudRoot>, Without<PreviewModel>)>,
     pages: Query<'w, 's, (&'static Page, &'static mut Node), Without<ScreenRoot>>,
     yard_pages: Query<'w, 's, (&'static YardPage, &'static mut Node), (Without<ScreenRoot>, Without<Page>)>,
-    tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<YardButton>>,
+    tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<YardButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<TabButton>>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
     module_rows: Query<'w, 's, (&'static ModuleRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>, Without<ShipRow>)>,
@@ -926,8 +929,19 @@ pub fn update(
     if shown || ship_shown {
         **ui.hud = Visibility::Hidden;
     }
+    // only the big stations have shipyards
+    let yard = ship.docked && model.station_info(ship.station).shipyard;
+    if !yard && screen.tab == Tab::Shipyard {
+        screen.tab = Tab::Station;
+    }
+    for (b, _, _, mut node) in ui.tabs.iter_mut() {
+        let want = if b.0 == Tab::Shipyard && !yard { Display::None } else { Display::Flex };
+        if node.display != want {
+            node.display = want;
+        }
+    }
     let own = ship_shown.then(|| OwnShip::of(&ship));
-    previews.update(&mut commands, &mut screen, &model, shown, own, time.delta_secs());
+    previews.update(&mut commands, &mut screen, &model, ship.station, shown, own, time.delta_secs());
     if !shown {
         return;
     }
@@ -937,7 +951,7 @@ pub fn update(
     for (p, mut node) in ui.yard_pages.iter_mut() {
         node.display = if p.0 == screen.yard { Display::Flex } else { Display::None };
     }
-    for (b, mut bg, mut c) in ui.tabs.iter_mut() {
+    for (b, mut bg, mut c, _) in ui.tabs.iter_mut() {
         let want = if b.0 == screen.tab { SELECTED } else { BUTTON };
         if c.0 != want {
             c.0 = want;
@@ -970,11 +984,13 @@ pub fn update(
         };
     }
 
-    let st = &model.info.station;
+    let here = ship.station;
+    let st = model.station_info(here);
     let sys = &galaxy.systems[model.index];
-    let prices = market::prices(st.economy, st.seed);
-    let stock = stocks.get(model.index, market::usual_stock_at(&model), clock.t);
-    let docked: Vec<u32> = fleet.positions().map(|(id, _)| id).filter(|&id| fleet.is_docked(id)).collect();
+    let prices = market::station_prices(st);
+    let stock = stocks.get(market::stock_key(model.index, model.station_no(here)), market::usual_stock_at(&model, here), clock.t);
+    // (the traffic docks at the system's main station)
+    let docked: Vec<u32> = if Some(here) == model.hub { fleet.positions().map(|(id, _)| id).filter(|&id| fleet.is_docked(id)).collect() } else { Vec::new() };
     let c = &CLASSES[ship.class];
 
     let title = format!("{}  -  {} system", st.name, sys.name);
@@ -987,9 +1003,10 @@ pub fn update(
         FUEL_CAPACITY,
         c.name
     );
-    let planet = model.bodies[model.station].orbit.map_or(0, |o| o.parent);
-    let free = (0..model.ports.len())
-        .filter(|&p| model.occupied.get(p).is_some_and(|o| o.is_none()) && ship.port != Some(p))
+    let planet = model.bodies[here].orbit.map_or(0, |o| o.parent);
+    let dock = model.dock(here);
+    let free = (0..dock.ports.len())
+        .filter(|&p| dock.occupied.get(p).is_some_and(|o| o.is_none()) && ship.port != Some(p))
         .count();
     let moons = model.bodies.iter().filter(|b| b.kind == BodyKind::Moon).count();
     let in_reach = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE).len();
@@ -1003,7 +1020,7 @@ pub fn update(
         crate::hud::fmt_dist(st.orbit_radius - model.bodies[planet].radius),
         galaxy::fmt_population(st.population),
         model.bodies[planet].name,
-        model.ports.len(),
+        dock.ports.len(),
         free,
         docked.len() + 1,
         sys.name,
@@ -1265,7 +1282,7 @@ pub struct Previews<'w, 's> {
 }
 
 impl Previews<'_, '_> {
-    fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, shown: bool, own: Option<OwnShip>, dt: f32) {
+    fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, ship_station: usize, shown: bool, own: Option<OwnShip>, dt: f32) {
         let want_station = shown && screen.tab == Tab::Station;
         let want_ship = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Ships;
         let want_module = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Upgrades;
@@ -1296,7 +1313,7 @@ impl Previews<'_, '_> {
         for (e, mut m, mut vis) in self.models.iter_mut() {
             let wanted = wants(m.which);
             let of = match m.which {
-                Preview::Station => model.index,
+                Preview::Station => model.index * 64 + ship_station,
                 Preview::Ship => screen.pick,
                 Preview::Module => screen.module,
                 Preview::Own => own.map_or(m.of, |o| o.key()),
@@ -1317,12 +1334,12 @@ impl Previews<'_, '_> {
             m.fresh = false;
         }
         if want_station && !have.0 {
-            let st = &model.info.station;
-            let (root, _, shape) = crate::station::build(commands, st.seed, st.size(), &mut self.meshes, &mut self.materials, &mut self.images);
+            let st = model.station_info(ship_station);
+            let (root, _, shape) = crate::station::build(commands, st.seed, st.size(), st.shipyard, &mut self.meshes, &mut self.materials, &mut self.images);
             commands.entity(root).insert((
                 Visibility::Hidden,
                 Propagate(RenderLayers::layer(STATION_LAYER)),
-                PreviewModel { which: Preview::Station, of: model.index, size: shape.radius, fresh: true },
+                PreviewModel { which: Preview::Station, of: model.index * 64 + ship_station, size: shape.radius, fresh: true },
             ));
         }
         if want_ship && !have.1 {

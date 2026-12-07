@@ -371,6 +371,26 @@ full-screen shader
 middle of the screen, with spiral streaks towards it; the picture is
 mirrored at its edges as it is drawn in, so the screen stays full.
 
+Systems have their own number of stations, none in a few. The main one
+orbits the most habitable world (an ocean world always has one; a system
+without one, two times in three), its size and its market by the
+people below; only the biggest (orbital cities) have a shipyard, built
+on: an open dock frame on a boom out of the station, on the side its
+docking ports face least, a half-built hull in it on its cradles, plated
+at one end and bare ribs at the other, gantry cranes over it and
+floodlights at its corners (solid, as the rest is). A station without
+one has no Shipyard tab. Many systems also have a small mining station
+or two round a moon of ice or bare rock, or an ore-bearing rock of the
+belt: a mining economy, a crew of a few thousand, and plenty of what its
+rock is (ice or iron ore), cheaper still than at other mining stations.
+Each station has its own docking ports, market and stock: dock at the
+one targeted (or else the nearest, L), and its screen shows it. The
+traffic comes to each system's main station; systems without a station
+see no ships of their own, freighters don't run to them and warships'
+rounds pass them by. The Target window says what a station is
+(station or mining station, its economy, a shipyard), and the star map
+lists each system's stations.
+
 Prices depend on a station's economy (agricultural, industrial, mining,
 high-tech). There are seven goods: grain, machinery, medicine and
 alloys, ice and iron ore, which mining stations sell cheaply and
