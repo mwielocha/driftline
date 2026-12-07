@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `rail N` (a railgun Mk N,
-//! switched on), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -312,6 +312,21 @@ fn run(
                 let near = ship.crates.iter().min_by(|a, b| (a.pos - ship.pos).length().partial_cmp(&(b.pos - ship.pos).length()).unwrap()).map(|c| c.id);
                 if let Some(id) = near {
                     ship.target_ship = Some(id);
+                }
+            }
+            // turrets of the marks given, e.g. `pdsmk 123` (in place of the
+            // turrets fitted, bays giving way if the slots run out)
+            "pdsmk" => {
+                use crate::modules::Kind;
+                let marks: Vec<u8> = arg.trim().chars().filter_map(|c| c.to_digit(10)).map(|d| d.clamp(1, 3) as u8).collect();
+                ship.fit.set(Kind::Pds, 0);
+                let slots = crate::ships::CLASSES[ship.class].external_slots() as u8;
+                let other = ship.fit.has(Kind::Drone) as u8 + ship.fit.has(Kind::Railgun) as u8;
+                let n = (marks.len() as u8).min(slots.saturating_sub(other));
+                let bays = ship.fit.mk(Kind::MissileBay).min(slots.saturating_sub(other + n));
+                ship.fit.set(Kind::MissileBay, bays);
+                for &m in marks.iter().take(n as usize) {
+                    ship.fit.add_turret(m);
                 }
             }
             // a railgun of mark N (in place of a turret, if the slots run

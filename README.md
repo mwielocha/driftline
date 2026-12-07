@@ -433,16 +433,17 @@ Point defence turrets (an external slot each, like the bays) are
 gatlings: a ball turret raised 0.8 m off the capsule on a squat mount
 (a square base plate bolted to the hull, an eight-sided housing
 tapering up from it, braced by ribs, an access panel in one face, the
-bearing ring the ball turns in on top), the ball turning every way, its sensor's window in it and six
-spinning barrels out of a shroud in its front, turning to aim, firing rounds at 1.4 km/s on top of the ship's own speed, gone after
+bearing ring the ball turns in on top), the ball turning every way, its sensor's window in it and its
+spinning barrels out of a shroud in its front (four on a Mk1, six on a
+Mk2, eight on a Mk3, the cluster wider with more), turning to aim, firing rounds at 1.4 km/s on top of the ship's own speed, gone after
 2.5 s (some 3.5 km), drawn as streaks of tracer. They come in three
 marks:
 
-| turret | cr | rounds a second | spread | tracking | overheats after (firing on) |
-|---|---|---|---|---|---|
-| Point defence Mk1 | 5,000 | 10 | 0.008 rad | loose | some 11 s, then in bursts |
-| Point defence Mk2 | 9,000 | 15 | 0.005 rad | better | slows, but keeps firing |
-| Point defence Mk3 | 16,000 | 22 | 0.003 rad | best | barely slows |
+| turret | cr | barrels | rounds a second | spread | tracking | overheats after (firing on) |
+|---|---|---|---|---|---|---|
+| Point defence Mk1 | 5,000 | 4 | 10 | 0.008 rad | loose | some 11 s, then in bursts |
+| Point defence Mk2 | 9,000 | 6 | 15 | 0.005 rad | better | slows, but keeps firing |
+| Point defence Mk3 | 16,000 | 8 | 22 | 0.003 rad | best | barely slows |
 
 A turret leads what it shoots at, but not perfectly: each round goes a
 little off by its spread, and further off the faster the target crosses
