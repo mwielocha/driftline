@@ -6,7 +6,7 @@
 use crate::galaxy::{self, Galaxy};
 use crate::market;
 use crate::player::{
-    FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
+    FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship,
 };
 use crate::hud_window::{self as win, HudWindow, Win, key_button};
 use crate::world::{BodyKind, SystemModel};
@@ -63,9 +63,11 @@ pub fn lock_marker(
     square.height = Val::Px(px);
 }
 
-/// the autopilot window's text
+/// the autopilot window's text, and its warning
 #[derive(Component)]
 pub struct AutopilotText;
+#[derive(Component)]
+pub struct AutopilotWarning;
 
 /// The Autopilot window: shown with an autopilot fitted; the orders in
 /// force.
@@ -74,7 +76,8 @@ pub fn autopilot_window(
     model: Res<SystemModel>,
     fleet: Res<crate::npc::Fleet>,
     mut windows: Query<&mut HudWindow>,
-    mut text: Single<&mut Text, With<AutopilotText>>,
+    mut text: Single<&mut Text, (With<AutopilotText>, Without<AutopilotWarning>)>,
+    mut warning: Single<(&mut Text, &mut Node), With<AutopilotWarning>>,
 ) {
     let fitted = ship.fit.has(Kind::Autopilot);
     for mut w in windows.iter_mut() {
@@ -93,11 +96,26 @@ pub fn autopilot_window(
     if let Some(ap) = ship.autopilot {
         lines.push(format!("FLYING to {}: {}", model.bodies[ap.target].name, ap.status));
     }
+    if let Some(ic) = &ship.intercept {
+        lines.push(format!("INTERCEPTING {name}: {}\n{} to go, about {}", ic.status, fmt_dist(ic.dist), fmt_secs(ic.eta)));
+    }
+    let w = ship.intercept.as_ref().and_then(|ic| ic.warning.clone()).unwrap_or_default();
+    let (ref mut wt, ref mut wn) = *warning;
+    let shown = if w.is_empty() { Display::None } else { Display::Flex };
+    if wn.display != shown {
+        wn.display = shown;
+    }
+    if wt.0 != w {
+        wt.0 = w;
+    }
     if ship.face {
         lines.push(format!("FACING {name}"));
     }
+    if ship.face_away {
+        lines.push(format!("FACING AWAY from {name}"));
+    }
     if ship.hold.is_some() {
-        lines.push(format!("HOLDING station on {name}"));
+        lines.push(if ship.hold_matched { format!("HOLDING station on {name}") } else { format!("MATCHING {name}'s speed") });
     }
     if ship.reverse.is_some() {
         lines.push("TURNING ROUND".into());
@@ -220,9 +238,7 @@ FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
           Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
-NAV COMP  (an upgrade) its window: Enable; the cyan marker is the way to burn to the target,
-          amber when it's time to flip and brake (time drops to x1)
-AUTOPILOT (an upgrade) P: fly to the target   T: face it   V: match speed and hold station
+AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
           shift+K: the locked ship
@@ -289,7 +305,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     )
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
-            b.spawn((Text::new(""), text(14.0, GREEN), FlightText));
+            crate::flight_panel::spawn(b);
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),
@@ -342,18 +358,16 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         // the autopilot's orders (shown with an autopilot fitted)
         win::window(c, Win::Autopilot, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), AutopilotText));
+            b.spawn((Text::new(""), text(13.0, AMBER), Node { display: Display::None, ..default() }, AutopilotWarning));
             win::button_row(b, |r| {
                 key_button(r, "Fly to target (P)", &[K::KeyP]);
                 key_button(r, "Reverse (R)", &[K::KeyR]);
             });
             win::button_row(b, |r| {
-                key_button(r, "Face target (T)", &[K::KeyT]);
+                key_button(r, "Face (T)", &[K::KeyT]);
+                key_button(r, "Face away (F)", &[K::KeyF]);
                 key_button(r, "Match & hold (V)", &[K::KeyV]);
             });
-        });
-        // the navigation computer (shown with one fitted)
-        win::window(c, Win::NavComputer, true, Node::default(), |b| {
-            crate::navcomp::window_body(b);
         });
         // the targeting computer: what is targeted, drawn (with a targeting
         // computer fitted), and what it is
@@ -474,8 +488,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         UiTransform::default(),
         ProgradeArrow,
     ));
-    // the navigation computer's marker, and the time bar
-    crate::navcomp::spawn_marker(&mut commands, images.add(crate::textures::triangle()));
+    // the time bar
     crate::timebar::spawn(&mut commands);
     commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
         r.spawn((Text::new("x"), text(16.0, AMBER)));
@@ -592,6 +605,16 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         });
 }
 
+/// a span of time: seconds, minutes, hours
+fn fmt_secs(s: f64) -> String {
+    let s = s.max(0.0).round() as i64;
+    match s {
+        s if s < 60 => format!("{s} s"),
+        s if s < 3600 => format!("{}:{:02}", s / 60, s % 60),
+        s => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
 pub fn fmt_dist(m: f64) -> String {
     let m = m.abs();
     if m < 10_000.0 {
@@ -611,11 +634,6 @@ fn fmt_speed(v: f64) -> String {
     }
 }
 
-fn fmt_time(s: f64) -> String {
-    let s = s.max(0.0) as i64;
-    let (d, h, m, sec) = (s / 86400, s / 3600 % 24, s / 60 % 60, s % 60);
-    format!("day {} {:02}:{:02}:{:02}", d + 1, h, m, sec)
-}
 
 #[allow(clippy::too_many_arguments)]
 pub fn update(
@@ -626,7 +644,6 @@ pub fn update(
     ship: Res<Ship>,
     time: Res<Time>,
     mut msg: ResMut<Message>,
-    mut flight: Single<&mut Text, With<FlightText>>,
     mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
     mut ship_text: Single<&mut Text, (With<ShipText>, Without<FlightText>, Without<PanelText>)>,
     mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<ShipText>)>,
@@ -641,63 +658,6 @@ pub fn update(
         win::toggle(&mut windows, Win::Help);
     }
 
-    // flight data
-    let sys = &galaxy.systems[model.index];
-    let mut s = format!(
-        "{}  ({})\n{}\n",
-        sys.name,
-        model.info.star_label(),
-        fmt_time(t)
-    );
-    let wanted = TIME_STEPS[clock.wanted];
-    s += &if clock.paused { "time PAUSED".to_string() } else { format!("time x{:.0}", clock.accel) };
-    if clock.accel < wanted && !clock.paused {
-        if clock.missile_cap {
-            s += &format!(" (x{wanted:.0}: missiles in flight)");
-        } else if clock.autopilot_cap {
-            s += &format!(" (x{wanted:.0}: autopilot slows it to turn)");
-        } else {
-            s += &format!(" (x{wanted:.0} too close)");
-        }
-    }
-    s += "\n";
-    if ship.docked {
-        s += "DOCKED\n";
-    } else {
-        // speed relative to the nearest big body, which is what you feel
-        let (near, _) = model
-            .bodies
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.kind != BodyKind::Station)
-            .map(|(i, b)| (i, (model.state(i, t).0 - ship.pos).length() / b.radius))
-            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-            .unwrap_or((0, 0.0));
-        let (np, nv) = model.state(near, t);
-        let alt = (np - ship.pos).length() - model.bodies[near].radius;
-        s += &format!(
-            "speed {} (rel. {})\naltitude {} over {}\n",
-            fmt_speed((ship.vel - nv).length()),
-            model.bodies[near].name,
-            fmt_dist(alt),
-            model.bodies[near].name
-        );
-        if ship.thrust > 0.0 {
-            s += "MAIN ENGINE\n";
-        } else if ship.thrust < 0.0 {
-            s += "RETRO\n";
-        }
-        if ship.hold.is_some() {
-            s += "HOLDING STATION\n";
-        }
-        if let Some(ap) = ship.autopilot {
-            s += &format!("AUTOPILOT to {}: {}\n", model.bodies[ap.target].name, ap.status);
-        }
-        if let Some(d) = ship.docking {
-            s += &format!("DOCKING at port {}: {}\n", d.port + 1, d.status());
-        }
-    }
-    flight.0 = s.trim_end().to_string();
 
     // the ship
     let c = &crate::ships::CLASSES[ship.class];
@@ -929,9 +889,9 @@ pub fn velocity_markers(
     };
 
     'markers: {
-        // the markers are about where the nose (or the tail, looking back)
-        // points: cockpit view only
-        if ship.docked || view.external {
+        // (directions: shown in the outside view too, seen from the camera;
+        // lining the nose up with one is for the cockpit)
+        if ship.docked {
             break 'markers;
         }
         // velocity relative to the target, or the nearest body
@@ -955,7 +915,7 @@ pub fn velocity_markers(
             if (inv * d).z >= 0.0 {
                 return None; // behind
             }
-            let p = cam.world_to_viewport(cam_gt, d * 1000.0).ok()?;
+            let p = cam.world_to_viewport(cam_gt, cam_gt.translation() + d * 100_000.0).ok()?;
             let m = MARKER * 0.5;
             (p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m).then_some(p)
         };
@@ -967,7 +927,7 @@ pub fn velocity_markers(
                 pro.0.display = Display::Flex;
                 pro.0.left = Val::Px(p.x - MARKER * 0.5);
                 pro.0.top = Val::Px(p.y - MARKER * 0.5);
-                aligned = (p - centre).length() <= ALIGNED_PX;
+                aligned = !view.external && (p - centre).length() <= ALIGNED_PX;
                 label_at = p;
             }
             None => {

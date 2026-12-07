@@ -41,9 +41,10 @@ behind (no target picked, no camera turned).
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |
-| P | autopilot: fly to the target (P again, or any flying by hand, to stop) |
+| P | autopilot: fly to the target (P again, or any flying by hand, to stop); with an Autopilot Mk2, a ship or a container targeted: intercept it |
 | T | autopilot: keep the nose on the target (again: stop; turning by hand stops it) |
-| V | autopilot: match the target's speed and hold station on it, wherever it goes (again, or the engine by hand: stop) |
+| F | autopilot: keep the tail on the target, the nose away from it (again: stop) |
+| V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
@@ -67,22 +68,7 @@ x1); a rate faster than allowed where the ship is (near planets and
 stations, or with missiles flying) is dimmed, and time runs as fast as it
 may; Pause holds game time still. Docked, any rate goes (the station
 holds the ship). Time drops back to x1 when the autopilot arrives (in
-orbit, or at a station to dock) and when the navigation computer says to
-brake.
-
-The navigation computer (an upgrade, no slot) has a window of its own:
-Enable it and, with a target, a cyan diamond on the HUD (an arrow at the
-screen's edge when it is off screen) marks the way to point the nose and
-burn to meet the target and stop by it (300 m off a ship, 2 km off a
-station, out of a body's air), with what to do (TURN, BURN) and about
-how long it will take. It works it out afresh all the time from where
-the target is and how it moves relative to the ship: it wants the ship
-closing no faster than the engine can brake from in the distance left
-(with a margin), and the burn is the difference between that and how
-the ship is moving now, so it leans against any drift and follows a
-moving target. When the time comes to brake the marker turns amber
-(FLIP & BRAKE, then BRAKE), the message says so and time drops to x1;
-at the target, slow, it says ON TARGET.
+orbit, at a station to dock, or by a ship it intercepts).
 
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
@@ -148,6 +134,28 @@ outside view you can watch the main engine burn and the attitude
 thrusters puff as the ship turns. The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
 still selects a target.
+
+An Autopilot Mk2 also intercepts ships and containers (P with one
+targeted), however they move: it works out afresh all the time, from
+where the target is and how it moves relative to the ship, how fast it
+may close on it and still stop by it on its engine (with a margin), and
+burns for the difference, the nose turned to it (the main engine once
+lined up, the thrusters for the last few m/s); when it has to brake it
+turns round and burns, and it comes alongside 400 m off, matches speed
+and holds station there (time back to x1). The Autopilot window says
+what it is doing, how far there is to go and about how long, and warns
+in amber when it can't catch the target (it accelerates harder than the
+ship can) or is about to lose it from sensor range.
+
+The Flight window is an instrument panel that keeps its size: the system
+and the clock, speed and altitude read-outs against the nearest world,
+bars for the engine's thrust (green for the main engine, amber for the
+retros) and the fuel, the time rate, and one status line (docking, the
+autopilot, matching speed or holding station, facing, the engine, or
+coasting). The velocity markers, the target's and the locked ship's
+squares show in the outside view
+too, seen from the camera (the crosshair, and lining the nose up, are
+the cockpit's).
 
 On screen, the crosshair in the middle is where the nose points. The green
 ring with a dot shows where the ship is travelling, relative to the target
@@ -266,8 +274,7 @@ to any ship you change to.
 | Engines Mk1 / Mk2 / Mk3 | 4,000 / 14,000 / 32,000 | main engine and retro thrust x1 / x1.3 / x1.65 (one, two or three chambers on a thrust frame) |
 | Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
-| Autopilot | 8,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer) |
-| Navigation computer | 6,000 | the way to burn to meet the target, marked on the HUD (a guidance computer on a star tracker; no slot) |
+| Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone | 6,000 | mining asteroids (below) |
 
