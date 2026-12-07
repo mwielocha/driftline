@@ -294,6 +294,8 @@ pub enum Gate {
     ModuleBuy,
     ModuleSell,
     Repair,
+    /// the tank filled from the market
+    Refuel,
 }
 
 const DIMMED_TEXT: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
@@ -387,6 +389,12 @@ pub fn gate_buttons(
             Gate::Repair => {
                 let cost = repair_cost(&ship);
                 cost > 0 && ship.credits >= cost
+            }
+            Gate::Refuel => {
+                let here = ship.station;
+                let price = market::station_prices(model.station_info(here))[market::FUEL];
+                let stock = stocks.get(market::stock_key(model.index, model.station_no(here)), market::usual_stock_at(&model, here), clock.t)[market::FUEL];
+                matches!(refuel_amount(&ship, price, stock), (t, false) if t > 0.0)
             }
         };
         let was_on = pick.is_none_or(|p| p.is_hoverable);
@@ -741,7 +749,15 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                 });
             }
             });
-            p.spawn((Text::new("shift-click: 10 t at a time.  Fuel bought goes into the hold: pump it into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
+            // the tank filled straight from the station's fuel
+            p.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|r| {
+                button(r, "", (DynLabel::Refuel, Gate::Refuel)).observe(|ev: On<PointerClick>, mut t: Trade| {
+                    if left(&ev) {
+                        t.refuel();
+                    }
+                });
+            });
+            p.spawn((Text::new("shift-click: 10 t at a time.  Refuel tank fills the tank from the station's fuel; fuel bought (Buy) goes into the hold, to pump into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
         });
 }
 
@@ -963,6 +979,7 @@ pub struct ModuleInfoText;
 pub enum DynLabel {
     Ship,
     Repair,
+    Refuel,
     ModuleBuy,
     ModuleSell,
 }
@@ -978,7 +995,47 @@ pub struct Trade<'w> {
     msg: ResMut<'w, Message>,
 }
 
+/// How much fuel filling the tank here would take: what it lacks, as much
+/// as the station has and the credits run to, t; and whether it is full.
+fn refuel_amount(ship: &Ship, price: i64, stock: i64) -> (f32, bool) {
+    let lack = (crate::player::FUEL_CAPACITY - ship.fuel).max(0.0);
+    if lack < 0.05 {
+        return (0.0, true);
+    }
+    let afford = ship.credits.max(0) as f32 / price.max(1) as f32;
+    (lack.min(stock.max(0) as f32).min(afford), false)
+}
+
 impl Trade<'_> {
+    /// Fill the tank from the station's fuel, for what it costs (as much
+    /// as there is, as the credits run to).
+    fn refuel(&mut self) {
+        if !self.ship.docked {
+            return;
+        }
+        let here = self.ship.station;
+        let price = market::station_prices(self.model.station_info(here))[market::FUEL];
+        let usual = market::usual_stock_at(&self.model, here);
+        let key = market::stock_key(self.model.index, self.model.station_no(here));
+        let stock = self.stocks.get(key, usual, self.clock.t)[market::FUEL];
+        let (t, full) = refuel_amount(&self.ship, price, stock);
+        if full {
+            self.msg.show("The tank is full.");
+            return;
+        }
+        if t <= 0.0 {
+            self.msg.show(if stock <= 0 { "No fuel here." } else { "Not enough credits." });
+            return;
+        }
+        let cost = (t as f64 * price as f64).ceil() as i64;
+        self.ship.credits -= cost;
+        self.ship.fuel = (self.ship.fuel + t).min(crate::player::FUEL_CAPACITY);
+        let mut delta = [0; market::N_GOODS];
+        delta[market::FUEL] = -(t.ceil() as i64);
+        self.stocks.change(key, usual, self.clock.t, delta);
+        self.msg.show(format!("Tank refuelled: {t:.1} t for {cost} cr ({:.1} / {:.0} t).", self.ship.fuel, crate::player::FUEL_CAPACITY));
+    }
+
     fn buy(&mut self, g: usize, want: u32) {
         if !self.ship.docked {
             return;
@@ -1367,6 +1424,12 @@ pub fn update(
         if cost >= 0 { format!("Buy for {cost} cr") } else { format!("Change, and get {} cr", -cost) }
     };
 
+    // the tank filled from the station's fuel: how much, for how much
+    let refuel_label = match refuel_amount(&ship, prices[market::FUEL], stock[market::FUEL]) {
+        (_, true) => "Tank full".to_string(),
+        (t, false) if t > 0.0 => format!("Refuel tank: {t:.1} t, {} cr", (t as f64 * prices[market::FUEL] as f64).ceil() as i64),
+        _ => "Refuel tank".to_string(),
+    };
     let repair_label = match repair_cost(&ship) {
         0 => "Hull 100%".to_string(),
         c => format!("Repair hull: {:.0}% now, {c} cr", ship.hull * 100.0),
@@ -1418,6 +1481,7 @@ pub fn update(
             let s = match which {
                 DynLabel::Ship => &buy_label,
                 DynLabel::Repair => &repair_label,
+                DynLabel::Refuel => &refuel_label,
                 DynLabel::ModuleBuy => &module_buy,
                 DynLabel::ModuleSell => &module_sell,
             };

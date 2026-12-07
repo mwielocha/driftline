@@ -536,8 +536,11 @@ speed, so manoeuvring round a station costs next to nothing and a
 crossing of an AU at full thrust about a tonne; with the tank dry, the
 engine and thrusters are dead (pump fuel in from the hold). Jumps cost fuel by
 distance (0.45 t a light year), as far as the jump drive reaches (8,
-12 or 16 ly by its mark), and the tank holds 5 t. Fuel is bought at the market into the hold
-and carried like any cargo; the ship screen (I) has a Refuel from hold
+12 or 16 ly by its mark), and the tank holds 5 t. Docked, the market's Refuel tank button
+(lit while the tank isn't full) fills the tank straight from the
+station's fuel, as much as it has and your credits run to, at its price
+("Refuel tank: 2.7 t, 125 cr"). Fuel bought (Buy) goes into the hold
+and is carried like any cargo; the ship screen (I) has a Refuel from hold
 button whenever there is fuel in the hold, docked or not, pumping in
 what the tank takes (with the tank full, it says so).
 
