@@ -281,7 +281,8 @@ closes it, L or its Undock button undocks). It has three tabs:
   what each is doing and where it is bound.
 - Market: each good's buying and selling price, the tonnes the station
   has and the tonnes in your hold, with Buy and Sell buttons (a tonne a
-  click, ten with shift), and fuel.
+  click, ten with shift), Buy all (as much as the station has, the hold
+  takes and your credits run to) and Sell all.
 - Shipyard: every ship class with its hold, empty mass, acceleration
   empty and full, and price; click one to see it in 3D (racks full) with
   its turn rates, and buy it, your present ship going in part exchange
@@ -428,11 +429,10 @@ alloys, ice and iron ore, which mining stations sell cheaply and
 industry (ore) and farms (ice) pay well for, and fuel, cheapest where
 it is refined (mining and industrial stations). Jumps cost fuel by
 distance (0.45 t a light year), as far as the jump drive reaches (8,
-12 or 16 ly by its mark), and the tank holds 5 t. The market's Tank
-row fills the tank at the station; fuel bought into the hold is
-carried like any cargo, to stock up before a long journey: the ship
-screen (I) has a Refuel from hold button while there is fuel in the
-hold and room in the tank, pumping in what the tank takes.
+12 or 16 ly by its mark), and the tank holds 5 t. Fuel is bought at the market into the hold
+and carried like any cargo; the ship screen (I) has a Refuel from hold
+button whenever there is fuel in the hold, docked or not, pumping in
+what the tank takes (with the tank full, it says so).
 
 Drones (6,000 cr each) take external slots, as many as a ship has free:
 small capsules in the manner of the re-entry capsules of the late
@@ -463,7 +463,7 @@ when it can't be given now (clicking one then says why):
   hold): it flies out and round it, bowing out to the side, to its
   broad face away from the ship (it stops tumbling as the drone nears),
   turns its flat top on it, lined up along it, latches on, and pushes it
-  home ahead of it, its engine burning behind, a tonne of what the wrecked ship carried. One container to
+  home ahead of it, its engine burning behind, two tonnes of what the wrecked ship carried. One container to
   an order, and one drone to a container.
 - **Recall**: it comes straight back from wherever it is.
 
@@ -488,8 +488,9 @@ keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
 straight down from there, and going back rises straight up and goes
 round to the ship, wherever the ship has got to. It
-mines for two and a half minutes and flies back with a tonne of ice or
-ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
+mines for a minute and a half and flies back with two tonnes of ice or
+ore to sell (ice some 55 cr a tonne at base, iron ore some 95; farms
+pay well for ice and industry for ore). Each asteroid holds a deposit by its size (some 14 t in a
 2 km rock, several hundred in the biggest), which the target window
 shows and each trip runs down, until it is mined out. It all runs in
 game time, so time acceleration hurries it. A label marks each drone on

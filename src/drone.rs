@@ -29,7 +29,7 @@ use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// tonnes it brings back from a trip
-const LOAD_T: u32 = 1;
+const LOAD_T: u32 = 2;
 /// the most drones a ship carries (its external slots)
 pub const MAX_DRONES: usize = 6;
 /// the capsule: from its middle, the heat shield's bottom (toward +Z) and
@@ -41,7 +41,7 @@ const POD_R: f32 = 0.76;
 /// bottom over the ground), m
 const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
-const MINE_SECS: f64 = 150.0;
+const MINE_SECS: f64 = 90.0;
 const GRAB_SECS: f64 = 4.0;
 /// a flight takes this long, plus a second for every this many metres,
 /// within these bounds, s
