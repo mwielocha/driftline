@@ -366,6 +366,13 @@ their boxes a fixed size whatever is in them: a list or text longer than
 its box scrolls with the mouse wheel over it, a thin bar down the box's
 right side showing how much of it is seen and where.
 
+In the market and the shipyard a Buy, Sell, Exchange or Repair button is
+dimmed, and takes no clicks, while it can't be done: too few credits,
+none in stock, a full hold, nothing to sell, no external slot or tube
+free, a module fitted already or one the ship can't do without, a bay
+not yet emptied, a faction's make you don't stand well enough with
+them for, a ship your cargo or modules won't fit.
+
 The ship screen (I, or the Ship window's button, or Your ship on the
 station screen) shows your ship in 3D in the middle, as fitted and
 loaded, drone and all (drag to turn it, scroll to zoom); its figures down
