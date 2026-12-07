@@ -79,7 +79,8 @@ behind (no target picked, no camera turned).
 | I | the ship screen |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| Space | fire the railgun (fitted and switched on in the Weapon control window) |
+| Space | fire the railgun (fitted and switched on: click its picture in the Weapon control window) |
+| Enter | fire a missile at the locked ship, from each bay in turn (it arms and goes after its bay's delay) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -527,8 +528,9 @@ the stars and their orbit show in the star map's details.
 Combat is with homing missiles. Every ship has external slots, its
 cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
 on the big freighters and the warships.
-The drone takes one, and so does each missile bay (9,000 cr
-each, bought as many times as there are slots; one sells back for half
+The drone takes one, and so does each missile bay (Mk1 9,000, Mk2
+15,000, Mk3 24,000 cr; a missile leaves 1.5, 0.9 or 0.4 s after the
+order to fire, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
 once its tubes are empty): an open launch rack of eight in a port on the
 cabin's side, a mounting beam along the hull, frames across its ends
 and middle like the rungs of a ladder, rails along its corners, and its
@@ -671,8 +673,9 @@ the capacitors then take a while to charge:
 The Weapon control window draws it from above in a box like a missile's
 tube, filling from the bottom like a loading bar as it charges, red
 through amber to green, its border lit green when it is ready; click it
-to fire (it switches the gun on too), or switch it on with its On
-button. Switched on, a crosshair shows in the middle of the view, a ring with
+to switch the gun on or off (its border dim when off, amber while it
+charges, green and pulsing when it is ready, a charge bar and figure
+beside it). Switched on, a crosshair shows in the middle of the view, a ring with
 four ticks, red while the gun charges, turning through amber to green
 when it is ready, RAIL and the charge under it. With a working
 targeting computer and a ship targeted, it also shows where to aim: a

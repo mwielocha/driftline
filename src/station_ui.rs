@@ -658,8 +658,18 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
                                         match MODULES.get(screen.module) {
-                                            Some(m) if m.kind == modules::Kind::MissileBay && ship.fit.has(m.kind) && !crate::weapons::bays_fit(ship, crate::weapons::bays(ship) - 1) => {
-                                                msg.show(format!("Empty bay {} first: sell its missiles.", crate::weapons::bays(ship)))
+                                            // a bay: the last of its mark goes, once empty; the
+                                            // bays after it move up, missiles and all
+                                            Some(m) if m.kind == modules::Kind::MissileBay && ship.fit.last_marked(m.kind, m.mk).is_some() => {
+                                                let i = ship.fit.last_marked(m.kind, m.mk).unwrap();
+                                                if ship.bays[i].iter().any(|t| t.is_some()) {
+                                                    msg.show(format!("Empty bay {} first: sell its missiles.", i + 1));
+                                                } else {
+                                                    msg.show(modules::sell(&mut ship.fit, &mut ship.credits, m));
+                                                    ship.bays.copy_within(i + 1.., i);
+                                                    ship.bays[crate::weapons::MAX_BAYS - 1] = [None; crate::weapons::SLOTS];
+                                                    ship.health.forget(modules::Kind::MissileBay);
+                                                }
                                             }
                                             Some(m) => msg.show(modules::sell(&mut ship.fit, &mut ship.credits, m)),
                                             None => msg.show(crate::weapons::sell_missile(ship, screen.module - MODULES.len())),

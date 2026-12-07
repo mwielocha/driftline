@@ -884,6 +884,8 @@ pub fn status(
     mut words: Query<(&DroneText, &mut Text), Without<MiningText>>,
     mut buttons: Query<(&OrderButton, &mut BackgroundColor, &Children)>,
     mut labels: Query<(&mut Text, &mut TextColor), (Without<MiningText>, Without<DroneText>)>,
+    mut frames: Query<(Option<&DroneRow>, Option<&DroneFrame>, &mut BorderColor)>,
+    mut bars: Query<(&DroneProgress, &mut Node, &mut BackgroundColor), (Without<DroneRow>, Without<OrderButton>)>,
 ) {
     let n = drones.units.len();
     for mut w in windows.iter_mut() {
@@ -898,9 +900,34 @@ pub fn status(
             node.display = want;
         }
     }
+    // the cards' borders by what each is doing, and its leg's progress
+    let state = |i: usize| drones.units.get(i).map_or(CARD_IDLE, |u| match u.phase {
+        Phase::Stowed => CARD_IDLE,
+        Phase::Working => CARD_WORK,
+        _ => CARD_OUT,
+    });
+    for (row, frame, mut border) in frames.iter_mut() {
+        let Some(i) = row.map(|r| r.0).or(frame.map(|f| f.0)) else { continue };
+        let c = state(i);
+        if border.top != c {
+            *border = BorderColor::all(c);
+        }
+    }
+    for (p, mut node, mut bg) in bars.iter_mut() {
+        let Some(u) = drones.units.get(p.0) else { continue };
+        let k = if u.out() { ((t - u.t0) / (u.t1 - u.t0).max(1e-3)).clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let w = Val::Percent(k * 100.0);
+        if node.width != w {
+            node.width = w;
+        }
+        let c = state(p.0);
+        if bg.0 != c {
+            bg.0 = c;
+        }
+    }
     for (w, mut tx) in words.iter_mut() {
         let Some(u) = drones.units.get(w.0) else { continue };
-        let s = format!("{}: {}", w.0 + 1, u.doing(&model, t));
+        let s = u.doing(&model, t);
         if tx.0 != s {
             tx.0 = s;
         }
@@ -942,11 +969,31 @@ pub fn status(
 /// line for each drone: its picture, what it is doing, and its orders.
 pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
-    b.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), MiningText));
+    // what there is to work: two lines, whatever they say (the window
+    // keeps its size)
+    b.spawn(Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }).with_children(|h| {
+        h.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), MiningText));
+    });
     for i in 0..MAX_DRONES {
-        b.spawn((Node { column_gap: Val::Px(6.0), align_items: AlignItems::Center, ..default() }, DroneRow(i))).with_children(|r| {
+        // a card for each: its picture in a frame, what it is doing (two
+        // lines, clipped), how far along its leg, its orders
+        b.spawn((
+            Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(4.0)), ..default() },
+            BorderColor::all(CARD_IDLE),
+            BackgroundColor(Color::srgba(0.0, 0.08, 0.04, 0.6)),
+            DroneRow(i),
+        ))
+        .with_children(|r| {
             // (click it, while it is out at work: it is targeted)
-            r.spawn((ImageNode::new(pod.clone()), Node { width: Val::Px(crate::wire::POD.0 as f32), height: Val::Px(crate::wire::POD.1 as f32), flex_shrink: 0.0, ..default() }))
+            r.spawn((
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
+                BorderColor::all(CARD_IDLE),
+                DroneFrame(i),
+            ))
+            .with_children(|f| {
+                f.spawn((ImageNode::new(pod.clone()), Node { width: Val::Px(crate::wire::POD.0 as f32), height: Val::Px(crate::wire::POD.1 as f32), ..default() }, bevy::picking::Pickable::IGNORE));
+                f.spawn((Text::new(format!("D{}", i + 1)), text(11.0, Color::srgb(0.5, 0.65, 0.58)), bevy::picking::Pickable::IGNORE));
+            })
                 .observe(move |ev: On<bevy::picking::events::PointerClick>, drones: Res<Drones>, mut ship: ResMut<Ship>, fleet: Res<crate::npc::Fleet>, mut msg: ResMut<Message>| {
                     if ev.button != bevy::picking::pointer::PointerButton::Primary {
                         return;
@@ -957,7 +1004,14 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
                         None => {}
                     }
                 });
-            r.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), Node { flex_grow: 1.0, ..default() }, DroneText(i)));
+            r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_grow: 1.0, ..default() }).with_children(|c| {
+            c.spawn(Node { height: Val::Px(32.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+                t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), DroneText(i)));
+            });
+            c.spawn((Node { height: Val::Px(4.0), width: Val::Percent(100.0), ..default() }, BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.12)))).with_children(|t| {
+                t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(CARD_OUT), DroneProgress(i)));
+            });
+            c.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|r| {
             for (k, name) in ORDER_NAMES.iter().enumerate() {
                 r.spawn((
                     Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
@@ -974,9 +1028,22 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
                     }
                 });
             }
+            });
+            });
         });
     }
 }
+
+/// a drone card's frame round its picture, and its leg's progress bar
+#[derive(Component)]
+pub struct DroneFrame(usize);
+#[derive(Component)]
+pub struct DroneProgress(usize);
+
+/// a drone card's border: aboard, flying, at work
+const CARD_IDLE: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
+const CARD_OUT: Color = Color::srgb(1.0, 0.8, 0.4);
+const CARD_WORK: Color = Color::srgb(0.55, 1.0, 0.65);
 
 /// The drone's main engine's flame, and an attitude jet's puff (which
 /// way its exhaust goes, in the drone's frame); which drone.
