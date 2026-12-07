@@ -861,7 +861,15 @@ and belongs to its home system's station. The Target window says whose
 a ship or a station is, and their logos are on them: a ship's painted
 on top of its cabin (wrapped round the hull, faintly lit), a station's
 on a sign board hung under its truss on a short mast, dark with a rim
-in the faction's colour, the logo big on both faces. You stand with each from -100 (hated) to 100
+in the faction's colour, the logo big on both faces.
+
+Miners (named MX ...) work the asteroids of their home system: a few
+small haulers per system with a station and rocks, flying for Deepcore
+Extraction, Halvorsen Minerals or for themselves. A miner undocks,
+flies out to one of the rocks nearest its station, holds off it working
+for twenty to forty minutes, and comes home with a hold full of what the
+rock is made of, unloaded into the station's market. Off-screen, the
+round trip takes about an hour and a half. You stand with each from -100 (hated) to 100
 (trusted), starting neutral (a little in favour with Meridian and
 Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
 lists them all, with a line about each, its logo and your standing as

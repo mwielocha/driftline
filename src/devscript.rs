@@ -474,6 +474,13 @@ fn run(
                     ship.spin = bevy::math::DVec3::ZERO;
                 }
             }
+            // the nearest miner targeted
+            "tminer" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.miner)).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
             // the nearest ship of the traffic targeted, whatever it is
             "tship" => {
                 if let Some(f) = fleet.as_ref() {
