@@ -57,8 +57,6 @@ pub struct Rail {
     pub charge: f64,
     slugs: Vec<Slug>,
     next_slug: u64,
-    /// its picture in the Weapon control window clicked: fire
-    pub clicked: bool,
     flown_to: f64,
     system: usize,
     rng: Rng,
@@ -66,7 +64,7 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: false, charge: 1.0, slugs: Vec::new(), next_slug: 0, clicked: false, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: false, charge: 1.0, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
@@ -116,8 +114,6 @@ pub struct RailTick;
 pub struct RailRow;
 #[derive(Component)]
 pub struct RailText;
-#[derive(Component)]
-pub struct RailToggle;
 /// The railgun's picture in the Weapon control window, its charge
 /// filling behind it like a loading bar.
 #[derive(Component)]
@@ -182,11 +178,18 @@ pub fn spawn_crosshair(commands: &mut Commands) {
 pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileIcons) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
     let (iw, ih) = crate::wire::TUBE;
-    b.spawn((Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, margin: UiRect::top(Val::Px(4.0)), ..default() }, RailRow)).with_children(|r| {
+    b.spawn((
+        Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(4.0)), ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
+        BackgroundColor(Color::srgba(0.0, 0.08, 0.04, 0.6)),
+        RailRow,
+    ))
+    .with_children(|r| {
         // its picture in a box like a missile's tube, the charge rising
-        // behind it like a loading bar; a click fires
+        // behind it like a loading bar: the switch (a click turns the gun
+        // on or off)
         r.spawn((
-            Node { width: Val::Px(iw as f32 + 6.0), height: Val::Px(ih as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
+            Node { width: Val::Px(iw as f32 + 6.0), height: Val::Px(ih as f32 + 4.0), border: UiRect::all(Val::Px(2.0)), flex_shrink: 0.0, ..default() },
             BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
             RailPicture,
@@ -200,40 +203,38 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
             ));
             p.spawn((
                 ImageNode::new(icons.rails[0].clone()),
-                Node { position_type: PositionType::Absolute, left: Val::Px(2.0), top: Val::Px(1.0), width: Val::Px(iw as f32), height: Val::Px(ih as f32), ..default() },
+                Node { position_type: PositionType::Absolute, left: Val::Px(1.0), top: Val::Px(0.0), width: Val::Px(iw as f32), height: Val::Px(ih as f32), ..default() },
                 bevy::picking::Pickable::IGNORE,
                 RailImage,
             ));
         })
-        .observe(|ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>| {
+        .observe(|ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
             if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                rail.clicked = true;
+                rail.on = !rail.on;
+                msg.show(if rail.on { "Railgun on: Space fires." } else { "Railgun off." });
             }
         });
-        // what it is doing, and its buttons
+        // its name and state, the charge as a bar, the key
         r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_grow: 1.0, ..default() }).with_children(|c| {
-            c.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 0.85, 1.0)), RailText));
-            c.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|r| {
-                r.spawn((
-                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
-                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
-                    BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
-                    RailToggle,
-                ))
-                .with_children(|b| {
-                    b.spawn((Text::new("On"), text(13.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE));
-                })
-                .observe(|ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
-                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                        rail.on = !rail.on;
-                        msg.show(if rail.on { "Railgun on: Space fires." } else { "Railgun off." });
-                    }
-                });
-                crate::hud_window::key_button(r, "Fire (Space)", &[KeyCode::Space]);
+            c.spawn(Node { height: Val::Px(17.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+                t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 0.85, 1.0)), RailText));
             });
+            c.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
+                row.spawn((Node { height: Val::Px(6.0), flex_grow: 1.0, border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.35)), BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.1)))).with_children(|t| {
+                    t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgb(0.55, 1.0, 0.65)), RailBar));
+                });
+                row.spawn((Text::new(""), text(12.0, Color::srgb(0.55, 1.0, 0.65)), Node { width: Val::Px(36.0), ..default() }, RailPct));
+            });
+            c.spawn((Text::new("click the gun: on / off     SPACE: fire"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
         });
     });
 }
+
+/// the railgun row's charge bar, and its figure
+#[derive(Component)]
+pub struct RailBar;
+#[derive(Component)]
+pub struct RailPct;
 
 /// Charge the railgun, and fire it (Space) when it is on and charged.
 #[allow(clippy::too_many_arguments)]
@@ -246,13 +247,8 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         return;
     }
     rail.charge = (rail.charge + dt / RECYCLE[(mk.clamp(1, 3) - 1) as usize]).min(1.0);
-    let clicked = std::mem::take(&mut rail.clicked);
-    if !keys.just_pressed(KeyCode::Space) && !clicked {
+    if !keys.just_pressed(KeyCode::Space) {
         return;
-    }
-    if !rail.on && clicked {
-        // (a click on its picture switches it on too)
-        rail.on = true;
     }
     if !rail.on {
         msg.show("The railgun is off (Weapon control window).");
@@ -588,61 +584,74 @@ pub fn show(
 pub fn status(
     ship: Res<Ship>,
     rail: Res<Rail>,
-    mut row: Single<&mut Node, With<RailRow>>,
-    mut text: Single<&mut Text, With<RailText>>,
-    toggle: Single<(&mut BackgroundColor, &Children), With<RailToggle>>,
-    mut labels: Query<&mut Text, Without<RailText>>,
-    mut fill: Single<(&mut Node, &mut BackgroundColor), (With<RailFill>, Without<RailRow>, Without<RailToggle>)>,
+    time: Res<Time>,
+    mut row: Single<(&mut Node, &mut BorderColor), (With<RailRow>, Without<RailPicture>)>,
+    mut text: Single<(&mut Text, &mut TextColor), (With<RailText>, Without<RailPct>)>,
+    mut fill: Single<(&mut Node, &mut BackgroundColor), (With<RailFill>, Without<RailRow>, Without<RailBar>)>,
+    mut bar: Single<(&mut Node, &mut BackgroundColor), (With<RailBar>, Without<RailRow>, Without<RailFill>)>,
+    mut pct: Single<(&mut Text, &mut TextColor), (With<RailPct>, Without<RailText>)>,
     mut image: Single<&mut ImageNode, With<RailImage>>,
-    mut picture: Single<&mut BorderColor, With<RailPicture>>,
+    mut picture: Single<&mut BorderColor, (With<RailPicture>, Without<RailRow>)>,
     icons: Res<crate::weapons::MissileIcons>,
 ) {
     let mk = ship.fit.mk(crate::modules::Kind::Railgun);
+    let (ref mut rnode, ref mut rborder) = *row;
     let want = if mk > 0 { Display::Flex } else { Display::None };
-    if row.display != want {
-        row.display = want;
+    if rnode.display != want {
+        rnode.display = want;
     }
     if mk == 0 {
         return;
     }
+    let c = rail.charge as f32;
+    let ready = rail.on && c >= 1.0;
+    // off: dim; charging: amber; ready: green, pulsing
+    let colour = if !rail.on {
+        Color::srgba(0.55, 1.0, 0.65, 0.35)
+    } else if ready {
+        Color::srgb(0.3, 1.0, 0.4).with_alpha(0.75 + 0.25 * (time.elapsed_secs() * 4.0).sin())
+    } else {
+        Color::srgb(1.0, 0.8, 0.3)
+    };
     let s = format!(
-        "RAILGUN Mk{mk}: {}",
+        "RAILGUN Mk{mk}   {}",
         if !rail.on {
-            "off".to_string()
-        } else if rail.charge >= 1.0 {
-            "READY".to_string()
+            "OFF"
+        } else if ready {
+            "READY"
         } else {
-            format!("charging {:.0}%", rail.charge * 100.0)
+            "CHARGING"
         }
     );
-    if text.0 != s {
-        text.0 = s;
+    let (ref mut tx, ref mut tc) = *text;
+    if tx.0 != s {
+        tx.0 = s;
     }
-    // the picture: the charge filling it, red to green; its border
-    // green when it is ready
-    let c = rail.charge as f32;
+    tc.0 = if rail.on { colour.with_alpha(1.0) } else { Color::srgb(0.5, 0.65, 0.58) };
+    **rborder = BorderColor::all(if rail.on { colour.with_alpha(0.6) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
+    **picture = BorderColor::all(colour);
+    // the charge: in the picture, rising red to green, and on the bar
     let (ref mut fnode, ref mut fbg) = *fill;
     let hgt = Val::Percent(c * 100.0);
     if fnode.height != hgt {
         fnode.height = hgt;
     }
     fbg.0 = if c >= 1.0 { Color::srgba(0.3, 1.0, 0.4, 0.3) } else { Color::srgba(1.0 - 0.5 * c, 0.15 + 0.5 * c, 0.12, 0.4) };
+    let (ref mut bnode, ref mut bbg) = *bar;
+    let w = Val::Percent(c * 100.0);
+    if bnode.width != w {
+        bnode.width = w;
+    }
+    bbg.0 = if c >= 1.0 { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0 - 0.5 * c, 0.3 + 0.5 * c, 0.15) };
+    let (ref mut pt, ref mut pc) = *pct;
+    let p = format!("{:.0}%", c * 100.0);
+    if pt.0 != p {
+        pt.0 = p;
+    }
+    pc.0 = bbg.0;
     let pic = &icons.rails[(mk.clamp(1, 3) - 1) as usize];
     if image.image != *pic {
         image.image = pic.clone();
-    }
-    let edge = if c >= 1.0 && rail.on { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgba(0.55, 1.0, 0.65, 0.5) };
-    **picture = BorderColor::all(edge);
-    let (mut bg, children) = toggle.into_inner();
-    let colour = if rail.on { Color::srgba(0.12, 0.34, 0.2, 1.0) } else { Color::srgba(0.05, 0.16, 0.1, 1.0) };
-    if bg.0 != colour {
-        bg.0 = colour;
-    }
-    let label = if rail.on { "Off" } else { "On" };
-    if let Some(mut l) = children.first().and_then(|&c| labels.get_mut(c).ok()) {
-        if l.0 != label {
-            l.0 = label.into();
-        }
     }
 }
 
