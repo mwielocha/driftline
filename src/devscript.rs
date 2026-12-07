@@ -31,6 +31,8 @@ struct Script {
     steps: Vec<(u64, String)>,
     frame: u64,
     release_next: Vec<KeyCode>,
+    /// keys pressed for real, to let go the next frame
+    release_real: Vec<KeyCode>,
     release_mouse: bool,
 }
 
@@ -161,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -169,6 +171,11 @@ fn run(
     let frame = script.frame;
     for k in std::mem::take(&mut script.release_next) {
         keys.release(k);
+    }
+    if let Some((e, _)) = windows.iter().next() {
+        for k in std::mem::take(&mut script.release_real) {
+            extra.4.write(bevy::input::keyboard::KeyboardInput { key_code: k, logical_key: bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified), state: bevy::input::ButtonState::Released, text: None, repeat: false, window: e });
+        }
     }
     if std::mem::take(&mut script.release_mouse) {
         mouse.release(MouseButton::Left);
@@ -488,6 +495,17 @@ fn run(
             "yard" => {
                 if let Ok(k) = arg.trim().parse::<usize>() {
                     extra.3.dev_upgrades(k);
+                }
+            }
+            // a key pressed for real (through the input, as a keyboard
+            // sends it: what reads keys before the game hears it), and
+            // let go the next frame
+            "key" => {
+                if let (Some(k), Some((e, _))) = (key(arg), windows.iter().next()) {
+                    for state in [bevy::input::ButtonState::Pressed] {
+                        extra.4.write(bevy::input::keyboard::KeyboardInput { key_code: k, logical_key: bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified), state, text: None, repeat: false, window: e });
+                    }
+                    script.release_real.push(k);
                 }
             }
             // the station screen on page N (0 station, 1 market, 2 ships,

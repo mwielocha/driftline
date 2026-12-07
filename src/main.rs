@@ -89,6 +89,8 @@ fn main() {
         .add_systems(OnExit(start::AppState::Game), start::teardown)
         // the saved games' slot lists (the game menu's, the title screen's)
         .add_systems(Update, savegame::slot_lists)
+        // the game menu's keys, before anything else hears them
+        .add_systems(PreUpdate, gamemenu::keys.after(bevy::input::InputSystems).run_if(in_state(start::AppState::Game)))
         // the scrolling boxes of the screens off the HUD
         .add_systems(Update, scroll::update)
         .add_systems(Update, (hud::drive_status, hud::gate_avail).run_if(in_state(start::AppState::Game)))
