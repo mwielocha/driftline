@@ -6,7 +6,7 @@
 use crate::galaxy::{self, Galaxy};
 use crate::market;
 use crate::player::{
-    FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship,
+    Message, ShipCamera, SimClock, Ship,
 };
 use crate::hud_window::{self as win, HudWindow, Win, key_button};
 use crate::world::{BodyKind, SystemModel};
@@ -18,8 +18,7 @@ pub use crate::hud_window::PointerOverUi;
 #[derive(Component)]
 pub struct FlightText;
 /// the ship window's text
-#[derive(Component)]
-pub struct ShipText;
+
 /// the navigation window's text
 #[derive(Component)]
 pub struct PanelText;
@@ -346,7 +345,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             b.spawn((Text::new("lined up to brake: burn W"), text(13.0, YELLOW), Node { display: Display::None, ..default() }, BrakeHint));
         });
         win::window(c, Win::Ship, true, left(), |b| {
-            b.spawn((Text::new(""), text(14.0, GREEN), ShipText));
+            crate::status::spawn(b);
             win::button_row(b, |r| {
                 key_button(r, "Ship screen (I)", &[K::KeyI]);
             });
@@ -696,8 +695,7 @@ pub fn update(
     time: Res<Time>,
     mut msg: ResMut<Message>,
     mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
-    mut ship_text: Single<&mut Text, (With<ShipText>, Without<FlightText>, Without<PanelText>)>,
-    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>, Without<ShipText>)>,
+    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>)>,
     mut lines: Query<(&MessageLine, &mut TextSpan, &mut TextColor)>,
     mut windows: Query<&mut HudWindow>,
     fleet: Res<crate::npc::Fleet>,
@@ -710,24 +708,6 @@ pub fn update(
     }
 
 
-    // the ship
-    let c = &crate::ships::CLASSES[ship.class];
-    let perf = ship.perf();
-    ship_text.0 = format!(
-        "{} ({})\ncredits {}\nhull {:.0}%\nfuel {:.1} / {:.0} t\ncargo {} / {} t\nmass {:.0} t: {:.1} g, turns {:.0} deg/s\nfitted: {}",
-        c.name,
-        c.kind,
-        ship.credits,
-        ship.hull * 100.0,
-        ship.fuel,
-        FUEL_CAPACITY,
-        ship.cargo_used(),
-        ship.capacity(),
-        c.mass(ship.cargo_used()),
-        perf.main / 9.81,
-        perf.turn_rate.to_degrees(),
-        ship.fit.summary()
-    );
     target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drones, &deposits, t)
         .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());
 
@@ -828,6 +808,18 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let load: u32 = n.cargo.iter().sum();
         s = format!("TARGET  {}{}\n{}, {}, {:.0} m\n", n.name, if ship.lock == Some(id) { "   LOCKED" } else { "" }, c.name, c.kind, c.length);
         s += &format!("HULL {} {:.0}% (strength {:.0})\n", bar(n.hull), n.hull * 100.0, c.hull_strength());
+        // its systems hurt
+        let hurt: Vec<String> = crate::systems::Fitted::of_arms(&n.arms)
+            .systems()
+            .into_iter()
+            .filter_map(|sys| {
+                let h = n.health.get(sys);
+                (h < 0.995).then(|| if h <= 0.0 { format!("{} wrecked", sys.name()) } else { format!("{} {:.0}%", sys.name(), h * 100.0) })
+            })
+            .collect();
+        if !hurt.is_empty() {
+            s += &format!("DAMAGED {}\n", hurt.join(", "));
+        }
         s += &format!("ARMS {}\n", arms(&n.arms, n.alert_until > t));
         s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
         if let Some((what, bound)) = fleet.activity(id) {

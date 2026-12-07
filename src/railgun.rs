@@ -267,6 +267,12 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         return;
     }
     rail.charge = 0.0;
+    // damaged, it may misfire (the charge spent all the same)
+    let h = ship.health.of(crate::modules::Kind::Railgun, 0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { "The railgun is wrecked: it won't fire.".to_string() } else { format!("The railgun misfires ({:.0}%).", h * 100.0) });
+        return;
+    }
     let t = clock.t;
     let fwd = ship.rot * DVec3::NEG_Z;
     let at = ship.pos + ship.rot * muzzle(&ship).as_dvec3();
@@ -370,8 +376,13 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
                 continue;
             }
             let name = n.name.clone();
+            let h = n.health.of(crate::modules::Kind::Railgun, 0);
             if let Some(n) = fleet.npc_mut(id) {
                 n.next_rail = t1 + RECYCLE[(mk.clamp(1, 3) - 1) as usize] * 1.4;
+            }
+            // damaged, it may misfire
+            if crate::systems::fails(h, crate::systems::roll()) {
+                continue;
             }
             rail.next_slug += 1;
             let sid = rail.next_slug;

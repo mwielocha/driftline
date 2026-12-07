@@ -118,8 +118,9 @@ pub struct Gun {
 pub struct Guns {
     rounds: Vec<Round>,
     turrets: HashMap<Side, Vec<Gun>>,
-    /// what the player's turrets shoot at
+    /// what the player's turrets shoot at, and where on a ship
     pub mode: PdsMode,
+    pub aim: PdsAim,
     /// what the player's are doing, for the window
     pub doing: String,
     flown_to: f64,
@@ -129,8 +130,47 @@ pub struct Guns {
 
 impl Default for Guns {
     fn default() -> Self {
-        Guns { rounds: Vec::new(), turrets: HashMap::new(), mode: PdsMode::Off, doing: String::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x6A7_11E6) }
+        Guns { rounds: Vec::new(), turrets: HashMap::new(), mode: PdsMode::Off, aim: PdsAim::Hull, doing: String::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x6A7_11E6) }
     }
+}
+
+/// Where on the locked ship the player's turrets aim: its hull (the
+/// middle), its weapons (racks, turrets, the railgun, those still
+/// working, the nearest first) or its engines (the main engines; the
+/// thrusters with them gone).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PdsAim {
+    Hull,
+    Weapons,
+    Engines,
+}
+
+impl PdsAim {
+    pub const ALL: [PdsAim; 3] = [PdsAim::Hull, PdsAim::Weapons, PdsAim::Engines];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PdsAim::Hull => "Hull",
+            PdsAim::Weapons => "Weapons",
+            PdsAim::Engines => "Engines",
+        }
+    }
+}
+
+/// Where on ship `id` (at `p`, turned `q`) the player's turrets aim, by
+/// `aim`, from `from`.
+fn aim_point(fleet: &crate::npc::Fleet, id: u32, p: DVec3, q: DQuat, aim: PdsAim, from: DVec3) -> DVec3 {
+    let Some(n) = fleet.npc(id) else { return p };
+    let want: fn(crate::systems::Sys) -> bool = match aim {
+        PdsAim::Hull => return p,
+        PdsAim::Weapons => |s| s.weapon(),
+        PdsAim::Engines => |s| s.drive(),
+    };
+    let fitted = crate::systems::Fitted::of_arms(&n.arms);
+    let parts: Vec<(crate::systems::Sys, DVec3)> = fitted.external_at(n.class).into_iter().filter(|(s, ..)| want(*s) && n.health.get(*s) > 0.0).map(|(s, at, _)| (s, p + q * at)).collect();
+    // (the main engines before the thrusters)
+    let best = parts.iter().filter(|(s, _)| aim != PdsAim::Engines || s.kind == crate::modules::Kind::Engines).chain(parts.iter()).min_by(|a, b| (a.1 - from).length().partial_cmp(&(b.1 - from).length()).unwrap());
+    best.map_or(p, |b| b.1)
 }
 
 /// What the player's turrets shoot at.
@@ -266,8 +306,9 @@ struct Shooter {
     vel: DVec3,
     rot: DQuat,
     mounts: Vec<(DVec3, DVec3)>,
-    /// its turrets' marks
+    /// its turrets' marks, and how whole each is
     marks: Vec<u8>,
+    health: Vec<f32>,
     targets: Vec<Aim>,
 }
 
@@ -327,9 +368,9 @@ pub fn guns(
         near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let mut targets: Vec<Aim> = near.into_iter().map(|t| t.1).collect();
         let missile_threats = targets.len();
-        if let Some((p, v, _)) = ship.lock.filter(|_| mode.attacks() && ship.lock_t >= crate::weapons::LOCK_SECS).and_then(|id| fleet.state(id)) {
+        if let Some((id, (p, v, q))) = ship.lock.filter(|_| mode.attacks() && ship.lock_t >= crate::weapons::LOCK_SECS).and_then(|id| fleet.state(id).map(|s| (id, s))) {
             if (p - ship.pos).length() < PDS_RANGE {
-                targets.push(Aim { pos: p, vel: v, weave: 0.0 });
+                targets.push(Aim { pos: aim_point(&fleet, id, p, q, guns.aim, ship.pos), vel: v, weave: 0.0 });
             }
         }
         guns.doing = if missile_threats > 0 {
@@ -351,6 +392,7 @@ pub fn guns(
             rot: ship.rot,
             mounts: mounts(ship.class, crate::weapons::bays(&ship), pds, drones),
             marks: ship.fit.turrets().to_vec(),
+            health: (0..pds).map(|k| ship.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
         });
     } else {
@@ -386,6 +428,7 @@ pub fn guns(
             rot: q,
             mounts: mounts(n.class, n.arms.bays as usize, n.arms.turrets.len(), 0),
             marks: n.arms.turrets.clone(),
+            health: (0..n.arms.turrets.len()).map(|k| n.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
         });
     }
@@ -418,7 +461,9 @@ pub fn guns(
             let muzzle = s.pos + s.rot * (*at + *out * 0.2);
             // the first target it can reach, and not through its own hull
             let local_muzzle = *at + *out * 0.2;
-            let shot = s.targets.iter().find_map(|a| {
+            // damaged, it jams now and then (wrecked, it never fires)
+            let jammed = crate::systems::fails(s.health.get(k).copied().unwrap_or(1.0), crate::systems::roll());
+            let shot = if jammed { None } else { s.targets.iter().find_map(|a| {
                 let rel = a.pos - muzzle;
                 let t = lead(rel, a.vel - s.vel)?;
                 let dir = (rel + (a.vel - s.vel) * t).normalize();
@@ -430,7 +475,7 @@ pub fn guns(
                     return None;
                 }
                 Some((dir, *a, t))
-            });
+            }) };
             any_shot |= shot.is_some();
             let Some((dir, aim, flight)) = shot else {
                 gun.owed = 0.0;
@@ -637,8 +682,13 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let class = n.class;
         let bays = n.arms.bays as usize;
         let n = fleet.npc_mut(id).unwrap();
-        let kind = n.arms.missiles.pop().unwrap() as usize;
         n.next_fire = t + NPC_FIRE_EVERY;
+        // a damaged bay may not let it go
+        let b = ((n.arms.missiles.len() - 1) / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+        if crate::systems::fails(n.health.of(crate::modules::Kind::MissileBay, b), crate::systems::roll()) {
+            continue;
+        }
+        let kind = n.arms.missiles.pop().unwrap() as usize;
         let Design::Modular(f) = &CLASSES[class].design;
         let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
         let (at, out) = crate::ship_model::bay_pod(f, b, 0);

@@ -12,7 +12,7 @@ use crate::player::Ship;
 use crate::ships::Perf;
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Kind {
     Engines,
     Thrusters,
@@ -324,24 +324,6 @@ impl Fit {
         Perf { main: p.main * e, retro: p.retro * e, rcs: p.rcs * t, ang, turn_rate: crate::ships::turn_rate(ang, t.sqrt()) }
     }
 
-    /// what is fitted, in a line or two
-    pub fn summary(&self) -> String {
-        let mut s = format!("engines Mk{}, thrusters Mk{}", self.mk(Kind::Engines), self.mk(Kind::Thrusters));
-        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
-            if k == Kind::Railgun && self.has(k) {
-                s += &format!(", railgun Mk{}", self.mk(k));
-            } else if k == Kind::Pds && self.has(k) {
-                let marks: Vec<String> = self.turrets().iter().map(|m| format!("Mk{m}")).collect();
-                s += &format!(", point defence {}", marks.join(" "));
-            } else if k.counted() && self.mk(k) > 1 {
-                s += &format!(", {} {}s", self.mk(k), k.label());
-            } else if self.has(k) {
-                s += ", ";
-                s += k.label();
-            }
-        }
-        s
-    }
 }
 
 /// A HUD button that does nothing without a module of this kind fitted.

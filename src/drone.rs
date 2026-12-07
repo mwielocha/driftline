@@ -453,6 +453,14 @@ pub fn fly(
         if t < next {
             continue;
         }
+        // damaged, it may not launch (the order stands down)
+        let h = ship.health.of(crate::modules::Kind::Drone, i);
+        if crate::systems::fails(h, crate::systems::roll()) {
+            drones.units[i].order = Order::Idle;
+            drones.next_launch = t + LAUNCH_GAP;
+            msg.show(if h <= 0.0 { format!("Drone {} is wrecked: it can't launch.", i + 1) } else { format!("Drone {} failed to launch ({:.0}%).", i + 1, h * 100.0) });
+            continue;
+        }
         let start = mount_at(i, &ship);
         match order {
             Order::Collect(id) => {

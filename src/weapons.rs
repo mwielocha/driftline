@@ -679,7 +679,14 @@ pub fn input(
                 ship.lock_t += dt;
                 if was && ship.lock_t >= LOCK_SECS {
                     let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
-                    msg.show(format!("Locked on {name}: click a missile to fire it."));
+                    // a damaged targeting computer may lose it
+                    let h = ship.health.of(crate::modules::Kind::Targeting, 0);
+                    if crate::systems::fails(h, crate::systems::roll()) {
+                        ship.lock = None;
+                        msg.show(format!("The targeting computer failed to lock on {name} ({:.0}%).", h * 100.0));
+                    } else {
+                        msg.show(format!("Locked on {name}: click a missile to fire it."));
+                    }
                 }
             }
             false => {
@@ -696,6 +703,7 @@ pub fn input(
             msg.show("Lock released.");
         } else {
             match can_lock(&ship, &fleet) {
+                Ok(_) if ship.health.of(crate::modules::Kind::Targeting, 0) <= 0.0 => msg.show("The targeting computer is wrecked: it can't lock on."),
                 Ok(id) => {
                     ship.lock = Some(id);
                     ship.lock_t = 0.0;
@@ -723,6 +731,12 @@ pub fn input(
         return;
     }
     missiles.since_fire = 0.0;
+    // a damaged bay may not let it go
+    let h = ship.health.of(crate::modules::Kind::MissileBay, tube.0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the missile hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
+        return;
+    }
     let Some(kind) = ship.bays[tube.0][tube.1].take() else { return };
     let pick = kind as usize;
     // thrown out of its bay sideways, aiming off the target's middle by
@@ -872,7 +886,24 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     if by == Side::Player {
         alert(fleet, id, t);
     }
-    let vel = fleet.state(id).map_or(DVec3::ZERO, |s| s.1);
+    let (vel, local) = fleet.state(id).map_or((DVec3::ZERO, DVec3::ZERO), |s| (s.1, s.2.inverse() * (at - s.0)));
+    // where it lands: an external system, or the hull
+    let (roll, pick) = (rng.f64(), rng.f64());
+    let points = match fleet.npc_mut(id) {
+        Some(n) => {
+            let fitted = crate::systems::Fitted::of_arms(&n.arms);
+            // (quiet: a point defence round)
+            let k = if quiet { crate::systems::GUN_SYS_K } else { 1.0 };
+            let r = crate::systems::hit(&mut n.health, class, &fitted, local, points, k, roll, pick);
+            if !quiet {
+                for (s, left) in &r.hurt {
+                    msg.show(if *left <= 0.0 { format!("{name}: {} wrecked.", s.name()) } else { format!("{name}: {} damaged ({:.0}%).", s.name(), left * 100.0) });
+                }
+            }
+            r.hull_points
+        }
+        None => points,
+    };
     let share = (points / CLASSES[class].hull_strength()) as f32;
     let left = fleet.damage(id, share).unwrap_or(0.0);
     if left > 0.0 {
@@ -910,13 +941,27 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
     if ship.wrecked.is_some() {
         return;
     }
-    let share = (points / CLASSES[ship.class].hull_strength()) as f32;
+    // where it lands: on an external system, or the hull (and by chance
+    // a system inside)
+    let local = ship.rot.inverse() * (at - ship.pos);
+    let mut rng = Rng::new((t * 1000.0) as u64 ^ (points * 7919.0) as u64 ^ 0xD4_A11A);
+    let fitted = ship.fitted();
+    let class = ship.class;
+    let k = if quiet { crate::systems::GUN_SYS_K } else { 1.0 };
+    let r = crate::systems::hit(&mut ship.health, class, &fitted, local, points, k, rng.f64(), rng.f64());
+    let share = (r.hull_points / CLASSES[ship.class].hull_strength()) as f32;
     ship.hull = (ship.hull - share).max(0.0);
     ship.hit(t, by);
     if ship.hull > 0.0 {
         if !quiet {
             fx.blast(at, ship.vel, t, 5.0, 0.3);
             msg.show(format!("HIT by {by}: hull {:.0}%.", ship.hull * 100.0));
+        }
+        for (s, left) in r.hurt {
+            // (the guns' small hits say so only when they wreck it)
+            if !quiet || left <= 0.0 {
+                msg.show(if left <= 0.0 { format!("{} wrecked!", s.name()) } else { format!("{} damaged: {:.0}%.", s.name(), left * 100.0) });
+            }
         }
         return;
     }
@@ -1359,6 +1404,10 @@ pub struct TurretHeat(usize);
 #[derive(Component)]
 pub struct PdsButton(crate::pds::PdsMode);
 
+/// a button of where the turrets aim on the locked ship
+#[derive(Component)]
+pub struct PdsAimButton(crate::pds::PdsAim);
+
 /// A bay's row in the Weapon control window, and a tube in it (bay, tube).
 #[derive(Component)]
 pub struct BayRow(usize);
@@ -1390,6 +1439,27 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                 .observe(move |ev: On<bevy::picking::events::PointerClick>, mut guns: ResMut<crate::pds::Guns>, mut msg: ResMut<Message>| {
                     if ev.button == bevy::picking::pointer::PointerButton::Primary {
                         crate::pds::set_mode(&mut guns, mode, &mut msg);
+                    }
+                });
+            }
+        });
+        // where on the locked ship they aim
+        r.spawn(Node { column_gap: Val::Px(4.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+            row.spawn((Text::new("aim at"), text(13.0, Color::srgb(0.5, 0.65, 0.58)), Node { margin: UiRect::right(Val::Px(4.0)), ..default() }));
+            for aim in crate::pds::PdsAim::ALL {
+                row.spawn((
+                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, justify_content: JustifyContent::Center, ..default() },
+                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                    BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
+                    PdsAimButton(aim),
+                ))
+                .with_children(|b| {
+                    b.spawn((Text::new(aim.label()), text(13.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE));
+                })
+                .observe(move |ev: On<bevy::picking::events::PointerClick>, mut guns: ResMut<crate::pds::Guns>, mut msg: ResMut<Message>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                        guns.aim = aim;
+                        msg.show(format!("Point defence: aiming at the locked ship's {}.", aim.label().to_lowercase()));
                     }
                 });
             }
@@ -1531,6 +1601,7 @@ pub fn status(
     mut pds_row: Single<&mut Node, (With<PdsRow>, Without<BayRow>, Without<Tube>)>,
     mut pds_text: Single<&mut Text, (With<PdsText>, Without<WeaponsText>)>,
     mut pds_buttons: Query<(&PdsButton, &mut BackgroundColor)>,
+    mut aim_buttons: Query<(&PdsAimButton, &mut BackgroundColor), Without<PdsButton>>,
 
     guns: Res<crate::pds::Guns>,
     mut tubes: Query<(&Tube, &mut ImageNode, &mut BorderColor)>,
@@ -1568,6 +1639,12 @@ pub fn status(
             (true, _) => Color::srgba(0.45, 0.08, 0.06, 1.0),
             (false, _) => Color::srgba(0.05, 0.16, 0.1, 1.0),
         };
+        if bg.0 != colour {
+            bg.0 = colour;
+        }
+    }
+    for (b, mut bg) in aim_buttons.iter_mut() {
+        let colour = if b.0 == guns.aim { Color::srgba(0.12, 0.34, 0.2, 1.0) } else { Color::srgba(0.05, 0.16, 0.1, 1.0) };
         if bg.0 != colour {
             bg.0 = colour;
         }

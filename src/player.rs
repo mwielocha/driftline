@@ -232,6 +232,12 @@ pub struct Ship {
     pub run: RunStats,
     /// being fired on, and hit: for the warning on the HUD
     pub alarm: Alarm,
+    /// each system's durability
+    pub health: crate::systems::Health,
+    /// a damaged main engine or thrusters cut out: real seconds till they
+    /// come back
+    pub engine_cut: f32,
+    pub rcs_cut: f32,
 }
 
 /// Where drone `id` is and how it moves, while it is out.
@@ -280,13 +286,29 @@ impl Ship {
         format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
     }
 
+    /// what it has fitted, as systems
+    pub fn fitted(&self) -> crate::systems::Fitted {
+        crate::systems::Fitted::of_fit(&self.fit)
+    }
+
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
     }
 
     /// how the ship flies, laden as it is
     pub fn perf(&self) -> crate::ships::Perf {
-        self.fit.apply(CLASSES[self.class].perf(self.cargo_used()))
+        let mut p = self.fit.apply(CLASSES[self.class].perf(self.cargo_used()));
+        // damaged engines and thrusters push less (wrecked or cut out,
+        // not at all)
+        let (e, r) = (self.health.of(Kind::Engines, 0), self.health.of(Kind::Thrusters, 0));
+        let k = |h: f32, cut: f32| if h <= 0.0 || cut > 0.0 { 0.0 } else { 0.5 + 0.5 * h as f64 };
+        let (ke, kr) = (k(e, self.engine_cut), k(r, self.rcs_cut));
+        p.main *= ke;
+        p.retro *= ke;
+        p.rcs *= kr;
+        p.ang *= kr.max(0.02);
+        p.turn_rate *= kr.max(0.05);
+        p
     }
 
     /// seconds a turn round takes, for the autopilot's planning
@@ -444,6 +466,9 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         wrecked: None,
         run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
         alarm: Alarm::default(),
+        health: crate::systems::Health::default(),
+        engine_cut: 0.0,
+        rcs_cut: 0.0,
     }
 }
 
@@ -1455,6 +1480,12 @@ pub fn hyperspace(
     let fuel = (ly * FUEL_PER_LY) as f32;
     if fuel > ship.fuel {
         msg.show(format!("Not enough fuel ({fuel:.1} t needed)."));
+        return;
+    }
+    // a damaged drive may not wind up
+    let h = ship.health.of(Kind::JumpDrive, 0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { "The jump drive is wrecked: it won't wind up.".to_string() } else { format!("The jump drive failed to wind up ({:.0}%): try again.", h * 100.0) });
         return;
     }
     // the drive winds up; the jump happens when the fall is complete
