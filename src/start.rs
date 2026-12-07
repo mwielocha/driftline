@@ -1,9 +1,9 @@
 //! The start screen: one of the galaxy's stars, picked at random, glowing
 //! in the dark with a few of its own worlds going round it (as they look
 //! in the game), the camera drifting slowly round; over it the title and
-//! a choice of how to start: Mining, Trading or Combat, each its own ship
-//! and fit. Game time stands still until one is picked (a click, or 1, 2,
-//! 3).
+//! a choice of how to start: Default (the cheapest ship, next to nothing),
+//! Mining, Trading or Combat, each its own ship and fit. Game time stands
+//! still until one is picked (a click, or 1 to 4).
 //!
 //! No game is loaded while it shows: picking one builds the game (the
 //! app's state goes from Start to Game), and when the run ends the game is
@@ -27,16 +27,18 @@ const LIT: Color = Color::srgba(0.05, 0.22, 0.12, 0.92);
 /// How a new game starts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Loadout {
+    Default,
     Mining,
     Trading,
     Combat,
 }
 
 impl Loadout {
-    const ALL: [Loadout; 3] = [Loadout::Mining, Loadout::Trading, Loadout::Combat];
+    const ALL: [Loadout; 4] = [Loadout::Default, Loadout::Mining, Loadout::Trading, Loadout::Combat];
 
     fn title(self) -> &'static str {
         match self {
+            Loadout::Default => "DEFAULT",
             Loadout::Mining => "MINING",
             Loadout::Trading => "TRADING",
             Loadout::Combat => "COMBAT",
@@ -45,6 +47,7 @@ impl Loadout {
 
     fn blurb(self) -> &'static str {
         match self {
+            Loadout::Default => "The cheapest ship there is, an autopilot and a jump drive Mk1, and 100 credits to your name. Everything else you will have to earn.",
             Loadout::Mining => "A Sokol courier with two drones to mine asteroids for ice and ore and to salvage containers from wrecks. Autopilot to park in orbit round a rock, targeting computer, jump drive Mk1 and a point defence turret.",
             Loadout::Trading => "A Drayman freighter with a 36 t hold to haul goods between stations. Autopilot, targeting computer, jump drive Mk2 for longer trade routes, and two point defence turrets against pirates' missiles.",
             Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a missile bay of Mk3 missiles, two point defence turrets and a drone to salvage the wrecks. Autopilot Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters.",
@@ -60,6 +63,14 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
     let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
     ship.cargo = [0; crate::market::N_GOODS];
     match l {
+        Loadout::Default => {
+            // the cheapest class, and next to nothing to spend
+            ship.class = (0..crate::ships::CLASSES.len()).min_by_key(|&c| crate::ships::CLASSES[c].price()).unwrap_or(ship.class);
+            fit.set(Kind::Autopilot, 1);
+            fit.set(Kind::JumpDrive, 1);
+            ship.credits = 100;
+            ship.run.start_credits = 100;
+        }
         Loadout::Mining => {
             ship.class = class_named("Sokol");
             for k in [Kind::Autopilot, Kind::Targeting, Kind::JumpDrive] {
@@ -144,7 +155,7 @@ pub fn update(
         *tr = Transform::from_xyz(a.sin() * 120.0, 26.0 + 6.0 * (t * 0.05).sin(), a.cos() * 120.0).looking_at(Vec3::new(0.0, -14.0, 0.0), Vec3::Y);
     }
     for (k, l) in Loadout::ALL.iter().enumerate() {
-        let key = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3][k];
+        let key = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4][k];
         if keys.just_pressed(key) {
             pick(&mut commands, &mut next, *l);
             return;
@@ -312,7 +323,7 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                 bottom.spawn((Node { column_gap: Val::Px(16.0), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
                     for (k, l) in Loadout::ALL.iter().copied().enumerate() {
                         row.spawn((
-                            Node { width: Val::Px(280.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(14.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            Node { width: Val::Px(250.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(14.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
                             BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
                             BackgroundColor(PANEL),
                             StartCard,

@@ -16,8 +16,10 @@ builds, so the first build takes a few minutes.
 The game opens on the start screen: one of the galaxy's stars, picked
 at random, glowing in the dark with a few of its own worlds going round
 it as they look in the game, the camera drifting slowly round; over it
-the title and a choice of how to start (click one, or 1, 2, 3):
+the title and a choice of how to start (click one, or 1 to 4):
 
+- **Default**: the cheapest ship there is (a Skiff), an autopilot and a
+  jump drive Mk1, and 100 credits; everything else is to be earned.
 - **Mining**: a Sokol courier with two drones (to mine asteroids and
   salvage containers), autopilot, targeting computer, jump drive Mk1
   and a point defence turret.
