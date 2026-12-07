@@ -182,9 +182,9 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
     let (iw, ih) = crate::wire::TUBE;
     b.spawn((
-        Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(4.0)), ..default() },
+        Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
-        BackgroundColor(Color::srgba(0.0, 0.08, 0.04, 0.6)),
+        BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
         RailRow,
     ))
     .with_children(|r| {

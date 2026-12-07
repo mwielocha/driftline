@@ -1541,12 +1541,28 @@ pub struct Tube(usize, usize);
 /// goes), and the lock and fire buttons.
 pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
-    b.spawn((Text::new(""), text(14.0, Color::srgb(0.55, 1.0, 0.65)), WeaponsText));
+    // the lock: two lines, whatever they say (the window keeps its size)
+    b.spawn(Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }).with_children(|h| {
+        h.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), WeaponsText));
+    });
     // the railgun
     crate::railgun::window_row(b, icons);
     // point defence: what the turrets are doing, and their mode
-    b.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), margin: UiRect::top(Val::Px(4.0)), ..default() }, PdsRow)).with_children(|r| {
-        r.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), PdsText));
+    b.spawn((
+        Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
+        BorderColor::all(CARD_IDLE),
+        BackgroundColor(CARD_BG),
+        PdsRow,
+    ))
+    .with_children(|r| {
+        // its name, its mode in a word; what the turrets are doing
+        r.spawn(Node { justify_content: JustifyContent::SpaceBetween, height: Val::Px(16.0), ..default() }).with_children(|t| {
+            t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), PdsTitle));
+            t.spawn((Text::new(""), text(13.0, Color::srgb(0.5, 0.65, 0.58)), PdsModeWord));
+        });
+        r.spawn(Node { height: Val::Px(15.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+            t.spawn((Text::new(""), text(12.0, Color::srgb(0.6, 0.75, 0.66)), PdsText));
+        });
         r.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|row| {
             for mode in crate::pds::PdsMode::ALL {
                 row.spawn((
@@ -1604,12 +1620,25 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
             }
         });
     });
-    // the bays two to a line
-    b.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
+    // the bays, in a card: what is loaded and flying, then the bays two
+    // to a line
+    b.spawn((
+        Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
+        BorderColor::all(CARD_IDLE),
+        BackgroundColor(CARD_BG),
+        BaysCard,
+    ))
+    .with_children(|card| {
+    card.spawn(Node { justify_content: JustifyContent::SpaceBetween, height: Val::Px(16.0), ..default() }).with_children(|t| {
+        t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65))));
+        t.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), BaysWord));
+    });
+    card.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
     for bay in 0..MAX_BAYS {
-        grid.spawn((Node { flex_direction: FlexDirection::Column, margin: UiRect::top(Val::Px(4.0)), ..default() }, BayRow(bay)))
+        // each bay a line: its name and mark at the left, its tubes
+        grid.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() }, BayRow(bay)))
             .with_children(|r| {
-                r.spawn((Text::new(format!("BAY {}", bay + 1)), text(12.0, Color::srgb(0.5, 0.65, 0.58))));
+                r.spawn((Text::new(format!("B{}", bay + 1)), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TextLayout::justify(Justify::Center), Node { width: Val::Px(26.0), ..default() }, BayLabel(bay)));
                 r.spawn(Node { column_gap: Val::Px(2.0), ..default() }).with_children(|row| {
                     for tube in 0..SLOTS {
                         row.spawn((
@@ -1644,6 +1673,82 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
             });
     }
     });
+    });
+}
+
+/// the Weapon control window's cards: point defence's name and mode
+/// word, the bays' card, its line, each bay's label
+#[derive(Component)]
+pub struct PdsTitle;
+#[derive(Component)]
+pub struct PdsModeWord;
+#[derive(Component)]
+pub struct BaysCard;
+#[derive(Component)]
+pub struct BaysWord;
+#[derive(Component)]
+pub struct BayLabel(usize);
+
+/// a card's border at rest, and its background (as the Drone control's)
+const CARD_IDLE: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
+const CARD_BG: Color = Color::srgba(0.0, 0.05, 0.03, 0.92);
+
+/// The cards' words and borders: point defence's name, its mode (dim when
+/// off, red when it may fire) and border; the bays' loaded and flying,
+/// each bay's mark, the card's border red while locked.
+#[allow(clippy::type_complexity)]
+pub fn cards(
+    ship: Res<Ship>,
+    guns: Res<crate::pds::Guns>,
+    missiles: Res<Missiles>,
+    mut title: Single<&mut Text, (With<PdsTitle>, Without<PdsModeWord>, Without<BaysWord>, Without<BayLabel>)>,
+    mut mode: Single<(&mut Text, &mut TextColor), (With<PdsModeWord>, Without<PdsTitle>, Without<BaysWord>, Without<BayLabel>)>,
+    mut word: Single<&mut Text, (With<BaysWord>, Without<PdsTitle>, Without<PdsModeWord>, Without<BayLabel>)>,
+    mut labels: Query<(&BayLabel, &mut Text), (Without<PdsTitle>, Without<PdsModeWord>, Without<BaysWord>)>,
+    mut borders: Query<(&mut BorderColor, &mut Node, Has<PdsRow>, Has<BaysCard>), Or<(With<PdsRow>, With<BaysCard>)>>,
+) {
+    use crate::pds::PdsMode;
+    let pds = ship.fit.mk(crate::modules::Kind::Pds);
+    let s = format!("POINT DEFENCE x{pds}");
+    if title.0 != s {
+        title.0 = s;
+    }
+    let (ref mut mt, ref mut mc) = *mode;
+    let s = guns.mode.label().to_uppercase();
+    if mt.0 != s {
+        mt.0 = s;
+    }
+    let live = guns.mode != PdsMode::Off && !ship.docked;
+    let red = Color::srgb(1.0, 0.35, 0.3);
+    mc.0 = if live { red } else { Color::srgb(0.5, 0.65, 0.58) };
+    let n = bays(&ship);
+    let mut s = format!("{} / {} loaded", total(&ship), n * SLOTS);
+    if missiles.flying() {
+        s += &format!(", {} in flight", missiles.count());
+    }
+    if word.0 != s {
+        word.0 = s;
+    }
+    let marks = ship.fit.marks(crate::modules::Kind::MissileBay);
+    for (l, mut t) in labels.iter_mut() {
+        let s = format!("B{}\nMk{}", l.0 + 1, marks.get(l.0).copied().unwrap_or(1));
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
+    let locked = ship.lock.is_some() && ship.lock_t >= LOCK_SECS && !ship.docked;
+    for (mut b, mut node, is_pds, is_bays) in borders.iter_mut() {
+        let c = if is_pds && live || is_bays && locked { red.with_alpha(0.7) } else { CARD_IDLE };
+        if b.top != c {
+            *b = BorderColor::all(c);
+        }
+        if is_bays {
+            let want = if n > 0 { Display::Flex } else { Display::None };
+            if node.display != want {
+                node.display = want;
+            }
+        }
+    }
 }
 
 /// The Weapon control window's turrets: each drawn by its mark, red
@@ -1752,11 +1857,7 @@ pub fn status(
         pds_row.display = want;
     }
     use crate::pds::PdsMode;
-    let s = format!(
-        "POINT DEFENCE x{pds}, {}: {}",
-        guns.mode.label().to_uppercase(),
-        if guns.mode == PdsMode::Off { "the turrets are off".into() } else { guns.doing.clone() }
-    );
+    let s = if guns.mode == PdsMode::Off { "the turrets are off".to_string() } else { guns.doing.clone() };
     if pds_text.0 != s {
         pds_text.0 = s;
     }
@@ -1811,7 +1912,7 @@ pub fn status(
             *border = BorderColor::all(c);
         }
     }
-    let mut s = match ship.lock {
+    let s = match ship.lock {
         Some(id) => {
             let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
             let d = fleet.state(id).map_or(0.0, |(p, ..)| (p - ship.pos).length());
@@ -1826,12 +1927,6 @@ pub fn status(
             Err(why) => why,
         },
     };
-    if n > 0 {
-        s += &format!("\n{} of {} tubes loaded", total(&ship), n * SLOTS);
-    }
-    if missiles.flying() {
-        s += &format!("\n{} in flight", missiles.count());
-    }
     if text.0 != s {
         text.0 = s;
     }
