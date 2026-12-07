@@ -1831,7 +1831,10 @@ pub fn turret_icons(
         // firing: its rate of fire as hot as it is (slowing as it heats,
         // amber then); idle, 0; shut down, overheated, 0 in red
         let firing = g.is_some_and(|g| g.firing && !g.overheated);
-        let s = if firing { format!("{:.0}/s", crate::pds::rounds_per_sec(marks[h.0], heat, false)) } else { "0/s".to_string() };
+        // (two places for the number, whatever it is: the text keeps
+        // its width, and its place)
+        let rate = if firing { crate::pds::rounds_per_sec(marks[h.0], heat, false).round() } else { 0.0 };
+        let s = format!("{:>2}/s", rate as i64);
         if t.0 != s {
             t.0 = s;
         }
