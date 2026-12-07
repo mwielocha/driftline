@@ -1,9 +1,10 @@
-//! The death screen: when the ship is destroyed, game time stops and the
-//! screen goes black, a red message window in its middle saying what
-//! happened; Continue (or Enter) puts you back in a new ship
-//! (`player::recover`).
+//! The death screen: when the ship is destroyed the run is over. Game
+//! time stops and the screen goes black, a red window in its middle
+//! saying what happened and summing the run up (ships shot down, money
+//! made, light years jumped, days out); Continue (or Enter) goes back to
+//! the start screen for a new run.
 
-use crate::player::{Message, SimClock, Ship};
+use crate::player::{SimClock, Ship};
 use crate::world::SystemModel;
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
@@ -15,10 +16,12 @@ const RED: Color = Color::srgb(1.0, 0.35, 0.3);
 #[derive(Component)]
 pub struct DeathPart;
 
-/// When the death screen came up, real s (None: not showing).
+/// When the death screen came up, real s (None: not showing), and
+/// whether it has been left for the start screen.
 #[derive(Resource, Default)]
 pub struct DeathScreen {
     since: Option<f32>,
+    done: bool,
 }
 
 /// Bring the death screen up when the ship is lost; Enter to continue.
@@ -28,22 +31,21 @@ pub fn update(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut screen: ResMut<DeathScreen>,
-    mut ship: ResMut<Ship>,
+    ship: Res<Ship>,
     model: Res<SystemModel>,
     mut clock: ResMut<SimClock>,
-    mut msg: ResMut<Message>,
+    mut start: ResMut<crate::start::StartScreen>,
     parts: Query<Entity, With<DeathPart>>,
 ) {
     let now = time.elapsed_secs();
     let Some(by) = ship.wrecked.clone() else {
-        if screen.since.is_some() {
-            screen.since = None;
-            for e in parts.iter() {
-                commands.entity(e).despawn();
-            }
-        }
+        screen.since = None;
+        screen.done = false;
         return;
     };
+    if screen.done {
+        return;
+    }
     let Some(since) = screen.since else {
         screen.since = Some(now);
         clock.paused = true;
@@ -54,25 +56,37 @@ pub fn update(
             .map(|i| model.bodies[i].name.clone())
             .unwrap_or_default();
         let class = &crate::ships::CLASSES[ship.class];
-        let text = format!("Your {} was destroyed by {by}, near {near}.\nYou got clear of it in your suit and drifted until the insurer's tug found you.", class.name);
-        spawn(&mut commands, &text);
+        let r = ship.run;
+        let made = ship.credits - r.start_credits;
+        let days = (clock.t - r.start_t).max(0.0) / 86_400.0;
+        let text = format!("Your {} was destroyed by {by}, near {near}.", class.name);
+        let summary = [
+            ("ships shot down", r.kills.to_string()),
+            ("money made", format!("{}{} cr", if made < 0 { "-" } else { "+" }, thousands(made.abs()))),
+            ("distance jumped", format!("{:.1} ly", r.ly)),
+            ("time out", if days < 1.0 { format!("{:.1} hours", days * 24.0) } else { format!("{days:.1} days") }),
+        ];
+        spawn(&mut commands, &text, &summary);
         return;
     };
     let age = now - since;
     if age > 0.5 && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
-        carry_on(&mut ship, &model, &mut clock, &mut msg);
+        carry_on(&mut commands, &mut screen, &mut start, &parts);
     }
 }
 
-/// Continue: back in a new ship, time running again.
-fn carry_on(ship: &mut Ship, model: &SystemModel, clock: &mut SimClock, msg: &mut Message) {
-    crate::player::recover(ship, model, clock.t, msg);
-    clock.paused = false;
+/// Continue: the death screen goes, the start screen comes up.
+fn carry_on(commands: &mut Commands, screen: &mut DeathScreen, start: &mut crate::start::StartScreen, parts: &Query<Entity, With<DeathPart>>) {
+    screen.done = true;
+    for e in parts.iter() {
+        commands.entity(e).despawn();
+    }
+    start.reopen();
 }
 
 /// The death screen: black, and in its middle a red-framed window with
 /// the message and the button.
-fn spawn(commands: &mut Commands, text: &str) {
+fn spawn(commands: &mut Commands, text: &str, summary: &[(&str, String)]) {
     commands
         .spawn((
             Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
@@ -89,6 +103,15 @@ fn spawn(commands: &mut Commands, text: &str) {
             .with_children(|w| {
                 w.spawn((Text::new("SHIP LOST"), TextFont::from_font_size(32.0), TextColor(RED), bevy::picking::Pickable::IGNORE));
                 w.spawn((Text::new(text), TextFont::from_font_size(15.0), TextColor(PALE), TextLayout::justify(Justify::Center), bevy::picking::Pickable::IGNORE));
+                // the run, summed up
+                w.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), width: Val::Px(300.0), margin: UiRect::vertical(Val::Px(4.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|t| {
+                    for (label, value) in summary {
+                        t.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
+                            row.spawn((Text::new(label.to_uppercase()), TextFont::from_font_size(13.0), TextColor(Color::srgba(1.0, 0.82, 0.78, 0.65)), bevy::picking::Pickable::IGNORE));
+                            row.spawn((Text::new(value.clone()), TextFont::from_font_size(15.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
+                        });
+                    }
+                });
                 w.spawn((
                     Node { padding: UiRect::axes(Val::Px(28.0), Val::Px(7.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(6.0)), ..default() },
                     BorderColor::all(RED),
@@ -97,11 +120,24 @@ fn spawn(commands: &mut Commands, text: &str) {
                 .with_children(|b| {
                     b.spawn((Text::new("Continue (Enter)"), TextFont::from_font_size(17.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
                 })
-                .observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut clock: ResMut<SimClock>, mut msg: ResMut<Message>| {
-                    if ev.button == bevy::picking::pointer::PointerButton::Primary && ship.wrecked.is_some() {
-                        carry_on(&mut ship, &model, &mut clock, &mut msg);
+                .observe(|ev: On<PointerClick>, mut commands: Commands, mut screen: ResMut<DeathScreen>, mut start: ResMut<crate::start::StartScreen>, parts: Query<Entity, With<DeathPart>>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary && !screen.done {
+                        carry_on(&mut commands, &mut screen, &mut start, &parts);
                     }
                 });
             });
         });
+}
+
+/// `n` with its thousands apart: 1,234,567
+fn thousands(n: i64) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (k, ch) in d.chars().enumerate() {
+        if k > 0 && (d.len() - k) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }

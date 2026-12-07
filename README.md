@@ -13,8 +13,26 @@ builds, so the first build takes a few minutes.
 
 ## Playing
 
-You start docked at a station with 100,000 credits (for now, enough
-to buy any ship in the shipyard). Buy goods cheap, fly
+The game opens on the start screen: one of the galaxy's stars, picked
+at random, glowing in the dark with a few of its own worlds going round
+it as they look in the game, the camera drifting slowly round; over it
+the title and a choice of how to start (click one, or 1, 2, 3):
+
+- **Mining**: a Sokol courier with two drones (to mine asteroids and
+  salvage containers), autopilot, targeting computer, jump drive Mk1
+  and a point defence turret.
+- **Trading**: a Drayman freighter (a 36 t hold) with autopilot,
+  targeting computer, jump drive Mk2 for longer routes and two point
+  defence turrets.
+- **Combat**: a Sokol with a Mk1 railgun, a missile bay of Mk3
+  missiles, a point defence turret, Autopilot Mk2 (to intercept ships),
+  targeting computer, jump drive Mk1 and Mk2 thrusters.
+
+Game time stands still until you pick. (A dev script skips the screen,
+starting as before, unless DRIFTLINE_START is set.)
+
+You start docked at the start system's station with 100,000 credits
+(for now, enough to buy any ship in the shipyard). Buy goods cheap, fly
 them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
@@ -375,14 +393,17 @@ Systems have their own number of stations, none in a few. The main one
 orbits the most habitable world (an ocean world always has one; a system
 without one, two times in three), its size and its market by the
 people below; only the biggest (orbital cities) have a shipyard, built
-on: a construction dock on the side its docking ports face least, a
-short lattice truss like the station's own spanning the gap to it from
-a hub at its near end; an open cage of a few slim eight-sided white
-frames, open at the bottom, tied by longerons along the top and the
-bottom's edges, a header with a red light strip over its mouth (away
-from the station), point defence turrets either side of the mouth and
-floodlights inside; in it, a ship under construction, nose to the
-mouth, one of the ship classes (by the station's seed), built as the ship models are (solid, as the rest is). A station without
+on: a construction dock on the side its docking ports face least (off
+the end of the main truss, on its line), an open cage of a few slim
+eight-sided white frames lying across that line, its top to the
+station and its bottom open, tied by longerons along the top and the
+bottom's edges; a short lattice truss like the station's own comes
+straight down from the station onto a mount on the middle of its top,
+braced out to the frames. A header with a red light strip tops its
+mouth, point defence turrets either side of the mouth and floodlights
+inside; in it, a ship under construction, nose to the mouth, one of
+the ship classes (by the station's seed), built as the ship models are
+(solid, as the rest is). A station without
 one has no Shipyard tab. Many systems also have a small mining station
 or two round a moon of ice or bare rock, or an ore-bearing rock of the
 belt: a mining economy, a crew of a few thousand, and plenty of what its
@@ -647,10 +668,13 @@ Your hull can be hit now: a missile takes its warhead, a round 0.25,
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
-destroyed: game time stops and the screen goes black, a red message
-window in its middle saying what destroyed the ship and where. Continue (or Enter) and the insurer puts you
-back at the nearest station in one like it, fitted as it was, for a
-tenth of its price; cargo and missiles are lost.
+destroyed and the run is over: game time stops and the screen goes
+black, a red window in its middle saying what destroyed the ship and
+where, and summing the run up: ships shot down, money made (credits
+now against those you started with), light years jumped and the time
+out. Continue (or Enter) goes back to the start screen, and the next
+run begins from scratch: the start system, a new ship, the markets as
+they were, and nobody after you.
 Missiles coming for you while you are docked give up.
 
 The Target window is the targeting computer: the target drawn (with a

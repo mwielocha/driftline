@@ -1233,6 +1233,13 @@ impl Fleet {
         self.live.iter().map(|l| (self.npcs[l.idx].id, l.pos, l.vel, l.rot, matches!(l.mode, Mode::Docked { .. })))
     }
 
+    /// A new run: nobody is after the player any more.
+    pub fn calm(&mut self) {
+        for n in self.npcs.iter_mut() {
+            n.alert_until = 0.0;
+        }
+    }
+
     /// Ship `id` is destroyed: it leaves the traffic for good (its docking
     /// port freed). Its model, if it has one, and what it was: where, how
     /// fast, its attitude, its class and the tonnes aboard.

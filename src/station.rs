@@ -1076,8 +1076,17 @@ fn add_shipyard(
         })
         .fold(10.0f32, f32::max);
     const GAP: f32 = 10.0;
-    let centre = dir * (reach + GAP + len * 0.5);
-    let q = Quat::from_rotation_arc(Vec3::Z, dir);
+    // off the end of the main truss, it carries on its line (the truss
+    // runs below the core)
+    let base = if dir.x.abs() > 0.5 { Vec3::new(0.0, -TRUSS_Y, 0.0) } else { Vec3::ZERO };
+    // the cage lies across that line, its top to the station, held there
+    // by a short truss down onto the middle of its top: its frame's Y to
+    // the station, its Z (the ship's line) across
+    let top = outer * 1.1 + 1.0;
+    let centre = base + dir * (reach + GAP + top);
+    let across = if dir.x.abs() > 0.5 { Vec3::Z } else { Vec3::X };
+    let up = -dir;
+    let q = Quat::from_mat3(&Mat3::from_cols(up.cross(across), up, across));
     let white = mats[&Mat::White].clone();
     let metal = mats[&Mat::Metal].clone();
     let red = materials.add(StandardMaterial { base_color: Color::srgb(0.8, 0.1, 0.08), emissive: LinearRgba::rgb(6.0, 0.6, 0.4), ..default() });
@@ -1129,25 +1138,19 @@ fn add_shipyard(
             put(commands, Mesh::from(Cuboid::new(0.8, 0.8, 0.6)), &lamp, at + Vec3::Z * z, Quat::IDENTITY);
         }
     }
-    // the near end: a hub on the axis, braced to the first ring, and from
-    // it a truss as the station's own back to the station
-    let near = -len * 0.5;
-    let hub = Vec3::Z * (near - 2.0);
-    put(commands, Mesh::from(Cuboid::new(TRUSS_HZ * 2.6, TRUSS_HZ * 2.6, 3.0)), &white, hub, Quat::IDENTITY);
-    for s in [0usize, 2, 4] {
-        let ang = s as f32 / 8.0 * TAU;
-        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * mid + Vec3::Z * near;
-        beam_to(commands, &mut put, hub, at, 0.35);
+    // the mount on the middle of its top, and the truss from it to the
+    // station, as the station's own
+    put(commands, Mesh::from(Cuboid::new(TRUSS_HY * 3.0, 1.6, TRUSS_HZ * 3.0)), &white, Vec3::Y * (top - 0.8), Quat::IDENTITY);
+    for (x, z) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let foot = Vec3::new(x * TRUSS_HY * 1.3, top - 1.6, z * TRUSS_HZ * 1.3);
+        let ang = if x < 0.0 { 3.0 } else { 1.0 } / 8.0 * TAU;
+        let ring = Vec3::new(ang.cos(), ang.sin(), 0.0) * mid + Vec3::Z * z * len * 0.25;
+        beam_to(commands, &mut put, foot, ring, 0.35);
     }
-    for s in [5usize, 7] {
-        let ang = s as f32 / 8.0 * TAU;
-        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * mid + Vec3::Z * near;
-        beam_to(commands, &mut put, hub, at, 0.35);
-    }
-    let (t0, t1) = (-(GAP + len * 0.5) - 1.5, near - 3.5);
-    let corner = |z: f32, sy: f32, sx: f32| Vec3::new(sx * TRUSS_HZ, sy * TRUSS_HY, z);
-    for (sy, sx) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-        beam_to(commands, &mut put, corner(t0, sy, sx), corner(t1, sy, sx), 0.32);
+    let (t0, t1) = (top, top + GAP + 1.5);
+    let corner = |y: f32, sa: f32, sb: f32| Vec3::new(sa * TRUSS_HY, y, sb * TRUSS_HZ);
+    for (sa, sb) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+        beam_to(commands, &mut put, corner(t0, sa, sb), corner(t1, sa, sb), 0.32);
     }
     let n = ((t1 - t0) / 5.0).round().max(1.0) as i32;
     let step = (t1 - t0) / n as f32;
@@ -1183,8 +1186,8 @@ fn add_shipyard(
     // solid: the dock's frame (the ship inside it), the truss
     let half = (q * Vec3::new(outer + 2.0, outer + band * 3.0, len * 0.5 + 4.0)).abs();
     shape.boxes.push((centre - half, centre + half));
-    let a = centre + q * Vec3::Z * t0;
-    let b = centre + q * Vec3::Z * t1;
+    let a = centre + q * Vec3::Y * t0;
+    let b = centre + q * Vec3::Y * t1;
     shape.boxes.push((a.min(b) - Vec3::splat(TRUSS_HZ + 0.5), a.max(b) + Vec3::splat(TRUSS_HZ + 0.5)));
     shape.radius = shape.radius.max(centre.length() + half.length());
 }
