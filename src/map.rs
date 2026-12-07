@@ -264,6 +264,9 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
                 position_type: PositionType::Absolute,
                 right: Val::Px(14.0),
                 bottom: Val::Px(14.0),
+                // (a box of its own size, the details scrolling in it)
+                width: Val::Px(380.0),
+                height: Val::Px(300.0),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(8.0),
                 padding: UiRect::all(Val::Px(10.0)),
@@ -276,7 +279,9 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
             MapInfo,
         ))
         .with_children(|p| {
-            p.spawn((Text::new(""), text(14.0, GREEN), MapInfoText));
+            crate::scroll::scroll_box(p, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, ..default() }, (), |t| {
+                t.spawn((Text::new(""), text(14.0, GREEN), MapInfoText));
+            });
             p.spawn((
                 Node {
                     padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),

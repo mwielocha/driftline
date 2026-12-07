@@ -344,7 +344,8 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                 ))
                 .with_children(|p| {
                     p.spawn((Text::new("LOAD GAME: pick a slot"), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, bevy::picking::Pickable::IGNORE));
-                    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: false, built: true }));
+                    // (a box of its own size: a long reason a slot won't load scrolls)
+                    crate::scroll::scroll_box(p, Node { height: Val::Px(300.0), flex_shrink: 0.0, ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: false, built: true }, |_| {});
                     title_button(p, "Back").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>| {
                         if ev.button == bevy::picking::pointer::PointerButton::Primary {
                             panel.display = Display::None;

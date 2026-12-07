@@ -628,6 +628,9 @@ pub fn spawn_screen(mut commands: Commands, logos: Res<Logos>) {
                 h.spawn((Text::new("U or Esc: close"), TextFont::from_font_size(13.0), TextColor(DIM)));
             });
             r.spawn((Text::new("Six corporations run the galaxy, two each mining, trading and policing it; the pirates prey on them all. Selling at a faction's station raises your standing with it; destroying its ships drops it hard. Those who dislike you are quick to attack, and their stations turn you away."), TextFont::from_font_size(13.0), TextColor(DIM)));
+            // (the cards in a box of the screen's size, scrolling on a small
+            // window)
+            crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |r| {
             for (k, f) in FACTIONS.iter().enumerate() {
                 let col = Color::srgb(f.colour[0], f.colour[1], f.colour[2]);
                 r.spawn((
@@ -654,6 +657,7 @@ pub fn spawn_screen(mut commands: Commands, logos: Res<Logos>) {
                     });
                 });
             }
+            });
         });
 }
 

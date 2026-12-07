@@ -10,7 +10,7 @@ use crate::market;
 use crate::modules::{Kind, MODULES};
 use crate::player::{FUEL_CAPACITY, FUEL_PER_LY, Ship};
 use crate::ships::CLASSES;
-use crate::station_ui::{OWN_VIEW, OwnImage, Preview, StationScreen, button, heading, left, panel, spawn_view_node, text};
+use crate::station_ui::{OWN_VIEW, OwnImage, Preview, StationScreen, button, heading, left, spawn_view_node, text};
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 
@@ -60,10 +60,9 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                     }
                 });
             });
-            r.spawn(Node { column_gap: Val::Px(14.0), flex_grow: 1.0, ..default() }).with_children(|row| {
+            r.spawn(Node { column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }).with_children(|row| {
                 // the figures
-                row.spawn(panel(Node { width: Val::Px(300.0), padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }))
-                    .with_children(|p| {
+                crate::scroll::scroll_box(row, Node { width: Val::Px(300.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(crate::station_ui::PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }, (), |p| {
                         p.spawn(heading("THE SHIP"));
                         p.spawn((Text::new(""), text(14.0, GREEN), Figures));
                         button(p, "Refuel from hold", RefuelButton).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
@@ -72,23 +71,23 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                                 msg.show(said);
                             }
                         });
-                    });
+                });
                 // the ship, and a line under it
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }).with_children(|c| {
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|c| {
                     spawn_view_node(c, Preview::Own, image, OWN_VIEW);
                     c.spawn((Text::new(""), text(13.0, DIM), Under));
                 });
                 // the modules
-                row.spawn(panel(Node { flex_grow: 1.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }))
-                    .with_children(|p| {
+                crate::scroll::scroll_box(row, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(crate::station_ui::PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, (), |p| {
                         p.spawn(heading("MODULES"));
-                        let mut last = None;
+                        let mut seen = Vec::new();
                         for (i, m) in MODULES.iter().enumerate() {
-                            // one line per kind: engines and thrusters show their mark
-                            if last == Some(m.kind) {
+                            // one line per kind (the first of it in the
+                            // list): what is fitted of it
+                            if seen.contains(&m.kind) {
                                 continue;
                             }
-                            last = Some(m.kind);
+                            seen.push(m.kind);
                             p.spawn(Node { flex_direction: FlexDirection::Column, margin: UiRect::top(Val::Px(6.0)), ..default() }).with_children(|l| {
                                 l.spawn((Text::new(""), text(15.0, GREEN), ModuleCell(i, 0)));
                                 l.spawn((Text::new(""), text(13.0, DIM), ModuleCell(i, 1)));
@@ -99,7 +98,7 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                             text(13.0, DIM),
                             Node { margin: UiRect::top(Val::Px(12.0)), ..default() },
                         ));
-                    });
+                });
             });
             r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
                 f.spawn((Text::new("left drag on the ship: turn it   scroll: zoom   I or Esc: close"), text(13.0, DIM)));
@@ -113,12 +112,18 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
     let mk = ship.fit.mk(kind);
     let name = ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string());
     let what = match kind {
-        Kind::Engines => format!("main engine and retros x{:.2}", [1.0, 1.3, 1.65][(mk.max(1) - 1) as usize]),
-        Kind::Thrusters => format!("turning and side push x{:.1}", [1.0, 1.5, 2.1][(mk.max(1) - 1) as usize]),
+        Kind::Engines => format!("main engine and retros x{:.2}, fuel x{:.2}", crate::modules::engine_k(mk), crate::modules::engine_fuel_k(mk)),
+        Kind::Thrusters => {
+            let (t, p) = crate::modules::thruster_k(mk);
+            format!("turning x{t:.1}, side push x{p:.1}")
+        }
         Kind::Targeting => "draws the target in the Target window".to_string(),
         Kind::Autopilot => "flies to the target (P)".to_string(),
         Kind::JumpDrive => format!("jumps to other systems (J), {:.0} ly", ship.jump_range()),
-        Kind::Drone => "mines asteroids (G)".to_string(),
+        Kind::Drone => {
+            let marks: Vec<String> = ship.fit.drone_marks().iter().map(|&m| crate::modules::mark_label(Kind::Drone, m)).collect();
+            if marks.is_empty() { "mines asteroids (G)".to_string() } else { format!("{} fitted ({}): mine asteroids (G)", marks.len(), marks.join(", ")) }
+        }
         Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
         Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
@@ -201,11 +206,11 @@ pub fn update(
     );
     let title = format!("YOUR SHIP  -  {} ({})", c.name, c.kind);
     let under = format!(
-        "as she is: {} container{} aboard, engines Mk{} and thrusters Mk{}{}",
+        "as she is: {} container{} aboard, engines {} and thrusters {}{}",
         c.containers_loaded(load),
         if c.containers_loaded(load) == 1 { "" } else { "s" },
-        ship.fit.mk(Kind::Engines),
-        ship.fit.mk(Kind::Thrusters),
+        crate::modules::mark_label(Kind::Engines, ship.fit.mk(Kind::Engines)),
+        crate::modules::mark_label(Kind::Thrusters, ship.fit.mk(Kind::Thrusters)),
         if ship.fit.has(Kind::Drone) { ", the drone on her cabin" } else { "" },
     );
     for (mut t, mut col, title_m, fig_m, under_m, cell) in texts.iter_mut() {

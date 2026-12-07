@@ -143,7 +143,8 @@ pub fn spawn(mut commands: Commands) {
             ))
             .with_children(|p| {
                 p.spawn((Text::new(""), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, Pickable::IGNORE, MenuSlotsTitle));
-                p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: true, built: true }));
+                // (a box of its own size: a long reason a slot won't load scrolls)
+                crate::scroll::scroll_box(p, Node { height: Val::Px(300.0), flex_shrink: 0.0, ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: true, built: true }, |_| {});
                 menu_button(p, "Back").observe(|ev: On<PointerClick>, mut menu: ResMut<GameMenu>| {
                     if ev.button == bevy::picking::pointer::PointerButton::Primary {
                         menu.slots = None;

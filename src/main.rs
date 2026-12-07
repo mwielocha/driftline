@@ -30,6 +30,7 @@ mod ship_screen;
 mod ships;
 mod station;
 mod savegame;
+mod scroll;
 mod start;
 mod systems;
 mod status;
@@ -87,6 +88,8 @@ fn main() {
         .add_systems(OnExit(start::AppState::Game), start::teardown)
         // the saved games' slot lists (the game menu's, the title screen's)
         .add_systems(Update, savegame::slot_lists)
+        // the scrolling boxes of the screens off the HUD
+        .add_systems(Update, scroll::update)
         .add_systems(
             Update,
             (
