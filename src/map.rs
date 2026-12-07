@@ -77,6 +77,8 @@ pub struct MapState {
     remote: Option<SystemModel>,
     /// the body picked in that system, for its details
     remote_pick: Option<usize>,
+    /// the autopilot was flying last frame (engaging it closes the map)
+    was_flying: bool,
     /// map time: the system view can run ahead of the game clock, to show
     /// where the bodies will be; this far ahead, s
     sim_ahead: f64,
@@ -113,6 +115,7 @@ impl Default for MapState {
             star_colours: Vec::new(),
             remote: None,
             remote_pick: None,
+            was_flying: false,
             sim_ahead: 0.0,
             sim_rate: 2,
             sim_running: false,
@@ -451,6 +454,13 @@ pub fn input(
     mut map: ResMut<MapState>,
     mut msg: ResMut<Message>,
 ) {
+    // the autopilot engaged (P, or the button): the map closes, to watch
+    // it fly
+    let flying = ship.autopilot.is_some() || ship.intercept.is_some();
+    if flying && !map.was_flying {
+        map.open = false;
+    }
+    map.was_flying = flying;
     if keys.just_pressed(KeyCode::KeyM) {
         map.open = !map.open;
     }
