@@ -53,6 +53,9 @@ struct Slug {
 pub struct Rail {
     /// switched on: the crosshair shows, Space fires
     pub on: bool,
+    /// the nose on the lead (a slug fired now would hit the target):
+    /// targeting assistance's (`lead`)
+    pub aligned: bool,
     /// charged, 0..1
     pub charge: f64,
     slugs: Vec<Slug>,
@@ -64,7 +67,7 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: false, charge: 1.0, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: false, aligned: false, charge: 1.0, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
@@ -558,10 +561,17 @@ pub fn show(
         }
     }
     // the crosshair: shown with the gun on, red while it charges, green
-    // when it is ready
+    // when it is ready; bright cyan with the nose on the lead (a slug
+    // would hit)
     let shown = rail.on && ship.fit.has(crate::modules::Kind::Railgun) && !ship.docked && !map.open;
     let c = rail.charge as f32;
-    let colour = if c >= 1.0 { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0 - 0.5 * c, 0.15 + 0.5 * c, 0.12) };
+    let colour = if rail.aligned {
+        ON_TARGET
+    } else if c >= 1.0 {
+        Color::srgb(0.3, 1.0, 0.4)
+    } else {
+        Color::srgb(1.0 - 0.5 * c, 0.15 + 0.5 * c, 0.12)
+    };
     let (ref mut node, ref mut border) = *cross;
     let want = if shown { Display::Flex } else { Display::None };
     if node.display != want {
@@ -572,7 +582,12 @@ pub fn show(
         bg.0 = colour;
     }
     let (ref mut text, ref mut tc) = *cross_text;
-    let s = if c >= 1.0 { "RAIL READY".to_string() } else { format!("RAIL {:.0}%", c * 100.0) };
+    let s = match (rail.aligned, c >= 1.0) {
+        (true, true) => "ON TARGET: FIRE".to_string(),
+        (true, false) => format!("ON TARGET {:.0}%", c * 100.0),
+        (false, true) => "RAIL READY".to_string(),
+        (false, false) => format!("RAIL {:.0}%", c * 100.0),
+    };
     if text.0 != s {
         text.0 = s;
     }
@@ -664,6 +679,8 @@ pub struct RailLeadText;
 
 /// the lead marker's size, px
 const LEAD_PX: f32 = 20.0;
+/// the crosshair's and the lead's colour with the nose on the lead
+const ON_TARGET: Color = Color::srgb(0.35, 0.95, 1.0);
 
 pub fn spawn_lead(commands: &mut Commands) {
     commands
@@ -723,7 +740,7 @@ pub fn lead(
     model: Res<SystemModel>,
     clock: Res<SimClock>,
     ship: Res<Ship>,
-    rail: Res<Rail>,
+    mut rail: ResMut<Rail>,
     fleet: Res<crate::npc::Fleet>,
     map: Res<crate::map::MapState>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::player::ShipCamera>>,
@@ -733,6 +750,7 @@ pub fn lead(
 ) {
     let (ref mut node, ref mut border, kids) = *marker;
     let (ref mut lnode, ref mut ltext, ref mut lcolour) = *label;
+    rail.aligned = false;
     let hide = |node: &mut Node, lnode: &mut Node| {
         if node.display != Display::None {
             node.display = Display::None;
@@ -774,7 +792,8 @@ pub fn lead(
     let radius = fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35);
     let miss = (aim - fwd * aim.dot(fwd)).length();
     let on = aim.dot(fwd) > 0.0 && miss < radius;
-    let colour = if on { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0, 0.8, 0.3) };
+    rail.aligned = on;
+    let colour = if on { ON_TARGET } else { Color::srgb(1.0, 0.8, 0.3) };
     node.display = Display::Flex;
     node.left = Val::Px(p.x - LEAD_PX * 0.5);
     node.top = Val::Px(p.y - LEAD_PX * 0.5);
