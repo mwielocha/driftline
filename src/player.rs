@@ -103,6 +103,28 @@ const START_CREDITS: i64 = 100_000;
 const ARRIVAL_STAR_RADII: f64 = 15.0;
 /// tonnes of fuel per light year
 pub const FUEL_PER_LY: f64 = 0.45;
+/// An Autopilot Mk2's intercept of a ship or container: which, what it is
+/// doing, and (from how the target's speed changes) how hard the target
+/// is accelerating, to warn if the ship can't catch it.
+#[derive(Clone, Debug)]
+pub struct Intercept {
+    pub id: u32,
+    pub status: &'static str,
+    /// the target's speed when last looked at, and when; its acceleration
+    /// (smoothed), m/s2
+    last_v: DVec3,
+    last_t: f64,
+    pub target_accel: f64,
+    /// the distance left, m, and about how long, s
+    pub dist: f64,
+    pub eta: f64,
+    /// why it may not catch it
+    pub warning: Option<String>,
+}
+
+/// intercepting, how far off the target it comes alongside, m
+const ALONGSIDE: f64 = 400.0;
+
 /// matching a target's speed, holding station takes over below this, m/s
 const HOLD_RCS: f64 = 3.0;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
@@ -161,6 +183,9 @@ pub struct Ship {
     pub reverse: Option<DVec3>,
     /// P: flying itself to a target
     pub autopilot: Option<Autopilot>,
+    /// P with a ship (or a container) targeted, on an Autopilot Mk2:
+    /// intercepting it
+    pub intercept: Option<Intercept>,
     /// L near a station (or the autopilot arriving): docking itself
     pub docking: Option<Docking>,
     /// what the attitude thrusters are pushing the ship with, in its own
@@ -334,6 +359,7 @@ pub fn setup(
         thrust: 0.0,
         match_velocity: false,
         hold: None,
+        intercept: None,
         hold_matched: false,
         face_away: false,
         face: false,
@@ -409,14 +435,26 @@ pub fn controls(
     }
 
     if keys.just_pressed(KeyCode::KeyP) {
-        if ship.autopilot.take().is_some() {
+        if ship.intercept.take().is_some() {
+            msg.show("Autopilot: intercept off.");
+        } else if ship.autopilot.take().is_some() {
             msg.show("Autopilot off.");
         } else if !ship.fit.has(Kind::Autopilot) {
             msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
         } else if ship.docked {
             msg.show("Undock first (L).");
+        } else if let Some(id) = ship.target_ship.filter(|&id| !crate::weapons::is_missile(id) && !is_drone(id)) {
+            if ship.fit.mk(Kind::Autopilot) < 2 {
+                msg.show("Intercepting ships needs an Autopilot Mk2 (a shipyard, Upgrades). The Mk1 flies to planets and stations.");
+            } else if let Some((_, tv)) = target_state(&model, &fleet, &ship, clock.t) {
+                ship.intercept = Some(Intercept { id, status: "turning", last_v: tv, last_t: clock.t, target_accel: 0.0, dist: 0.0, eta: 0.0, warning: None });
+                ship.hold = None;
+                ship.face = false;
+                ship.face_away = false;
+                msg.show("Autopilot: intercepting the target.");
+            }
         } else if ship.target_ship.is_some() {
-            msg.show("The autopilot flies to planets and stations. To keep with a ship: T to face it, V to match its speed.");
+            msg.show("The autopilot can't fly to that.");
         } else if let Some(target) = ship.target {
             engage_autopilot(&mut ship, target);
             msg.show(format!("Autopilot: flying to {}.", model.bodies[target].name));
@@ -484,6 +522,7 @@ pub fn controls(
         ship.thrust = 0.0;
         ship.match_velocity = false;
         ship.hold = None;
+        ship.intercept = None;
         ship.face = false;
         ship.face_away = false;
         ship.reverse = None;
@@ -525,6 +564,9 @@ pub fn controls(
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
     }
+    if manual && ship.intercept.take().is_some() {
+        msg.show("Autopilot: intercept off.");
+    }
     if manual && (ship.face || ship.face_away || ship.reverse.is_some()) {
         ship.face = false;
         ship.face_away = false;
@@ -554,6 +596,41 @@ pub fn controls(
         }
     }
 
+    // intercepting: watching how hard the target accelerates (to warn
+    // if it can't be caught), and the nose turned the way to burn
+    if let Some(mut ic) = ship.intercept.clone() {
+        let target = if ship.target_ship == Some(ic.id) { target_state(&model, &fleet, &ship, clock.t) } else { None };
+        match target {
+            None => {
+                ship.intercept = None;
+                msg.show("Autopilot: intercept off: the target is lost.");
+            }
+            Some((tp, tv)) => {
+                let dt = clock.t - ic.last_t;
+                if dt > 0.05 {
+                    let acc = (tv - ic.last_v).length() / dt;
+                    let k = (dt / 2.0).min(1.0);
+                    ic.target_accel += (acc - ic.target_accel) * k;
+                    ic.last_v = tv;
+                    ic.last_t = clock.t;
+                }
+                let p = crate::autopilot::plan(tp - ship.pos, ship.vel - tv, perf.main * 0.8, ALONGSIDE);
+                ic.dist = p.dist;
+                ic.eta = p.eta;
+                ic.warning = if ic.target_accel > perf.main * 0.85 {
+                    Some(format!("CAN'T CATCH IT: it accelerates at {:.1} g, the ship at {:.1} g", ic.target_accel / 9.81, perf.main / 9.81))
+                } else if (tp - ship.pos).length() > crate::npc::SENSOR_RANGE * 0.9 {
+                    Some("about to lose it: near the edge of sensor range".to_string())
+                } else {
+                    None
+                };
+                if clock.accel <= 1.0 && p.dv > HOLD_RCS {
+                    want = aim(&ship, p.aim);
+                }
+                ship.intercept = Some(ic);
+            }
+        }
+    }
     // matching the target's speed: the tail turned into the relative
     // motion, to burn it off (the physics steps burn once lined up)
     if let (Some(_), false) = (ship.hold, ship.hold_matched) {
@@ -924,7 +1001,7 @@ pub fn physics(
         }
         if steered {
             // the autopilot has thrust already
-        } else if ship.thrust > 0.0 && ship.hold.is_none() {
+        } else if ship.thrust > 0.0 && ship.hold.is_none() && ship.intercept.is_none() {
             a += forward * perf.main * ship.thrust;
         } else if ship.thrust < 0.0 {
             a += forward * perf.retro * ship.thrust;
@@ -932,7 +1009,49 @@ pub fn physics(
         // holding station on the target: its speed matched, and the
         // offset from it kept (a critically damped pull, the thrusters and
         // engine together pushing any way, as hard as the engine can)
-        if let (Some(_), false) = (ship.hold, ship.hold_matched) {
+        if let Some(mut ic) = ship.intercept.clone() {
+            // intercepting: burning the way the plan says (the nose turned
+            // to it, the main engine once lined up; the thrusters and
+            // engine together the last few m/s), coming alongside, and
+            // there holding station
+            match target_state(&model, &fleet, &ship, t).filter(|_| ship.target_ship == Some(ic.id)) {
+                Some((tp, tv)) => {
+                    let u = ship.vel - tv;
+                    let p = crate::autopilot::plan(tp - ship.pos, u, perf.main * 0.8, ALONGSIDE);
+                    if p.dist <= 0.0 && u.length() < HOLD_RCS {
+                        ship.intercept = None;
+                        ship.hold = Some(ship.pos - tp);
+                        ship.hold_matched = true;
+                        ship.thrust = 0.0;
+                        clock.wanted = 0;
+                        msg.show("Autopilot: alongside the target, holding station (time x1).");
+                    } else if p.dv <= HOLD_RCS {
+                        // (the small change left, to the speed planned, on
+                        // the thrusters: anything more, it turns and burns)
+                        a += p.aim * perf.rcs.max(0.5).min(p.dv / h);
+                        ship.thrust = 0.0;
+                        ic.status = "closing";
+                    } else {
+                        if clock.accel > 1.0 {
+                            slew(&mut ship, p.aim, h);
+                        }
+                        let fwd = ship.rot * DVec3::NEG_Z;
+                        if fwd.dot(p.aim) > 0.985 {
+                            a += fwd * perf.main.min(p.dv / h);
+                            ship.thrust = 1.0;
+                            ic.status = if p.braking { "braking" } else { "burning" };
+                        } else {
+                            ship.thrust = 0.0;
+                            ic.status = if p.braking { "turning to brake" } else { "turning" };
+                        }
+                    }
+                    if ship.intercept.is_some() {
+                        ship.intercept = Some(ic);
+                    }
+                }
+                None => ship.intercept = None,
+            }
+        } else if let (Some(_), false) = (ship.hold, ship.hold_matched) {
             // matching its speed first: the main engine, the nose turned
             // into it (the tail into the relative motion), burning once
             // lined up; the thrusters the last few m/s. Matched, the

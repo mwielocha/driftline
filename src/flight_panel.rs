@@ -125,6 +125,8 @@ pub fn update(
         "DOCKED".to_string()
     } else if let Some(d) = ship.docking {
         format!("DOCKING at port {}: {}", d.port + 1, d.status())
+    } else if let Some(ic) = &ship.intercept {
+        format!("INTERCEPT: {}", ic.status)
     } else if let Some(ap) = ship.autopilot {
         format!("AUTOPILOT to {}: {}", model.bodies[ap.target].name, ap.status)
     } else if ship.hold.is_some() {

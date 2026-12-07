@@ -197,6 +197,42 @@ pub fn command(
     }
 }
 
+/// A plan to meet a target `r` away, the ship moving `u` relative to it,
+/// braking at `a`, to stop `standoff` short of it.
+pub struct Plan {
+    /// the way to burn
+    pub aim: DVec3,
+    /// how much speed to change, m/s
+    pub dv: f64,
+    /// the distance left, m
+    pub dist: f64,
+    /// about how long to get there and stop, s
+    pub eta: f64,
+    /// time to brake
+    pub braking: bool,
+}
+
+pub fn plan(r: DVec3, u: DVec3, a: f64, standoff: f64) -> Plan {
+    let dir = r.normalize_or(DVec3::NEG_Z);
+    let dist = (r.length() - standoff).max(0.0);
+    let closing = u.dot(dir);
+    // the speed it can still brake from in the distance left, toward it;
+    // the burn: from how it moves to that
+    let want = dir * (2.0 * a * dist).sqrt();
+    let dv = want - u;
+    // about how long: speed up from the closing speed to the top, brake
+    // from it (the same push both ways)
+    let c = closing.max(0.0);
+    let top = ((c * c + 2.0 * a * dist) * 0.5).sqrt();
+    Plan {
+        aim: dv.normalize_or(dir),
+        dv: dv.length(),
+        dist,
+        eta: ((top - c) + top) / a.max(1e-6),
+        braking: closing > 1.0 && closing * closing >= 2.0 * a * dist * 0.97,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +369,24 @@ mod tests {
         let circular = (model.bodies[planet].mu / dist).sqrt();
         assert!((dist / (r * 1.25) - 1.0).abs() < 0.02, "orbit at {} radii", dist / r);
         assert!((speed / circular - 1.0).abs() < 0.01, "speed {speed}, circular {circular}");
+    }
+
+    /// Far off and still: burn straight at it, no braking. Closing too
+    /// fast for the distance: brake, the burn pointing back. Drifting
+    /// across: the burn leans against the drift.
+    #[test]
+    fn plans_the_burn() {
+        let a = 10.0;
+        let p = plan(DVec3::new(0.0, 0.0, -100_000.0), DVec3::ZERO, a, 1_000.0);
+        assert!(!p.braking);
+        assert!(p.aim.dot(DVec3::NEG_Z) > 0.99);
+        // 2 km/s closing, 100 km to go: stopping takes 200 km at 10 m/s2
+        let p = plan(DVec3::new(0.0, 0.0, -100_000.0), DVec3::new(0.0, 0.0, -2_000.0), a, 1_000.0);
+        assert!(p.braking);
+        assert!(p.aim.dot(DVec3::Z) > 0.9, "burns back: {:?}", p.aim);
+        // drifting sideways at 300 m/s: the burn has a share against it
+        let p = plan(DVec3::new(0.0, 0.0, -100_000.0), DVec3::new(300.0, 0.0, 0.0), a, 1_000.0);
+        assert!(!p.braking);
+        assert!(p.aim.x < -0.1 && p.aim.z < -0.5, "{:?}", p.aim);
     }
 }

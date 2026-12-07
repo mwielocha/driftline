@@ -108,7 +108,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::navcomp::Nav>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -241,7 +241,7 @@ fn run(
             "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
             // every optional module
             "fitall" => {
-                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::NavComputer, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {
+                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {
                     ship.fit.set(k, 1);
                 }
                 // missile bays in the external slots the drone leaves
@@ -346,11 +346,8 @@ fn run(
                     ship.cargo[crate::market::FUEL] = m as u32;
                 }
             }
-            // the navigation computer fitted and on
-            "navon" => {
-                ship.fit.set(crate::modules::Kind::NavComputer, 1);
-                extra.3.on = true;
-            }
+            // an Autopilot Mk2
+            "ap2" => ship.fit.set(crate::modules::Kind::Autopilot, 2),
             // a railgun of mark N (in place of a turret, if the slots run
             // out), switched on
             "rail" => {

@@ -118,7 +118,6 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         Kind::Thrusters => format!("turning and side push x{:.1}", [1.0, 1.5, 2.1][(mk.max(1) - 1) as usize]),
         Kind::Targeting => "draws the target in the Target window".to_string(),
         Kind::Autopilot => "flies to the target (P)".to_string(),
-        Kind::NavComputer => "marks the way to burn to the target".to_string(),
         Kind::JumpDrive => format!("jumps to other systems (J), {:.0} ly", ship.jump_range()),
         Kind::Drone => "mines asteroids (G)".to_string(),
         Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),

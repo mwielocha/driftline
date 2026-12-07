@@ -63,9 +63,11 @@ pub fn lock_marker(
     square.height = Val::Px(px);
 }
 
-/// the autopilot window's text
+/// the autopilot window's text, and its warning
 #[derive(Component)]
 pub struct AutopilotText;
+#[derive(Component)]
+pub struct AutopilotWarning;
 
 /// The Autopilot window: shown with an autopilot fitted; the orders in
 /// force.
@@ -74,7 +76,8 @@ pub fn autopilot_window(
     model: Res<SystemModel>,
     fleet: Res<crate::npc::Fleet>,
     mut windows: Query<&mut HudWindow>,
-    mut text: Single<&mut Text, With<AutopilotText>>,
+    mut text: Single<&mut Text, (With<AutopilotText>, Without<AutopilotWarning>)>,
+    mut warning: Single<(&mut Text, &mut Node), With<AutopilotWarning>>,
 ) {
     let fitted = ship.fit.has(Kind::Autopilot);
     for mut w in windows.iter_mut() {
@@ -92,6 +95,18 @@ pub fn autopilot_window(
     let mut lines = Vec::new();
     if let Some(ap) = ship.autopilot {
         lines.push(format!("FLYING to {}: {}", model.bodies[ap.target].name, ap.status));
+    }
+    if let Some(ic) = &ship.intercept {
+        lines.push(format!("INTERCEPTING {name}: {}\n{} to go, about {}", ic.status, fmt_dist(ic.dist), fmt_secs(ic.eta)));
+    }
+    let w = ship.intercept.as_ref().and_then(|ic| ic.warning.clone()).unwrap_or_default();
+    let (ref mut wt, ref mut wn) = *warning;
+    let shown = if w.is_empty() { Display::None } else { Display::Flex };
+    if wn.display != shown {
+        wn.display = shown;
+    }
+    if wt.0 != w {
+        wt.0 = w;
     }
     if ship.face {
         lines.push(format!("FACING {name}"));
@@ -223,9 +238,7 @@ FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
           Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
-NAV COMP  (an upgrade) the Navigation window: Enable; the cyan marker is the way to burn to the target,
-          amber when it's time to flip and brake (time drops to x1)
-AUTOPILOT (an upgrade) P: fly to the target   T: face it   F: face away   V: match speed, hold station
+AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
           shift+K: the locked ship
@@ -341,12 +354,11 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Next dest. (N)", &[K::KeyN]);
                 win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Needs(Kind::JumpDrive));
             });
-            // the navigation computer (with one fitted)
-            crate::navcomp::window_body(b);
         });
         // the autopilot's orders (shown with an autopilot fitted)
         win::window(c, Win::Autopilot, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), AutopilotText));
+            b.spawn((Text::new(""), text(13.0, AMBER), Node { display: Display::None, ..default() }, AutopilotWarning));
             win::button_row(b, |r| {
                 key_button(r, "Fly to target (P)", &[K::KeyP]);
                 key_button(r, "Reverse (R)", &[K::KeyR]);
@@ -476,8 +488,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         UiTransform::default(),
         ProgradeArrow,
     ));
-    // the navigation computer's marker, and the time bar
-    crate::navcomp::spawn_marker(&mut commands, images.add(crate::textures::triangle()));
+    // the time bar
     crate::timebar::spawn(&mut commands);
     commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
         r.spawn((Text::new("x"), text(16.0, AMBER)));
@@ -592,6 +603,16 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
                 }
             });
         });
+}
+
+/// a span of time: seconds, minutes, hours
+fn fmt_secs(s: f64) -> String {
+    let s = s.max(0.0).round() as i64;
+    match s {
+        s if s < 60 => format!("{s} s"),
+        s if s < 3600 => format!("{}:{:02}", s / 60, s % 60),
+        s => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+    }
 }
 
 pub fn fmt_dist(m: f64) -> String {
