@@ -25,6 +25,9 @@ const AP_SLEW: f64 = 1.0;
 /// at a free docking port, it docks at up to PORT_SPEED (faster, it is
 /// wrecked) within PORT_REACH of the port's face, m
 const CRASH_SPEED: f64 = 1.0;
+/// the change of speed a tonne of fuel buys the engines and thrusters,
+/// m/s (a burn across an AU at full thrust takes about a tonne)
+const FUEL_DV: f64 = 4.0e6;
 const PORT_SPEED: f64 = 4.0;
 const PORT_REACH: f64 = 10.0;
 
@@ -292,7 +295,9 @@ impl Ship {
         // damaged engines and thrusters push less (wrecked or cut out,
         // not at all)
         let (e, r) = (self.health.of(Kind::Engines, 0), self.health.of(Kind::Thrusters, 0));
-        let k = |h: f32, cut: f32| if h <= 0.0 || cut > 0.0 { 0.0 } else { 0.5 + 0.5 * h as f64 };
+        // (and with the tank dry, none at all)
+        let dry = self.fuel <= 0.0;
+        let k = |h: f32, cut: f32| if h <= 0.0 || cut > 0.0 || dry { 0.0 } else { 0.5 + 0.5 * h as f64 };
         let (ke, kr) = (k(e, self.engine_cut), k(r, self.rcs_cut));
         p.main *= ke;
         p.retro *= ke;
@@ -1040,7 +1045,8 @@ pub fn physics(
             ship.rot = q;
             continue;
         }
-        let mut a = model.gravity(ship.pos, t);
+        let gravity = model.gravity(ship.pos, t);
+        let mut a = gravity;
         let mut steered = false;
         ship.rcs = DVec3::ZERO;
         if let Some(mut d) = ship.docking {
@@ -1267,6 +1273,16 @@ pub fn physics(
                     a += want.clamp_length_max(perf.main.min(dv.length() / h + dp.length() / (h * h)));
                 }
                 None => ship.hold = None,
+            }
+        }
+        // fuel: the engine and the thrusters burn it for all they push
+        // (and turn), a little at a time; dry, they can't push at all
+        // (Ship::perf)
+        let pushed = (a - gravity).length() + ship.torque.length().min(perf.ang) / perf.ang.max(1e-6) * perf.rcs;
+        if pushed > 0.0 && ship.fuel > 0.0 {
+            ship.fuel = (ship.fuel - (pushed * h / FUEL_DV) as f32).max(0.0);
+            if ship.fuel <= 0.0 {
+                msg.show("Out of fuel: the engine and thrusters are dead. Pump fuel from the hold (Ship screen, I).");
             }
         }
         ship.vel += a * h;

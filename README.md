@@ -439,7 +439,11 @@ Prices depend on a station's economy (agricultural, industrial, mining,
 high-tech). There are seven goods: grain, machinery, medicine and
 alloys, ice and iron ore, which mining stations sell cheaply and
 industry (ore) and farms (ice) pay well for, and fuel, cheapest where
-it is refined (mining and industrial stations). Jumps cost fuel by
+it is refined (mining and industrial stations). Burning costs fuel too, a little: the engine and the thrusters use it
+for all they push (and turn), a tonne for some 4,000 km/s of change of
+speed, so manoeuvring round a station costs next to nothing and a
+crossing of an AU at full thrust about a tonne; with the tank dry, the
+engine and thrusters are dead (pump fuel in from the hold). Jumps cost fuel by
 distance (0.45 t a light year), as far as the jump drive reaches (8,
 12 or 16 ly by its mark), and the tank holds 5 t. Fuel is bought at the market into the hold
 and carried like any cargo; the ship screen (I) has a Refuel from hold
