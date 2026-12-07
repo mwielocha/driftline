@@ -1,8 +1,9 @@
-//! The death screen: when the ship is destroyed the run is over. Game
-//! time stops and the screen goes black, a red window in its middle
-//! saying what happened and summing the run up (ships shot down, money
-//! made, light years jumped, days out); Continue (or Enter) goes back to
-//! the start screen for a new run.
+//! The death screen: when the ship is destroyed the run is over. It
+//! breaks apart, the camera circling its wreck (the HUD gone), and over
+//! the scene, low on the screen, a small see-through red window says what
+//! happened and sums the run up (ships shot down, money made, light years
+//! jumped, time out); Continue (or Enter) goes back to the start screen
+//! for a new run.
 
 use crate::player::{SimClock, Ship};
 use crate::world::SystemModel;
@@ -25,9 +26,6 @@ pub struct DeathScreen {
     /// the screen up (the wreck watched)
     shown: bool,
 }
-
-/// real seconds the camera circles the wreck before the screen comes up
-const WRECK_SECS: f32 = 4.5;
 
 /// Bring the death screen up when the ship is lost (after watching its
 /// wreck tumble off for a few seconds, the camera circling it); Enter to
@@ -59,15 +57,11 @@ pub fn update(
         screen.since = Some(now);
         return;
     };
-    // the wreck first, the camera circling it
+    // the camera circling the wreck all the while, time at x1
+    view.circle_wreck(time.delta_secs(), crate::ships::CLASSES[ship.class].length);
+    clock.wanted = 0;
     if !screen.shown {
-        if now - since < WRECK_SECS {
-            view.circle_wreck(time.delta_secs(), crate::ships::CLASSES[ship.class].length);
-            clock.wanted = 0;
-            return;
-        }
         screen.shown = true;
-        clock.paused = true;
         let dist = |i: usize| (model.state(i, clock.t).0 - ship.pos).length() / model.bodies[i].radius;
         let near = (0..model.bodies.len())
             .filter(|&i| model.bodies[i].kind != crate::world::BodyKind::Station)
@@ -88,7 +82,7 @@ pub fn update(
         spawn(&mut commands, &text, &summary);
         return;
     }
-    let age = now - since - WRECK_SECS;
+    let age = now - since;
     if age > 0.5 && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
         carry_on(&mut commands, &mut screen, &mut next, &parts);
     }
@@ -108,36 +102,37 @@ fn carry_on(commands: &mut Commands, screen: &mut DeathScreen, next: &mut NextSt
 fn spawn(commands: &mut Commands, text: &str, summary: &[(&str, String)]) {
     commands
         .spawn((
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
-            BackgroundColor(Color::BLACK),
+            // (low on the screen, over the wreck)
+            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::FlexEnd, align_items: AlignItems::Center, padding: UiRect::bottom(Val::Px(50.0)), ..default() },
+            bevy::picking::Pickable::IGNORE,
             GlobalZIndex(50),
             DeathPart,
         ))
         .with_children(|s| {
             s.spawn((
-                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(14.0), padding: UiRect::axes(Val::Px(32.0), Val::Px(22.0)), border: UiRect::all(Val::Px(2.0)), max_width: Val::Px(560.0), ..default() },
-                BorderColor::all(RED),
-                BackgroundColor(Color::srgba(0.16, 0.02, 0.02, 0.95)),
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(20.0), Val::Px(12.0)), border: UiRect::all(Val::Px(1.0)), max_width: Val::Px(420.0), ..default() },
+                BorderColor::all(RED.with_alpha(0.7)),
+                BackgroundColor(Color::srgba(0.16, 0.02, 0.02, 0.55)),
             ))
             .with_children(|w| {
-                w.spawn((Text::new("SHIP LOST"), TextFont::from_font_size(32.0), TextColor(RED), bevy::picking::Pickable::IGNORE));
-                w.spawn((Text::new(text), TextFont::from_font_size(15.0), TextColor(PALE), TextLayout::justify(Justify::Center), bevy::picking::Pickable::IGNORE));
+                w.spawn((Text::new("SHIP LOST"), TextFont::from_font_size(22.0), TextColor(RED), bevy::picking::Pickable::IGNORE));
+                w.spawn((Text::new(text), TextFont::from_font_size(13.0), TextColor(PALE), TextLayout::justify(Justify::Center), bevy::picking::Pickable::IGNORE));
                 // the run, summed up
-                w.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), width: Val::Px(300.0), margin: UiRect::vertical(Val::Px(4.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|t| {
+                w.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), width: Val::Px(260.0), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|t| {
                     for (label, value) in summary {
                         t.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
-                            row.spawn((Text::new(label.to_uppercase()), TextFont::from_font_size(13.0), TextColor(Color::srgba(1.0, 0.82, 0.78, 0.65)), bevy::picking::Pickable::IGNORE));
-                            row.spawn((Text::new(value.clone()), TextFont::from_font_size(15.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
+                            row.spawn((Text::new(label.to_uppercase()), TextFont::from_font_size(11.0), TextColor(Color::srgba(1.0, 0.82, 0.78, 0.65)), bevy::picking::Pickable::IGNORE));
+                            row.spawn((Text::new(value.clone()), TextFont::from_font_size(13.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
                         });
                     }
                 });
                 w.spawn((
-                    Node { padding: UiRect::axes(Val::Px(28.0), Val::Px(7.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(6.0)), ..default() },
+                    Node { padding: UiRect::axes(Val::Px(20.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(2.0)), ..default() },
                     BorderColor::all(RED),
-                    BackgroundColor(Color::srgba(0.35, 0.05, 0.04, 0.9)),
+                    BackgroundColor(Color::srgba(0.35, 0.05, 0.04, 0.75)),
                 ))
                 .with_children(|b| {
-                    b.spawn((Text::new("Continue (Enter)"), TextFont::from_font_size(17.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
+                    b.spawn((Text::new("Continue (Enter)"), TextFont::from_font_size(14.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
                 })
                 .observe(|ev: On<PointerClick>, mut commands: Commands, mut screen: ResMut<DeathScreen>, mut next: ResMut<NextState<crate::start::AppState>>, parts: Query<Entity, With<DeathPart>>| {
                     if ev.button == bevy::picking::pointer::PointerButton::Primary && !screen.done {
