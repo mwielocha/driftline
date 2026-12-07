@@ -1329,6 +1329,8 @@ pub fn physics(
             ship.fuel = (ship.fuel - (pushed * h * ship.fit.fuel_k() / FUEL_DV) as f32).max(0.0);
             if ship.fuel <= 0.0 {
                 msg.show("Out of fuel: the engine and thrusters are dead. Pump fuel from the hold (Ship screen, I).");
+                // (time back to x1, so it isn't missed)
+                clock.wanted = 0;
             }
         }
         ship.vel += a * h;

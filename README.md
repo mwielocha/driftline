@@ -566,7 +566,8 @@ stations). Burning costs fuel too, a little: the engine and the thrusters use it
 for all they push (and turn), a tonne for some 4,000 km/s of change of
 speed, so manoeuvring round a station costs next to nothing and a
 crossing of an AU at full thrust about a tonne; with the tank dry, the
-engine and thrusters are dead (pump fuel in from the hold). Jumps cost fuel by
+engine and thrusters are dead (pump fuel in from the hold), and time drops
+to x1 as the tank runs dry. Jumps cost fuel by
 distance (0.45 t a light year), as far as the jump drive reaches (8,
 12 or 16 ly by its mark), and the tank holds 5 t. Docked, the market's Refuel tank button
 (lit while the tank isn't full) fills the tank straight from the
