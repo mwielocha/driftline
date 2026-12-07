@@ -76,7 +76,6 @@ pub struct DriveText;
 pub fn drive_status(
     ship: Res<Ship>,
     clock: Res<crate::player::SimClock>,
-    galaxy: Res<crate::galaxy::Galaxy>,
     mut row: Query<&mut Node, (With<DriveRow>, Without<DriveFill>)>,
     mut fill: Query<&mut Node, (With<DriveFill>, Without<DriveRow>)>,
     mut text: Query<(&mut Text, &mut TextColor), With<DriveText>>,
@@ -92,12 +91,25 @@ pub fn drive_status(
         return;
     }
     let (share, s, colour) = match ship.jump_warm {
-        Some((dest, ready, from)) => {
+        Some((_, ready, _)) if clock.t >= ready => {
+            let why = ship.jump_hold.clone().unwrap_or_default();
+            // (what holds it, in a word or two)
+            // (the whole of it in the messages)
+            let short = if why.starts_with("Launch") {
+                "launch first"
+            } else if why.starts_with("Wait for the drones") {
+                "drones out"
+            } else {
+                "get clear"
+            };
+            (1.0, format!("warm: {short}"), AMBER)
+        }
+        Some((_, ready, from)) => {
             let left = (ready - clock.t).max(0.0);
             let share = ((clock.t - from) / (ready - from).max(1e-6)).clamp(0.0, 1.0);
-            (share, format!("WARMING UP for {}, {left:.0} s", galaxy.systems[dest].name), AMBER)
+            (share, format!("warming up: {left:.0} s"), AMBER)
         }
-        None => (0.0, format!("ready (warms up in {} s)", crate::modules::drive_warmup(mk)), GREEN),
+        None => (0.0, format!("ready, {} s to warm", crate::modules::drive_warmup(mk)), GREEN),
     };
     for mut n in fill.iter_mut() {
         let w = Val::Percent(share as f32 * 100.0);
@@ -542,12 +554,13 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         win::window(c, Win::Navigation, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), PanelText));
             // the jump drive: ready, or warming up (a bar filling)
-            b.spawn((Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, margin: UiRect::vertical(Val::Px(3.0)), ..default() }, DriveRow)).with_children(|r| {
+            b.spawn((Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, margin: UiRect::vertical(Val::Px(3.0)), overflow: Overflow::clip(), ..default() }, DriveRow)).with_children(|r| {
                 r.spawn((Text::new("DRIVE"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
                 r.spawn((Node { width: Val::Px(90.0), height: Val::Px(7.0), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() }, BorderColor::all(GREEN.with_alpha(0.4)), BackgroundColor(GREEN.with_alpha(0.06)))).with_children(|b| {
                     b.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(AMBER), DriveFill));
                 });
-                r.spawn((Text::new(""), text(12.0, GREEN), DriveText));
+                // (one line: cut short rather than wrapped)
+                r.spawn((Text::new(""), text(12.0, GREEN), TextLayout { linebreak: bevy::text::LineBreak::NoWrap, ..default() }, DriveText));
             });
             win::button_row(b, |r| {
                 // (docking is L, or the autopilot; undocking, from here)

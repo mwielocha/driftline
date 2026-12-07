@@ -172,6 +172,8 @@ pub struct Ship {
     /// the jump drive warming up: for where, and when it will be ready
     /// (game time); and when it began
     pub jump_warm: Option<(usize, f64, f64)>,
+    /// warm, but held: what holds it (not clear yet)
+    pub jump_hold: Option<String>,
     pub credits: i64,
     pub cargo: [u32; crate::market::N_GOODS],
     pub fuel: f32,
@@ -442,6 +444,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         target_ship: None,
         jump_dest: dest,
         jump_warm: None,
+        jump_hold: None,
         credits: START_CREDITS,
         cargo: [0; crate::market::N_GOODS],
         fuel: FUEL_CAPACITY,
@@ -1488,17 +1491,29 @@ pub fn hyperspace(
     if let Some((dest, ready, _)) = ship.jump_warm {
         if keys.just_pressed(KeyCode::KeyJ) {
             ship.jump_warm = None;
+            ship.jump_hold = None;
             msg.show("Jump called off: the drive winds down.");
             return;
         }
         if t < ready {
             return;
         }
-        ship.jump_warm = None;
-        if let Err(why) = can_jump(&galaxy, &model, &ship, &drones, dest, t) {
+        if let Err(why) = can_reach(&galaxy, &model, &ship, dest) {
+            ship.jump_warm = None;
+            ship.jump_hold = None;
             msg.show(format!("Jump called off: {why}"));
             return;
         }
+        // warm, but not clear: it holds, and jumps the moment it is
+        if let Err(why) = clear_to_jump(&model, &ship, &drones, t) {
+            if ship.jump_hold.as_ref() != Some(&why) {
+                msg.show(format!("Jump drive warm, waiting: {why}"));
+                ship.jump_hold = Some(why);
+            }
+            return;
+        }
+        ship.jump_warm = None;
+        ship.jump_hold = None;
         ship.autopilot = None;
         ship.docking = None;
         clock.wanted = 0;
@@ -1514,7 +1529,9 @@ pub fn hyperspace(
         msg.show("No destination in range.");
         return;
     };
-    if let Err(why) = can_jump(&galaxy, &model, &ship, &drones, dest, t) {
+    // (anywhere: docked, by the station, with drones out; the jump waits
+    // for the ship to be clear)
+    if let Err(why) = can_reach(&galaxy, &model, &ship, dest) {
         msg.show(why);
         return;
     }
@@ -1527,14 +1544,35 @@ pub fn hyperspace(
     // the drive warms up; the jump comes when it is ready
     let warm = crate::modules::drive_warmup(ship.fit.mk(Kind::JumpDrive));
     ship.jump_warm = Some((dest, t + warm, t));
-    msg.show(format!("Jump drive warming up: {} in {warm:.0} s (J again to call it off).", galaxy.systems[dest].name));
+    ship.jump_hold = None;
+    let clear = match clear_to_jump(&model, &ship, &drones, t) {
+        Ok(()) => String::new(),
+        Err(why) => format!(" It will wait until it can: {}", why.to_lowercase()),
+    };
+    msg.show(format!("Jump drive warming up: {} in {warm:.0} s (J again to call it off).{clear}", galaxy.systems[dest].name));
 }
 
 /// Whether the ship can jump to `dest` now, or why not.
-fn can_jump(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, drones: &crate::drone::Drones, dest: usize, t: f64) -> Result<(), String> {
+/// Whether the drive can take the ship to `dest` at all (fitted, in
+/// range, the fuel for it), or why not.
+fn can_reach(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, dest: usize) -> Result<(), String> {
     if !ship.fit.has(Kind::JumpDrive) {
         return Err("No jump drive fitted: a shipyard can fit one (Upgrades).".into());
     }
+    let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
+    if ly > ship.jump_range() {
+        return Err(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
+    }
+    let fuel = (ly * FUEL_PER_LY) as f32;
+    if fuel > ship.fuel {
+        return Err(format!("Not enough fuel ({fuel:.1} t needed)."));
+    }
+    Ok(())
+}
+
+/// Whether the ship is clear to jump this moment (undocked, its drones
+/// aboard, clear of everything), or what holds it.
+fn clear_to_jump(model: &SystemModel, ship: &Ship, drones: &crate::drone::Drones, t: f64) -> Result<(), String> {
     if drones.any_out() {
         return Err("Wait for the drones to come back aboard before jumping (or make them inactive).".into());
     }
@@ -1551,14 +1589,6 @@ fn can_jump(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, drones: &crate::d
         if (model.state(i, t).0 - ship.pos).length() < limit {
             return Err(format!("Too close to {} to jump.", b.name));
         }
-    }
-    let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
-    if ly > ship.jump_range() {
-        return Err(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
-    }
-    let fuel = (ly * FUEL_PER_LY) as f32;
-    if fuel > ship.fuel {
-        return Err(format!("Not enough fuel ({fuel:.1} t needed)."));
     }
     Ok(())
 }
