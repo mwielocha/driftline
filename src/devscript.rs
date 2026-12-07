@@ -346,6 +346,13 @@ fn run(
                     ship.cargo[crate::market::FUEL] = m as u32;
                 }
             }
+            // target the system's Nth station
+            "tstation" => {
+                if let Some(&b) = arg.trim().parse::<usize>().ok().and_then(|k| model.stations.get(k)) {
+                    ship.target = Some(b);
+                    ship.target_ship = None;
+                }
+            }
             // target the nearest warship flying here
             "twarship" => {
                 if let Some(f) = fleet.as_ref() {

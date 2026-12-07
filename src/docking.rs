@@ -35,13 +35,15 @@ pub enum Phase {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Docking {
+    /// the station (its body) and its port
+    pub station: usize,
     pub port: usize,
     pub phase: Phase,
 }
 
 impl Docking {
-    pub fn new(port: usize) -> Self {
-        Docking { port, phase: Phase::Around }
+    pub fn new(station: usize, port: usize) -> Self {
+        Docking { station, port, phase: Phase::Around }
     }
 
     pub fn status(&self) -> &'static str {
@@ -83,8 +85,8 @@ fn stop_speed(d: f64, a: f64, cap: f64) -> f64 {
 pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DVec3, t: f64, nose_len: f64, rcs: f64) -> Command {
     #[allow(non_snake_case)]
     let NOSE = nose_len;
-    let (sp, sv, _) = model.station_frame(t);
-    let (face, dir) = model.port_frame(d.port, t);
+    let (sp, sv, _) = model.station_frame(d.station, t);
+    let (face, dir) = model.port_frame(d.station, d.port, t);
     let v = vel - sv;
     let nose = pos + fwd * NOSE;
     let gap = (nose - face).dot(dir);
@@ -95,7 +97,7 @@ pub fn command(model: &SystemModel, d: &Docking, pos: DVec3, vel: DVec3, fwd: DV
     // where the ship's centre should be lined up: on the axis, out from the
     // port, with the nose facing in
     let line_up = face + dir * (LINE_UP + NOSE);
-    let r_out = model.shape.radius as f64 + CLEARANCE;
+    let r_out = model.dock(d.station).shape.radius as f64 + CLEARANCE;
     let from_centre = pos - sp;
 
     if phase == Phase::Around {
@@ -169,23 +171,26 @@ mod tests {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         for (k, sys) in [g.start, 3, 17, 42, 77].into_iter().enumerate() {
             let mut model = SystemModel::new(&g, sys);
-            let (ports, shape) = crate::station::layout(model.info.station.seed, model.info.station.size());
-            model.ports = ports;
-            model.shape = shape;
-            let (sp, sv, _) = model.station_frame(0.0);
+            let Some(st) = model.hub else { continue };
+            let info = model.station_info(st).clone();
+            let (ports, shape) = crate::station::layout(info.seed, info.size());
+            model.dock_mut(st).occupied = vec![None; ports.len()];
+            model.dock_mut(st).ports = ports;
+            model.dock_mut(st).shape = shape;
+            let (sp, sv, _) = model.station_frame(st, 0.0);
             let dirs = [DVec3::X, DVec3::NEG_Y, DVec3::new(-1.0, 0.3, 0.6).normalize()];
             let start = sp + dirs[k % 3] * 2_000.0;
             // the port nearest that side
-            let port = (0..model.ports.len())
+            let port = (0..model.dock(st).ports.len())
                 .min_by(|&a, &b| {
                     let d = |i: usize| {
-                        let (f, dir) = model.port_frame(i, 0.0);
+                        let (f, dir) = model.port_frame(st, i, 0.0);
                         (f + dir * 50.0 - start).length()
                     };
                     d(a).partial_cmp(&d(b)).unwrap()
                 })
                 .unwrap();
-            let mut d = Docking::new(port);
+            let mut d = Docking::new(st, port);
             let (mut p, mut v) = (start, sv);
             let mut fwd = DVec3::Z;
             let (mut t, h) = (0.0, 0.05);
@@ -208,12 +213,12 @@ mod tests {
                 p += v * h;
                 t += h;
                 if d.phase != Phase::CloseIn {
-                    let (sp, _, sq) = model.station_frame(t);
-                    let sun = model.sun_at_station(t);
+                    let (sp, _, sq) = model.station_frame(st, t);
+                    let sun = model.sun_at_station(st, t);
                     let rot = DQuat::from_rotation_arc(DVec3::NEG_Z, fwd);
                     for (z, r) in [(-3.3, 1.0f32), (0.0, 2.1), (3.0, 2.05), (6.6, 1.4)] {
                         let at = p + rot * DVec3::new(0.0, 0.0, z);
-                        if model.shape.contact((sq.inverse() * (at - sp)).as_vec3(), r, sun).is_some() {
+                        if model.dock(st).shape.contact((sq.inverse() * (at - sp)).as_vec3(), r, sun).is_some() {
                             touches += 1;
                         }
                     }

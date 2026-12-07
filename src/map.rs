@@ -943,16 +943,23 @@ pub fn draw(
                 let info = galaxy::generate_system(s);
                 let ly = s.pos.distance(here);
                 let mut d = format!(
-                    "{}\n{} at ({:.1}, {:.1}, {:.1})\n{} planets, {} economy\n{} people\nstation: {}\n",
+                    "{}\n{} at ({:.1}, {:.1}, {:.1})\n{} planets\n{}",
                     s.name,
                     info.star_label(),
                     s.pos.x,
                     s.pos.y,
                     s.pos.z,
                     info.planets.len(),
-                    info.station.economy.label(),
-                    galaxy::fmt_population(info.station.population),
-                    info.station.name
+                    match info.hub() {
+                        Some(h) => format!(
+                            "{} economy, {} people\nstation{}: {}\n",
+                            h.economy.label(),
+                            galaxy::fmt_population(h.population),
+                            if info.stations.len() > 1 { "s" } else { "" },
+                            info.stations.iter().map(|st| st.name.as_str()).collect::<Vec<_>>().join(", ")
+                        ),
+                        None => "no station\n".to_string(),
+                    }
                 );
                 if i == model.index {
                     d += "\nyou are here";
@@ -1243,7 +1250,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
         );
         for &p in &planets {
             let b = &model.bodies[p];
-            let station = (model.bodies[model.station].orbit.unwrap().parent == p).then_some(model.station);
+            let station = model.stations.iter().copied().find(|&st| model.bodies[st].orbit.unwrap().parent == p);
             let mut moons: Vec<usize> = (0..model.bodies.len())
                 .filter(|&m| model.bodies[m].kind != BodyKind::Station && model.bodies[m].orbit.is_some_and(|o| o.parent == p))
                 .collect();
@@ -1286,12 +1293,8 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
                 o.radius / galaxy::AU,
                 std::f64::consts::TAU / o.omega / 86_400.0
             );
-            if model.bodies[model.station].orbit.unwrap().parent == i {
-                s += &format!(
-                    "{} people\nstation: {}\n",
-                    galaxy::fmt_population(model.info.station.population),
-                    model.bodies[model.station].name
-                );
+            if let Some(st) = model.stations.iter().copied().find(|&st| model.bodies[st].orbit.unwrap().parent == i) {
+                s += &format!("{} people\nstation: {}\n", galaxy::fmt_population(model.station_info(st).population), model.bodies[st].name);
             }
         }
         BodyKind::Moon | BodyKind::Asteroid => {
@@ -1306,17 +1309,20 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
             );
         }
         BodyKind::Station => {
-            let st = &model.info.station;
+            let st = model.station_info(i);
             let o = b.orbit.unwrap();
             let parent = &model.bodies[o.parent];
-            let ports = if here { format!("{} docking ports", model.ports.len()) } else { "docking ports: go and see".into() };
+            let ports = if here { format!("{} docking ports", model.dock(i).ports.len()) } else { "docking ports: go and see".into() };
             s += &format!(
-                "station, {} economy\n{}\norbits {} at {:.0} km\n{} people below\n",
+                "{}, {} economy{}\n{}\norbits {} at {:.0} km\n{} people {}\n",
+                if st.produce.is_some() { "mining station" } else { "station" },
                 st.economy.label(),
+                if st.shipyard { ", shipyard" } else { "" },
                 ports,
                 parent.name,
                 (o.radius - parent.radius) / 1000.0,
-                galaxy::fmt_population(st.population)
+                galaxy::fmt_population(st.population),
+                if st.produce.is_some() { "aboard" } else { "below" }
             );
         }
     }

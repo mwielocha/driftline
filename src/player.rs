@@ -43,40 +43,52 @@ fn slew(ship: &mut Ship, to: DVec3, h: f64) {
     ship.spin = DVec3::ZERO;
 }
 
-/// A port to be put in after a rescue: a free one, if any.
-fn free_port(model: &SystemModel) -> usize {
-    model.occupied.iter().position(|o| o.is_none()).unwrap_or(0)
+/// A port of station `st` to be put in after a rescue: a free one, if any.
+fn free_port(model: &SystemModel, st: usize) -> usize {
+    model.dock(st).occupied.iter().position(|o| o.is_none()).unwrap_or(0)
+}
+
+/// Put the ship back, docked, at the station nearest it (rescued); false
+/// if there is none in the system.
+fn rescue(ship: &mut Ship, model: &SystemModel, t: f64) -> bool {
+    let Some(st) = model.nearest_station(ship.pos, t) else { return false };
+    ship.docked = true;
+    ship.station = st;
+    ship.port = Some(free_port(model, st));
+    ship.autopilot = None;
+    ship.intercept = None;
+    ship.docking = None;
+    true
 }
 
 /// The ship has been destroyed: the insurer puts you back at the station
 /// in a ship like it, fitted as it was, for 10% of its price; its cargo
 /// and missiles are gone.
 pub fn lost(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
-    let _ = t;
     let c = &CLASSES[ship.class];
     let excess = c.price() / 10;
-    ship.docked = true;
-    ship.port = Some(free_port(model));
-    ship.autopilot = None;
-    ship.docking = None;
+    let rescued = rescue(ship, model, t);
     ship.cargo = [0; crate::market::N_GOODS];
     ship.bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
     ship.hull = 1.0;
     ship.lock = None;
     ship.target_ship = None;
     ship.credits = (ship.credits - excess).max(0);
-    msg.show(format!(
-        "YOUR SHIP WAS DESTROYED. The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.",
-        c.name, model.bodies[model.station].name
-    ));
+    msg.show(if rescued {
+        format!("YOUR SHIP WAS DESTROYED. The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.", c.name, model.bodies[ship.station].name)
+    } else {
+        format!("YOUR SHIP WAS DESTROYED. With no station in the system, the insurer's tug patched up a new {} where it was ({excess} cr excess); cargo and missiles lost.", c.name)
+    });
 }
 
-/// The port to dock at: the one whose line-up point is nearest.
-fn choose_port(model: &SystemModel, ship: &Ship, t: f64) -> Option<usize> {
+/// The port of station `st` to dock at: the one whose line-up point is
+/// nearest.
+fn choose_port(model: &SystemModel, st: usize, ship: &Ship, t: f64) -> Option<usize> {
     // ports NPC ships hold are taken
-    (0..model.ports.len()).filter(|&i| model.occupied.get(i).is_none_or(|o| o.is_none())).min_by(|&a, &b| {
+    let dock = model.dock(st);
+    (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).min_by(|&a, &b| {
         let reach = |i: usize| {
-            let (face, dir) = model.port_frame(i, t);
+            let (face, dir) = model.port_frame(st, i, t);
             (face + dir * 50.0 - ship.pos).length()
         };
         reach(a).partial_cmp(&reach(b)).unwrap()
@@ -156,6 +168,8 @@ pub struct Ship {
     /// what the attitude thrusters are doing this frame, -1..1 per axis
     pub torque: DVec3,
     pub docked: bool,
+    /// the station (its body) docked at (or last docked at)
+    pub station: usize,
     /// the station docking port the ship is attached to, while docked
     pub port: Option<usize>,
     /// navigation target: a body index of the current system
@@ -329,7 +343,9 @@ pub fn setup(
     // point defence turrets, and an autopilot, a targeting computer and a
     // jump drive
     let class = crate::ships::start_class();
-    let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[class].nose);
+    // (the start system has a station)
+    let home = model.hub.expect("the start system has a station");
+    let (pos, vel, rot) = model.docked_pose(home, 0, 0.0, CLASSES[class].nose);
     let mut fit = crate::modules::Fit::default();
     {
         use crate::modules::Kind;
@@ -351,8 +367,9 @@ pub fn setup(
         spin: DVec3::ZERO,
         torque: DVec3::ZERO,
         docked: true,
+        station: home,
         port: Some(0),
-        target: Some(model.station),
+        target: Some(home),
         target_ship: None,
         jump_dest: dest,
         credits: START_CREDITS,
@@ -926,7 +943,7 @@ pub fn physics(
         let t = clock.t;
         if ship.docked {
             // held by the docking latches, moving with the station
-            let (p, v, q) = model.docked_pose(ship.port.unwrap_or(0), t, CLASSES[ship.class].nose);
+            let (p, v, q) = model.docked_pose(ship.station, ship.port.unwrap_or(0), t, CLASSES[ship.class].nose);
             ship.pos = p;
             ship.vel = v;
             ship.rot = q;
@@ -950,15 +967,16 @@ pub fn physics(
             d.phase = cmd.phase;
             ship.docking = Some(d);
             if cmd.latched {
-                let name = model.bodies[model.station].name.clone();
+                let name = model.bodies[d.station].name.clone();
                 ship.docking = None;
                 ship.docked = true;
+                ship.station = d.station;
                 ship.port = Some(d.port);
-                ship.target = Some(model.station);
+                ship.target = Some(d.station);
                 ship.target_ship = None;
                 ship.rcs = DVec3::ZERO;
                 clock.wanted = 0;
-                msg.show(format!("Docked at {name}, port {} of {}.", d.port + 1, model.ports.len()));
+                msg.show(format!("Docked at {name}, port {} of {}.", d.port + 1, model.dock(d.station).ports.len()));
                 continue;
             }
         }
@@ -981,15 +999,16 @@ pub fn physics(
             let gimbal = GIMBAL.cos() * want;
             // leaving a station, first slide clear of it on the thrusters
             // if it stands between the ship and where it is going
-            let clear_of_station = if ap.target != model.station {
+            let near_st = model.nearest_station(ship.pos, t - h);
+            let clear_of_station = if let Some(st) = near_st.filter(|&st| ap.target != st) {
                 // (at the start of the step, as the ship's position is)
-                let (sp, sv, _) = model.station_frame(t - h);
+                let (sp, sv, _) = model.station_frame(st, t - h);
                 let rel = ship.pos - sp;
                 let to = (model.state(ap.target, t - h).0 - ship.pos).normalize_or_zero();
                 let side = rel - to * rel.dot(to);
-                let bound = model.shape.radius as f64 + 40.0;
+                let bound = model.dock(st).shape.radius as f64 + 40.0;
                 let blocked = rel.dot(to) < 0.0 && side.length() < bound;
-                if blocked || rel.length() < model.shape.radius as f64 + 15.0 {
+                if blocked || rel.length() < model.dock(st).shape.radius as f64 + 15.0 {
                     let away = if blocked {
                         side.try_normalize().unwrap_or_else(|| to.any_orthonormal_vector())
                     } else {
@@ -1034,9 +1053,9 @@ pub fn physics(
                         ship.autopilot = None;
                         ship.thrust = 0.0;
                         clock.wanted = 0;
-                        match choose_port(&model, &ship, t) {
+                        match choose_port(&model, ap.target, &ship, t) {
                             Some(port) => {
-                                ship.docking = Some(Docking::new(port));
+                                ship.docking = Some(Docking::new(ap.target, port));
                                 msg.show(format!("Autopilot: at {name}, docking at port {}.", port + 1));
                             }
                             None => msg.show(format!("Autopilot: no free docking port at {name}. Autopilot off.")),
@@ -1157,25 +1176,22 @@ pub fn physics(
 
         // the station is solid: a bump stops the ship, a hit wrecks it
         let closing_in = matches!(ship.docking, Some(d) if d.phase == docking::Phase::CloseIn);
-        if !closing_in {
-            let (sp, sv, sq) = model.station_frame(t);
-            if (ship.pos - sp).length() < model.shape.radius as f64 + 12.0 {
-                let sun = model.sun_at_station(t);
+        if let Some(st) = model.nearest_station(ship.pos, t).filter(|_| !closing_in) {
+            let (sp, sv, sq) = model.station_frame(st, t);
+            if (ship.pos - sp).length() < model.dock(st).shape.radius as f64 + 12.0 {
+                let sun = model.sun_at_station(st, t);
                 for &(z, r) in &CLASSES[ship.class].spheres {
                     let at = ship.pos + ship.rot * DVec3::new(0.0, 0.0, z);
                     let local = (sq.inverse() * (at - sp)).as_vec3();
-                    let Some((n, depth)) = model.shape.contact(local, r, sun) else {
+                    let Some((n, depth)) = model.dock(st).shape.contact(local, r, sun) else {
                         continue;
                     };
                     let n = sq * n.as_dvec3();
                     let rel = ship.vel - sv;
                     let into = -rel.dot(n);
                     if into > CRASH_SPEED {
-                        let name = model.bodies[model.station].name.clone();
-                        ship.docked = true;
-                        ship.port = Some(free_port(&model));
-                        ship.autopilot = None;
-                        ship.docking = None;
+                        let name = model.bodies[st].name.clone();
+                        rescue(&mut ship, &model, t);
                         ship.cargo = [0; crate::market::N_GOODS];
                         ship.credits = (ship.credits - 200).max(0);
                         msg.show(format!("You hit {name} at {into:.0} m/s. Rescued (200 cr), cargo lost."));
@@ -1200,10 +1216,11 @@ pub fn physics(
             if (model.state(i, t).0 - ship.pos).length() < b.radius {
                 // a crash puts you back at the station, minus your cargo
                 let name = b.name.clone();
-                ship.docked = true;
-                ship.port = Some(free_port(&model));
-                ship.autopilot = None;
-                ship.docking = None;
+                if !rescue(&mut ship, &model, t) {
+                    // (none here: patched up and put back out, clear of it)
+                    ship.pos = model.state(i, t).0 + (ship.pos - model.state(i, t).0).normalize_or(DVec3::Y) * b.radius * 1.5;
+                    ship.vel = model.state(i, t).1;
+                }
                 ship.cargo = [0; crate::market::N_GOODS];
                 ship.credits = (ship.credits - 200).max(0);
                 msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
@@ -1233,8 +1250,6 @@ pub fn docking(
         return;
     }
     let t = clock.t;
-    let (sp, sv, _) = model.station_frame(t);
-    let name = model.bodies[model.station].name.clone();
     if ship.docked {
         undock(&model, t, &mut ship, &mut msg);
         return;
@@ -1243,34 +1258,42 @@ pub fn docking(
         msg.show("Docking cancelled.");
         return;
     }
+    // the station targeted, or else the nearest
+    let st = ship.target.filter(|&i| ship.target_ship.is_none() && model.bodies[i].kind == BodyKind::Station).or_else(|| model.nearest_station(ship.pos, t));
+    let Some(st) = st else {
+        msg.show("There is no station in this system.");
+        return;
+    };
+    let (sp, sv, _) = model.station_frame(st, t);
+    let name = model.bodies[st].name.clone();
     let d = (sp - ship.pos).length();
     let s = (sv - ship.vel).length();
     if d > DOCK_RANGE {
         msg.show(format!("Too far from {name} to dock ({:.1} km).", d / 1000.0));
     } else if s > DOCK_SPEED {
         msg.show(format!("Too fast to dock ({s:.0} m/s). Hold V to match speed."));
-    } else if model.ports.is_empty() {
+    } else if model.dock(st).ports.is_empty() {
         msg.show(format!("{name} has no free docking port."));
-    } else if let Some(port) = choose_port(&model, &ship, t) {
+    } else if let Some(port) = choose_port(&model, st, &ship, t) {
         ship.autopilot = None;
-        ship.docking = Some(Docking::new(port));
-        ship.target = Some(model.station);
+        ship.docking = Some(Docking::new(st, port));
+        ship.target = Some(st);
         ship.target_ship = None;
         msg.show(format!("Docking at {name}, port {} (L again to cancel).", port + 1));
     } else {
-        msg.show(format!("No free docking port at {name}: all {} are taken. Wait for one to free up.", model.ports.len()));
+        msg.show(format!("No free docking port at {name}: all {} are taken. Wait for one to free up.", model.dock(st).ports.len()));
     }
 }
 
 /// The latches let go and springs push the ship gently back off its port.
 pub fn undock(model: &SystemModel, t: f64, ship: &mut Ship, msg: &mut Message) {
-    let (_, sv, q) = model.station_frame(t);
-    let port = model.ports[ship.port.unwrap_or(0)];
+    let (_, sv, q) = model.station_frame(ship.station, t);
+    let port = model.dock(ship.station).ports[ship.port.unwrap_or(0)];
     ship.docked = false;
     ship.port = None;
     ship.vel = sv + q * port.dir.as_dvec3() * UNDOCK_SPEED;
     ship.spin = DVec3::ZERO;
-    msg.show(format!("Undocked from {}.", model.bodies[model.station].name));
+    msg.show(format!("Undocked from {}.", model.bodies[ship.station].name));
 }
 
 /// N: next destination in range; J: jump there.
@@ -1385,7 +1408,8 @@ fn jump(
     // every jump ends near the star: in a circular orbit round it (going
     // the way the planets do), ARRIVAL_STAR_RADII out, on the side of the
     // station's planet, facing the star
-    let parent = new.bodies[new.station].orbit.unwrap().parent;
+    // (the station's planet; with no station, the first planet)
+    let parent = new.hub.and_then(|h| new.bodies[h].orbit).map_or(1.min(new.bodies.len() - 1), |o| o.parent);
     let (pp, _) = new.state(parent, t);
     let out = pp.normalize_or(DVec3::X);
     // (clear of a close companion, going round both)
@@ -1401,7 +1425,7 @@ fn jump(
     // arriving somewhere new, time runs at its normal rate again
     clock.wanted = 0;
     clock.accel = 1.0;
-    ship.target = Some(new.station);
+    ship.target = new.hub;
     ship.target_ship = None;
     let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
     ship.jump_dest = back.first().map(|n| n.0);
@@ -1438,7 +1462,7 @@ pub fn place_visuals(
         }
         if model.bodies[bv.0].kind == BodyKind::Station {
             *vis = Visibility::Inherited;
-            tr.rotation = model.station_frame(t).2.as_quat();
+            tr.rotation = model.station_frame(bv.0, t).2.as_quat();
         }
     }
     // starlight: each star's from where it is, coloured as it is, the

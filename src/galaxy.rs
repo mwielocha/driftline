@@ -272,16 +272,34 @@ impl Economy {
     }
 }
 
+/// What a station orbits: a planet, a moon of one, or a rock of the belt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StationParent {
+    Planet(usize),
+    Moon(usize, usize),
+    Belt(usize),
+}
+
+#[derive(Clone, Debug)]
 pub struct StationInfo {
     pub name: String,
-    /// index into SystemInfo::planets
+    /// what it orbits
+    pub parent: StationParent,
+    /// the planet it is by (its own, or its moon's), for a station of a
+    /// world; the nearest planet's index otherwise
     pub planet: usize,
     pub orbit_radius: f64,
     pub phase: f64,
     pub economy: Economy,
     pub seed: u64,
-    /// people on the planet the station orbits
+    /// people on the planet the station orbits (aboard, for a mining
+    /// station)
     pub population: f64,
+    /// a shipyard: only the big stations of worlds
+    pub shipyard: bool,
+    /// a mining station's: the good it ships (what its rock is), cheap
+    /// and plentiful there
+    pub produce: Option<usize>,
 }
 
 impl StationInfo {
@@ -311,12 +329,20 @@ pub struct SystemInfo {
     /// a binary's second star
     pub companion: Option<Companion>,
     pub planets: Vec<PlanetInfo>,
-    pub station: StationInfo,
+    /// the stations: the main one of the most habitable world first (if
+    /// there is one), then the small mining stations of moons and rocks;
+    /// none in some systems
+    pub stations: Vec<StationInfo>,
     /// an asteroid belt's larger rocks, round the star
     pub asteroids: Vec<Satellite>,
 }
 
 impl SystemInfo {
+    /// the station the traffic comes to: the first (if any)
+    pub fn hub(&self) -> Option<&StationInfo> {
+        self.stations.first()
+    }
+
     /// "yellow star", or "binary: yellow star and red dwarf"
     pub fn star_label(&self) -> String {
         match &self.companion {
@@ -548,13 +574,18 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     let population = 10f64.powf(prng.range(lo, hi));
     let station = StationInfo {
         name: format!("{} {}", make_name(&mut rng), suffix),
+        parent: StationParent::Planet(planet),
         planet,
         orbit_radius: planets[planet].radius * rng.range(1.8, 2.6),
         phase: rng.range(0.0, std::f64::consts::TAU),
         economy,
         seed: rng.next_u64(),
         population,
+        shipyard: false,
+        produce: None,
     };
+    let shipyard = station.size() >= 0.82;
+    let station = StationInfo { shipyard, ..station };
 
     // Looks, rings, moons and asteroids come from generators of their own,
     // seeded from each planet's seed and the system's, so everything above
@@ -565,11 +596,61 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     }
     let asteroids = belt(sys.seed, &planets);
 
+    // Which stations there are, from a generator of their own: the main
+    // one, unless there is no ocean world (then, one time in three, none);
+    // and up to two small mining stations round moons and rocks.
+    let mut srng = Rng::new(sys.seed ^ 0x57A7_10E5);
+    // (an ocean world always has one; elsewhere, two systems in three)
+    let mut stations = Vec::new();
+    if planets[station.planet].kind == PlanetKind::Ocean || srng.f64() < 0.65 {
+        stations.push(station);
+    }
+    // the rocks and moons a mining station could work: asteroids with ore,
+    // moons of ice or bare rock
+    let mut sites: Vec<(StationParent, f64, usize, Option<usize>)> = Vec::new();
+    for (k, p) in planets.iter().enumerate() {
+        for (m, s) in p.moons.iter().enumerate() {
+            let good = s.ore.or(match s.look {
+                Look::Ice => Some(crate::market::ICE),
+                Look::Barren => Some(crate::market::IRON_ORE),
+                _ => None,
+            });
+            if good.is_some() {
+                sites.push((StationParent::Moon(k, m), s.radius, k, good));
+            }
+        }
+    }
+    for (a, s) in asteroids.iter().enumerate() {
+        if s.ore.is_some() {
+            // (the planet nearest its orbit)
+            let near = (0..planets.len()).min_by(|&x, &y| (planets[x].orbit_radius - s.orbit_radius).abs().partial_cmp(&(planets[y].orbit_radius - s.orbit_radius).abs()).unwrap()).unwrap_or(0);
+            sites.push((StationParent::Belt(a), s.radius, near, s.ore));
+        }
+    }
+    let wanted = if srng.f64() < 0.4 { 0 } else if srng.f64() < 0.65 { 1 } else { 2 };
+    for _ in 0..wanted.min(sites.len()) {
+        let k = srng.int(0, sites.len() as i64 - 1) as usize;
+        let (parent, radius, planet, produce) = sites.remove(k);
+        let suffix = *srng.pick(&["Mining Station", "Mine", "Rig", "Works", "Outpost"]);
+        stations.push(StationInfo {
+            name: format!("{} {}", make_name(&mut srng), suffix),
+            parent,
+            planet,
+            orbit_radius: radius * srng.range(2.2, 3.0),
+            phase: srng.range(0.0, std::f64::consts::TAU),
+            economy: Economy::Mining,
+            seed: srng.next_u64(),
+            population: 10f64.powf(srng.range(3.0, 4.6)),
+            shipyard: false,
+            produce,
+        });
+    }
+
     SystemInfo {
         star,
         companion,
         planets,
-        station,
+        stations,
         asteroids,
     }
 }
@@ -783,3 +864,37 @@ mod survey {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Some systems have no station, many a mining station or two round
+    /// moons and rocks; the start has its main station; only big stations
+    /// of worlds have shipyards, and a mining station ships what its rock
+    /// is.
+    #[test]
+    fn stations_vary_by_system() {
+        let g = generate_galaxy(GALAXY_SEED);
+        assert!(generate_system(&g.systems[g.start]).hub().is_some_and(|h| h.shipyard));
+        let (mut none, mut mining, mut yards) = (0, 0, 0);
+        for sys in &g.systems {
+            let info = generate_system(sys);
+            if info.stations.is_empty() {
+                none += 1;
+            }
+            for st in &info.stations {
+                if st.produce.is_some() {
+                    mining += 1;
+                    assert!(!st.shipyard && st.economy == Economy::Mining);
+                }
+                if st.shipyard {
+                    yards += 1;
+                    assert!(st.size() >= 0.82 && matches!(st.parent, StationParent::Planet(_)));
+                }
+            }
+        }
+        assert!(none > 0 && mining > 0 && yards > 0, "{none} without, {mining} mining, {yards} yards");
+        eprintln!("{} systems: {none} without a station, {mining} mining stations, {yards} shipyards", g.systems.len());
+    }
+}

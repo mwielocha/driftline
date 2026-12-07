@@ -719,7 +719,7 @@ pub fn update(
     // where the ship is, and where it can jump to
     let mut p = String::new();
     if ship.docked {
-        p += &format!("docked at {}, port {}\n", model.info.station.name, ship.port.map_or(0, |p| p + 1));
+        p += &format!("docked at {}, port {}\n", model.bodies[ship.station].name, ship.port.map_or(0, |p| p + 1));
     }
     match ship.jump_dest {
         Some(j) => {
@@ -822,7 +822,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                     let ly = galaxy.systems[to].pos.distance(galaxy.systems[model.index].pos);
                     s += &format!("bound for {} ({ly:.1} ly)\n", galaxy.systems[to].name);
                 }
-                None if !fleet.is_docked(id) => s += &format!("bound for {}\n", model.info.station.name),
+                None if !fleet.is_docked(id) => s += &format!("bound for {}\n", model.hub.map_or("the station".to_string(), |h| model.bodies[h].name.clone())),
                 None => {}
             }
         }
@@ -834,16 +834,19 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         s = format!("TARGET  {}\n", b.name);
         match b.kind {
             BodyKind::Station => {
-                let st = &model.info.station;
-                let free = (0..model.ports.len())
-                    .filter(|&p| model.occupied.get(p).is_some_and(|o| o.is_none()) && !(ship.docked && ship.port == Some(p)))
+                let st = model.station_info(i);
+                let dock = model.dock(i);
+                let free = (0..dock.ports.len())
+                    .filter(|&p| dock.occupied.get(p).is_some_and(|o| o.is_none()) && !(ship.docked && ship.station == i && ship.port == Some(p)))
                     .count();
+                let people = if st.produce.is_some() { format!("{} aboard", galaxy::fmt_population(st.population)) } else { format!("{} below", galaxy::fmt_population(st.population)) };
                 s += &format!(
-                    "station, {} economy\n{} below\ndocking ports: {} of {} free\n",
+                    "{}, {} economy{}\n{people}\ndocking ports: {} of {} free\n",
+                    if st.produce.is_some() { "mining station" } else { "station" },
                     st.economy.label(),
-                    galaxy::fmt_population(st.population),
+                    if st.shipyard { ", shipyard" } else { "" },
                     free,
-                    model.ports.len()
+                    dock.ports.len()
                 );
             }
             _ => {
@@ -858,7 +861,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
             }
         }
     }
-    if ship.docked && (ship.target == Some(model.station) && ship.target_ship.is_none()) {
+    if ship.docked && (ship.target == Some(ship.station) && ship.target_ship.is_none()) {
         return Some(s.trim_end().to_string());
     }
     let d = tp - ship.pos;
@@ -1055,7 +1058,7 @@ fn target_size(model: &SystemModel, fleet: &crate::npc::Fleet, ship: &Ship, cent
         return (len, centre_dist);
     }
     match ship.target {
-        Some(i) if model.bodies[i].kind == BodyKind::Station => (model.shape.radius as f64 * 2.0, centre_dist),
+        Some(i) if model.bodies[i].kind == BodyKind::Station => (model.dock(i).shape.radius as f64 * 2.0, centre_dist),
         Some(i) => (model.bodies[i].radius * 2.0, centre_dist - model.bodies[i].radius),
         None => (0.0, centre_dist),
     }
@@ -1099,7 +1102,7 @@ pub fn target_marker(
         return;
     };
     // docked, the station is all round: no square for it
-    if ship.docked && ship.target_ship.is_none() && ship.target == Some(model.station) {
+    if ship.docked && ship.target_ship.is_none() && ship.target == Some(ship.station) {
         return;
     }
     let Some(size) = cam.logical_viewport_size() else {
@@ -1227,7 +1230,7 @@ pub fn click_select(
     // hides the others there).
     let mut best: Option<(Result<usize, u32>, (u8, f32))> = None;
     for (i, b) in model.bodies.iter().enumerate() {
-        if ship.docked && i == model.station {
+        if ship.docked && i == ship.station {
             continue;
         }
         let (p, _) = model.state(i, t);
@@ -1319,7 +1322,7 @@ pub fn labels(
     // when labels would overlap
     let mut spots: Vec<Option<(Vec2, f64)>> = vec![None; n];
     for (i, b) in model.bodies.iter().enumerate() {
-        if ship.docked && i == model.station {
+        if ship.docked && i == ship.station {
             continue;
         }
         let (p, _) = model.state(i, t);

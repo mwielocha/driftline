@@ -60,12 +60,22 @@ pub struct SystemModel {
     pub info: SystemInfo,
     /// star first, then planets, then the station; parents before children
     pub bodies: Vec<Body>,
-    pub station: usize,
-    /// the station's docking ports, filled in when its visuals are built
+    /// the stations' bodies, in the order of `info.stations` (none in some
+    /// systems)
+    pub stations: Vec<usize>,
+    /// each station's docking ports, solid parts and who holds its ports
+    pub docks: Vec<Dock>,
+    /// the station the traffic comes to (the first), if any
+    pub hub: Option<usize>,
+}
+
+/// A station's docking ports (filled in when its visuals are built), its
+/// solid parts, and which NPC ship (by id) holds each port, docked or
+/// docking.
+#[derive(Default, Clone)]
+pub struct Dock {
     pub ports: Vec<crate::station::DockPort>,
-    /// the station's solid parts, filled in with its visuals
     pub shape: crate::station::StationShape,
-    /// which NPC ship (by id) holds each docking port, docked or docking
     pub occupied: Vec<Option<u32>>,
 }
 
@@ -138,36 +148,47 @@ impl SystemModel {
             rings: None,
             ore: s.ore,
         };
+        let mut moon_body = std::collections::HashMap::new();
         for (k, p) in info.planets.iter().enumerate() {
             let tilt = bodies[1 + k].equator;
-            for m in &p.moons {
-                bodies.push(satellite(m, 1 + k, p.mu, tilt));
+            for (m, s) in p.moons.iter().enumerate() {
+                moon_body.insert((k, m), bodies.len());
+                bodies.push(satellite(s, 1 + k, p.mu, tilt));
             }
         }
+        let belt_start = bodies.len();
         for a in &info.asteroids {
             bodies.push(satellite(a, CENTRE, info.central_mu(), flat));
         }
-        let parent = 1 + info.station.planet;
-        let r = info.station.orbit_radius;
-        bodies.push(Body {
-            name: info.station.name.clone(),
-            kind: BodyKind::Station,
-            radius: 300.0,
-            mu: 0.0,
-            orbit: Some(Orbit {
-                parent,
-                radius: r,
-                omega: (bodies[parent].mu / r.powi(3)).sqrt(),
-                phase: info.station.phase,
-                tilt: flat,
-            }),
-            look: None,
-            seed: 0,
-            equator: DQuat::IDENTITY,
-            rings: None,
-            ore: None,
-        });
-        let station = bodies.len() - 1;
+        // the stations, each round its planet, moon or rock
+        let mut stations = Vec::new();
+        for st in &info.stations {
+            let parent = match st.parent {
+                galaxy::StationParent::Planet(p) => 1 + p,
+                galaxy::StationParent::Moon(p, m) => moon_body[&(p, m)],
+                galaxy::StationParent::Belt(a) => belt_start + a,
+            };
+            let r = st.orbit_radius;
+            bodies.push(Body {
+                name: st.name.clone(),
+                kind: BodyKind::Station,
+                radius: 300.0,
+                mu: 0.0,
+                orbit: Some(Orbit {
+                    parent,
+                    radius: r,
+                    omega: (bodies[parent].mu / r.powi(3)).sqrt(),
+                    phase: st.phase,
+                    tilt: flat,
+                }),
+                look: None,
+                seed: 0,
+                equator: DQuat::IDENTITY,
+                rings: None,
+                ore: None,
+            });
+            stations.push(bodies.len() - 1);
+        }
         // a binary's second star, last: it and the first go round each
         // other, about the system's centre
         if let Some(c) = &info.companion {
@@ -184,15 +205,40 @@ impl SystemModel {
                 ore: None,
             });
         }
+        let n = stations.len();
         SystemModel {
             index,
             info,
             bodies,
-            station,
-            ports: Vec::new(),
-            shape: Default::default(),
-            occupied: Vec::new(),
+            hub: stations.first().copied(),
+            stations,
+            docks: vec![Dock::default(); n],
         }
+    }
+
+    /// station body `b`'s place among the stations
+    pub fn station_no(&self, b: usize) -> usize {
+        self.stations.iter().position(|&s| s == b).unwrap_or(0)
+    }
+
+    /// station body `b`'s dock (ports, shape, who holds them)
+    pub fn dock(&self, b: usize) -> &Dock {
+        &self.docks[self.station_no(b)]
+    }
+
+    pub fn dock_mut(&mut self, b: usize) -> &mut Dock {
+        let k = self.station_no(b);
+        &mut self.docks[k]
+    }
+
+    /// what station body `b` is (its name, economy, size, shipyard)
+    pub fn station_info(&self, b: usize) -> &galaxy::StationInfo {
+        &self.info.stations[self.station_no(b)]
+    }
+
+    /// the station nearest `pos` at time `t`, if any
+    pub fn nearest_station(&self, pos: DVec3, t: f64) -> Option<usize> {
+        self.stations.iter().copied().min_by(|&a, &b| (self.state(a, t).0 - pos).length().partial_cmp(&(self.state(b, t).0 - pos).length()).unwrap())
     }
 
     /// What star body `i` is (the first star for anything else).
@@ -217,34 +263,35 @@ impl SystemModel {
         (0..self.bodies.len()).filter(|&i| self.bodies[i].kind == BodyKind::Star)
     }
 
-    /// The station's position, velocity and attitude at time `t`: its +Y
-    /// points away from its planet.
-    pub fn station_frame(&self, t: f64) -> (DVec3, DVec3, DQuat) {
-        let (p, v) = self.state(self.station, t);
-        let parent = self.bodies[self.station].orbit.unwrap().parent;
+    /// Station body `b`'s position, velocity and attitude at time `t`: its
+    /// +Y points away from what it orbits.
+    pub fn station_frame(&self, b: usize, t: f64) -> (DVec3, DVec3, DQuat) {
+        let (p, v) = self.state(b, t);
+        let parent = self.bodies[b].orbit.unwrap().parent;
         let out = (p - self.state(parent, t).0).normalize();
         (p, v, DQuat::from_rotation_arc(DVec3::Y, out))
     }
 
-    /// The direction of the star, in the station's frame, at time `t`.
-    pub fn sun_at_station(&self, t: f64) -> Vec3 {
-        let (p, _, q) = self.station_frame(t);
+    /// The direction of the star, in station `b`'s frame, at time `t`.
+    pub fn sun_at_station(&self, b: usize, t: f64) -> Vec3 {
+        let (p, _, q) = self.station_frame(b, t);
         (q.inverse() * -p).normalize_or_zero().as_vec3()
     }
 
-    /// Where the nose of a ship at port `i` touches, and the way the port
-    /// faces (system frame), at time `t`.
-    pub fn port_frame(&self, i: usize, t: f64) -> (DVec3, DVec3) {
-        let (p, _, q) = self.station_frame(t);
-        let port = self.ports[i];
+    /// Where the nose of a ship at station `b`'s port `i` touches, and the
+    /// way the port faces (system frame), at time `t`.
+    pub fn port_frame(&self, b: usize, i: usize, t: f64) -> (DVec3, DVec3) {
+        let (p, _, q) = self.station_frame(b, t);
+        let port = self.dock(b).ports[i];
         (p + q * port.pos.as_dvec3(), q * port.dir.as_dvec3())
     }
 
-    /// Where a ship docked at port `i` is: its nose (the docking probe,
-    /// `nose` metres ahead of its centre) in the port, facing the station.
-    pub fn docked_pose(&self, i: usize, t: f64, nose: f64) -> (DVec3, DVec3, DQuat) {
-        let (p, v, q) = self.station_frame(t);
-        let Some(port) = self.ports.get(i) else {
+    /// Where a ship docked at station `b`'s port `i` is: its nose (the
+    /// docking probe, `nose` metres ahead of its centre) in the port, facing
+    /// the station.
+    pub fn docked_pose(&self, b: usize, i: usize, t: f64, nose: f64) -> (DVec3, DVec3, DQuat) {
+        let (p, v, q) = self.station_frame(b, t);
+        let Some(port) = self.dock(b).ports.get(i) else {
             return (p, v, q);
         };
         let dir = port.dir.as_dvec3();
@@ -478,8 +525,7 @@ pub fn spawn_system_visuals(
 ) {
     // with tangents, for the normal maps
     let sphere = meshes.add(Sphere::new(1.0).mesh().uv(256, 128).with_generated_tangents().unwrap());
-    let mut ports = Vec::new();
-    let mut shape = Default::default();
+    let mut docks = vec![Dock::default(); model.stations.len()];
     for (i, b) in model.bodies.iter().enumerate() {
         match b.kind {
             BodyKind::Star => {
@@ -527,7 +573,7 @@ pub fn spawn_system_visuals(
             BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => {
                 let look = b.look.unwrap_or(Look::Barren);
                 let rock = b.kind == BodyKind::Asteroid;
-                let home = Some(i) == model.bodies[model.station].orbit.map(|o| o.parent);
+                let home = model.stations.iter().any(|&st| model.bodies[st].orbit.map(|o| o.parent) == Some(i));
                 let w = surface_size(b, home);
                 // a quick, small texture now; the full one is made in the
                 // background (finish_surfaces swaps it in)
@@ -615,21 +661,14 @@ pub fn spawn_system_visuals(
                 }
             }
             BodyKind::Station => {
-                (ports, shape) = crate::station::spawn(
-                    commands,
-                    i,
-                    model.info.station.seed,
-                    model.info.station.size(),
-                    meshes,
-                    materials,
-                    images,
-                );
+                let k = model.station_no(i);
+                let st = &model.info.stations[k];
+                let (ports, shape) = crate::station::spawn(commands, i, st.seed, st.size(), st.shipyard, meshes, materials, images);
+                docks[k] = Dock { occupied: vec![None; ports.len()], ports, shape };
             }
         }
     }
-    model.occupied = vec![None; ports.len()];
-    model.ports = ports;
-    model.shape = shape;
+    model.docks = docks;
 }
 
 /// A flat ring in the XZ plane from `inner` to `outer`, both faces; u runs
