@@ -12,7 +12,7 @@ use crate::player::Ship;
 use crate::ships::Perf;
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Kind {
     Engines,
     Thrusters,

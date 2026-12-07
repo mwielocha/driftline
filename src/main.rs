@@ -27,6 +27,7 @@ mod ship_screen;
 mod ships;
 mod station;
 mod start;
+mod systems;
 mod station_ui;
 mod target_view;
 mod textures;

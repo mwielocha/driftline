@@ -158,6 +158,8 @@ pub struct Npc {
     /// fired on: until when it fights back (game time), and when it may
     /// fire its next missile
     pub alert_until: f64,
+    /// each system's durability
+    pub health: crate::systems::Health,
     pub next_fire: f64,
     /// its railgun charged again at (game time)
     pub next_rail: f64,
@@ -453,6 +455,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 hull: 1.0,
                 arms: Arms::for_ship(id, class),
                 alert_until: 0.0,
+                health: crate::systems::Health::default(),
                 next_fire: 0.0,
                 next_rail: 0.0,
                 fuel: NPC_TANK,

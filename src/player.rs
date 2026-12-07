@@ -232,6 +232,8 @@ pub struct Ship {
     pub run: RunStats,
     /// being fired on, and hit: for the warning on the HUD
     pub alarm: Alarm,
+    /// each system's durability
+    pub health: crate::systems::Health,
 }
 
 /// Where drone `id` is and how it moves, while it is out.
@@ -278,6 +280,11 @@ impl Ship {
         self.cargo[crate::market::FUEL] -= n;
         self.fuel = (self.fuel + n as f32).min(FUEL_CAPACITY);
         format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
+    }
+
+    /// what it has fitted, as systems
+    pub fn fitted(&self) -> crate::systems::Fitted {
+        crate::systems::Fitted::of_fit(&self.fit)
     }
 
     pub fn cargo_used(&self) -> u32 {
@@ -444,6 +451,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         wrecked: None,
         run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
         alarm: Alarm::default(),
+        health: crate::systems::Health::default(),
     }
 }
 

@@ -872,7 +872,22 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     if by == Side::Player {
         alert(fleet, id, t);
     }
-    let vel = fleet.state(id).map_or(DVec3::ZERO, |s| s.1);
+    let (vel, local) = fleet.state(id).map_or((DVec3::ZERO, DVec3::ZERO), |s| (s.1, s.2.inverse() * (at - s.0)));
+    // where it lands: an external system, or the hull
+    let (roll, pick) = (rng.f64(), rng.f64());
+    let points = match fleet.npc_mut(id) {
+        Some(n) => {
+            let fitted = crate::systems::Fitted::of_arms(&n.arms);
+            let r = crate::systems::hit(&mut n.health, class, &fitted, local, points, roll, pick);
+            if !quiet {
+                for (s, left) in &r.hurt {
+                    msg.show(if *left <= 0.0 { format!("{name}: {} wrecked.", s.name()) } else { format!("{name}: {} damaged ({:.0}%).", s.name(), left * 100.0) });
+                }
+            }
+            r.hull_points
+        }
+        None => points,
+    };
     let share = (points / CLASSES[class].hull_strength()) as f32;
     let left = fleet.damage(id, share).unwrap_or(0.0);
     if left > 0.0 {
@@ -910,13 +925,26 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
     if ship.wrecked.is_some() {
         return;
     }
-    let share = (points / CLASSES[ship.class].hull_strength()) as f32;
+    // where it lands: on an external system, or the hull (and by chance
+    // a system inside)
+    let local = ship.rot.inverse() * (at - ship.pos);
+    let mut rng = Rng::new((t * 1000.0) as u64 ^ (points * 7919.0) as u64 ^ 0xD4_A11A);
+    let fitted = ship.fitted();
+    let class = ship.class;
+    let r = crate::systems::hit(&mut ship.health, class, &fitted, local, points, rng.f64(), rng.f64());
+    let share = (r.hull_points / CLASSES[ship.class].hull_strength()) as f32;
     ship.hull = (ship.hull - share).max(0.0);
     ship.hit(t, by);
     if ship.hull > 0.0 {
         if !quiet {
             fx.blast(at, ship.vel, t, 5.0, 0.3);
             msg.show(format!("HIT by {by}: hull {:.0}%.", ship.hull * 100.0));
+        }
+        for (s, left) in r.hurt {
+            // (the guns' small hits say so only when they wreck it)
+            if !quiet || left <= 0.0 {
+                msg.show(if left <= 0.0 { format!("{} wrecked!", s.name()) } else { format!("{} damaged: {:.0}%.", s.name(), left * 100.0) });
+            }
         }
         return;
     }
