@@ -52,6 +52,11 @@ impl Canvas {
         }
     }
 
+    /// the pixels, RGBA, row by row
+    pub fn pixels(&self) -> &[u8] {
+        &self.px
+    }
+
     pub fn image(self) -> Image {
         use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
         Image::new(Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 }, TextureDimension::D2, self.px, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())

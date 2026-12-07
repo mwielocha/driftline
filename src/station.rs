@@ -105,7 +105,13 @@ pub struct StationShape {
     pub radius: f32,
     boxes: Vec<(Vec3, Vec3)>,
     wings: Vec<WingShape>,
+    /// where its owner's tag is sprayed: on a module's bare hull, out in
+    /// the open (the patch's +Y out of the hull, its Z along it)
+    tag: Option<Transform>,
 }
+
+/// a faction's tag on a station, m across
+const TAG: f32 = 1.7;
 
 /// How a solar wing is turned, with the star in direction `sun` (station
 /// frame): its blankets face the star across its axis.
@@ -270,8 +276,20 @@ struct LightSpec {
     blink: Option<Blink>,
 }
 
+/// A module's hull, for a faction's tag: where it is, and what is on its
+/// skin already (angles round it, and how far along, of windows,
+/// antennas, wings; a panel strip runs its length)
+struct Hull {
+    at: Vec3,
+    dir: Vec3,
+    len: f32,
+    taken: Vec<(f32, f32)>,
+    strip: Option<f32>,
+}
+
 struct Builder {
     rng: Rng,
+    hulls: Vec<Hull>,
     parts: HashMap<Mat, Mesh>,
     claimed: Vec<Aabb>,
     /// the parts themselves, for collisions
@@ -611,9 +629,15 @@ impl Builder {
             let z = 0.85 + (len - 1.95) * i as f32 / (ridges - 1) as f32;
             self.add(Mat::Dark, lathe(&[(MOD_R + 0.05, z), (MOD_R + 0.05, z + 0.25)], 40), t);
         }
+        let mut hull_spot = Hull { at, dir, len, taken: Vec::new(), strip: None };
+        // the module's frame: round its axis, angle 0 along its local X
+        let local_x = q * Vec3::X;
+        let local_y = q * Vec3::Y;
+        let angle_of = |v: Vec3| v.dot(local_y).atan2(v.dot(local_x));
         // a lengthwise strip of a darker panel, sometimes
         if self.chance(0.5) {
             let a = self.f(0.0, TAU);
+            hull_spot.strip = Some(a);
             let local = Transform::from_translation(Vec3::new(a.cos(), a.sin(), 0.0) * (MOD_R + 0.02) + Vec3::Z * len * 0.5)
                 .with_rotation(Quat::from_rotation_z(a - FRAC_PI_2));
             self.add(Mat::Gold, Mesh::from(Cuboid::new(1.4, 0.06, len - 2.4)), t.mul_transform(local));
@@ -623,6 +647,7 @@ impl Builder {
             let a = self.f(0.0, TAU);
             let z = self.f(1.4, len - 1.4);
             let n = Vec3::new(a.cos(), a.sin(), 0.0);
+            hull_spot.taken.push((a, z));
             let rot = Quat::from_rotation_arc(Vec3::Y, n);
             let glass = if self.chance(0.6) { Mat::LitGlass } else { Mat::Glass };
             let frame = Transform::from_translation(n * MOD_R + Vec3::Z * z).with_rotation(rot);
@@ -635,12 +660,15 @@ impl Builder {
         if self.chance(0.45) {
             let p = *self.rng.pick(&sides);
             let z = self.f(1.5, len - 1.5);
+            hull_spot.taken.push((angle_of(p), z));
             self.antenna(at + dir * z + p * MOD_R, p);
         }
         // a pair of small solar wings
         if len > 7.5 && self.chance(0.35) {
             let p = *self.rng.pick(&sides);
             let reach = self.f(7.0, 11.0);
+            hull_spot.taken.push((angle_of(p), len * 0.5));
+            hull_spot.taken.push((angle_of(-p), len * 0.5));
             for s in [p, -p] {
                 let root = at + dir * (len * 0.5) + s * MOD_R;
                 let sweep = 1.9;
@@ -651,6 +679,7 @@ impl Builder {
                 }
             }
         }
+        self.hulls.push(hull_spot);
     }
 
     /// A small wing from a module's side, turning about its own length.
@@ -796,6 +825,7 @@ impl Builder {
         let beige = rng.range(0.0, 0.6);
         let mut b = Builder {
             rng,
+            hulls: Vec::new(),
             parts: HashMap::new(),
             claimed: Vec::new(),
             solids: Vec::new(),
@@ -863,7 +893,48 @@ impl Builder {
             radius: radius + 1.0,
             boxes: self.solids.iter().map(|b| (b.min, b.max)).collect(),
             wings: self.wing_shapes.clone(),
+            tag: self.tag_spot(),
         }
+    }
+
+    /// The best bit of bare hull for a tag: on a module, clear of its
+    /// windows, antennas, wings and panel strip, nothing in front of it,
+    /// facing out from the station's middle.
+    fn tag_spot(&self) -> Option<Transform> {
+        let mut best: Option<(f32, Transform)> = None;
+        for h in self.hulls.iter().filter(|h| h.len >= TAG + 2.0) {
+            let q = Quat::from_rotation_arc(Vec3::Z, h.dir);
+            let z = h.len * 0.5;
+            let mid = h.at + h.dir * z;
+            for k in 0..24 {
+                let a = k as f32 / 24.0 * TAU;
+                let gap = |b: f32| {
+                    let d = (a - b).rem_euclid(TAU);
+                    d.min(TAU - d) * MOD_R
+                };
+                let mut clear = h.taken.iter().map(|&(ta, tz)| gap(ta).hypot(z - tz)).fold(4.0f32, f32::min);
+                if let Some(s) = h.strip {
+                    clear = clear.min(gap(s));
+                }
+                if clear < TAG * 0.5 + 0.5 {
+                    continue;
+                }
+                let n = q * Vec3::new(a.cos(), a.sin(), 0.0);
+                let open = (1..8).all(|i| {
+                    let p = mid + n * (MOD_R + 0.5 * i as f32);
+                    !self.solids.iter().any(|b| p.cmpgt(b.min).all() && p.cmplt(b.max).all())
+                });
+                if !open {
+                    continue;
+                }
+                let score = clear + 3.0 * n.dot(mid.normalize_or(n));
+                if best.as_ref().is_none_or(|b| score > b.0) {
+                    let t = Transform::from_translation(mid).with_rotation(q * Quat::from_rotation_z(a - FRAC_PI_2));
+                    best = Some((score, t));
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 }
 
@@ -888,15 +959,15 @@ pub fn spawn(
     images: &mut Assets<Image>,
 ) -> (Vec<DockPort>, StationShape) {
     let (root, ports, shape) = build(commands, seed, size, shipyard, meshes, materials, images);
-    decal(commands, root, owner, meshes, materials, images);
+    decal(commands, root, &shape, owner, meshes, materials, images);
     commands.entity(root).insert((crate::world::BodyVisual(index), crate::world::SystemEntity, StationRoot));
     (ports, shape)
 }
 
-/// Its owner's logo on the station `root`'s truss's centre block.
-pub fn decal(commands: &mut Commands, root: Entity, owner: Option<u8>, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
-    if let Some(f) = owner {
-        crate::factions::station_decal(commands, root, meshes, materials, images, f, -TRUSS_Y - TRUSS_HY, 4.0, 12.0);
+/// Its owner's tag, sprayed small on one of the station `root`'s modules.
+pub fn decal(commands: &mut Commands, root: Entity, shape: &StationShape, owner: Option<u8>, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+    if let (Some(f), Some(at)) = (owner, shape.tag) {
+        crate::factions::station_decal(commands, root, meshes, materials, images, f, at, MOD_R + 0.08, TAG);
     }
 }
 
@@ -1244,4 +1315,17 @@ mod tests {
         }
         assert!(shapes.len() > 50, "only {} different layouts", shapes.len());
     }
+
+    /// Most stations have a bit of bare hull for their owner's tag.
+    #[test]
+    fn stations_have_a_tag_spot() {
+        let (mut found, mut all) = (0, 0);
+        for seed in 0..200u64 {
+            let b = Builder::build(seed * 7919, (seed % 10) as f32 / 10.0);
+            all += 1;
+            found += b.tag_spot().is_some() as usize;
+        }
+        assert!(found * 10 >= all * 9, "{found} of {all}");
+    }
+
 }

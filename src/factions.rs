@@ -289,6 +289,10 @@ pub fn colour(s: f32) -> Color {
 pub const LOGO: u32 = 48;
 
 pub fn logo(f: usize) -> Image {
+    logo_canvas(f).image()
+}
+
+fn logo_canvas(f: usize) -> crate::wire::Canvas {
     let mut c = crate::wire::Canvas::new(LOGO, LOGO);
     let w = c.w as f32;
     let m = w * 0.5;
@@ -362,21 +366,155 @@ pub fn logo(f: usize) -> Image {
             c.line((w * 0.2, w * 0.2), (w * 0.8, w * 0.8), white);
         }
     }
-    c.image()
+    c
+}
+
+/// size of a graffiti picture, px square
+const SPRAY: usize = 128;
+
+/// Faction `f`'s logo as sprayed on a hull: the lines shaky and fat, a
+/// black outline round them, a haze of overspray, paint dripping from the
+/// strokes' undersides and spattered about, a little askew. White paint
+/// (tinted with the faction's colour where it is shown), the outline
+/// black.
+pub fn graffiti(f: usize) -> Image {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let c = logo_canvas(f);
+    let (lw, px) = (c.w as usize, c.pixels());
+    let n = SPRAY;
+    let hash = |x: usize, y: usize, k: usize| -> f32 {
+        let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ ((k + f * 977) as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+        h ^= h >> 31;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 29;
+        (h & 0xFFFF) as f32 / 65535.0
+    };
+    // the logo, sampled shakily (a hand's wobble) and tilted
+    let tilt = (hash(1, 2, 3) - 0.5) * 0.5;
+    let (ts, tc) = tilt.sin_cos();
+    let mut core = vec![false; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let (u, v) = (x as f32 / n as f32 - 0.5, y as f32 / n as f32 - 0.5);
+            let (u, v) = (u * tc - v * ts, u * ts + v * tc);
+            let wob = 0.012 * ((y as f32 * 0.13 + f as f32).sin() + (x as f32 * 0.09).cos());
+            let (u, v) = ((u * 1.15 + 0.5 + wob) * lw as f32, (v * 1.15 + 0.5 - wob) * lw as f32);
+            if u >= 0.0 && v >= 0.0 && (u as usize) < lw && (v as usize) < lw {
+                core[y * n + x] = px[((v as usize) * lw + u as usize) * 4 + 3] > 60;
+            }
+        }
+    }
+    let grow = |m: &[bool], r: i32| -> Vec<bool> {
+        let mut o = vec![false; n * n];
+        for y in 0..n as i32 {
+            for x in 0..n as i32 {
+                'p: for dy in -r..=r {
+                    for dx in -r..=r {
+                        let (a, b) = (x + dx, y + dy);
+                        if dx * dx + dy * dy <= r * r && a >= 0 && b >= 0 && a < n as i32 && b < n as i32 && m[b as usize * n + a as usize] {
+                            o[y as usize * n + x as usize] = true;
+                            break 'p;
+                        }
+                    }
+                }
+            }
+        }
+        o
+    };
+    let paint = grow(&core, 2);
+    let outline = grow(&paint, 2);
+    let haze = grow(&outline, 4);
+    let mut img = vec![0u8; n * n * 4];
+    let put = |img: &mut Vec<u8>, x: usize, y: usize, rgb: u8, a: f32| {
+        let i = (y * n + x) * 4;
+        let old = img[i + 3] as f32 / 255.0;
+        if a > old || rgb == 255 {
+            img[i..i + 3].copy_from_slice(&[rgb, rgb, rgb]);
+            img[i + 3] = (a.max(old).clamp(0.0, 1.0) * 255.0) as u8;
+        }
+    };
+    for y in 0..n {
+        for x in 0..n {
+            let k = y * n + x;
+            if paint[k] {
+                // (the edge flecked, as a can leaves it)
+                let edge = !(grow_at(&paint, n, x, y));
+                put(&mut img, x, y, 255, if edge { 0.6 + 0.4 * hash(x, y, 1) } else { 0.9 + 0.1 * hash(x, y, 1) });
+            } else if outline[k] {
+                put(&mut img, x, y, 10, 0.75 + 0.25 * hash(x, y, 2));
+            } else if haze[k] && hash(x, y, 3) < 0.45 {
+                put(&mut img, x, y, 255, 0.12 + 0.18 * hash(x, y, 4));
+            }
+        }
+    }
+    // drips, down from the strokes' undersides
+    for y in 0..n - 1 {
+        for x in 0..n {
+            if paint[y * n + x] && !paint[(y + 1) * n + x] && hash(x, y, 5) < 0.05 {
+                let len = 4 + (hash(x, y, 6) * 18.0) as usize;
+                for d in 1..len {
+                    let yy = y + d;
+                    if yy >= n {
+                        break;
+                    }
+                    let a = 0.9 * (1.0 - d as f32 / len as f32).sqrt();
+                    put(&mut img, x, yy, 255, a);
+                    if d + 2 < len {
+                        put(&mut img, (x + 1).min(n - 1), yy, 255, a * 0.7);
+                    }
+                }
+                // a bead at its foot
+                let fy = (y + len).min(n - 1);
+                put(&mut img, x, fy, 255, 0.8);
+                put(&mut img, (x + 1).min(n - 1), fy, 255, 0.8);
+            }
+        }
+    }
+    // spatter
+    for k in 0..90 {
+        let (x, y) = ((hash(k, 0, 7) * n as f32) as usize, (hash(k, 0, 8) * n as f32) as usize);
+        if haze[y.min(n - 1) * n + x.min(n - 1)] {
+            let r = if hash(k, 0, 9) < 0.2 { 1 } else { 0 };
+            for dy in 0..=r {
+                for dx in 0..=r {
+                    put(&mut img, (x + dx).min(n - 1), (y + dy).min(n - 1), 255, 0.7);
+                }
+            }
+        }
+    }
+    Image::new(Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 }, TextureDimension::D2, img, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())
+}
+
+/// whether all four neighbours of (x, y) are in `m` (inside, not edge)
+fn grow_at(m: &[bool], n: usize, x: usize, y: usize) -> bool {
+    x > 0 && y > 0 && x + 1 < n && y + 1 < n && m[y * n + x - 1] && m[y * n + x + 1] && m[(y - 1) * n + x] && m[(y + 1) * n + x]
 }
 
 /// A logo's material: the faction's colour, its lines painted on.
+/// (made once a faction, and shared)
+static DECALS: std::sync::Mutex<Vec<Option<Handle<StandardMaterial>>>> = std::sync::Mutex::new(Vec::new());
+
 fn decal_material(materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, f: u8) -> Handle<StandardMaterial> {
+    let mut made = DECALS.lock().unwrap();
+    if made.len() < N_FACTIONS {
+        made.resize(N_FACTIONS, None);
+    }
+    if let Some(h) = made[f as usize].as_ref().filter(|h| materials.contains(h.id())) {
+        return h.clone();
+    }
     let c = FACTIONS[f as usize].colour;
-    materials.add(StandardMaterial {
+    // paint: matt, a touch lit so it reads in a hull's shadow
+    let h = materials.add(StandardMaterial {
         base_color: Color::srgb(c[0], c[1], c[2]),
-        base_color_texture: Some(images.add(logo(f as usize))),
+        base_color_texture: Some(images.add(graffiti(f as usize))),
         alpha_mode: AlphaMode::Blend,
-        emissive: LinearRgba::rgb(c[0] * 0.8, c[1] * 0.8, c[2] * 0.8),
-        perceptual_roughness: 0.6,
+        emissive: LinearRgba::rgb(c[0] * 0.12, c[1] * 0.12, c[2] * 0.12),
+        perceptual_roughness: 0.9,
         cull_mode: None,
         ..default()
-    })
+    });
+    made[f as usize] = Some(h.clone());
+    h
 }
 
 /// A patch of a cylinder's side (radius `r`, round Z), `w` wide round it
@@ -416,47 +554,27 @@ pub fn ship_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mes
     let lay = spec.layout();
     let r = spec.cabin.section_r(spec.cabin_r);
     let len = lay.ports_to - lay.ports_from;
-    let size = (r * 1.2).min(len * 0.8);
+    let size = (r * 1.1).min(len * 0.8);
     let m = decal_material(materials, images, f);
     let e = commands
         .spawn((
             Mesh3d(meshes.add(curved_patch(r + 0.03, size, size))),
             MeshMaterial3d(m),
-            Transform::from_xyz(0.0, 0.0, (lay.ports_from + lay.ports_to) * 0.5),
+            // (sprayed a little off the top, to one side or the other)
+            Transform::from_xyz(0.0, 0.0, (lay.ports_from + lay.ports_to) * 0.5).with_rotation(Quat::from_rotation_z(if class % 2 == 0 { 0.35 } else { -0.35 })),
             bevy::light::NotShadowCaster,
         ))
         .id();
     commands.entity(root).add_child(e);
 }
 
-/// A station of faction `f`'s logo: a sign board hung under its truss's
-/// centre (the truss at `y`, `drop` m above the board's top) on a short
-/// mast, `size` across, white, the logo big on both its faces.
+/// A station of faction `f`'s tag: sprayed on a module's hull (radius
+/// `r`) where `at` puts it, `size` across.
 #[allow(clippy::too_many_arguments)]
-pub fn station_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, f: u8, y: f32, drop: f32, size: f32) {
+pub fn station_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, f: u8, at: Transform, r: f32, size: f32) {
     let m = decal_material(materials, images, f);
-    let c = FACTIONS[f as usize].colour;
-    let board_m = materials.add(StandardMaterial { base_color: Color::srgb(0.12, 0.13, 0.14), perceptual_roughness: 0.7, ..default() });
-    let rim_m = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), emissive: LinearRgba::rgb(c[0], c[1], c[2]), ..default() });
-    let mid = y - drop - size * 0.5;
-    let half_z = 0.25;
-    for (mesh, mat, at) in [
-        (Mesh::from(Cuboid::new(0.6, drop, 0.6)), board_m.clone(), Vec3::new(0.0, y - drop * 0.5, 0.0)),
-        (Mesh::from(Cuboid::new(size + 0.6, size + 0.6, half_z * 2.0)), rim_m, Vec3::new(0.0, mid, 0.0)),
-        (Mesh::from(Cuboid::new(size, size, half_z * 2.0 + 0.04)), board_m, Vec3::new(0.0, mid, 0.0)),
-    ] {
-        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), Transform::from_translation(at), bevy::light::NotShadowCaster)).id();
-        commands.entity(root).add_child(e);
-    }
-    let quad = meshes.add(Rectangle::new(size * 0.92, size * 0.92));
-    let y = mid;
-    let half_z = half_z + 0.02;
-    for (z, turn) in [(half_z + 0.03, 0.0f32), (-half_z - 0.03, std::f32::consts::PI)] {
-        let e = commands
-            .spawn((Mesh3d(quad.clone()), MeshMaterial3d(m.clone()), Transform::from_xyz(0.0, y, z).with_rotation(Quat::from_rotation_y(turn)), bevy::light::NotShadowCaster))
-            .id();
-        commands.entity(root).add_child(e);
-    }
+    let e = commands.spawn((Mesh3d(meshes.add(curved_patch(r, size, size))), MeshMaterial3d(m), at, bevy::light::NotShadowCaster)).id();
+    commands.entity(root).add_child(e);
 }
 
 /// The factions' logos, made once.
@@ -578,5 +696,18 @@ pub fn update(
             t.0 = line;
         }
         c.0 = colour(s);
+    }
+}
+
+#[cfg(test)]
+mod dump {
+    /// (writes the graffiti out, to look at)
+    #[test]
+    #[ignore]
+    fn dump_graffiti() {
+        for k in 0..super::N_FACTIONS {
+            let img = super::graffiti(k);
+            std::fs::write(format!("{}/g{k}.rgba", std::env::var("OUT").unwrap()), img.data.unwrap()).unwrap();
+        }
     }
 }
