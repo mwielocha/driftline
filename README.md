@@ -646,11 +646,8 @@ Your hull can be hit now: a missile takes its warhead, a round 0.25,
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
-destroyed: game time stops and the death screen shows you in your suit
-(sitting as in a seat that is gone, a big life-support pack on your
-back) floating and slowly turning where the ship was, its wreckage
-drifting off round you, some of it still glowing, and says what
-destroyed it and where. Continue (or Enter) and the insurer puts you
+destroyed: game time stops and the screen goes black, a red message
+window in its middle saying what destroyed the ship and where. Continue (or Enter) and the insurer puts you
 back at the nearest station in one like it, fitted as it was, for a
 tenth of its price; cargo and missiles are lost.
 Missiles coming for you while you are docked give up.
