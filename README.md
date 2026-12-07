@@ -915,7 +915,19 @@ leaves its haven, jumps to a system near with a station, and lies in
 wait by its star, where jumps end, for an hour to three; a ship jumping
 in there (a freighter or a miner, not a patrol, nor one of its own) may
 be caught, plundered of what the raider's hold takes and its hull
-holed (mended when it next docks), and the raider takes the loot home. The Target window says whose
+holed (mended when it next docks), and the raider takes the loot home.
+In your own system you see it happen. Jump into a system where raiders
+lie in wait and you drop out among them, by the star: they see you
+within 60 km and the pack comes for you ("RAIDERS: ... coming for
+you!"), hunting and firing as warships do. A freighter or miner jumping
+in there may drop out by the star too ("DISTRESS: ... ambushed by
+raiders by the star!"): the pack falls on it with missiles while it runs
+for it, dodging; if it lasts four minutes it jumps on to its station's
+planet. When a ship goes down near them (theirs, or one you shot down),
+each raider sends out its drone, with a blinking light: out to the
+nearest container, latched on, back with it in tow, into the raider's
+hold, one after another until none is left within 20 km; then, laden,
+the raiders head home. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on

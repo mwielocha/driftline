@@ -673,7 +673,8 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let has_pds = !n.arms.turrets.is_empty();
         let face = threat.filter(|m| has_pds && !docked && (m.1 - p).length() < PDS_RANGE * 1.3).map(|m| (m.1 - p).normalize_or(DVec3::NEG_Z));
         fleet.set_face(id, face);
-        let evade = threat.filter(|_| alerted && !docked && face.is_none()).map(|m| {
+        // (one coming from a raider: dodged whether or not it is roused)
+        let evade = threat.filter(|m| (alerted || m.4 != Side::Player) && !docked && face.is_none()).map(|m| {
             let line = (p - m.1).normalize_or(DVec3::X);
             let side = line.any_orthonormal_vector();
             let phase = ((t / JINK_SECS) as i64 + id as i64) % 4;
@@ -681,6 +682,26 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
             (DQuat::from_axis_angle(line, a) * side + line * 0.3).normalize()
         });
         fleet.set_evade(id, evade);
+        // a raider: at its prey, in range
+        if let Some(prey) = fleet.prey_of(id) {
+            let n = fleet.npc(id).unwrap();
+            let target = fleet.state(prey);
+            if let (false, Some((tp, _, _))) = (n.arms.missiles.is_empty() || t < n.next_fire || missiles.fired_by(Side::Npc(id)) >= NPC_IN_FLIGHT, target) {
+                if (tp - p).length() <= NPC_FIRE_RANGE {
+                    let (class, bays) = (n.class, n.arms.bays as usize);
+                    let size = fleet.npc(prey).map_or(30.0, |v| CLASSES[v.class].length as f64);
+                    let n = fleet.npc_mut(id).unwrap();
+                    n.next_fire = t + NPC_FIRE_EVERY;
+                    let kind = n.arms.missiles.pop().unwrap() as usize;
+                    let Design::Modular(f) = &CLASSES[class].design;
+                    let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+                    let (at, out) = crate::ship_model::bay_pod(f, b, 0);
+                    let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
+                    crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Npc(prey), size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
+                }
+            }
+            continue;
+        }
         // fire back at the player, if it carries missiles and the player
         // is in range
         let n = fleet.npc(id).unwrap();

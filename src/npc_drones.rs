@@ -327,3 +327,157 @@ pub fn dust(
         }
     }
 }
+
+/// A raider's drone fetching a container: out to it, and back towing it.
+struct Fetch {
+    raider: u32,
+    /// the container: its id, what is in it, its entity (taken in tow)
+    crate_id: u32,
+    good: usize,
+    back: bool,
+    from: DVec3,
+    t0: f64,
+    t1: f64,
+    entity: Entity,
+    beacon: Entity,
+}
+
+/// The raiders' drones out fetching containers.
+#[derive(Resource, Default)]
+pub struct SalvageDrones {
+    units: Vec<Fetch>,
+    sys: usize,
+    last_t: f64,
+}
+
+/// a container in a raider's drone's tow, hidden from the world while it
+/// goes
+#[derive(Component)]
+pub struct InTow;
+
+/// Raiders with containers near (from a wreck: theirs, or anyone's) send
+/// their drones to fetch them, one at a time: out to the nearest, latched
+/// on, back with it in tow, its cargo into the raider's hold; none left,
+/// the raider goes on its way.
+#[allow(clippy::too_many_arguments)]
+pub fn salvage(
+    mut commands: Commands,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    time: Res<Time>,
+    mut fleet: ResMut<crate::npc::Fleet>,
+    mut drones: ResMut<SalvageDrones>,
+    crates: Query<(Entity, &crate::weapons::Crate), Without<InTow>>,
+    mut models: Query<&mut Transform, (With<MinerDrone>, Without<MinerBeacon>)>,
+    mut beacons: Query<&mut Transform, (With<MinerBeacon>, Without<MinerDrone>)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut light: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
+) {
+    let t = clock.t;
+    if drones.sys != model.index || t < drones.last_t {
+        for u in drones.units.drain(..) {
+            if let Ok(mut e) = commands.get_entity(u.entity) {
+                e.despawn();
+            }
+        }
+        drones.sys = model.index;
+    }
+    drones.last_t = t;
+    let raiders = fleet.raiders_here();
+    let near = |at: DVec3, taken: &[u32]| {
+        ship.crates
+            .iter()
+            .filter(|c| !taken.contains(&c.id) && (c.pos - at).length() < crate::npc::SALVAGE_RANGE)
+            .min_by(|a, b| (a.pos - at).length().total_cmp(&(b.pos - at).length()))
+            .cloned()
+    };
+    let mut taken: Vec<u32> = drones.units.iter().map(|u| u.crate_id).collect();
+    // a raider with containers near and its drone aboard: off it goes
+    for &(id, at, lurking) in &raiders {
+        if drones.units.iter().any(|u| u.raider == id) {
+            continue;
+        }
+        let Some(c) = near(at, &taken) else {
+            if !lurking {
+                fleet.salvage_done(id, t);
+            }
+            continue;
+        };
+        if lurking {
+            fleet.start_salvage(id, t);
+        }
+        let (bulb, glow) = light
+            .get_or_insert_with(|| {
+                (
+                    meshes.add(Sphere::new(0.3).mesh().ico(1).unwrap()),
+                    materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.75, 0.35), emissive: LinearRgba::rgb(8.0, 5.0, 2.0), unlit: true, ..default() }),
+                )
+            })
+            .clone();
+        let entity = commands.spawn((Transform::default(), Visibility::Inherited, MinerDrone, SystemEntity)).id();
+        crate::drone::build_pod(&mut commands, entity, &mut meshes, &mut materials, crate::drone::PodUse::Still, 2);
+        let beacon = commands.spawn((Mesh3d(bulb), MeshMaterial3d(glow), Transform::from_xyz(0.0, 0.0, -1.2), NotShadowCaster, MinerBeacon)).id();
+        commands.entity(entity).add_child(beacon);
+        let d = (c.pos - at).length();
+        taken.push(c.id);
+        drones.units.push(Fetch { raider: id, crate_id: c.id, good: c.good, back: false, from: at, t0: t, t1: t + flight_secs(d), entity, beacon });
+    }
+    // fly them: out to the container (where it has drifted to), back to
+    // the raider (where it has got to)
+    let mut k = 0;
+    while k < drones.units.len() {
+        let u = &mut drones.units[k];
+        let raider = fleet.state(u.raider).map(|s| s.0);
+        let target = ship.crates.iter().find(|c| c.id == u.crate_id).map(|c| c.pos);
+        let gone = raider.is_none() || (!u.back && target.is_none());
+        if gone {
+            if let Ok(mut e) = commands.get_entity(u.entity) {
+                e.despawn();
+            }
+            drones.units.remove(k);
+            continue;
+        }
+        let rp = raider.unwrap();
+        let kk = ((t - u.t0) / (u.t1 - u.t0).max(1e-3)).clamp(0.0, 1.0);
+        let s = kk * kk * (3.0 - 2.0 * kk);
+        let (a, b) = if u.back { (u.from, rp) } else { (u.from, target.unwrap()) };
+        let pos = a.lerp(b, s);
+        if let Ok(mut tr) = models.get_mut(u.entity) {
+            tr.translation = (pos - ship.pos).as_vec3();
+            tr.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, (b - a).normalize_or(DVec3::NEG_Z).as_vec3());
+            if let Ok(mut bt) = beacons.get_mut(u.beacon) {
+                let far = (tr.translation.length() / 100.0).max(1.0);
+                let blink = (time.elapsed_secs() * 1.3).fract() < 0.2;
+                bt.scale = Vec3::splat(far * if blink { 1.8 } else { 1.0 });
+            }
+        }
+        if kk >= 1.0 {
+            if !u.back {
+                // latched on: the container out of the world, in tow
+                if let Some((e, _)) = crates.iter().find(|(_, c)| c.id == u.crate_id) {
+                    commands.entity(e).despawn();
+                }
+                let tow = commands.spawn((Transform::from_xyz(0.0, 0.0, 2.6).with_scale(Vec3::splat(0.7)), Visibility::Inherited)).id();
+                crate::ship_model::build_container(&mut commands, tow, &mut meshes, &mut materials, &mut images, (u.crate_id % 6) as usize);
+                commands.entity(u.entity).add_child(tow);
+                u.back = true;
+                u.from = pos;
+                u.t0 = t;
+                u.t1 = t + flight_secs((rp - pos).length());
+            } else {
+                // home: its cargo into the raider's hold
+                let (raider, good, e) = (u.raider, u.good, u.entity);
+                fleet.give_cargo(raider, good, 1);
+                if let Ok(mut c) = commands.get_entity(e) {
+                    c.despawn();
+                }
+                drones.units.remove(k);
+                continue;
+            }
+        }
+        k += 1;
+    }
+}

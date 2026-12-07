@@ -508,6 +508,30 @@ fn run(
                     }
                 }
             }
+            // three raiders lying in wait by the star here, and the ship
+            // where jumps end (among them)
+            "raiders" => {
+                if let Some(f) = fleet.as_mut() {
+                    f.dev_raiders(&mut model, clock.t);
+                    // ("raiders away": the ship left where it is)
+                    if arg.trim() == "away" {
+                        continue;
+                    }
+                    let (p, v) = crate::player::arrival_point(&model, clock.t);
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = p;
+                    ship.vel = v;
+                    ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, (-p).normalize());
+                    ship.spin = bevy::math::DVec3::ZERO;
+                }
+            }
+            // the nearest freighter caught by the raiders here
+            "ambush" => {
+                if let Some(f) = fleet.as_mut() {
+                    f.dev_ambush(&model, ship.pos, clock.t);
+                }
+            }
             // the nearest miner set to work at its rock, the ship D m off
             // it (on the far side from the rock), looking past it at the
             // rock

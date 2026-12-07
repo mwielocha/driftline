@@ -328,7 +328,25 @@ enum Mode {
     /// a raider lying in wait by the star, `off` from where jumps end,
     /// until `until`
     Lurking { off: DVec3, until: f64 },
+    /// a raider after a ship of the traffic, `prey` (its wait, to go back
+    /// to after)
+    Raiding { prey: u32, off: DVec3, until: f64 },
+    /// a raider holding while its drone fetches the containers near (its
+    /// wait; since when; the drone done)
+    Salvaging { off: DVec3, until: f64, since: f64, done: bool },
+    /// a ship of the traffic caught by raiders as it jumped in: running
+    /// for it, until it can jump on to its station's planet
+    Fleeing { until: f64 },
 }
+
+/// raiders see a ship this far off, m
+const RAID_SEE: f64 = 60_000.0;
+/// a raider's drone fetches the containers this near it, m
+pub const SALVAGE_RANGE: f64 = 20_000.0;
+/// a ship caught by raiders runs this long before it can jump on, s
+const FLEE_SECS: f64 = 240.0;
+/// a raider gives up on salvage after this long, s
+const SALVAGE_SECS: f64 = 900.0;
 
 struct Live {
     idx: usize,
@@ -787,7 +805,7 @@ impl Fleet {
             let npc = &mut self.npcs[l.idx];
             npc.leg = match l.mode {
                 Mode::Docked { until, .. } => Leg::Docked { sys, until },
-                Mode::Lurking { until, .. } => Leg::Lurking { sys, until },
+                Mode::Lurking { until, .. } | Mode::Raiding { until, .. } | Mode::Salvaging { until, .. } => Leg::Lurking { sys, until },
                 Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t + LEAVE_TIME * 0.3 },
                 // the rest of its way in, from where it is
                 _ => Leg::Approaching { sys, dock_at: t + come_secs((l.pos - sp).length(), npc.accel()) },
@@ -1038,6 +1056,8 @@ pub fn setup(
 fn step_for(mode: &Mode) -> f64 {
     match mode {
         Mode::Docked { .. } | Mode::Mining { .. } | Mode::Lurking { .. } => 30.0,
+        Mode::Raiding { .. } | Mode::Fleeing { .. } => 0.25,
+        Mode::Salvaging { .. } => 1.0,
         Mode::Docking(_) | Mode::Undocking { .. } | Mode::Waiting => 0.1,
         Mode::Hunting => 0.25,
         _ => 1.0,
@@ -1054,7 +1074,8 @@ const WATCH_RANGE: f64 = 200_000.0;
 /// Fly one ship from `t0` to `t1`. Returns true when it has jumped away.
 /// `watched`: the player is near enough the station to see it.
 #[allow(clippy::too_many_arguments)]
-fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], player: (DVec3, DVec3, f64), watched: bool, t0: f64, t1: f64) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], player: (DVec3, DVec3, f64), others: &[(u32, DVec3, DVec3)], watched: bool, t0: f64, t1: f64) -> bool {
     let class = &CLASSES[npc.class];
     let station = hub(model);
     let mut t = t0;
@@ -1129,7 +1150,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
             model.dock_mut(hub(model)).occupied[d.port] = None;
             l.mode = Mode::Waiting;
         }
-        let dodging = (l.evade.is_some() || l.face.is_some()) && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting | Mode::Hunting);
+        let dodging = (l.evade.is_some() || l.face.is_some()) && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting | Mode::Hunting | Mode::Fleeing { .. } | Mode::Raiding { .. });
         let h = if dodging {
             // dodging a missile: short steps
             0.1
@@ -1311,6 +1332,73 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.mode = Mode::Arriving(Autopilot::new(station));
                 }
             }
+            Mode::Raiding { prey, off, until } => {
+                // after its prey, as a warship hunts: closing in, then its
+                // nose on it, keeping its distance; the prey gone, its
+                // drone out for what it dropped
+                match others.iter().find(|o| o.0 == prey) {
+                    Some(&(_, pp, pv)) => {
+                        let r = pp - l.pos;
+                        let d = r.length();
+                        let u = l.vel - pv;
+                        if d > HUNT_CLOSE {
+                            let plan = autopilot::plan(r, u, p.main * 0.8, HUNT_CLOSE * 0.7);
+                            turn(l, plan.aim, p, h);
+                            let fwd = l.rot * DVec3::NEG_Z;
+                            if fwd.dot(plan.aim) > 0.97 {
+                                a += fwd * p.main.min(plan.dv / h);
+                                l.thrust = 1.0;
+                            }
+                        } else {
+                            turn(l, r.normalize_or(DVec3::NEG_Z), p, h);
+                            let keep = r.normalize() * ((d - HUNT_CLOSE * 0.6) / 20.0);
+                            let push = ((pv - l.vel) / 3.0 + keep).clamp_length_max(p.rcs.max(p.main * 0.25));
+                            a += push;
+                            l.rcs = l.rot.inverse() * push / p.rcs.max(1e-6);
+                        }
+                    }
+                    None => l.mode = Mode::Salvaging { off, until, since: t, done: false },
+                }
+            }
+            Mode::Salvaging { off, until, since, done } => {
+                // drifting with the wreckage while its drone works; done (or
+                // tired of it), home with what it has, or back to its wait
+                a = DVec3::ZERO;
+                if done || t > since + SALVAGE_SECS {
+                    let loaded = npc.cargo.iter().sum::<u32>() > 0;
+                    l.mode = if loaded || t >= until {
+                        l.to = npc.home;
+                        let (at, _) = crate::player::arrival_point(model, tp);
+                        Mode::Departing { to: npc.home, out: (l.pos - at).normalize_or(DVec3::X) }
+                    } else {
+                        Mode::Lurking { off, until }
+                    };
+                }
+            }
+            Mode::Fleeing { until } => {
+                // running from the raiders (away from where jumps end), all
+                // it has; in time, a jump on to its station's planet
+                let (at, _) = crate::player::arrival_point(model, tp);
+                let away = (l.pos - at).normalize_or(DVec3::X);
+                turn(l, away, p, h);
+                let fwd = l.rot * DVec3::NEG_Z;
+                if fwd.dot(away) > 0.9 {
+                    a += fwd * p.main;
+                    l.thrust = 1.0;
+                }
+                if t >= until {
+                    let (sp, _, _) = model.station_frame(station, tp);
+                    let planet = model.bodies[station].orbit.unwrap().parent;
+                    let (_, pv) = model.state(planet, tp);
+                    let arrival = model.bodies[planet].radius * ARRIVAL_RADII;
+                    let mut rng = Rng::new(npc.rng.next_u64());
+                    l.pos = sp + random_dir(&mut rng) * (arrival * 0.5).max(5_000.0);
+                    l.vel = pv;
+                    l.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, (sp - l.pos).normalize());
+                    l.mode = Mode::Arriving(Autopilot::new(station));
+                    continue;
+                }
+            }
             Mode::Lurking { off, until } => {
                 // holding by where jumps end, facing the star; the wait
                 // over, home
@@ -1406,7 +1494,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
     let sys = model.index;
     npc.leg = match l.mode {
         Mode::Docked { until, .. } => Leg::Docked { sys, until },
-        Mode::Lurking { until, .. } => Leg::Lurking { sys, until },
+        Mode::Lurking { until, .. } | Mode::Raiding { until, .. } | Mode::Salvaging { until, .. } => Leg::Lurking { sys, until },
         Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t1 + LEAVE_TIME * 0.3 },
         _ => Leg::Approaching { sys, dock_at: t1 + come_secs((l.pos - model.station_frame(hub(model), t1).0).length(), npc.accel()) },
     };
@@ -1430,7 +1518,11 @@ impl Fleet {
                     let come = self.ports[model.index].come_secs(&self.npcs[i]);
                     self.npcs[i].leg = Leg::Approaching { sys: model.index, dock_at: t_end + come };
                 }
+                let prey = matches!(self.npcs[i].leg, Leg::Approaching { .. }) && !self.npcs[i].is_warship() && !self.npcs[i].raider;
                 go_live(self, i, model, held, t_end);
+                if prey {
+                    self.ambush(i, model, t_end);
+                }
             }
         }
         let t0 = self.run_to;
@@ -1438,11 +1530,14 @@ impl Fleet {
         if t_end <= t0 {
             return gone;
         }
+        self.raiders_watch(model, t_end);
+        // (where each ship flying here is, for the raiders after one)
+        let others: Vec<(u32, DVec3, DVec3)> = self.live.iter().map(|l| (self.npcs[l.idx].id, l.pos, l.vel)).collect();
         let Fleet { npcs, live, ports, traded, player, .. } = self;
         let mut k = 0;
         while k < live.len() {
             let l = &mut live[k];
-            if fly(l, &mut npcs[l.idx], model, held, ports, traded, *player, watched, t0, t_end) {
+            if fly(l, &mut npcs[l.idx], model, held, ports, traded, *player, &others, watched, t0, t_end) {
                 gone.push(live.remove(k).entity);
             } else {
                 k += 1;
@@ -1474,6 +1569,113 @@ impl Fleet {
 
     pub fn npc(&self, id: u32) -> Option<&Npc> {
         self.npcs.get(id as usize).filter(|n| n.id == id)
+    }
+
+    /// Raiders lying in wait here see the player near: the pack of them
+    /// (of its faction, waiting here) comes for it.
+    fn raiders_watch(&mut self, model: &SystemModel, t: f64) {
+        let (pp, _, _) = self.player;
+        let _ = model;
+        let seen: Vec<Option<u8>> = self
+            .live
+            .iter()
+            .filter(|l| matches!(l.mode, Mode::Lurking { .. }) && (l.pos - pp).length() < RAID_SEE)
+            .map(|l| self.npcs[l.idx].faction)
+            .collect();
+        for f in seen {
+            let mut names = Vec::new();
+            for l in self.live.iter().filter(|l| matches!(l.mode, Mode::Lurking { .. })) {
+                let n = &mut self.npcs[l.idx];
+                if n.raider && n.faction == f && n.alert_until < t {
+                    n.next_fire = n.next_fire.max(t + 4.0);
+                    n.alert_until = t + ALERT_SECS;
+                    names.push(n.name.clone());
+                }
+            }
+            if let Some(first) = names.first() {
+                let more = if names.len() > 1 { format!(" and {} more", names.len() - 1) } else { String::new() };
+                self.news.push(format!("RAIDERS: {first}{more} ({}) coming for you!", crate::factions::name(f)));
+            }
+        }
+    }
+
+    /// A ship of the traffic jumping in where raiders lie in wait (not of
+    /// its own faction): now and then it drops out by the star, among
+    /// them, and they fall on it.
+    fn ambush(&mut self, i: usize, model: &SystemModel, t: f64) {
+        let faction = self.npcs[i].faction;
+        let pack: Vec<usize> = (0..self.live.len())
+            .filter(|&k| matches!(self.live[k].mode, Mode::Lurking { .. }) && self.npcs[self.live[k].idx].faction != faction)
+            .collect();
+        if pack.is_empty() || self.npcs[i].rng.f64() >= AMBUSH {
+            return;
+        }
+        let id = self.npcs[i].id;
+        let Some(l) = self.live.iter_mut().find(|l| l.idx == i) else { return };
+        let (p, v) = crate::player::arrival_point(model, t);
+        let mut rng = Rng::new(self.npcs[i].rng.next_u64());
+        l.pos = p + random_dir(&mut rng) * rng.range(15_000.0, 30_000.0);
+        l.vel = v;
+        l.mode = Mode::Fleeing { until: t + FLEE_SECS };
+        let raider_faction = self.npcs[self.live[pack[0]].idx].faction;
+        for &k in &pack {
+            if self.npcs[self.live[k].idx].faction == raider_faction {
+                if let Mode::Lurking { off, until } = self.live[k].mode {
+                    self.live[k].mode = Mode::Raiding { prey: id, off, until };
+                }
+            }
+        }
+        self.news.push(format!("DISTRESS: {} ambushed by raiders by the star!", self.npcs[i].name));
+    }
+
+    /// the raider `id` is after a ship of the traffic: which
+    pub fn prey_of(&self, id: u32) -> Option<u32> {
+        self.live_ship(id).and_then(|l| match l.mode {
+            Mode::Raiding { prey, .. } => Some(prey),
+            _ => None,
+        })
+    }
+
+    /// The raiders here: id, where, and whether lying in wait (true) or
+    /// salvaging (false); the others left out.
+    pub fn raiders_here(&self) -> Vec<(u32, DVec3, bool)> {
+        self.live
+            .iter()
+            .filter_map(|l| match l.mode {
+                Mode::Lurking { .. } => Some((self.npcs[l.idx].id, l.pos, true)),
+                Mode::Salvaging { done: false, .. } => Some((self.npcs[l.idx].id, l.pos, false)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// raider `id` sets its drone to fetching the containers near
+    pub fn start_salvage(&mut self, id: u32, t: f64) {
+        if let Some(l) = self.live.iter_mut().find(|l| self.npcs[l.idx].id == id) {
+            if let Mode::Lurking { off, until } = l.mode {
+                l.mode = Mode::Salvaging { off, until, since: t, done: false };
+            }
+        }
+    }
+
+    /// raider `id`'s drone has fetched all there was (at game time `t`;
+    /// the wreckage given a few seconds to come apart first)
+    pub fn salvage_done(&mut self, id: u32, t: f64) {
+        if let Some(l) = self.live.iter_mut().find(|l| self.npcs[l.idx].id == id) {
+            if let Mode::Salvaging { off, until, since, .. } = l.mode {
+                if t > since + 5.0 {
+                    l.mode = Mode::Salvaging { off, until, since, done: true };
+                }
+            }
+        }
+    }
+
+    /// `n` t of good `g` into ship `id`'s hold (what it has room for)
+    pub fn give_cargo(&mut self, id: u32, g: usize, n: u32) {
+        if let Some(npc) = self.npc_mut(id) {
+            let room = CLASSES[npc.class].capacity.saturating_sub(npc.cargo.iter().sum());
+            npc.cargo[g] += n.min(room);
+        }
     }
 
     /// The miners in the player's system hovering at their rocks, ready to
@@ -1517,6 +1719,9 @@ impl Fleet {
             Mode::Prospecting(_) => ("flying out to its rock, to mine".into(), None),
             Mode::Mining { .. } => ("mining, its drones at work".into(), None),
             Mode::Lurking { .. } => ("lying in wait by the star".into(), Some(self.npcs[l.idx].home)),
+            Mode::Raiding { prey, .. } => (format!("attacking {}", self.npc(prey).map_or("a ship", |n| n.name.as_str())), None),
+            Mode::Salvaging { .. } => ("its drone out, fetching the cargo".into(), None),
+            Mode::Fleeing { .. } => ("RUNNING FROM RAIDERS".into(), None),
         })
     }
 
@@ -1597,6 +1802,34 @@ impl Fleet {
         n.hull = 0.0;
         let cargo = std::mem::replace(&mut n.cargo, [0; market::N_GOODS]);
         Some((l.entity, l.pos, l.vel, l.rot, n.class, cargo))
+    }
+
+    /// (dev) Three raiders set lying in wait by the star here.
+    pub fn dev_raiders(&mut self, model: &mut SystemModel, t: f64) {
+        let pick: Vec<usize> = (0..self.npcs.len()).filter(|&i| self.npcs[i].raider && !self.live.iter().any(|l| l.idx == i)).take(3).collect();
+        for i in pick {
+            self.npcs[i].leg = Leg::Lurking { sys: model.index, until: t + 3600.0 };
+            go_live(self, i, model, [None, None], t);
+        }
+    }
+
+    /// (dev) The nearest freighter to `at` caught by the raiders here.
+    pub fn dev_ambush(&mut self, model: &SystemModel, at: DVec3, t: f64) {
+        let Some(k) = (0..self.live.len())
+            .filter(|&k| !self.npcs[self.live[k].idx].is_warship() && !self.npcs[self.live[k].idx].raider)
+            .min_by(|&a, &b| (self.live[a].pos - at).length().total_cmp(&(self.live[b].pos - at).length()))
+        else {
+            return;
+        };
+        let i = self.live[k].idx;
+        // (laden, and sure to be caught)
+        let cap = CLASSES[self.npcs[i].class].capacity;
+        self.npcs[i].cargo[0] = cap;
+        for _ in 0..20 {
+            if !matches!(self.live[k].mode, Mode::Fleeing { .. }) {
+                self.ambush(i, model, t);
+            }
+        }
     }
 
     /// (dev) The nearest miner to `at` set to work at once, hovering at
