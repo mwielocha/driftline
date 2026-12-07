@@ -717,7 +717,9 @@ turret fires in bursts: a Mk1 short ones with long pauses, a Mk3
 longer ones with short pauses. The Weapon
 control window draws each turret from above, in a box like a missile's
 tube, by its mark, flashing yellow while it fires and red while it
-pauses, its temperature under it, and sets their mode,
+pauses, under it how many rounds a second it fires as hot as it is
+(falling as it heats; while it is shut down, the seconds till it is
+back), and sets their mode,
 with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new
