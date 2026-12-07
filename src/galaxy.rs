@@ -14,6 +14,16 @@ pub const GALAXY_SEED: u64 = 0x5EED_D21F;
 /// how far a jump can reach, light years
 pub const JUMP_RANGE: f64 = 8.0;
 
+/// how far a jump drive of mark `mk` reaches, ly (a Mk1's is `JUMP_RANGE`,
+/// which the traffic's routes are drawn with)
+pub fn drive_range(mk: u8) -> f64 {
+    match mk {
+        0 | 1 => JUMP_RANGE,
+        2 => 12.0,
+        _ => 16.0,
+    }
+}
+
 pub struct StarSystem {
     pub name: String,
     /// position, light years: x and y in the galactic plane, z the height

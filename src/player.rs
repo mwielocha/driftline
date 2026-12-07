@@ -96,7 +96,7 @@ const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
 /// credits to start with: for now, enough to buy any ship in the yard
 /// the ship a new game starts in (ships.rs): the Sokol
-pub const START_CLASS: usize = 1;
+
 const START_CREDITS: i64 = 100_000;
 /// a jump ends in orbit round the star this many of its radii out (beyond
 /// the ten within which the drive won't start)
@@ -116,6 +116,10 @@ pub struct SimClock {
     pub autopilot_cap: bool,
     /// missiles in flight hold the rate down
     pub missile_cap: bool,
+    /// game time held still (the time bar's Pause)
+    pub paused: bool,
+    /// the fastest the rate may run here and now
+    pub cap: f64,
 }
 
 #[derive(Resource)]
@@ -162,7 +166,7 @@ pub struct Ship {
     /// the drones out, as the targeting computer sees them: id (see
     /// `drone_id`), where, how fast, and the frame its view of it turns
     /// with (drone.rs, `Unit::view`)
-    pub drones_out: Vec<(u32, DVec3, DVec3, Quat)>,
+    pub drones_out: Vec<(u32, DVec3, DVec3, Quat, f32)>,
     /// cargo containers drifting from wrecks, to be fetched by a drone
     pub crates: Vec<crate::weapons::CrateTrack>,
     /// what is left of the hull, 0..1
@@ -183,7 +187,7 @@ pub fn drone_state(ship: &Ship, id: u32) -> Option<(DVec3, DVec3)> {
     ship.drones_out.iter().find(|d| d.0 == id).map(|d| (d.1, d.2))
 }
 
-/// the mining drones' ids among the things that can be targeted: the last
+/// the drones' ids among the things that can be targeted: the last
 /// few
 pub const DRONE_ID: u32 = u32::MAX;
 
@@ -202,6 +206,28 @@ pub fn drone_index(id: u32) -> usize {
 }
 
 impl Ship {
+    /// how far its jump drive reaches, ly (a Mk1's, with none fitted)
+    pub fn jump_range(&self) -> f64 {
+        galaxy::drive_range(self.fit.mk(Kind::JumpDrive))
+    }
+
+    /// pump fuel from the hold into the tank, as much as it takes (whole
+    /// tonnes, the last topping it up): what it said
+    pub fn refuel_from_hold(&mut self) -> String {
+        let room = FUEL_CAPACITY - self.fuel;
+        let have = self.cargo[crate::market::FUEL];
+        if have == 0 {
+            return "No fuel in the hold.".into();
+        }
+        if room < 0.05 {
+            return "The tank is full.".into();
+        }
+        let n = (room.ceil() as u32).min(have);
+        self.cargo[crate::market::FUEL] -= n;
+        self.fuel = (self.fuel + n as f32).min(FUEL_CAPACITY);
+        format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
+    }
+
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
     }
@@ -268,7 +294,7 @@ pub fn setup(
     // a new game starts in a Sokol, armed: a missile bay of Mk3s, two
     // point defence turrets, and an autopilot, a targeting computer and a
     // jump drive
-    let class = START_CLASS;
+    let class = crate::ships::start_class();
     let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[class].nose);
     let mut fit = crate::modules::Fit::default();
     {
@@ -324,6 +350,8 @@ pub fn setup(
         wanted: 0,
         autopilot_cap: false,
         missile_cap: false,
+        paused: false,
+        cap: 1.0,
     });
     let mut msg = Message::default();
     msg.show("Docked in your Sokol: a bay of Wyvern Mk3s, two point defence turrets, autopilot, targeting computer, jump drive. O: station screen, L: undock, F1: help.");
@@ -703,7 +731,8 @@ pub fn physics(
     guns: Res<crate::pds::Guns>,
     rail: Res<crate::railgun::Rail>,
 ) {
-    let mut cap = time_cap(&model, &ship, clock.t);
+    // (docked, held by the station: any rate)
+    let mut cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
     // missiles in flight, or gunfire: ten times at most, so a fight can be
     // followed
     let fighting = missiles.flying() || guns.active() || rail.active();
@@ -714,9 +743,13 @@ pub fn physics(
     // (the autopilot steers and thrusts in the physics steps, which stay
     // short whatever the rate, so it needs no limit of its own)
     clock.autopilot_cap = false;
-    clock.accel = TIME_STEPS[clock.wanted].min(cap);
+    clock.cap = cap;
+    clock.accel = if clock.paused { 0.0 } else { TIME_STEPS[clock.wanted].min(cap) };
 
     let span = (time.delta_secs() as f64).min(0.1) * clock.accel;
+    if span <= 0.0 {
+        return;
+    }
     // the load doesn't change in flight
     let perf = ship.perf();
     let steps = (span / 1.0).ceil().clamp(1.0, 4000.0) as usize;
@@ -849,7 +882,8 @@ pub fn physics(
                     (Phase::Orbit, _) => {
                         ship.autopilot = None;
                         ship.thrust = 0.0;
-                        msg.show(format!("Autopilot: in orbit round {name}."));
+                        clock.wanted = 0;
+                        msg.show(format!("Autopilot: in orbit round {name} (time x1)."));
                     }
                 }
             }
@@ -1030,7 +1064,7 @@ pub fn hyperspace(
         seq.t = 0.0;
         return;
     }
-    let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
+    let near = galaxy::neighbours(&galaxy.systems, model.index, ship.jump_range());
     if keys.just_pressed(KeyCode::KeyN) && !near.is_empty() {
         let cur = near.iter().position(|n| Some(n.0) == ship.jump_dest);
         ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
@@ -1068,7 +1102,7 @@ pub fn hyperspace(
         }
     }
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
-    if ly > JUMP_RANGE {
+    if ly > ship.jump_range() {
         msg.show(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
         return;
     }
@@ -1203,8 +1237,8 @@ mod tests {
     /// For now the player starts able to buy any ship outright.
     #[test]
     fn can_afford_any_ship() {
-        assert_eq!(CLASSES[START_CLASS].name, "Sokol");
-        assert_eq!(CLASSES[START_CLASS].external_slots(), 3);
+        assert_eq!(CLASSES[crate::ships::start_class()].name, "Sokol");
+        assert_eq!(CLASSES[crate::ships::start_class()].external_slots(), 3);
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
     }

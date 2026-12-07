@@ -1207,7 +1207,7 @@ fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i
         }
     } else {
         match col {
-            0 => "Fuel".to_string(),
+            0 => "Tank (fill)".to_string(),
             1 => market::FUEL_PRICE.to_string(),
             4 => format!("{:.1} / {:.0}", ship.fuel, FUEL_CAPACITY),
             _ => String::new(),
@@ -1350,7 +1350,7 @@ impl Previews<'_, '_> {
                 let (at, r) = crate::drone::mount(o.class, i);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, false);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::Legs::Fixed(0.0));
             }
         }
 

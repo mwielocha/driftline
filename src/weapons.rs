@@ -71,10 +71,17 @@ pub struct CrateTrack {
     pub id: u32,
     pub pos: DVec3,
     pub vel: DVec3,
+    /// its attitude (long along its Z)
+    pub rot: DQuat,
     pub good: usize,
 }
 
 /// A drone has hold of this piece: it stops tumbling.
+/// A container a drone has taken hold of (which drone): carried in its
+/// legs, no longer drifting (drone.rs places it).
+#[derive(Component)]
+pub struct HeldBy(pub usize);
+
 pub fn hold_still(d: &mut Debris) {
     d.spin = DVec3::ZERO;
 }
@@ -103,7 +110,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
 
 /// Keep the ship's list of the containers adrift.
 pub fn track_crates(clock: Res<SimClock>, mut ship: ResMut<Ship>, crates: Query<(&Debris, &Crate)>) {
-    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, good: c.good }).collect();
+    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, rot: d.rot, good: c.good }).collect();
     if ship.target_ship.is_some_and(|id| is_crate(id) && !ship.crates.iter().any(|c| c.id == id)) {
         ship.target_ship = None;
     }
@@ -618,7 +625,7 @@ pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<
 /// Where a ship of class `class` launches from, in its own frame: the
 /// bay's tube mouths, and the way out.
 fn launch_point(class: usize, bay: usize, drones: usize, tube: usize) -> (DVec3, DVec3) {
-    let Design::Freighter(f) = &CLASSES[class].design;
+    let Design::Modular(f) = &CLASSES[class].design;
     let (centre, out) = crate::ship_model::bay_pod(f, bay, drones);
     // its place in the rack, thrown out of its open side
     let rack = Quat::from_rotation_arc(Vec3::X, out);
@@ -790,7 +797,7 @@ fn wreck(
 ) {
     let c = &CLASSES[class];
     let load: u32 = cargo.iter().sum();
-    let Design::Freighter(f) = &c.design;
+    let Design::Modular(f) = &c.design;
     let lay = f.layout();
     let mid = (lay.trunk_end + lay.spine_end) * 0.5;
     let root = commands
@@ -804,7 +811,7 @@ fn wreck(
     crate::ship_model::build_ship(commands, root, meshes, materials, images, class, 0, crate::ship_model::Marks::STANDARD);
     // containers: some of those it carried (ships with no racks have none
     // to lose)
-    let carried = if f.layers > 0 { c.containers_loaded(load) } else { 0 };
+    let carried = if f.containers() > 0 { c.containers_loaded(load) } else { 0 };
     let n = if carried > 0 { rng.int(0, carried.min(16) as i64) as usize } else { 0 };
     for _ in 0..n {
         // what is in it: a tonne of something the ship carried
@@ -1132,7 +1139,7 @@ pub fn place(
     model: Res<SystemModel>,
     missiles: Res<Missiles>,
     mut models: Query<(&mut Transform, &mut Visibility), (With<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>, Without<MissilePuff>)>,
-    mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>)>,
+    mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>, Without<HeldBy>)>,
     mut blasts: Query<(Entity, &Blast, &mut Transform), (Without<MissileModel>, Without<Debris>)>,
     mut plumes: Query<(&MissilePlume, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePuff>)>,
     mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>)>,

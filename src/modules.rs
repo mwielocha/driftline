@@ -5,7 +5,7 @@
 //! only be exchanged for another mark. The rest are optional: without a
 //! targeting computer the Target window draws nothing, without an autopilot
 //! the ship is flown by hand, without a jump drive it stays in its system,
-//! and without a mining drone it cannot mine. Modules move across to any
+//! and without a drone it cannot mine. Modules move across to any
 //! ship you change to.
 
 use crate::player::Ship;
@@ -25,9 +25,11 @@ pub enum Kind {
     Pds,
     /// a railgun, firing straight ahead
     Railgun,
+    /// the navigation computer: the way to burn to meet the target
+    NavComputer,
 }
 
-const N_KINDS: usize = 9;
+const N_KINDS: usize = 10;
 
 impl Kind {
     /// missile bays: a ship has as many as it buys (the count is kept
@@ -53,10 +55,11 @@ impl Kind {
             Kind::Targeting => "targeting computer",
             Kind::Autopilot => "autopilot",
             Kind::JumpDrive => "jump drive",
-            Kind::Drone => "mining drone",
+            Kind::Drone => "drone",
             Kind::MissileBay => "missile bay",
             Kind::Pds => "point defence turret",
             Kind::Railgun => "railgun",
+            Kind::NavComputer => "navigation computer",
         }
     }
 }
@@ -84,7 +87,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 17] = [
+pub const MODULES: [Module; 20] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -142,16 +145,37 @@ pub const MODULES: [Module; 17] = [
         about: "An inertial platform and flight computer (P).\nIt flies the ship to the planet, moon or station targeted:\nburn, turn round, brake, and orbit or dock on arrival.",
     },
     Module {
+        kind: Kind::NavComputer,
+        mk: 1,
+        name: "Navigation computer",
+        price: 6_000,
+        about: "A guidance computer on a star tracker. Switched on (its\nwindow), it marks on the HUD the way to point and burn to\nmeet the target, moving as it moves, and says when to\nflip and brake (time back to x1). No slot needed.",
+    },
+    Module {
         kind: Kind::JumpDrive,
         mk: 1,
-        name: "Jump drive",
+        name: "Jump drive Mk1",
         price: 15_000,
-        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system within range (J),\nending near that system's star. Without one, no jumping.",
+        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system up to 8 ly away (J),\nending near that system's star. Without one, no jumping.",
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 2,
+        name: "Jump drive Mk2",
+        price: 32_000,
+        about: "A longer core in five coils, twin capacitor banks and\na cooling jacket: jumps up to 12 ly.",
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 3,
+        name: "Jump drive Mk3",
+        price: 60_000,
+        about: "Two field cores side by side in seven coils, with their\nown radiators and a ring of capacitors: jumps up to 16 ly.",
     },
     Module {
         kind: Kind::Drone,
         mk: 1,
-        name: "Mining drone",
+        name: "Drone",
         price: 6_000,
         about: "A small lander that rides on the side of your cabin. In orbit\nround an asteroid, send it down (G): it lands, mines for a couple\nof minutes and flies back with a tonne of ice or iron ore.",
     },
@@ -306,7 +330,7 @@ impl Fit {
     /// what is fitted, in a line or two
     pub fn summary(&self) -> String {
         let mut s = format!("engines Mk{}, thrusters Mk{}", self.mk(Kind::Engines), self.mk(Kind::Thrusters));
-        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
+        for k in [Kind::Targeting, Kind::Autopilot, Kind::NavComputer, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
             if k == Kind::Railgun && self.has(k) {
                 s += &format!(", railgun Mk{}", self.mk(k));
             } else if k == Kind::Pds && self.has(k) {

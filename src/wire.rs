@@ -123,23 +123,27 @@ pub fn railgun(mk: u8) -> Image {
     c.arc((cx, ry), 15.0, 0.0, std::f32::consts::TAU, FAINT);
     rect(&mut c, cx - 11.0, ry - 14.0, cx + 11.0, ry + 10.0, GREEN);
     rect(&mut c, cx - 8.0, ry + 10.0, cx + 8.0, h - 4.0, GREEN);
-    // the jacket out of the cradle, then the tube, tapering
+    // the barrels (one for a Mk1, two for a Mk2, three for a Mk3): each
+    // a jacket out of the housing, then the tube, tapering, its fume
+    // extractor, and its muzzle brake with slots
+    let n = mk.clamp(1, 3) as usize;
+    let gap = 9.0f32;
     let jt = ry - 34.0;
-    c.line((cx - 6.0, ry - 14.0), (cx - 6.0, jt), GREEN);
-    c.line((cx + 6.0, ry - 14.0), (cx + 6.0, jt), GREEN);
-    c.line((cx - 6.0, jt), (cx - 4.0, jt - 2.0), GREEN);
-    c.line((cx + 6.0, jt), (cx + 4.0, jt - 2.0), GREEN);
     let top = 18.0;
-    c.line((cx - 4.0, jt - 2.0), (cx - 3.0, top), GREEN);
-    c.line((cx + 4.0, jt - 2.0), (cx + 3.0, top), GREEN);
-    // the fume extractor
-    let fy = (jt + top) * 0.5 + 6.0;
-    rect(&mut c, cx - 6.0, fy - 7.0, cx + 6.0, fy + 7.0, GREEN);
-    // the muzzle brake and its slots
-    rect(&mut c, cx - 7.0, 6.0, cx + 7.0, top, GREEN);
-    for y in [10.0f32, 14.0] {
-        c.line((cx - 9.0, y), (cx - 7.0, y), FAINT);
-        c.line((cx + 7.0, y), (cx + 9.0, y), FAINT);
+    for b in 0..n {
+        let x = cx + (b as f32 - (n - 1) as f32 * 0.5) * gap;
+        c.line((x - 3.5, ry - 14.0), (x - 3.5, jt), GREEN);
+        c.line((x + 3.5, ry - 14.0), (x + 3.5, jt), GREEN);
+        c.line((x - 2.5, jt), (x - 2.0, top), GREEN);
+        c.line((x + 2.5, jt), (x + 2.0, top), GREEN);
+        let fy = (jt + top) * 0.5 + 6.0;
+        rect(&mut c, x - 3.5, fy - 6.0, x + 3.5, fy + 6.0, FAINT);
+        rect(&mut c, x - 4.0, 6.0, x + 4.0, top, GREEN);
+        c.line((x - 4.0, 12.0), (x + 4.0, 12.0), FAINT);
+    }
+    if n > 1 {
+        let y = (jt + top) * 0.5 - 8.0;
+        c.line((cx - gap * (n - 1) as f32 * 0.5 - 4.0, y), (cx + gap * (n - 1) as f32 * 0.5 + 4.0, y), FAINT);
     }
     // its mark
     let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);
@@ -153,32 +157,38 @@ pub fn railgun(mk: u8) -> Image {
 /// size of a drone's picture, px on screen
 pub const POD: (u32, u32) = (30, 30);
 
-/// A mining drone: a round pod, its flat face (a panel, no window: they
-/// fly themselves) to the left, two arms reaching out under it.
+/// A drone, side on, standing: the capsule (a cone over a
+/// rounded heat shield, a little engine bell under it), the thruster
+/// thruster head on top, and its spider legs, knees high, down
+/// to their feet.
 pub fn pod() -> Image {
     let mut c = Canvas::new(POD.0, POD.1);
     let (w, h) = (c.w as f32, c.h as f32);
-    let (cx, cy, r) = (w * 0.56, h * 0.44, w * 0.32);
-    c.arc((cx, cy), r, 0.0, std::f32::consts::TAU, GREEN);
-    // the face, a flat disc seen edge on, and its panel
-    let fx = cx - r * 0.82;
-    c.line((fx, cy - r * 0.55), (fx, cy + r * 0.55), GREEN);
-    c.line((fx - 3.0, cy - r * 0.3), (fx - 3.0, cy + r * 0.3), FAINT);
-    // its ribs
-    c.arc((cx, cy), r * 0.62, -1.2, 1.2, FAINT);
-    // the arms: from under the face, out and down, with claws
-    for (dy, reach) in [(0.35f32, 1.0f32), (0.6, 0.8)] {
-        let a = (cx - r * 0.5, cy + r * dy);
-        let b = (a.0 - r * 0.5 * reach, a.1 + r * 0.45);
-        let d = (b.0 - r * 0.35 * reach, b.1 - r * 0.1);
-        c.line(a, b, GREEN);
-        c.line(b, d, GREEN);
-        c.line(d, (d.0 - 3.0, d.1 - 4.0), GREEN);
-        c.line(d, (d.0 - 4.0, d.1 + 3.0), GREEN);
+    let cx = w * 0.5;
+    // the capsule: the cone, the shield, the bell
+    let (base, top) = (h * 0.5, h * 0.3);
+    let (rb, rt) = (w * 0.17, w * 0.05);
+    c.line((cx - rb, base), (cx - rt, top), GREEN);
+    c.line((cx + rb, base), (cx + rt, top), GREEN);
+    c.line((cx - rt, top), (cx + rt, top), GREEN);
+    c.arc((cx, base - rb * 0.6), rb * 1.17, 0.54, std::f32::consts::PI - 0.54, GREEN);
+    c.line((cx - 3.0, base + rb * 0.58), (cx - 5.0, base + rb * 0.58 + 6.0), FAINT);
+    c.line((cx + 3.0, base + rb * 0.58), (cx + 5.0, base + rb * 0.58 + 6.0), FAINT);
+    // the thruster head: a short drum, its jets out to the sides
+    let head = top - 5.0;
+    c.line((cx - rt, top), (cx - rt, head), GREEN);
+    c.line((cx + rt, top), (cx + rt, head), GREEN);
+    c.line((cx - rt, head), (cx + rt, head), GREEN);
+    c.line((cx - rt, head + 2.0), (cx - rt - 4.0, head - 1.0), FAINT);
+    c.line((cx + rt, head + 2.0), (cx + rt + 4.0, head - 1.0), FAINT);
+    // the legs: out and up to the knees, long shins down
+    for (side, knee_x, foot_x) in [(-1.0f32, w * 0.12, w * 0.1), (1.0, w * 0.88, w * 0.9)] {
+        let hip = (cx + side * rb, base - 2.0);
+        let knee = (knee_x, base - h * 0.12);
+        c.line(hip, knee, GREEN);
+        c.line(knee, (foot_x, h - 3.0), GREEN);
     }
-    // the thruster at its back, and an aerial on top
-    c.line((cx + r, cy - 4.0), (cx + r + 5.0, cy - 6.0), GREEN);
-    c.line((cx + r, cy + 4.0), (cx + r + 5.0, cy + 6.0), GREEN);
-    c.line((cx + 2.0, cy - r), (cx + 6.0, cy - r - 8.0), FAINT);
+    c.line((cx, base + 2.0), (cx + 4.0, base + h * 0.06), FAINT);
+    c.line((cx + 4.0, base + h * 0.06), (cx + 2.0, h - 3.0), FAINT);
     c.image()
 }

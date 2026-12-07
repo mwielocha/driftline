@@ -1,6 +1,6 @@
 //! 3D models of the ship modules, for the shipyard's Upgrades tab: engines
 //! and thrusters by mark, the targeting computer, the autopilot, the jump
-//! drive and the mining drone. Each is built round the origin, up +Y, a
+//! drive and the drone. Each is built round the origin, up +Y, a
 //! few metres across.
 
 use crate::modules::{Kind, MODULES};
@@ -90,7 +90,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         let gun = commands.spawn((Transform::from_xyz(0.0, 0.0, 0.5).with_rotation(Quat::from_rotation_y(0.9)), Visibility::Inherited)).id();
         commands.entity(root).add_child(gun);
         crate::ship_model::build_railgun(commands, gun, meshes, materials, m.mk);
-        return 1.9;
+        return 2.3 * crate::ship_model::rail_scale(m.mk);
     }
     if m.kind == Kind::MissileBay {
         // the rack, full, its open side to the viewer
@@ -111,11 +111,11 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         return 1.6;
     }
     if m.kind == Kind::Drone {
-        // the pod, turned to show its face and arms
-        let pod = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.9)), Visibility::Inherited)).id();
+        // the drone standing on its legs, tower up, a little from the side
+        let pod = commands.spawn((Transform::from_xyz(0.0, -2.0, 0.0).with_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(FRAC_PI_2)), Visibility::Inherited)).id();
         commands.entity(root).add_child(pod);
-        crate::drone::build_pod(commands, pod, meshes, materials, false);
-        return 0.75;
+        crate::drone::build_pod(commands, pod, meshes, materials, crate::drone::Legs::Fixed(1.0));
+        return 8.5;
     }
     let mut p = Parts { commands, root, meshes, materials };
     match m.kind {
@@ -123,7 +123,8 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::Thrusters => thrusters(&mut p, m.mk),
         Kind::Targeting => targeting(&mut p),
         Kind::Autopilot => autopilot(&mut p),
-        Kind::JumpDrive => jump_drive(&mut p),
+        Kind::NavComputer => nav_computer(&mut p),
+        Kind::JumpDrive => jump_drive(&mut p, m.mk),
         Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun => unreachable!(),
     }
 }
@@ -277,6 +278,36 @@ fn targeting(p: &mut Parts) -> f32 {
 
 /// The autopilot: a flight computer in a rack, and on it the inertial
 /// platform, a gyro sphere held in three gimbal rings, under a frame.
+/// The navigation computer: a rack box with a screen showing a target's
+/// cross and a course, its keypad, and a star tracker's lens hood on top.
+fn nav_computer(p: &mut Parts) -> f32 {
+    let body = p.mat([0.22, 0.25, 0.28], 0.5, 0.5);
+    let dark = p.mat([0.06, 0.06, 0.07], 0.3, 0.4);
+    let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);
+    let screen = p.glow([0.1, 0.35, 0.45], 1.5);
+    let cyan = p.glow([0.35, 0.9, 1.0], 4.0);
+    let amber = p.glow([1.0, 0.7, 0.2], 3.0);
+    p.add(Cuboid::new(1.3, 0.8, 0.7), &body, Transform::default());
+    p.add(Cuboid::new(1.34, 0.06, 0.74), &steel, Transform::from_xyz(0.0, 0.42, 0.0));
+    p.add(Cuboid::new(0.8, 0.5, 0.02), &screen, Transform::from_xyz(-0.15, 0.05, 0.36));
+    // the target's cross and the course toward it
+    p.add(Cuboid::new(0.2, 0.02, 0.01), &cyan, Transform::from_xyz(0.05, 0.15, 0.375));
+    p.add(Cuboid::new(0.02, 0.2, 0.01), &cyan, Transform::from_xyz(0.05, 0.15, 0.375));
+    p.add(Cuboid::new(0.4, 0.015, 0.01), &cyan, Transform::from_xyz(-0.2, 0.0, 0.375).with_rotation(Quat::from_rotation_z(0.4)));
+    p.add(Cuboid::new(0.08, 0.08, 0.01), &amber, Transform::from_xyz(-0.4, -0.12, 0.375).with_rotation(Quat::from_rotation_z(0.785)));
+    // the keypad
+    for i in 0..3 {
+        for j in 0..4 {
+            p.add(Cuboid::new(0.06, 0.06, 0.03), &dark, Transform::from_xyz(0.4 + i as f32 * 0.08, 0.2 - j as f32 * 0.1, 0.36));
+        }
+    }
+    // the star tracker on top: a drum and its lens hood, looking up
+    p.add(Cylinder::new(0.16, 0.25), &steel, Transform::from_xyz(0.35, 0.58, -0.05));
+    p.add(Cylinder::new(0.2, 0.18), &dark, Transform::from_xyz(0.35, 0.78, -0.05));
+    p.add(Cylinder::new(0.13, 0.02), &screen, Transform::from_xyz(0.35, 0.87, -0.05));
+    1.6
+}
+
 fn autopilot(p: &mut Parts) -> f32 {
     let body = p.mat([0.18, 0.22, 0.3], 0.5, 0.5);
     let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);
@@ -318,56 +349,102 @@ fn autopilot(p: &mut Parts) -> f32 {
     1.3
 }
 
-/// The jump drive: a glowing field core along its axis inside three
-/// coils, end caps joined by rods, capacitor banks down both sides.
-fn jump_drive(p: &mut Parts) -> f32 {
+/// A jump drive, lying along X. A Mk1: one field core (violet) in three
+/// copper coils between eight-sided end caps, its capacitor banks below.
+/// A Mk2: longer, five coils, a finned cooling jacket round its middle,
+/// its field cyan. A Mk3: two cores side by side, seven coils each, its
+/// field amber, radiator panels over them and a ring of capacitors round
+/// their middle.
+fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
+    let mk = mk.clamp(1, 3);
     let steel = p.mat([0.58, 0.6, 0.63], 0.9, 0.3);
     let dark = p.mat([0.12, 0.12, 0.14], 0.5, 0.5);
     let copper = p.mat([0.75, 0.42, 0.22], 0.95, 0.28);
     let cap = p.mat([0.25, 0.3, 0.45], 0.4, 0.5);
-    let core = p.glow([0.55, 0.35, 1.0], 6.0);
+    let radiator = p.mat([0.82, 0.83, 0.85], 0.3, 0.45);
+    let field = [[0.55, 0.35, 1.0], [0.3, 0.75, 1.0], [1.0, 0.6, 0.25]][(mk - 1) as usize];
+    let core = p.glow(field, 6.0);
     let halo = p.materials.add(StandardMaterial {
-        base_color: Color::srgba(0.5, 0.35, 1.0, 0.25),
-        emissive: LinearRgba::rgb(0.8, 0.5, 2.0),
+        base_color: Color::srgba(field[0], field[1], field[2], 0.25),
+        emissive: LinearRgba::rgb(field[0] * 1.6, field[1] * 1.6, field[2] * 1.6),
         alpha_mode: AlphaMode::Add,
         unlit: true,
         ..default()
     });
-
-    let len = 2.4;
     let along = Quat::from_rotation_z(FRAC_PI_2); // Y to X: the drive lies along X
-    p.add(Cylinder::new(0.18, len), &core, Transform::from_rotation(along));
-    p.add(Cylinder::new(0.3, len * 0.92), &halo, Transform::from_rotation(along));
-    // end caps, and rods between them
-    for x in [-len * 0.5, len * 0.5] {
-        p.add(Cylinder::new(0.75, 0.16).mesh().resolution(8).build(), &steel, Transform::from_xyz(x, 0.0, 0.0).with_rotation(along * Quat::from_rotation_y(TAU / 16.0)));
-        p.add(Cylinder::new(0.3, 0.3), &dark, Transform::from_xyz(x * 1.1, 0.0, 0.0).with_rotation(along));
-        // the field glowing through a ring of windows round each cap
-        p.add(Torus::new(0.42, 0.5), &core, Transform::from_xyz(x * 1.07, 0.0, 0.0).with_rotation(along));
-    }
-    for k in 0..6 {
-        let a = k as f32 / 6.0 * TAU;
-        let (s, c) = a.sin_cos();
-        p.rod(Vec3::new(-len * 0.5, c * 0.62, s * 0.62), Vec3::new(len * 0.5, c * 0.62, s * 0.62), 0.03, &steel);
-    }
-    // the coils: wound copper rings with steel clamps
-    for x in [-0.7, 0.0, 0.7] {
-        p.add(Torus::new(0.38, 0.6), &copper, Transform::from_xyz(x, 0.0, 0.0).with_rotation(along).with_scale(Vec3::new(1.0, 1.6, 1.0)));
-        for k in 0..4 {
-            let a = k as f32 / 4.0 * TAU + 0.4;
-            p.add(Cuboid::new(0.22, 0.12, 0.12), &steel, Transform::from_xyz(x, a.cos() * 0.6, a.sin() * 0.6));
+    let (len, coils, cores, k): (f32, usize, &[f32], f32) = match mk {
+        1 => (2.4, 3, &[0.0], 1.0),
+        2 => (3.2, 5, &[0.0], 1.0),
+        _ => (3.6, 7, &[-0.62, 0.62], 0.72),
+    };
+    for &z in cores {
+        // the core and its glow
+        p.add(Cylinder::new(0.18 * k, len), &core, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
+        p.add(Cylinder::new(0.3 * k, len * 0.92), &halo, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
+        // end caps, the field glowing through a ring of windows in each,
+        // and rods between them
+        for x in [-len * 0.5, len * 0.5] {
+            p.add(Cylinder::new(0.75 * k, 0.16).mesh().resolution(8).build(), &steel, Transform::from_xyz(x, 0.0, z).with_rotation(along * Quat::from_rotation_y(TAU / 16.0)));
+            p.add(Cylinder::new(0.3 * k, 0.3), &dark, Transform::from_xyz(x * 1.1, 0.0, z).with_rotation(along));
+            p.add(Torus::new(0.42 * k, 0.5 * k), &core, Transform::from_xyz(x * 1.07, 0.0, z).with_rotation(along));
+        }
+        for r in 0..6 {
+            let a = r as f32 / 6.0 * TAU;
+            let (s, c) = a.sin_cos();
+            p.rod(Vec3::new(-len * 0.5, c * 0.62 * k, z + s * 0.62 * k), Vec3::new(len * 0.5, c * 0.62 * k, z + s * 0.62 * k), 0.03, &steel);
+        }
+        // the coils: wound copper rings with steel clamps
+        for c in 0..coils {
+            let x = -len * 0.32 + len * 0.64 * c as f32 / (coils - 1) as f32;
+            p.add(Torus::new(0.38 * k, 0.6 * k), &copper, Transform::from_xyz(x, 0.0, z).with_rotation(along).with_scale(Vec3::new(1.0, 1.6, 1.0)));
+            for r in 0..4 {
+                let a = r as f32 / 4.0 * TAU + 0.4;
+                p.add(Cuboid::new(0.22, 0.12 * k, 0.12 * k), &steel, Transform::from_xyz(x, a.cos() * 0.6 * k, z + a.sin() * 0.6 * k));
+            }
         }
     }
+    let width = cores.len() as f32 * 0.6 + 0.4;
     // capacitor banks below, cabled to the end caps
-    for z in [-0.55, 0.55] {
+    for z in [-width, width] {
         p.add(Cuboid::new(len * 0.8, 0.12, 0.4), &steel, Transform::from_xyz(0.0, -0.85, z));
-        for k in 0..5 {
-            let x = -0.8 + k as f32 * 0.4;
+        let n = (len / 0.45) as usize;
+        for c in 0..n {
+            let x = -len * 0.38 + c as f32 * len * 0.76 / (n - 1) as f32;
             p.add(Cylinder::new(0.13, 0.45), &cap, Transform::from_xyz(x, -0.55, z));
             p.add(Cylinder::new(0.08, 0.05), &steel, Transform::from_xyz(x, -0.3, z));
         }
         p.rod(Vec3::new(-len * 0.5, -0.6, z * 0.6), Vec3::new(-len * 0.5 + 0.1, -0.85, z), 0.04, &dark);
         p.rod(Vec3::new(len * 0.5, -0.6, z * 0.6), Vec3::new(len * 0.5 - 0.1, -0.85, z), 0.04, &dark);
     }
-    1.7
+    if mk == 2 {
+        // the cooling jacket: fins round the middle, between the coils
+        for f in 0..9 {
+            let x = -0.6 + f as f32 * 0.15;
+            p.add(Cylinder::new(0.5, 0.025).mesh().resolution(16).build(), &dark, Transform::from_xyz(x, 0.0, 0.0).with_rotation(along));
+        }
+        p.add(Cylinder::new(0.26, 1.3), &steel, Transform::from_rotation(along));
+    }
+    if mk == 3 {
+        // radiators over the cores, on struts, ribbed
+        for side in [-1.0f32, 1.0] {
+            let y = 0.95;
+            let z = side * 0.75;
+            p.add(Cuboid::new(len * 0.7, 0.03, 0.9), &radiator, Transform::from_xyz(0.0, y, z).with_rotation(Quat::from_rotation_x(side * 0.35)));
+            for r in 0..6 {
+                let x = -len * 0.3 + r as f32 * len * 0.12;
+                p.add(Cuboid::new(0.03, 0.05, 0.9), &dark, Transform::from_xyz(x, y + 0.03, z).with_rotation(Quat::from_rotation_x(side * 0.35)));
+            }
+            for x in [-len * 0.25, len * 0.25] {
+                p.rod(Vec3::new(x, 0.45, side * 0.62), Vec3::new(x, y, z), 0.03, &steel);
+            }
+        }
+        // the ring of capacitors round their middle
+        for r in 0..12 {
+            let a = r as f32 / 12.0 * TAU;
+            let (s, c) = a.sin_cos();
+            p.add(Cylinder::new(0.09, 0.5), &cap, Transform::from_xyz(0.0, c * 1.25, s * 1.25).with_rotation(along));
+        }
+        p.add(Torus::new(1.12, 1.18), &steel, Transform::from_rotation(along));
+    }
+    [1.7, 2.2, 2.7][(mk - 1) as usize]
 }

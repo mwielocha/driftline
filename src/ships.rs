@@ -1,15 +1,23 @@
-//! Ship classes: ten cargo ships in the
-//! manner of real modern spacecraft (original designs). Each cargo ship is
-//! a crew capsule at the nose (a blunt cone with a nose cap, windows and
-//! thruster pods), a trunk (power comes from a fusion reactor: no solar
-//! panels), then for the
-//! bigger ones an open truss spine carrying shipping containers, and a
-//! propulsion module: propellant tanks round the spine, a thrust plate and
-//! a cluster of engine bells.
+//! Ship classes, each built from modules (original designs in the manner
+//! of real spacecraft): a crew cabin at the nose, a container rod behind
+//! it, and an engine section at the stern.
 //!
-//! The numbers also give what the game needs to know: how much cargo the
-//! ship carries, how far ahead of its centre its docking probe reaches,
-//! and the spheres it bumps into things with.
+//! - The **cabin** is round, of one of several kinds (`Cabin`), and long
+//!   enough for its upgrade ports: rows of three round its port section
+//!   (starboard, port and keel; the top is left for the railgun and the
+//!   antennas), as many as the class has external slots.
+//! - The **rod** is a round spar of `segments` segments, each a container
+//!   long, collared at its joints; each carries `racks` containers round
+//!   it (a pair, a cross, a ring or a grid).
+//! - The **engine section** holds the propellant tanks round its core and
+//!   the thrust frame, and its engines are what the ship has fitted
+//!   (ship_model.rs): each of its `clusters` one bell for Mk1 engines, two
+//!   for Mk2, three for Mk3.
+//!
+//! Everything about a class's look comes from its `ShipSpec`, which is
+//! here to be tinkered with; the numbers the game needs (its hold, its
+//! length, its mass, how it flies, how far ahead its docking probe
+//! reaches, the spheres it bumps into things with) are worked out from it.
 
 use std::sync::LazyLock;
 
@@ -18,283 +26,266 @@ pub const CONTAINER_W: f32 = 1.25;
 pub const CONTAINER_L: f32 = 3.0;
 /// the gap between neighbouring containers, m
 const CONTAINER_GAP: f32 = 0.05;
-/// one rack layer along the spine, m: two containers deep
-pub const LAYER: f32 = 6.6;
-const DEEP: usize = 2;
-/// tonnes a container carries, and the trunk
+/// one rod segment, m: a container long, with room for its collar
+pub const SEGMENT: f32 = CONTAINER_L + 0.6;
+/// tonnes a container carries, and the cabin's own hold
 const CONTAINER_T: u32 = 1;
-const TRUNK_T: u32 = 4;
+const CABIN_T: u32 = 4;
 /// the share of its price the shipyard gives for a ship in part exchange
 const TRADE_IN: f64 = 0.8;
+/// along the cabin's port section: a row of ports every this many m (a
+/// missile rack is 3.2 m long), with this much to spare at either end
+pub const PORT_PITCH: f32 = 3.6;
+const PORT_MARGIN: f32 = 0.5;
+/// the most external slots a ship has
+pub const MAX_PORTS: usize = 6;
 
-/// The crew capsule's style.
+/// The crew cabin's kind. All round: balls, domes and drums.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CapsuleKind {
-    /// a blunt, gently sloping cone under a nose cap, windows in its side
-    Blunt,
-    /// a taller, steeper cone with a docking tunnel on top
-    Tall,
-    /// a cylindrical crew module with a domed nose and a ring of windows
-    Dome,
-    /// an eight-sided frustum of flat panels
-    Faceted,
-    /// in the manner of Soyuz: a round orbital module at the nose, then a
-    /// bell-shaped descent module
+pub enum Cabin {
+    /// in the manner of Soyuz: a round orbital module at the nose, then the
+    /// bell-shaped descent module widening to the port section
     Soyuz,
-    /// a big spherical command module with a row of windows at the front,
-    /// on a narrow neck (a nod to the deep-space ships of 1960s film)
+    /// a long pill: a drum with a domed nose, portholes round it
+    Pill,
+    /// two balls on a short neck, the second running into the port section
+    TwinBall,
+    /// a big ball (a command sphere with a row of windows across its
+    /// front), the port section behind it on a narrower drum
     Sphere,
+    /// a warship's: a long drum under a pointed (ogive) nose, slit windows,
+    /// armour bands
+    Ogive,
 }
 
-impl CapsuleKind {
-    /// its length along the ship, for a base radius `r`
-    pub fn height(self, r: f32) -> f32 {
-        self.shape_height(r) + self.bay_extra(r)
-    }
-
-    /// its length without the straight section the drone rides on
-    fn shape_height(self, r: f32) -> f32 {
+impl Cabin {
+    /// from the nose to where the port section starts, for a radius `r`
+    pub fn nose_len(self, r: f32) -> f32 {
         match self {
-            CapsuleKind::Blunt => 1.1 * r + 0.35,
-            CapsuleKind::Tall => 1.45 * r + 0.6,
-            CapsuleKind::Dome => 1.4 * r,
-            CapsuleKind::Faceted => 1.0 * r + 0.3,
-            CapsuleKind::Soyuz => 2.3 * r + 0.25,
-            CapsuleKind::Sphere => 2.0 * r + 0.3,
+            Cabin::Soyuz => 2.25 * r + 0.25,
+            Cabin::Pill => 0.9 * r,
+            Cabin::TwinBall => 2.25 * r + 0.25,
+            Cabin::Sphere => 1.44 * r,
+            Cabin::Ogive => 1.7 * r,
         }
     }
 
-    /// How much longer the capsule is made so the mining drone fits on a
-    /// straight stretch of it: the cones and the Soyuz descent module get
-    /// a cylindrical section before the heat shield; the domed module's
-    /// cylinder is lengthened to clear its ring of windows; the sphere has
-    /// room at its equator.
-    pub fn bay_extra(self, r: f32) -> f32 {
+    /// the port section's radius
+    pub fn section_r(self, r: f32) -> f32 {
         match self {
-            CapsuleKind::Blunt | CapsuleKind::Tall | CapsuleKind::Faceted | CapsuleKind::Soyuz => DRONE_BAY,
-            CapsuleKind::Dome => (DRONE_BAY + dome_ring_clear(r) - (0.8 * r - 0.05)).max(0.0),
-            CapsuleKind::Sphere => 0.0,
+            Cabin::TwinBall => 0.85 * r,
+            Cabin::Sphere => 0.9 * r,
+            _ => r,
         }
     }
 
-    /// how far the heat shield starts before the capsule's end
-    pub fn shield_inset(self) -> f32 {
+    /// the widest the nose gets
+    pub fn nose_r(self, r: f32) -> f32 {
         match self {
-            CapsuleKind::Blunt | CapsuleKind::Faceted => 0.12,
-            CapsuleKind::Tall | CapsuleKind::Soyuz => 0.1,
-            CapsuleKind::Dome => 0.05,
-            CapsuleKind::Sphere => 0.0,
+            Cabin::TwinBall => 0.85 * r,
+            _ => r,
         }
     }
+}
 
-    /// the trunk's radius behind it, as a share of the capsule's
-    pub fn trunk_share(self) -> f32 {
+/// How the containers sit round each rod segment, seen down the rod: a
+/// pair either side; a cross; or a square grid with its middle left for
+/// the rod (n x n, less the middle m x m).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Racks {
+    None,
+    Pair,
+    Cross,
+    Grid(usize, usize),
+}
+
+impl Racks {
+    /// the containers' places round a segment (across the rod, x and y)
+    pub fn places(self, rod_r: f32) -> Vec<(f32, f32)> {
+        let d = rod_r + CONTAINER_W * 0.5 + 0.15;
         match self {
-            CapsuleKind::Sphere => 0.42,
-            CapsuleKind::Soyuz => 0.9,
-            _ => 0.97,
+            Racks::None => vec![],
+            Racks::Pair => vec![(d, 0.0), (-d, 0.0)],
+            Racks::Cross => {
+                // (far enough out that neighbours' corners clear)
+                let d = d.max(CONTAINER_W + CONTAINER_GAP);
+                vec![(d, 0.0), (0.0, d), (-d, 0.0), (0.0, -d)]
+            }
+            Racks::Grid(n, m) => {
+                let pitch = CONTAINER_W + CONTAINER_GAP;
+                let at = |i: usize| (i as f32 - (n as f32 - 1.0) * 0.5) * pitch;
+                let hole = |i: usize| m > 0 && i >= (n - m) / 2 && i < (n - m) / 2 + m;
+                (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).filter(|&(i, j)| !(hole(i) && hole(j))).map(|(i, j)| (at(i), at(j))).collect()
+            }
         }
     }
-
-    /// does it end in a heat shield (a capsule that comes home)?
-    pub fn shielded(self) -> bool {
-        self != CapsuleKind::Sphere
-    }
 }
 
-/// the straight stretch of capsule the mining drone needs, m (its feet
-/// span 2.8 m along the ship)
-pub const DRONE_BAY: f32 = 3.3;
-
-/// on the domed module, from the top of its cylinder to clear of its
-/// ring of windows, m
-pub fn dome_ring_clear(r: f32) -> f32 {
-    0.6 * r / 2.0 + 0.15
+/// What a ship is for: hauling, or fighting (more ports for weapons, an
+/// armoured hull, stronger engines; the traffic's are always armed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Cargo,
+    Military,
 }
 
-/// Where the mining drone rides on a capsule: along the ship (z), how far
-/// out, and round the axis (radians from +X).
-#[derive(Clone, Copy, Debug)]
-pub struct Bay {
-    pub z: f32,
-    pub radius: f32,
-    pub angle: f32,
-}
-
-/// A cargo ship's design.
+/// A ship class's build: everything its model and its figures come from.
 #[derive(Clone, Debug)]
-pub struct Freighter {
-    /// the crew capsule's base radius, m (the trunk matches it)
-    pub capsule_r: f32,
-    pub capsule: CapsuleKind,
-    pub trunk_len: f32,
-    /// rack layers along the spine (0: no spine, cargo in the trunk)
-    pub layers: usize,
-    /// each layer a ring of eight containers round the spine (else 2 x 2)
-    pub ring: bool,
-    /// propellant tanks round the spine, spheres or cylinders
+pub struct ShipSpec {
+    pub cabin: Cabin,
+    /// the cabin's radius, m
+    pub cabin_r: f32,
+    /// its upgrade ports: external slots for drones, missile bays, point
+    /// defence and the railgun (at most `MAX_PORTS`)
+    pub ports: usize,
+    /// the rod: its segments (0: a short neck, cargo in the cabin only),
+    /// the containers round each, and its radius, m
+    pub segments: usize,
+    pub racks: Racks,
+    pub rod_r: f32,
+    /// propellant tanks round the engine section's core, spheres or drums
     pub tanks: usize,
     pub spherical: bool,
-    pub engines: usize,
+    /// engine clusters at the stern (each of one to three bells, by the
+    /// engines' mark)
+    pub clusters: usize,
+    /// radiator panels off the engine section
     pub radiators: bool,
+    /// straight antennas sticking out of the cabin and the engine section
+    pub antennas: usize,
+    /// the hull's colour, and the bands and trim
     pub paint: [f32; 3],
     pub accent: [f32; 3],
-    /// the spine a tube ringed with vertebrae, not an open truss
-    pub vertebrae: bool,
+    pub role: Role,
+    /// how much stronger than a freighter's its hull is
+    pub armour: f64,
+    /// the engines the traffic's ships of the class have (their mark)
+    pub stock_engines: u8,
 }
 
-/// Where a freighter's parts lie along it (z, nose first, from -length/2).
+/// Where a ship's parts lie along it (z, nose first, from -length/2).
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub length: f32,
     pub nose: f32,
+    /// the cabin's port section: from, to
+    pub ports_from: f32,
+    pub ports_to: f32,
+    /// the cabin's end (the rod starts there)
     pub capsule_end: f32,
     pub trunk_end: f32,
+    /// the rod's end, and the engine section's
     pub spine_end: f32,
     pub prop_end: f32,
     pub tank_r: f32,
+    pub core_r: f32,
+    /// one Mk1 engine's bell (the largest), and the clusters' ring
     pub bell_r: f32,
     pub bell_len: f32,
+    pub cluster_ring: f32,
     /// half the widest part's width
     pub half_width: f32,
-    /// how much the capsule was lengthened for the drone
-    pub bay_extra: f32,
 }
 
-impl Freighter {
+impl ShipSpec {
+    /// containers round each rod segment
+    pub fn per_segment(&self) -> usize {
+        self.racks.places(self.rod_r).len()
+    }
+
     pub fn containers(&self) -> usize {
-        self.layers * self.per_layer()
+        self.segments * self.per_segment()
     }
 
-    pub fn per_layer(&self) -> usize {
-        self.slot_offsets().len()
+    /// rows of ports along the port section
+    pub fn port_rows(&self) -> usize {
+        self.ports.clamp(1, MAX_PORTS).div_ceil(3)
     }
 
-    /// containers across the spine, each way: a grid of this many, less
-    /// the middle 2 x 2 the spine runs through
-    fn grid(&self) -> usize {
-        if self.ring { 6 } else { 4 }
-    }
-
-    /// The order the racks fill in, as (layer, slot): from the front layer
-    /// back, each layer front row first, close to the spine first, each
-    /// container followed by the one opposite it, so the load stays
-    /// balanced. Slots are numbered as `slot_offsets` lists them.
+    /// The order the racks fill in, as (segment, place): from the front
+    /// segment back, each close to the rod first, each container followed
+    /// by the one opposite it, so the load stays balanced.
     pub fn fill_order(&self) -> Vec<(usize, usize)> {
-        let slots = self.slot_offsets();
-        // the front row's slots (the rows behind repeat them)
-        let per_row = slots.len() / DEEP;
-        // one of each opposite pair, inner ones first, round the spine
-        let mut half: Vec<usize> = (0..per_row).filter(|&i| (slots[i].0, slots[i].1) > (-slots[i].0, -slots[i].1)).collect();
+        let places = self.racks.places(self.rod_r);
+        let mut half: Vec<usize> = (0..places.len()).filter(|&i| (places[i].0, places[i].1) > (-places[i].0, -places[i].1)).collect();
         let key = |i: usize| {
-            let (x, y, _) = slots[i];
+            let (x, y) = places[i];
             (x.abs().max(y.abs()), y.atan2(x))
         };
         half.sort_by(|&a, &b| key(a).partial_cmp(&key(b)).unwrap());
         let opposite = |i: usize| {
-            let (x, y, z) = slots[i];
-            slots[..per_row].iter().position(|s| (s.0 + x).abs() < 1e-3 && (s.1 + y).abs() < 1e-3 && (s.2 - z).abs() < 1e-3).unwrap()
+            let (x, y) = places[i];
+            places.iter().position(|p| (p.0 + x).abs() < 1e-3 && (p.1 + y).abs() < 1e-3).unwrap()
         };
         let row: Vec<usize> = half.iter().flat_map(|&i| [i, opposite(i)]).collect();
-        (0..self.layers)
-            .flat_map(|l| (0..DEEP).flat_map(move |d| (0..per_row).map(move |k| (l, d, k))))
-            .map(|(l, d, k)| (l, d * per_row + row[k]))
-            .collect()
+        (0..self.segments).flat_map(|s| row.iter().map(move |&k| (s, k))).collect()
     }
 
-    /// The racks' slots in a layer: across the spine (x, y) and along it
-    /// from the layer's middle (z), m; row by row, front row first.
-    pub fn slot_offsets(&self) -> Vec<(f32, f32, f32)> {
-        let n = self.grid();
-        let pitch = CONTAINER_W + CONTAINER_GAP;
-        let at = |i: usize| (i as f32 - (n as f32 - 1.0) * 0.5) * pitch;
-        let mid = |i: usize| i == n / 2 - 1 || i == n / 2;
-        (0..DEEP)
-            .flat_map(|d| {
-                let z = (d as f32 - (DEEP as f32 - 1.0) * 0.5) * (CONTAINER_L + 0.3);
-                (0..n).flat_map(move |i| (0..n).map(move |j| (i, j))).filter(move |&(i, j)| !(mid(i) && mid(j))).map(move |(i, j)| (at(i), at(j), z))
-            })
-            .collect()
-    }
-
-    /// Where the mining drone rides: the middle of the capsule's straight
-    /// section (on a flat panel of the faceted one), or the sphere's
-    /// equator.
-    pub fn drone_bay(&self) -> Bay {
-        let lay = self.layout();
-        let r = self.capsule_r;
-        let k = self.capsule;
-        let end = lay.capsule_end - k.shield_inset();
-        match k {
-            CapsuleKind::Sphere => Bay { z: lay.nose + r, radius: r, angle: 0.0 },
-            CapsuleKind::Dome => {
-                let top = lay.nose + 0.6 * r + dome_ring_clear(r);
-                Bay { z: (top + end) * 0.5, radius: r, angle: 0.0 }
-            }
-            CapsuleKind::Faceted => {
-                let eighth = std::f32::consts::PI / 8.0;
-                Bay { z: end - DRONE_BAY * 0.5, radius: r * eighth.cos(), angle: eighth }
-            }
-            _ => Bay { z: end - DRONE_BAY * 0.5, radius: r, angle: 0.0 },
-        }
-    }
-
-    /// half the racks' width, m
+    /// half the racks' width, m (the rod's, with none)
     pub fn rack_half(&self) -> f32 {
-        self.grid() as f32 * 0.5 * (CONTAINER_W + CONTAINER_GAP)
+        self.racks.places(self.rod_r).iter().map(|&(x, y)| x.abs().max(y.abs())).fold(0.0, f32::max) + if self.per_segment() > 0 { CONTAINER_W * 0.5 } else { self.rod_r }
+    }
+
+    /// segment `s`'s middle along the ship
+    pub fn segment_z(&self, s: usize) -> f32 {
+        self.layout().capsule_end + 0.2 + SEGMENT * (s as f32 + 0.5)
     }
 
     pub fn layout(&self) -> Layout {
-        let r = self.capsule_r;
-        let capsule_h = self.capsule.height(r);
-        let spine = if self.layers > 0 { self.layers as f32 * LAYER + 1.0 } else { 0.0 };
-        let tank_r = if self.spherical { r * 0.55 } else { r * 0.42 };
+        let r = self.cabin_r;
+        let nose_len = self.cabin.nose_len(r);
+        let sr = self.cabin.section_r(r);
+        let ports_len = self.port_rows() as f32 * PORT_PITCH + 2.0 * PORT_MARGIN;
+        let aft_len = 0.55 * sr;
+        let rod = if self.segments > 0 { self.segments as f32 * SEGMENT + 0.4 } else { 0.8 };
+        let tank_r = if self.spherical { r * 0.5 } else { r * 0.38 };
+        let core_r = if self.tanks == 0 { r * 0.85 } else { r * 0.45 };
         let prop = if self.tanks == 0 {
-            // a compact service section
-            2.2
+            2.4
         } else if self.spherical {
-            tank_r * 2.0 + 1.6
+            tank_r * 2.0 + 1.4
         } else {
-            6.6
+            5.6
         };
-        let bell_r = match self.engines {
-            1 => r * 0.62,
-            2 | 3 => r * 0.4,
-            4 => r * 0.36,
-            _ => r * 0.27,
+        let bell_r = match self.clusters {
+            0 | 1 => r * 0.6,
+            2 => r * 0.42,
+            3 => r * 0.36,
+            4 => r * 0.32,
+            _ => r * 0.26,
         };
-        let bell_len = bell_r * 2.2;
-        let length = capsule_h + self.trunk_len + spine + prop + bell_len;
+        let bell_len = bell_r * 2.3;
+        let cluster_ring = if self.clusters <= 1 { 0.0 } else { (core_r * 0.9).max(bell_r * 1.2 / (std::f32::consts::PI / self.clusters as f32).sin()) };
+        let length = nose_len + ports_len + aft_len + rod + prop + bell_len;
         let nose = -length * 0.5;
-        let capsule_end = nose + capsule_h;
-        let trunk_end = capsule_end + self.trunk_len;
-        let spine_end = trunk_end + spine;
+        let ports_from = nose + nose_len;
+        let ports_to = ports_from + ports_len;
+        let capsule_end = ports_to + aft_len;
+        let spine_end = capsule_end + rod;
         let prop_end = spine_end + prop;
-        let rack = if self.layers == 0 {
-            0.0
-        } else {
-            self.rack_half() + 0.1
-        };
-        let tanks = if self.tanks > 0 { 0.9 + tank_r * 2.0 } else { 0.0 };
+        let tanks = if self.tanks > 0 { core_r + 0.25 + tank_r * 2.0 } else { 0.0 };
         Layout {
             length,
             nose,
+            ports_from,
+            ports_to,
             capsule_end,
-            trunk_end,
+            trunk_end: capsule_end,
             spine_end,
             prop_end,
             tank_r,
+            core_r,
             bell_r,
             bell_len,
-            half_width: r.max(rack).max(tanks),
-            bay_extra: self.capsule.bay_extra(r),
+            cluster_ring,
+            half_width: self.cabin.nose_r(r).max(sr).max(self.rack_half() + 0.1).max(tanks).max(cluster_ring + bell_r),
         }
     }
 }
 
 #[derive(Clone, Debug)]
 pub enum Design {
-    Freighter(Freighter),
+    Modular(ShipSpec),
 }
 
 #[derive(Clone, Debug)]
@@ -338,6 +329,11 @@ pub fn turn_rate(ang: f64, limit_k: f64) -> f64 {
 }
 
 impl ShipClass {
+    pub fn spec(&self) -> &ShipSpec {
+        let Design::Modular(s) = &self.design;
+        s
+    }
+
     /// How the ship flies with `cargo_t` tonnes aboard. Force over mass:
     /// thrust and the thrusters' torque are fixed, the mass (and with it the
     /// moment of inertia, the cargo riding along the ship) grows with the
@@ -355,10 +351,14 @@ impl ShipClass {
         }
     }
 
-    /// what the shipyard asks for it, cr: by its hold and its size,
-    /// rounded to a hundred
+    /// what the shipyard asks for it, cr: by its hold and its size, and
+    /// for a warship its armour and ports, rounded to a hundred
     pub fn price(&self) -> i64 {
-        let raw = 1_500.0 + self.capacity as f64 * 180.0 + self.dry_t * 40.0;
+        let s = self.spec();
+        let mut raw = 1_500.0 + self.capacity as f64 * 180.0 + self.dry_t * 40.0;
+        if s.role == Role::Military {
+            raw += s.ports as f64 * 4_000.0 + (s.armour - 1.0) * self.dry_t * 60.0;
+        }
         ((raw / 100.0).round() * 100.0) as i64
     }
 
@@ -367,22 +367,18 @@ impl ShipClass {
         ((self.price() as f64 * TRADE_IN / 100.0).round() * 100.0) as i64
     }
 
-    /// External slots, for the mining drone, missile bays and point
-    /// defence: three on the smallest ships, up to six on the biggest.
+    /// External slots (its cabin's ports), for drones, missile bays,
+    /// point defence and the railgun.
     pub fn external_slots(&self) -> usize {
-        match self.dry_t {
-            m if m < 40.0 => 3,
-            m if m < 100.0 => 4,
-            m if m < 180.0 => 5,
-            _ => 6,
-        }
+        self.spec().ports.min(MAX_PORTS)
     }
 
     /// How much the hull stands, in warhead points: a hit takes this
     /// share of its integrity off, warhead over strength. Bigger ships
-    /// are stronger, but not in proportion to their mass.
+    /// are stronger, but not in proportion to their mass; warships are
+    /// armoured.
     pub fn hull_strength(&self) -> f64 {
-        12.0 * self.dry_t.sqrt()
+        12.0 * self.dry_t.sqrt() * self.spec().armour
     }
 
     /// tonnes, with `cargo_t` aboard
@@ -390,18 +386,16 @@ impl ShipClass {
         self.dry_t + cargo_t as f64
     }
 
-    /// How many containers ride on the spine with `tonnes` aboard: one for
-    /// every tonne, so any cargo shows; the trunk's 4 t is the last to
+    /// How many containers ride on the rod with `tonnes` aboard: one for
+    /// every tonne, so any cargo shows; the cabin's 4 t is the last to
     /// fill, once the racks are full.
     pub fn containers_loaded(&self, tonnes: u32) -> usize {
-        match &self.design {
-            Design::Freighter(f) => (tonnes.div_ceil(CONTAINER_T) as usize).min(f.containers()),
-        }
+        (tonnes.div_ceil(CONTAINER_T) as usize).min(self.spec().containers())
     }
 }
 
-fn freighter(name: &'static str, kind: &'static str, f: Freighter) -> ShipClass {
-    let lay = f.layout();
+fn class(name: &'static str, kind: &'static str, s: ShipSpec) -> ShipClass {
+    let lay = s.layout();
     let probe = 0.5;
     let r = lay.half_width * 1.05;
     let n = ((lay.length / (r * 1.4)).ceil() as usize).max(2);
@@ -412,22 +406,24 @@ fn freighter(name: &'static str, kind: &'static str, f: Freighter) -> ShipClass 
         })
         .collect();
     // Empty mass grows with the square of the length (a hull of the same
-    // build, scaled up), from about 20 t for an 11 m runner. Bigger ships
-    // have bigger engines and thrusters, but not quite in proportion: empty,
-    // the smallest pulls 3 g, the biggest a bit under 1.5 g, and turns
-    // five times more slowly.
-    // (by the hull as it was before the capsules grew a section for the
-    // mining drone: a light pressure shell, so masses and performance stay
-    // as they were)
-    let hull = (lay.length - lay.bay_extra) as f64;
-    let s = ((hull - 11.0) / 40.0).clamp(0.0, 1.0);
-    let dry_t = (20.0 * (hull / 11.0).powi(2)).round();
-    let main = 30.0 - 16.0 * s;
+    // build, scaled up), from about 20 t for an 11 m runner; armour adds
+    // to it. Bigger ships have bigger engines and thrusters, but not quite
+    // in proportion: empty, the smallest pulls 3 g, the biggest a bit under
+    // 1.5 g, and turns five times more slowly. Warships' engines and
+    // thrusters are stronger for their size.
+    // (by the hull less its port section, a light frame the ports hang on,
+    // so a ship's figures don't swing with its ports)
+    let hull = (lay.length - (lay.ports_to - lay.ports_from) * 0.6) as f64;
+    let k = ((hull - 11.0) / 40.0).clamp(0.0, 1.0);
+    let armour_t = 1.0 + (s.armour - 1.0) * 0.35;
+    let dry_t = (20.0 * (hull / 11.0).powi(2) * armour_t).round();
+    let punch = if s.role == Role::Military { 1.35 } else { 1.0 };
+    let main = (30.0 - 16.0 * k) * punch;
     let empty = Perf {
         main,
         retro: main * 0.1,
-        rcs: 2.5 - 1.3 * s,
-        ang: 3.5 * (1.0 - 0.8 * s),
+        rcs: (2.5 - 1.3 * k) * punch,
+        ang: 3.5 * (1.0 - 0.8 * k) * punch,
         turn_rate: 1.2,
     };
     ShipClass {
@@ -435,74 +431,116 @@ fn freighter(name: &'static str, kind: &'static str, f: Freighter) -> ShipClass 
         kind,
         dry_t,
         empty,
-        capacity: TRUNK_T + f.containers() as u32 * CONTAINER_T,
+        capacity: CABIN_T + s.containers() as u32 * CONTAINER_T,
         nose: (lay.length * 0.5 + probe) as f64,
         spheres,
         length: lay.length,
-        design: Design::Freighter(f),
+        design: Design::Modular(s),
     }
 }
 
+/// The classes, smallest hold first (the traffic picks by size). Each a
+/// `ShipSpec`: change its cabin, its rod, its engine section or its paint
+/// here and its model and figures follow.
 pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
+    // hull colours that look right in space: whites, greys, olive and
+    // sage greens, a sandy beige, a pale blue-grey
     let white = [0.88, 0.88, 0.87];
+    let ivory = [0.86, 0.84, 0.78];
     let grey = [0.62, 0.64, 0.66];
-    let base = Freighter {
-        capsule_r: 2.0,
-        capsule: CapsuleKind::Blunt,
-        trunk_len: 3.0,
-        layers: 0,
-        ring: false,
+    let olive = [0.5, 0.55, 0.45];
+    let sage = [0.62, 0.68, 0.6];
+    let sand = [0.74, 0.7, 0.6];
+    let blue_grey = [0.58, 0.64, 0.7];
+    let navy_grey = [0.42, 0.45, 0.48];
+    let field = [0.36, 0.4, 0.34];
+    let base = ShipSpec {
+        cabin: Cabin::Pill,
+        cabin_r: 1.8,
+        ports: 3,
+        segments: 0,
+        racks: Racks::None,
+        rod_r: 0.35,
         tanks: 0,
         spherical: false,
-        engines: 1,
+        clusters: 1,
         radiators: false,
+        antennas: 2,
         paint: white,
-        accent: [0.1, 0.1, 0.12],
-        vertebrae: false,
+        accent: [0.12, 0.12, 0.14],
+        role: Role::Cargo,
+        armour: 1.0,
+        stock_engines: 1,
     };
-    let olive = [0.5, 0.55, 0.45];
-    let classes = vec![
-        freighter("Skiff", "light cargo runner", Freighter { capsule: CapsuleKind::Blunt, capsule_r: 1.9, trunk_len: 3.4, ..base.clone() }),
-        freighter("Mule", "small freighter", Freighter { capsule: CapsuleKind::Tall, layers: 1, tanks: 2, ..base.clone() }),
-        freighter("Dart", "fast courier", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 1.9, layers: 1, tanks: 4, engines: 4, accent: [0.75, 0.2, 0.1], ..base.clone() }),
-        freighter("Drayman", "freighter", Freighter { capsule: CapsuleKind::Dome, capsule_r: 2.1, layers: 2, tanks: 2, engines: 3, ..base.clone() }),
-        freighter("Tanker", "long-range freighter", Freighter { capsule: CapsuleKind::Blunt, capsule_r: 2.1, layers: 1, tanks: 6, spherical: true, engines: 3, accent: [0.8, 0.55, 0.1], ..base.clone() }),
-        freighter("Carrack", "medium freighter", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 2.2, layers: 3, tanks: 4, engines: 3, radiators: true, ..base.clone() }),
-        freighter("Barge", "bulk carrier", Freighter { capsule: CapsuleKind::Tall, capsule_r: 2.4, layers: 2, ring: true, tanks: 4, spherical: true, engines: 4, paint: grey, ..base.clone() }),
-        freighter("Hauler", "heavy freighter", Freighter { capsule: CapsuleKind::Dome, capsule_r: 2.5, trunk_len: 3.5, layers: 3, ring: true, tanks: 4, engines: 4, radiators: true, accent: [0.15, 0.3, 0.6], ..base.clone() }),
-        freighter("Leviathan", "bulk carrier", Freighter { capsule: CapsuleKind::Faceted, capsule_r: 2.7, trunk_len: 4.0, layers: 4, ring: true, tanks: 6, spherical: true, engines: 6, radiators: true, paint: grey, ..base.clone() }),
-        freighter("Colossus", "super freighter", Freighter { capsule: CapsuleKind::Dome, capsule_r: 3.0, trunk_len: 4.5, layers: 5, ring: true, tanks: 6, engines: 6, radiators: true, accent: [0.6, 0.12, 0.1], ..base.clone() }),
-        // Soyuz-like: orbital module, descent module, a service module
-        freighter("Sokol", "courier", Freighter { capsule: CapsuleKind::Soyuz, capsule_r: 1.6, trunk_len: 3.0, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
-        freighter("Mayak", "small freighter", Freighter { capsule: CapsuleKind::Soyuz, capsule_r: 1.8, trunk_len: 3.2, layers: 1, tanks: 4, spherical: true, engines: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
-        // a big sphere on a long ringed spine, the engines far astern
-        freighter("Odyssey", "deep-space freighter", Freighter { capsule: CapsuleKind::Sphere, capsule_r: 3.2, trunk_len: 2.0, layers: 4, tanks: 0, engines: 3, radiators: true, vertebrae: true, accent: [0.2, 0.2, 0.22], ..base.clone() }),
+    let military = ShipSpec { role: Role::Military, cabin: Cabin::Ogive, ports: 4, antennas: 4, paint: navy_grey, accent: [0.15, 0.16, 0.17], stock_engines: 2, ..base.clone() };
+    let mut classes = vec![
+        // ---- cargo
+        class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.6, ..base.clone() }),
+        class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.6, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
+        class("Mule", "small freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.8, ports: 4, segments: 2, racks: Racks::Cross, tanks: 2, accent: [0.85, 0.45, 0.12], ..base.clone() }),
+        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, segments: 3, racks: Racks::Cross, tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
+        class("Dart", "fast courier", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.7, ports: 4, segments: 1, racks: Racks::Grid(3, 1), rod_r: 0.4, tanks: 4, clusters: 2, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, ..base.clone() }),
+        class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.0, ports: 5, segments: 4, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 2, paint: sage, ..base.clone() }),
+        class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.1, ports: 4, segments: 2, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 6, spherical: true, clusters: 2, accent: [0.8, 0.55, 0.1], ..base.clone() }),
+        class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Sphere, cabin_r: 3.2, ports: 5, segments: 6, racks: Racks::Grid(3, 1), rod_r: 0.5, clusters: 3, radiators: true, antennas: 4, accent: [0.2, 0.2, 0.22], ..base.clone() }),
+        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.2, ports: 5, segments: 5, racks: Racks::Grid(4, 2), rod_r: 0.55, tanks: 4, clusters: 2, radiators: true, paint: ivory, stock_engines: 2, ..base.clone() }),
+        class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.4, ports: 5, segments: 4, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, spherical: true, clusters: 3, paint: sand, accent: [0.3, 0.28, 0.24], ..base.clone() }),
+        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.5, ports: 6, segments: 6, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, clusters: 3, radiators: true, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..base.clone() }),
+        class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.7, ports: 6, segments: 7, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, spherical: true, clusters: 4, radiators: true, antennas: 4, paint: grey, stock_engines: 2, ..base.clone() }),
+        class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 3.0, ports: 6, segments: 10, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, clusters: 6, radiators: true, antennas: 4, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..base.clone() }),
+        // ---- warships
+        class("Kestrel", "patrol boat", ShipSpec { cabin_r: 1.5, tanks: 2, clusters: 2, armour: 1.6, ..military.clone() }),
+        class("Lancer", "gunboat", ShipSpec { cabin_r: 1.9, ports: 6, segments: 1, racks: Racks::Pair, tanks: 4, clusters: 2, armour: 2.0, paint: field, ..military.clone() }),
+        class("Vanguard", "frigate", ShipSpec { cabin_r: 2.3, ports: 6, segments: 2, racks: Racks::Cross, rod_r: 0.45, tanks: 4, spherical: true, clusters: 3, armour: 2.4, radiators: true, antennas: 5, stock_engines: 3, ..military.clone() }),
+        class("Dominion", "cruiser", ShipSpec { cabin_r: 3.0, ports: 6, segments: 4, racks: Racks::Cross, rod_r: 0.6, tanks: 6, clusters: 4, armour: 3.0, radiators: true, antennas: 6, paint: grey, stock_engines: 3, ..military.clone() }),
     ];
-    // smallest first: the NPC fleets pick by size
-    let mut classes = classes;
+    // smallest first: the traffic picks by size
     classes.sort_by_key(|c| c.capacity);
     classes
 });
 
+/// the class a new game starts in
+pub fn start_class() -> usize {
+    CLASSES.iter().position(|c| c.name == "Sokol").unwrap()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Every rack slot is filled once, and the load stays balanced: each
-    /// container is followed by the one opposite it.
+    /// Every rack place is filled once, and the load stays balanced: each
+    /// container is followed by the one opposite it; and none sits on the
+    /// rod or on another.
     #[test]
     fn racks_fill_balanced() {
         for c in CLASSES.iter() {
-            let Design::Freighter(f) = &c.design;
-            let order = f.fill_order();
-            assert_eq!(order.len(), f.containers(), "{}", c.name);
+            let s = c.spec();
+            let order = s.fill_order();
+            assert_eq!(order.len(), s.containers(), "{}", c.name);
             let set: std::collections::HashSet<_> = order.iter().collect();
             assert_eq!(set.len(), order.len(), "{}", c.name);
-            let slots = f.slot_offsets();
+            let places = s.racks.places(s.rod_r);
             for pair in order.chunks(2) {
-                let (a, b) = (slots[pair[0].1], slots[pair[1].1]);
+                let (a, b) = (places[pair[0].1], places[pair[1].1]);
                 assert!((a.0 + b.0).abs() < 1e-3 && (a.1 + b.1).abs() < 1e-3, "{}", c.name);
+            }
+            for (i, a) in places.iter().enumerate() {
+                assert!(a.0.abs().max(a.1.abs()) - CONTAINER_W * 0.5 >= s.rod_r * 0.7, "{}: on the rod", c.name);
+                for b in &places[i + 1..] {
+                    assert!((a.0 - b.0).abs().max((a.1 - b.1).abs()) >= CONTAINER_W, "{}: containers overlap", c.name);
+                }
+            }
+        }
+    }
+
+    /// Each class's ports fit its port section, and warships have more.
+    #[test]
+    fn ports_fit() {
+        for c in CLASSES.iter() {
+            let s = c.spec();
+            assert!((1..=MAX_PORTS).contains(&s.ports), "{}", c.name);
+            if s.role == Role::Military {
+                assert!(s.ports >= 4 && s.armour > 1.0, "{}", c.name);
             }
         }
     }

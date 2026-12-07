@@ -6,12 +6,15 @@ use crate::rng::Rng;
 use bevy::prelude::Resource;
 use std::collections::HashMap;
 
-pub const N_GOODS: usize = 6;
-pub const GOODS: [&str; N_GOODS] = ["Grain", "Machinery", "Medicine", "Alloys", "Ice", "Iron ore"];
+pub const N_GOODS: usize = 7;
+pub const GOODS: [&str; N_GOODS] = ["Grain", "Machinery", "Medicine", "Alloys", "Ice", "Iron ore", "Fuel"];
 /// the goods asteroids are mined for
 pub const ICE: usize = 4;
 pub const IRON_ORE: usize = 5;
-const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 30.0, 50.0];
+/// jump fuel, by the tonne: bought into the hold, to be pumped into the
+/// tank (the ship screen) on a long journey
+pub const FUEL: usize = 6;
+const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 30.0, 50.0, 40.0];
 
 pub const FUEL_PRICE: i64 = 40;
 pub const SELL_FACTOR: f64 = 0.92;
@@ -19,13 +22,15 @@ pub const SELL_FACTOR: f64 = 0.92;
 /// what each economy pays for each good, relative to its base price: under
 /// 1 for what it makes, over 1 for what it needs
 fn factors(economy: Economy) -> [f64; N_GOODS] {
-    // grain, machinery, medicine, alloys, ice, iron ore: mining stations
-    // sell ice and ore cheaply, industry pays well for ore, farms for water
+    // grain, machinery, medicine, alloys, ice, iron ore, fuel: mining
+    // stations sell ice and ore cheaply, industry pays well for ore, farms
+    // for water; fuel is cheapest where it is refined, at mining and
+    // industrial stations
     match economy {
-        Economy::Agricultural => [0.55, 1.35, 1.1, 1.25, 1.3, 1.1],
-        Economy::Industrial => [1.3, 0.7, 1.05, 0.8, 1.1, 1.4],
-        Economy::Mining => [1.4, 1.25, 1.2, 0.55, 0.7, 0.5],
-        Economy::HighTech => [1.2, 0.9, 0.6, 1.15, 1.2, 1.25],
+        Economy::Agricultural => [0.55, 1.35, 1.1, 1.25, 1.3, 1.1, 1.2],
+        Economy::Industrial => [1.3, 0.7, 1.05, 0.8, 1.1, 1.4, 0.9],
+        Economy::Mining => [1.4, 1.25, 1.2, 0.55, 0.7, 0.5, 0.75],
+        Economy::HighTech => [1.2, 0.9, 0.6, 1.15, 1.2, 1.25, 1.1],
     }
 }
 
@@ -114,11 +119,11 @@ mod tests {
 
     #[test]
     fn stock_drifts_back() {
-        let usual = [100, 50, 20, 10, 5, 5];
+        let usual = [100, 50, 20, 10, 5, 5, 30];
         let mut s = Stocks::default();
         assert_eq!(s.get(3, usual, 0.0), usual);
-        s.change(3, usual, 0.0, [-100, 0, 0, 40, 0, 0]);
-        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50, 5, 5]);
+        s.change(3, usual, 0.0, [-100, 0, 0, 40, 0, 0, 0]);
+        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50, 5, 5, 30]);
         let later = s.get(3, usual, RESTOCK_SECS * 10.0);
         assert!(later[0] >= 99 && later[3] <= 11, "{later:?}");
     }

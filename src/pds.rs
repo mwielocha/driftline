@@ -181,7 +181,7 @@ impl Guns {
 /// The point defence turrets of ship class `class` with `bays` bays and
 /// `pds` turrets: each one's pivot and the way out, in the ship's frame.
 fn mounts(class: usize, bays: usize, pds: usize, drones: usize) -> Vec<(DVec3, DVec3)> {
-    let Design::Freighter(f) = &CLASSES[class].design;
+    let Design::Modular(f) = &CLASSES[class].design;
     (0..pds)
         .map(|p| {
             let (at, out) = crate::ship_model::turret_mount(f, p, bays, drones);
@@ -193,13 +193,15 @@ fn mounts(class: usize, bays: usize, pds: usize, drones: usize) -> Vec<(DVec3, D
 /// Ship class `class`'s hull, for what it shades from its own turrets:
 /// sections along its length (z from, z to, radius), ship frame.
 fn hull(class: usize) -> Vec<(f64, f64, f64)> {
-    let Design::Freighter(f) = &CLASSES[class].design;
+    let Design::Modular(f) = &CLASSES[class].design;
     let l = f.layout();
-    let r = f.capsule_r as f64;
-    let spine = if f.layers > 0 { f.rack_half() as f64 * 1.3 } else { 0.6 };
+    let r = f.cabin_r;
+    let sr = f.cabin.section_r(r) as f64;
+    let spine = f.rack_half() as f64 * 1.1;
     vec![
-        (l.nose as f64, l.trunk_end as f64, r),
-        (l.trunk_end as f64, l.spine_end as f64, spine),
+        (l.nose as f64, l.ports_from as f64, f.cabin.nose_r(r) as f64),
+        (l.ports_from as f64, l.capsule_end as f64, sr),
+        (l.capsule_end as f64, l.spine_end as f64, spine),
         (l.spine_end as f64, l.prop_end as f64, l.half_width as f64),
         (l.prop_end as f64, (l.prop_end + l.bell_len) as f64, l.half_width as f64 * 0.8),
     ]
@@ -462,9 +464,11 @@ pub fn guns(
                 let off = (side_a * ex + side_b * ey).normalize_or_zero() * track_err * eu;
                 let d0 = (point + off - muzzle).normalize();
                 let d = (d0 + (side_a * x + side_b * y) * sp.scatter * u.sqrt()).normalize();
-                // spread through the frame, so a burst isn't one clump
+                // spread through the frame, so a burst isn't one clump;
+                // out of the barrels' ends, where the turret points
                 let back = gun.owed / rate;
-                fired.push(Round { pos: muzzle + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
+                let tip = s.pos + s.rot * (*at + gun.aim * crate::ship_model::TURRET_MUZZLE as f64);
+                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
                     gun.overheated = true;
@@ -633,7 +637,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let n = fleet.npc_mut(id).unwrap();
         let kind = n.arms.missiles.pop().unwrap() as usize;
         n.next_fire = t + NPC_FIRE_EVERY;
-        let Design::Freighter(f) = &CLASSES[class].design;
+        let Design::Modular(f) = &CLASSES[class].design;
         let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
         let (at, out) = crate::ship_model::bay_pod(f, b, 0);
         let at = at + Quat::from_rotation_arc(Vec3::X, out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
@@ -655,6 +659,7 @@ pub fn show(
     mut spins: Query<&mut Transform, (With<TurretSpin>, Without<TurretHead>)>,
     owners: Query<(Has<ShipModel>, Option<&crate::npc::NpcModel>)>,
     mut gizmos: Gizmos,
+    clock: Res<crate::player::SimClock>,
 ) {
     let dt = time.delta_secs();
     for g in guns.turrets.values_mut() {
@@ -681,10 +686,12 @@ pub fn show(
             }
         }
     }
-    // tracer: a short bright streak behind each round
+    // tracer: a short bright streak behind each round, no longer than it
+    // has flown (so none reaches back behind the barrels)
     for r in &guns.rounds {
         let rel = (r.pos - ship.pos).as_vec3();
-        let back = ((r.vel - ship.vel).normalize_or(DVec3::Z) * 14.0).as_vec3();
+        let flown = ((clock.t - (r.until - ROUND_SECS)) * MUZZLE).clamp(0.0, 14.0);
+        let back = ((r.vel - ship.vel).normalize_or(DVec3::Z) * flown).as_vec3();
         gizmos.line(rel - back, rel, Color::linear_rgb(6.0, 3.5, 1.0));
     }
 }

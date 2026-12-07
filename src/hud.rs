@@ -219,14 +219,16 @@ Flying is on the keys; the windows have buttons for the rest.
 FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          Z X: time slower / faster
+          Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
+NAV COMP  (an upgrade) its window: Enable; the cyan marker is the way to burn to the target,
+          amber when it's time to flip and brake (time drops to x1)
 AUTOPILOT (an upgrade) P: fly to the target   T: face it   V: match speed and hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
           shift+K: the locked ship
           the Target window draws it, with a targeting computer (drag: turn, scroll: zoom)
-DRONES    in the Drone control window, set each drone active: it mines the asteroid the ship
-          is in orbit round, or fetches a targeted container
+DRONES    in the Drone control window give each drone an order: Mine (the asteroid the ship is
+          in orbit round, until the hold is full), Collect (the targeted container), Recall
 SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
@@ -349,6 +351,10 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Match & hold (V)", &[K::KeyV]);
             });
         });
+        // the navigation computer (shown with one fitted)
+        win::window(c, Win::NavComputer, true, Node::default(), |b| {
+            crate::navcomp::window_body(b);
+        });
         // the targeting computer: what is targeted, drawn (with a targeting
         // computer fitted), and what it is
         win::window(c, Win::Target, true, Node::default(), |b| {
@@ -468,6 +474,9 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         UiTransform::default(),
         ProgradeArrow,
     ));
+    // the navigation computer's marker, and the time bar
+    crate::navcomp::spawn_marker(&mut commands, images.add(crate::textures::triangle()));
+    crate::timebar::spawn(&mut commands);
     commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
         r.spawn((Text::new("x"), text(16.0, AMBER)));
     });
@@ -641,8 +650,8 @@ pub fn update(
         fmt_time(t)
     );
     let wanted = TIME_STEPS[clock.wanted];
-    s += &format!("time x{:.0}", clock.accel);
-    if clock.accel < wanted {
+    s += &if clock.paused { "time PAUSED".to_string() } else { format!("time x{:.0}", clock.accel) };
+    if clock.accel < wanted && !clock.paused {
         if clock.missile_cap {
             s += &format!(" (x{wanted:.0}: missiles in flight)");
         } else if clock.autopilot_cap {
@@ -780,7 +789,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let i = crate::player::drone_index(id);
         s = format!("TARGET  drone {}\nyours, a pod 1.1 m across\n{}\n", i + 1, drones.units.get(i).map_or(String::new(), |u| u.doing(model, t)));
     } else if let Some(c) = ship.target_ship.and_then(|id| ship.crates.iter().find(|c| c.id == id)) {
-        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\nan active drone will fetch it\n", 1, market::GOODS[c.good].to_lowercase());
+        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\na drone ordered to Collect brings it in\n", 1, market::GOODS[c.good].to_lowercase());
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
         s = format!("TARGET  {} missile\nyours, 3.3 m long\n", ty.name);
@@ -1252,7 +1261,7 @@ pub fn click_select(
             best = Some((Ok(i), score));
         }
     }
-    // ships in sensor range, and the mining drone while it is out: on
+    // ships in sensor range, and the drone while it is out: on
     // them, or on their label
     let tracks: Vec<(u32, bevy::math::DVec3)> = ship
         .tracks

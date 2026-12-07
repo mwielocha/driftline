@@ -10,7 +10,7 @@
 //! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
 //! on the line it is on, at rest relative to it), `tasteroid` (target the
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
-//! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
+//! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
 //! (jump to system N, however far), `missiles` (two of each type aboard), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `rail N` (a railgun Mk N,
-//! switched on), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -108,7 +108,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::navcomp::Nav>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -237,11 +237,11 @@ fn run(
                     ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -out);
                 }
             }
-            // fit a mining drone
+            // fit a drone
             "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
             // every optional module
             "fitall" => {
-                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {
+                for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::NavComputer, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {
                     ship.fit.set(k, 1);
                 }
                 // missile bays in the external slots the drone leaves
@@ -288,7 +288,7 @@ fn run(
                     ship.fit.set(crate::modules::Kind::MissileBay, bays);
                 }
             }
-            // N mining drones (in place of other things, if the slots run
+            // N drones (in place of other things, if the slots run
             // out), and all of them active
             "drones" => {
                 if let Ok(n) = arg.trim().parse::<u8>() {
@@ -302,9 +302,16 @@ fn run(
                     ship.fit.set(crate::modules::Kind::MissileBay, bays);
                 }
             }
+            // orders: with a container targeted, the first drone collects
+            // it; else all mine
             "activate" => {
-                for u in extra.0.units.iter_mut() {
-                    u.active = true;
+                let container = ship.target_ship.filter(|&id| crate::weapons::is_crate(id));
+                for (k, u) in extra.0.units.iter_mut().enumerate() {
+                    u.order = match container {
+                        Some(id) if k == 0 => crate::drone::Order::Collect(id),
+                        Some(_) => crate::drone::Order::Idle,
+                        None => crate::drone::Order::Mine,
+                    };
                 }
             }
             // target the nearest container
@@ -313,6 +320,36 @@ fn run(
                 if let Some(id) = near {
                     ship.target_ship = Some(id);
                 }
+            }
+            // turrets of the marks given, e.g. `pdsmk 123` (in place of the
+            // turrets fitted, bays giving way if the slots run out)
+            "pdsmk" => {
+                use crate::modules::Kind;
+                let marks: Vec<u8> = arg.trim().chars().filter_map(|c| c.to_digit(10)).map(|d| d.clamp(1, 3) as u8).collect();
+                ship.fit.set(Kind::Pds, 0);
+                let slots = crate::ships::CLASSES[ship.class].external_slots() as u8;
+                let other = ship.fit.has(Kind::Drone) as u8 + ship.fit.has(Kind::Railgun) as u8;
+                let n = (marks.len() as u8).min(slots.saturating_sub(other));
+                let bays = ship.fit.mk(Kind::MissileBay).min(slots.saturating_sub(other + n));
+                ship.fit.set(Kind::MissileBay, bays);
+                for &m in marks.iter().take(n as usize) {
+                    ship.fit.add_turret(m);
+                }
+            }
+            // the tank at N t, and M t of fuel in the hold: `fuel N M`
+            "fuel" => {
+                let v: Vec<f32> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                if let Some(&n) = v.first() {
+                    ship.fuel = n;
+                }
+                if let Some(&m) = v.get(1) {
+                    ship.cargo[crate::market::FUEL] = m as u32;
+                }
+            }
+            // the navigation computer fitted and on
+            "navon" => {
+                ship.fit.set(crate::modules::Kind::NavComputer, 1);
+                extra.3.on = true;
             }
             // a railgun of mark N (in place of a turret, if the slots run
             // out), switched on
