@@ -619,6 +619,11 @@ fn run(
             // arm the turrets
             "armpds" => guns.mode = crate::pds::PdsMode::Auto,
             // where the turrets aim on the locked ship: hull, weapons, engines
+            "pdsmode" => {
+                if let Some(m) = crate::pds::PdsMode::ALL.into_iter().find(|m| m.label().eq_ignore_ascii_case(arg.trim())) {
+                    guns.mode = m;
+                }
+            }
             "pdsaim" => {
                 if let Some(a) = crate::pds::PdsAim::ALL.into_iter().find(|a| a.label().eq_ignore_ascii_case(arg.trim())) {
                     guns.aim = a;
