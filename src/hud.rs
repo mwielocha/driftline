@@ -442,6 +442,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Next (Tab)", &[K::Tab]);
             });
             win::button_row(b, |r| {
+                key_button(r, "Nearest hostile (H)", &[K::KeyH]);
                 key_button(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK]);
             });
         });

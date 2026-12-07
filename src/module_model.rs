@@ -96,7 +96,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         // the rack, full, its open side to the viewer
         let rack = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(-FRAC_PI_2 * 0.7)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
-        crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 2, 2, 1, 1]);
+        crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 3, 2, 2, 2, 1, 1]);
         return 2.2;
     }
     if m.kind == Kind::Pds {

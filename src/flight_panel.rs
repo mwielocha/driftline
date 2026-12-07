@@ -2,7 +2,8 @@
 //! size: a header (the system, the clock), two read-outs (speed and
 //! altitude, against the nearest world), bars for the engine's thrust and
 //! the fuel, the time rate, and one status line (the autopilot, docking,
-//! holding station, the engine), which says what it says in place.
+//! holding station, the engine), which says what it says in place; and
+//! under it the warning line (alarm.rs).
 
 use crate::player::{FUEL_CAPACITY, SimClock, Ship, TIME_STEPS};
 use crate::world::{BodyKind, SystemModel};
@@ -11,6 +12,7 @@ use bevy::prelude::*;
 const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 const DIM: Color = Color::srgba(0.55, 1.0, 0.65, 0.55);
 const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+const RED: Color = Color::srgb(1.0, 0.35, 0.3);
 const TRACK: Color = Color::srgba(0.55, 1.0, 0.65, 0.12);
 const FRAME: Color = Color::srgba(0.55, 1.0, 0.65, 0.35);
 
@@ -70,6 +72,13 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
     bar(b, "THRUST", Gauge::ThrustFill, Gauge::ThrustWord);
     bar(b, "FUEL", Gauge::FuelFill, Gauge::FuelWord);
     b.spawn((Text::new(""), text(12.0, GREEN), Node { height: Val::Px(16.0), margin: UiRect::top(Val::Px(3.0)), ..default() }, Gauge::Time));
+    // the warning line: shown when fired on, hit, locked on or with
+    // missiles coming; one line high whatever it says (empty, it keeps
+    // its place, so the window never jumps)
+    b.spawn((Node { height: Val::Px(20.0), align_items: AlignItems::Center, column_gap: Val::Px(6.0), margin: UiRect::top(Val::Px(2.0)), ..default() }, crate::alarm::WarnRow)).with_children(|w| {
+        w.spawn((Node { width: Val::Px(18.0), height: Val::Px(16.0), ..default() }, Visibility::Hidden, crate::alarm::WarnIcon));
+        w.spawn((Text::new(""), text(13.0, RED), crate::alarm::WarnText));
+    });
     // the status line, one line high whatever it says
     b.spawn((
         Node { height: Val::Px(18.0), overflow: Overflow::clip(), padding: UiRect::horizontal(Val::Px(4.0)), border: UiRect::left(Val::Px(2.0)), margin: UiRect::top(Val::Px(2.0)), ..default() },

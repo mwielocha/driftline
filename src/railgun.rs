@@ -329,7 +329,7 @@ fn spawn_slug_fx(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: 
 
 /// a warship fires its railgun at the player within this range, m, and
 /// with its nose (led) this near on the player, rad
-const NPC_RAIL_RANGE: f64 = 30_000.0;
+pub const NPC_RAIL_RANGE: f64 = 30_000.0;
 const NPC_RAIL_AIM: f64 = 0.012;
 
 /// Fly the slugs, and see what they hit (the player's: ships of the

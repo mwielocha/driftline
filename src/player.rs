@@ -526,6 +526,15 @@ pub fn controls(
             cycle_target(&mut ship, &model, &fleet, clock.t, back, &mut msg);
         }
     }
+    // H: the nearest hostile ship in sensor range
+    if keys.just_pressed(KeyCode::KeyH) {
+        let t = clock.t;
+        let near = targets_in_range(&ship, &model, &fleet, t).into_iter().find(|e| TargetFilter::Hostile.takes(e.1, &model, &fleet, t));
+        match near {
+            Some((_, Err(id))) => select_ship(&mut ship, &fleet, id, &mut msg),
+            _ => msg.show("No hostile ship in range."),
+        }
+    }
 
     if keys.just_pressed(KeyCode::KeyP) {
         if ship.intercept.take().is_some() {

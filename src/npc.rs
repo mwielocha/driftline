@@ -242,9 +242,10 @@ impl Arms {
     /// how its model shows them, on a ship of class `class` (with its
     /// class's engines)
     pub fn marks(&self, class: usize) -> ship_model::Marks {
-        let mut loaded = [[0u8; 6]; 6];
-        for (k, &m) in self.missiles.iter().enumerate().take(36) {
-            loaded[k / 6][k % 6] = m + 1;
+        let n = crate::weapons::SLOTS;
+        let mut loaded = [[0u8; crate::weapons::SLOTS]; 6];
+        for (k, &m) in self.missiles.iter().enumerate().take(6 * n) {
+            loaded[k / n][k % n] = m + 1;
         }
         let mut pds_mk = [1u8; 6];
         for (k, &m) in self.turrets.iter().enumerate().take(6) {
