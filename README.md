@@ -749,9 +749,9 @@ it (the Repair hull button on the station screen, and in the shipyard, by the da
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed and the run is over: it blows up and breaks apart as any
 ship does, its pieces tumbling off, while the camera (the HUD gone)
-circles where it was for a few seconds; then game time stops and the
-screen goes black, a red window in its middle saying what destroyed the ship and
-where, and summing the run up: ships shot down, money made (credits
+circles where it was, time at x1; over it, low on the screen, a small
+see-through red window says what destroyed the ship and
+where, and sums the run up: ships shot down, money made (credits
 now against those you started with), light years jumped and the time
 out. Continue (or Enter) goes back to the start screen, and the next
 run begins from scratch: the start system, a new ship, the markets as
