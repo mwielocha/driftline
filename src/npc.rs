@@ -122,7 +122,7 @@ const NPC_TANK: f32 = 6.0;
 
 /// A warship's patrol: the systems of its round (each in reach of the
 /// last, and of the first from the last), and which it is at.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Patrol {
     pub route: Vec<usize>,
     pub at: usize,
@@ -140,7 +140,7 @@ const RETRY: f64 = 10.0 * 60.0;
 const UNDOCK_SECS: f64 = 25.0;
 
 /// Where a ship is in its timetable.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Leg {
     /// docked at `sys`'s station until `until`
     Docked { sys: usize, until: f64 },
@@ -152,6 +152,7 @@ pub enum Leg {
     Lost,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Npc {
     pub id: u32,
     pub name: String,
@@ -178,7 +179,7 @@ pub struct Npc {
 
 /// What a ship carries to fight with, in its external slots: missile
 /// bays (and the missiles in them, by mark) and point defence turrets.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Arms {
     pub bays: u8,
     /// its point defence turrets' marks
@@ -794,8 +795,14 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    pending: Option<Res<crate::savegame::PendingLoad>>,
 ) {
     let mut fleet = generate(&galaxy);
+    // a saved game: its traffic, as it was
+    if let Some(p) = &pending {
+        fleet.npcs = p.0.npcs.clone();
+        fleet.run_to = p.0.t;
+    }
     enter_system(&mut fleet, &mut model, &ship, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);
     commands.insert_resource(fleet);
 }

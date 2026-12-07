@@ -812,6 +812,29 @@ see where the bodies will be: the buttons at the top (or , . / and
 backspace) set the rate from an hour to a year a second, play or pause,
 and go back to now; each body trails a tenth of its orbit behind it.
 
+## Saved games and versions
+
+The game menu (the taskbar's Main menu) saves the game, docked at a
+station (so nothing is in flight), and loads it again; the title screen
+has Continue for the saved game, with its credits and day. There is
+one save, `~/.driftline/save.bin`: binary, a header (the magic
+`DRIFTSAV` and the version of the game that wrote it, three
+little-endian u16s), then the game: the ship (class, fit, each system's
+durability, cargo, fuel, credits, missiles, the run's figures) and
+where it is docked, the game time, the traffic (every ship's timetable,
+cargo, hull, arms and grudges), the markets' stocks and the asteroids
+mined.
+
+The game's version (in `Cargo.toml`, shown on the title screen and the
+game menu) is x.y.z:
+
+- z goes up for a small change that keeps saved games working;
+- y goes up for a change that breaks them;
+- x goes up for a major feature (breaking them too).
+
+A saved game loads only if its x and y are this game's; otherwise the
+title screen says which version wrote it.
+
 ## How it works
 
 - `galaxy.rs`: the galaxy (about 120 systems) and each system's star,
@@ -855,6 +878,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
+- `savegame.rs`: the saved game: its header and version, what is in it, saving and loading.
 - `gamemenu.rs`: the game menu (Resume, Exit to title screen, Quit game).
 - `alarm.rs`: the warning bar on the Systems window's profile.
 - `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.

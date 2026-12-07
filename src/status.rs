@@ -255,7 +255,7 @@ pub fn update(
     mut commands: Commands,
     ship: Res<Ship>,
     mut listed: Local<Vec<Sys>>,
-    list: Single<Entity, With<SysList>>,
+    list: Single<(Entity, Option<&Children>), With<SysList>>,
     mut hull_text: Single<(&mut Text, &mut TextColor), (With<HullText>, Without<SysPct>, Without<SysName>, Without<Footer>)>,
     mut fills: Query<(&mut Node, &mut BackgroundColor, Option<&SysFill>, Has<HullFill>), Without<Marker>>,
     mut pcts: Query<(&SysPct, &mut Text, &mut TextColor), (Without<HullText>, Without<SysName>, Without<Footer>)>,
@@ -264,9 +264,12 @@ pub fn update(
     mut picture: Query<&mut ImageNode, With<ProfileImage>>,
 ) {
     let systems = ship.fitted().systems();
-    if *listed != systems {
+    // (laid out again when the systems change, or the list is new: a new
+    // run's, a loaded game's)
+    let (list, kids) = *list;
+    if *listed != systems || kids.is_none_or(|k| k.is_empty()) {
         *listed = systems.clone();
-        commands.entity(*list).despawn_related::<Children>().with_children(|l| {
+        commands.entity(list).despawn_related::<Children>().with_children(|l| {
             for &s in &systems {
                 l.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
                     r.spawn((Text::new(s.name()), text(13.0, DIM), Node { width: Val::Px(165.0), ..default() }, SysName));
@@ -359,13 +362,16 @@ fn repair(ship: &mut Ship, which: Option<Sys>, msg: &mut crate::player::Message)
 
 /// Keep the repair list to the damaged systems (laid out again when
 /// they change).
-pub fn repairs(mut commands: Commands, ship: Res<Ship>, list: Query<Entity, With<RepairList>>, mut shown: Local<Vec<(Sys, i64)>>) {
-    let Ok(list) = list.single() else { return };
+pub fn repairs(mut commands: Commands, ship: Res<Ship>, list: Query<(Entity, Option<&Children>), With<RepairList>>, mut shown: Local<Vec<(Sys, i64)>>) {
+    let Ok((list, kids)) = list.single() else { return };
+    // (a new list, a new run's or a loaded game's: laid out whatever it
+    // showed before)
+    let fresh = kids.is_none_or(|k| k.is_empty());
     let damaged: Vec<(Sys, i64)> = ship.fitted().systems().into_iter().filter_map(|s| {
         let h = ship.health.get(s);
         (h < 1.0).then(|| (s, systems::repair_cost(&ship.fit, s, h)))
     }).collect();
-    if *shown == damaged {
+    if *shown == damaged && !fresh {
         return;
     }
     *shown = damaged.clone();

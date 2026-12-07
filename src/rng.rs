@@ -1,7 +1,7 @@
 //! A small deterministic random number generator (SplitMix64), so the same
 //! seed always generates the same galaxy.
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rng(u64);
 
 impl Rng {

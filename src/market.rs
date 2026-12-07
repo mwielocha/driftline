@@ -91,7 +91,7 @@ pub fn station_prices(st: &crate::galaxy::StationInfo) -> [i64; N_GOODS] {
 /// to its usual level, as it makes and uses goods
 const RESTOCK_SECS: f64 = 6.0 * 3600.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Stock {
     qty: [f64; N_GOODS],
     /// the game time it was brought up to
@@ -101,7 +101,7 @@ struct Stock {
 /// What each station (by system index) has in its warehouses. A station is
 /// stocked at its usual level the first time it is asked about; trade
 /// moves it, and in time it drifts back.
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Stocks {
     by_system: HashMap<usize, Stock>,
 }

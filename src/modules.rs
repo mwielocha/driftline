@@ -12,7 +12,7 @@ use crate::player::Ship;
 use crate::ships::Perf;
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Engines,
     Thrusters,
@@ -243,7 +243,7 @@ pub const MODULES: [Module; 22] = [
 
 /// What a ship is fitted with: a mark per kind, 0 for none (for drones,
 /// missile bays and turrets: how many); and the turrets' and bays' marks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fit {
     k: [u8; N_KINDS],
     turrets: [u8; 6],
