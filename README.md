@@ -37,9 +37,9 @@ You start docked at the start system's station with 100,000 credits
 them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
-it: Flight (where you are, time, speed, what the ship is doing), Ship
-(credits, fuel, cargo, mass and performance), Messages (the last few,
-under the Ship window; on the station and ship screens, which hide the
+it: Flight (where you are, time, speed, what the ship is doing),
+Systems (the ship's profile, its hull and each system's durability,
+credits and cargo), Messages (the last few, under the Systems window; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is), Autopilot (its
@@ -692,6 +692,44 @@ a hostile ship has you within its weapons' reach. Each hit flashes the
 screen's edge red, and the first shot after a quiet spell drops time
 to x1.
 
+### Systems and damage
+
+Every module fitted is a system with its own durability, 0 to 100%:
+inside the hull the targeting computer, the autopilot and the jump
+drive; out on the ship the main engines (at the stern), the thrusters
+(their quads at the bow and the stern), each drone, each missile bay,
+each point defence turret and the railgun. A hit lands somewhere: on a
+part out on the ship, which takes most of it (the rest goes to the
+hull), or on the hull, which takes it all, with a chance (the bigger
+the hit, the likelier) of hurting a system inside. A direct hit by a
+Wyvern Mk2 wrecks a rack or a turret; point defence rounds barely
+scratch a hull but chew up whatever part they strike.
+
+A damaged system may fail when used, the likelier the worse it is
+(about one time in four at 50%), and at 0% it can't be used at all: a
+drone doesn't launch, a missile hangs on its rail, a turret jams, the
+railgun misfires, the jump drive won't wind up, the targeting computer
+fails to lock; the autopilot fails to engage or drops out while flying
+(in any of its modes); the main engine and thrusters push less and cut
+out for a few seconds now and then. The same holds for the traffic:
+their racks, turrets and railguns fail, and damaged engines leave them
+limping.
+
+The Systems window (in place of the old Ship window) shows the ship's
+profile, a wireframe drawn from its own 3D model (each part's outline
+and sharp edges from the side), with a marker on each part out on the
+hull, coloured by its durability from green through amber to red; the
+hull, and every system with a bar and its percentage; credits and
+cargo. The Target window lists a ship's damaged systems. The
+shipyard's Upgrades tab repairs them, each or all at once, for the
+damaged share of a new one's price; a new mark or a new ship comes
+whole.
+
+Point defence can be aimed at the locked ship's hull (its middle), its
+weapons (racks, turrets, the railgun still working, the nearest first)
+or its engines (the main engines first, then the thrusters): the "aim
+at" buttons in the Weapon control window.
+
 Your hull can be hit now: a missile takes its warhead, a point defence
 round 0.06 (the guns are for missiles; against ships they only
 scratch, so a fight is won with missiles),
@@ -792,6 +830,8 @@ and go back to now; each body trails a tenth of its orbit behind it.
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
 - `alarm.rs`: the Flight window's warning line, and the flash on a hit.
+- `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.
+- `status.rs`: the Systems window (the profile drawn from the model) and the repairs list.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
   normal map, lava glow), rings and the starfield, generated in code.
 - `assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what

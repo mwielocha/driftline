@@ -68,6 +68,10 @@ impl Sys {
 /// how many damage points take a system from whole to nothing: a direct
 /// hit by a Wyvern Mk2 wrecks a rack or a turret
 pub const SYS_POINTS: f64 = 40.0;
+/// how much harder a point defence round hits the system it strikes than
+/// its hull damage says: they are for chewing up racks, turrets and
+/// engines, not hulls
+pub const GUN_SYS_K: f64 = 12.0;
 /// how near a hit must land to an external system to strike it, m (the
 /// engines: their clusters' size)
 const EXT_REACH: f64 = 1.8;
@@ -204,9 +208,11 @@ pub struct HitResult {
 /// A hit of `points` landing at `local` (ship frame) on a ship of class
 /// `class` fitted as `fitted`: on an external system if it lands by one
 /// (that system takes most of it), else on the hull (and, by chance, an
-/// internal system behind it). `roll` is a random number 0..1, `pick`
-/// another.
-pub fn hit(health: &mut Health, class: usize, fitted: &Fitted, local: DVec3, points: f64, roll: f64, pick: f64) -> HitResult {
+/// internal system behind it). `sys_k` multiplies what the systems take
+/// (point defence rounds, small against a hull, chew up what they strike:
+/// `GUN_SYS_K`). `roll` is a random number 0..1, `pick` another.
+#[allow(clippy::too_many_arguments)]
+pub fn hit(health: &mut Health, class: usize, fitted: &Fitted, local: DVec3, points: f64, sys_k: f64, roll: f64, pick: f64) -> HitResult {
     let near = fitted
         .external_at(class)
         .into_iter()
@@ -214,7 +220,7 @@ pub fn hit(health: &mut Health, class: usize, fitted: &Fitted, local: DVec3, poi
         .filter(|(_, d)| *d < 1.0)
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
     if let Some((s, _)) = near {
-        let left = health.damage(s, points * EXT_SHARE);
+        let left = health.damage(s, points * EXT_SHARE * sys_k);
         return HitResult { hull_points: points * (1.0 - EXT_SHARE), hurt: vec![(s, left)] };
     }
     // through the hull: the bigger the hit, the likelier something
@@ -224,7 +230,7 @@ pub fn hit(health: &mut Health, class: usize, fitted: &Fitted, local: DVec3, poi
     let mut hurt = Vec::new();
     if roll < chance && !inside.is_empty() {
         let s = inside[((pick * inside.len() as f64) as usize).min(inside.len() - 1)];
-        let left = health.damage(s, points * (0.4 + 0.6 * roll / chance.max(1e-6)) * 0.6);
+        let left = health.damage(s, points * sys_k * (0.4 + 0.6 * roll / chance.max(1e-6)) * 0.6);
         hurt.push((s, left));
     }
     HitResult { hull_points: points, hurt }
@@ -362,19 +368,19 @@ mod tests {
         let mut h = Health::default();
         // on the bay
         let bay = f.external_at(class).into_iter().find(|(s, ..)| s.kind == Kind::MissileBay).unwrap().1;
-        let r = hit(&mut h, class, &f, bay, 30.0, 0.5, 0.5);
+        let r = hit(&mut h, class, &f, bay, 30.0, 1.0, 0.5, 0.5);
         assert_eq!(r.hurt.len(), 1);
         assert_eq!(r.hurt[0].0.kind, Kind::MissileBay);
         assert!(r.hull_points < 30.0);
         assert!(h.of(Kind::MissileBay, 0) < 1.0);
         // on the engines
         let eng = f.external_at(class).into_iter().find(|(s, ..)| s.kind == Kind::Engines).unwrap().1;
-        let r = hit(&mut h, class, &f, eng, 30.0, 0.5, 0.5);
+        let r = hit(&mut h, class, &f, eng, 30.0, 1.0, 0.5, 0.5);
         assert_eq!(r.hurt[0].0.kind, Kind::Engines);
         // on the hull, mid-ship, away from any part: the hull takes it all
         let lay = crate::ships::CLASSES[class].spec().layout();
         let mid = DVec3::new(0.0, -(lay.half_width as f64), ((lay.capsule_end + lay.spine_end) * 0.5) as f64);
-        let r = hit(&mut h, class, &f, mid, 30.0, 0.99, 0.5);
+        let r = hit(&mut h, class, &f, mid, 30.0, 1.0, 0.99, 0.5);
         assert_eq!(r.hull_points, 30.0);
         assert!(r.hurt.is_empty());
         // wrecked: never works; whole: always

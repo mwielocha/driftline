@@ -808,6 +808,18 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let load: u32 = n.cargo.iter().sum();
         s = format!("TARGET  {}{}\n{}, {}, {:.0} m\n", n.name, if ship.lock == Some(id) { "   LOCKED" } else { "" }, c.name, c.kind, c.length);
         s += &format!("HULL {} {:.0}% (strength {:.0})\n", bar(n.hull), n.hull * 100.0, c.hull_strength());
+        // its systems hurt
+        let hurt: Vec<String> = crate::systems::Fitted::of_arms(&n.arms)
+            .systems()
+            .into_iter()
+            .filter_map(|sys| {
+                let h = n.health.get(sys);
+                (h < 0.995).then(|| if h <= 0.0 { format!("{} wrecked", sys.name()) } else { format!("{} {:.0}%", sys.name(), h * 100.0) })
+            })
+            .collect();
+        if !hurt.is_empty() {
+            s += &format!("DAMAGED {}\n", hurt.join(", "));
+        }
         s += &format!("ARMS {}\n", arms(&n.arms, n.alert_until > t));
         s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
         if let Some((what, bound)) = fleet.activity(id) {

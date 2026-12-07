@@ -430,6 +430,12 @@ fn run(
             }
             // arm the turrets
             "armpds" => guns.mode = crate::pds::PdsMode::Auto,
+            // where the turrets aim on the locked ship: hull, weapons, engines
+            "pdsaim" => {
+                if let Some(a) = crate::pds::PdsAim::ALL.into_iter().find(|a| a.label().eq_ignore_ascii_case(arg.trim())) {
+                    guns.aim = a;
+                }
+            }
             // the targeted ship gets a missile bay (full) and a turret
             "armnpc" => {
                 if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {

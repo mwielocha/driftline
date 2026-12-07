@@ -376,8 +376,13 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
                 continue;
             }
             let name = n.name.clone();
+            let h = n.health.of(crate::modules::Kind::Railgun, 0);
             if let Some(n) = fleet.npc_mut(id) {
                 n.next_rail = t1 + RECYCLE[(mk.clamp(1, 3) - 1) as usize] * 1.4;
+            }
+            // damaged, it may misfire
+            if crate::systems::fails(h, crate::systems::roll()) {
+                continue;
             }
             rail.next_slug += 1;
             let sid = rail.next_slug;

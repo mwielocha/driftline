@@ -69,8 +69,14 @@ impl Npc {
     /// how it flies, laden as it is, with its engines
     fn perf(&self) -> Perf {
         let mut p = CLASSES[self.class].perf(self.cargo.iter().sum());
-        p.main *= engine_k(self.arms.engines);
-        p.retro *= engine_k(self.arms.engines);
+        // (damaged engines push less; wrecked, barely: it limps)
+        let e = self.health.of(crate::modules::Kind::Engines, 0) as f64;
+        let k = engine_k(self.arms.engines) * (0.1 + 0.9 * e);
+        p.main *= k;
+        p.retro *= k;
+        let r = self.health.of(crate::modules::Kind::Thrusters, 0) as f64;
+        p.ang *= 0.1 + 0.9 * r;
+        p.rcs *= 0.1 + 0.9 * r;
         p
     }
 
