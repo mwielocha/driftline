@@ -5,20 +5,18 @@
 //! and fit. Game time stands still until one is picked (a click, or 1, 2,
 //! 3).
 //!
-//! The scene is its own: a camera rendering a layer of its own into an
-//! image that fills the screen, over everything else. A dev script skips
-//! the screen (starting as before), unless DRIFTLINE_START is set.
+//! No game is loaded while it shows: picking one builds the game (the
+//! app's state goes from Start to Game), and when the run ends the game is
+//! torn down and the screen comes back. A dev script skips the screen
+//! (starting as before), unless DRIFTLINE_START is set.
 
-use crate::galaxy::{self, Galaxy};
-use crate::player::{Message, SimClock, Ship};
+use crate::galaxy;
+use crate::player::{Message, Ship};
 use crate::world::SystemModel;
-use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
-use bevy::window::PrimaryWindow;
 
 const START_LAYER: usize = 9;
 const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
@@ -94,29 +92,23 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
     ship.hull = 1.0;
 }
 
-/// The start screen: up (until a loadout is picked), when it came up
-/// (real s), and its star's worlds to turn.
-#[derive(Resource)]
-pub struct StartScreen {
-    pub open: bool,
-    built: bool,
-    /// a run has been played: picking starts a new one from scratch
-    again: bool,
+/// Where the app is: the start screen (no game loaded), or a run.
+#[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum AppState {
+    #[default]
+    Start,
+    Game,
 }
 
-impl StartScreen {
-    /// Up again, after a run ends.
-    pub fn reopen(&mut self) {
-        self.open = true;
-        self.built = false;
-        self.again = true;
-    }
-}
+/// The loadout picked, for the run about to begin.
+#[derive(Resource, Clone, Copy)]
+pub struct Chosen(pub Loadout);
 
-impl Default for StartScreen {
-    fn default() -> Self {
-        let scripted = std::env::var("DRIFTLINE_SCRIPT").is_ok() && std::env::var("DRIFTLINE_START").is_err();
-        StartScreen { open: !scripted, built: false, again: false }
+/// A dev script goes straight into the game (as the Sokol it always
+/// had), unless DRIFTLINE_START is set.
+pub fn initial_state(mut next: ResMut<NextState<AppState>>) {
+    if std::env::var("DRIFTLINE_SCRIPT").is_ok() && std::env::var("DRIFTLINE_START").is_err() {
+        next.set(AppState::Game);
     }
 }
 
@@ -131,32 +123,15 @@ pub struct StartCamera;
 #[derive(Component)]
 pub struct Circling(f32, f32, f32);
 
-/// Bring the screen up at the start; turn the worlds and the camera while
-/// it shows; 1, 2, 3 to pick.
-#[allow(clippy::too_many_arguments)]
+/// Turn the worlds and the camera; 1, 2, 3 to pick.
 pub fn update(
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    galaxy: Res<Galaxy>,
-    mut screen: ResMut<StartScreen>,
-    mut clock: ResMut<SimClock>,
     mut worlds: Query<(&Circling, &mut Transform), Without<StartCamera>>,
     mut camera: Query<&mut Transform, With<StartCamera>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
+    mut next: ResMut<NextState<AppState>>,
 ) {
-    if !screen.open {
-        return;
-    }
-    clock.paused = true;
-    if !screen.built {
-        screen.built = true;
-        spawn(&mut commands, &window, &galaxy, &mut meshes, &mut materials, &mut images);
-        return;
-    }
     let t = time.elapsed_secs();
     for (c, mut tr) in worlds.iter_mut() {
         let a = c.2 + c.1 * t;
@@ -169,77 +144,73 @@ pub fn update(
     for (k, l) in Loadout::ALL.iter().enumerate() {
         let key = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3][k];
         if keys.just_pressed(key) {
-            begin(&mut commands, &mut screen, *l);
+            pick(&mut commands, &mut next, *l);
             return;
         }
     }
 }
 
-/// Start with loadout `l`: the screen goes (`new_run` does the rest).
-fn begin(commands: &mut Commands, screen: &mut StartScreen, l: Loadout) {
-    if !screen.open {
-        return;
-    }
-    screen.open = false;
-    commands.run_system_cached(despawn_parts);
-    commands.run_system_cached_with(new_run, (l, screen.again));
+/// Start with loadout `l`: on to the game (built then, `begin_run` fitting
+/// the ship).
+fn pick(commands: &mut Commands, next: &mut NextState<AppState>, l: Loadout) {
+    commands.insert_resource(Chosen(l));
+    next.set(AppState::Game);
 }
 
-/// A run begins with loadout `l`: after one has ended (`again`), back to
-/// the start system and a new ship, the markets as they were, nobody
-/// after you; then the ship fitted, and time running.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn new_run(
-    In((l, again)): In<(Loadout, bool)>,
-    mut commands: Commands,
-    galaxy: Res<Galaxy>,
-    mut model: ResMut<SystemModel>,
-    mut ship: ResMut<Ship>,
-    mut clock: ResMut<SimClock>,
-    mut msg: ResMut<Message>,
-    mut fleet: ResMut<crate::npc::Fleet>,
-    mut stocks: ResMut<crate::market::Stocks>,
-    mut drones: ResMut<crate::drone::Drones>,
-    old: Query<Entity, With<crate::world::SystemEntity>>,
-    (mut meshes, mut materials, mut world_mats, mut atmo_mats, mut images): (
-        ResMut<Assets<Mesh>>,
-        ResMut<Assets<StandardMaterial>>,
-        ResMut<Assets<crate::world::WorldMaterial>>,
-        ResMut<Assets<crate::world::AtmosphereMaterial>>,
-        ResMut<Assets<Image>>,
-    ),
-) {
-    if again {
-        if model.index != galaxy.start {
-            fleet.leave_system(&model, clock.t);
-            *model = crate::world::load_system(&mut commands, &galaxy, galaxy.start, &old, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
-            let placeholder = crate::player::new_ship(&galaxy, &model, clock.t);
-            crate::npc::enter_system(&mut fleet, &mut model, &placeholder, clock.t, &mut commands, &mut meshes, &mut materials, &mut images);
-        }
-        fleet.calm();
-        *stocks = crate::market::Stocks::default();
-        drones.clear(&mut commands);
-        *ship = crate::player::new_ship(&galaxy, &model, clock.t);
-        msg.log.clear();
-    }
-    apply(&mut ship, l);
-    clock.paused = false;
-    clock.wanted = 0;
+/// The game has just been built: fit the ship as picked (a dev script's
+/// run, with none picked, keeps the Sokol it always had).
+pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>) {
+    let Some(c) = chosen else { return };
+    apply(&mut ship, c.0);
+    commands.remove_resource::<Chosen>();
     let class = &crate::ships::CLASSES[ship.class];
     msg.show(format!("Docked at {} in your {} ({}). O: station screen, L: undock, F1: help.", model.bodies[ship.station].name, class.name, class.kind));
 }
 
-fn despawn_parts(mut commands: Commands, parts: Query<Entity, With<StartPart>>) {
+pub fn despawn_parts(mut commands: Commands, parts: Query<Entity, With<StartPart>>) {
     for e in parts.iter() {
         commands.entity(e).despawn();
     }
 }
 
+/// The run is over: everything of the game goes (every entity with a
+/// place in the world or on the screen), and its state goes back to as
+/// it was before the first run, so the next is built from scratch.
+pub fn teardown(world: &mut World) {
+    let doomed: Vec<Entity> = world
+        .query_filtered::<Entity, (Or<(With<Transform>, With<Node>, With<GlobalTransform>)>, Without<bevy::window::Window>, Without<ChildOf>)>()
+        .iter(world)
+        .collect();
+    for e in doomed {
+        if let Ok(em) = world.get_entity_mut(e) {
+            em.despawn();
+        }
+    }
+    fn reset<T: Resource + FromWorld>(world: &mut World) {
+        let v = T::from_world(world);
+        world.insert_resource(v);
+    }
+    reset::<crate::jump_fx::JumpSeq>(world);
+    reset::<crate::camera::View>(world);
+    reset::<crate::map::MapState>(world);
+    reset::<crate::station_ui::StationScreen>(world);
+    reset::<crate::market::Stocks>(world);
+    reset::<crate::drone::Drones>(world);
+    reset::<crate::drone::Deposits>(world);
+    reset::<crate::weapons::Missiles>(world);
+    reset::<crate::weapons::FireRequest>(world);
+    reset::<crate::pds::Guns>(world);
+    reset::<crate::death::DeathScreen>(world);
+    reset::<crate::railgun::Rail>(world);
+    reset::<crate::weapons::DevCrate>(world);
+    world.remove_resource::<Ship>();
+}
+
 /// The screen: its scene (a random star, a few of its worlds, the sky),
 /// the image it renders into across the screen, the title and the menu.
-fn spawn(commands: &mut Commands, window: &Window, galaxy: &Galaxy, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
-    let (w, h) = (window.physical_width().max(64), window.physical_height().max(64));
-    let image = images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8Unorm, Some(TextureFormat::Rgba8UnormSrgb)));
+pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    let (commands, meshes, materials, images) = (&mut commands, &mut *meshes, &mut *materials, &mut *images);
+    let galaxy = &galaxy::generate_galaxy(galaxy::GALAXY_SEED);
     let layer = RenderLayers::layer(START_LAYER);
     // the star: one of the galaxy's, by the clock
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
@@ -250,8 +221,7 @@ fn spawn(commands: &mut Commands, window: &Window, galaxy: &Galaxy, meshes: &mut
 
     commands.spawn((
         Camera3d::default(),
-        Camera { order: -12, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
-        RenderTarget::Image(image.clone().into()),
+        Camera { clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         Projection::Perspective(PerspectiveProjection { fov: 0.75, near: 0.5, far: 5000.0, ..default() }),
         AmbientLight { color: Color::WHITE, brightness: 25.0, ..default() },
         bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
@@ -328,8 +298,6 @@ fn spawn(commands: &mut Commands, window: &Window, galaxy: &Galaxy, meshes: &mut
                 align_items: AlignItems::Center,
                 ..default()
             },
-            ImageNode::new(image),
-            GlobalZIndex(60),
             StartPart,
         ))
         .with_children(|s| {
@@ -361,9 +329,9 @@ fn spawn(commands: &mut Commands, window: &Window, galaxy: &Galaxy, meshes: &mut
                                 b.0 = PANEL;
                             }
                         })
-                        .observe(move |ev: On<PointerClick>, mut commands: Commands, mut screen: ResMut<StartScreen>| {
+                        .observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                                begin(&mut commands, &mut screen, l);
+                                pick(&mut commands, &mut next, l);
                             }
                         });
                     }

@@ -62,12 +62,21 @@ fn main() {
         .init_resource::<weapons::FireRequest>()
         .init_resource::<pds::Guns>()
         .init_resource::<death::DeathScreen>()
-        .init_resource::<start::StartScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<weapons::DevCrate>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
+        .init_state::<start::AppState>()
+        // the start screen first (a dev script goes straight into the game,
+        // unless DRIFTLINE_START is set)
+        .add_systems(Startup, start::initial_state)
+        .add_systems(OnEnter(start::AppState::Start), start::spawn)
+        .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
+        .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
+        // the game, built once a loadout is picked, and torn down when the
+        // run ends
+        .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, start::begin_run).chain())
+        .add_systems(OnExit(start::AppState::Game), start::teardown)
         .add_systems(
             Update,
             (
@@ -92,18 +101,20 @@ fn main() {
                 jump_fx::animate,
                 map::draw,
             )
-                .chain(),
+                .chain()
+                .run_if(in_state(start::AppState::Game)),
         )
         // the drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::dust, drone::status).chain().after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
-        .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().after(camera::place).after(world::spin).before(hud::update))
+        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::dust, drone::status).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
+        .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
-        .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
-        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::undock_button, death::update, start::update))
-        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate))
+        .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
+        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::undock_button, death::update).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate).run_if(in_state(start::AppState::Game)))
         .add_systems(
             PostUpdate,
             (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker).chain())
+                .run_if(in_state(start::AppState::Game))
                 .after(TransformSystems::Propagate),
         )
         .run();

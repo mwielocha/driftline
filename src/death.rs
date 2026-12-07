@@ -34,7 +34,7 @@ pub fn update(
     ship: Res<Ship>,
     model: Res<SystemModel>,
     mut clock: ResMut<SimClock>,
-    mut start: ResMut<crate::start::StartScreen>,
+    mut next: ResMut<NextState<crate::start::AppState>>,
     parts: Query<Entity, With<DeathPart>>,
 ) {
     let now = time.elapsed_secs();
@@ -71,17 +71,17 @@ pub fn update(
     };
     let age = now - since;
     if age > 0.5 && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
-        carry_on(&mut commands, &mut screen, &mut start, &parts);
+        carry_on(&mut commands, &mut screen, &mut next, &parts);
     }
 }
 
 /// Continue: the death screen goes, the start screen comes up.
-fn carry_on(commands: &mut Commands, screen: &mut DeathScreen, start: &mut crate::start::StartScreen, parts: &Query<Entity, With<DeathPart>>) {
+fn carry_on(commands: &mut Commands, screen: &mut DeathScreen, next: &mut NextState<crate::start::AppState>, parts: &Query<Entity, With<DeathPart>>) {
     screen.done = true;
     for e in parts.iter() {
         commands.entity(e).despawn();
     }
-    start.reopen();
+    next.set(crate::start::AppState::Start);
 }
 
 /// The death screen: black, and in its middle a red-framed window with
@@ -120,9 +120,9 @@ fn spawn(commands: &mut Commands, text: &str, summary: &[(&str, String)]) {
                 .with_children(|b| {
                     b.spawn((Text::new("Continue (Enter)"), TextFont::from_font_size(17.0), TextColor(PALE), bevy::picking::Pickable::IGNORE));
                 })
-                .observe(|ev: On<PointerClick>, mut commands: Commands, mut screen: ResMut<DeathScreen>, mut start: ResMut<crate::start::StartScreen>, parts: Query<Entity, With<DeathPart>>| {
+                .observe(|ev: On<PointerClick>, mut commands: Commands, mut screen: ResMut<DeathScreen>, mut next: ResMut<NextState<crate::start::AppState>>, parts: Query<Entity, With<DeathPart>>| {
                     if ev.button == bevy::picking::pointer::PointerButton::Primary && !screen.done {
-                        carry_on(&mut commands, &mut screen, &mut start, &parts);
+                        carry_on(&mut commands, &mut screen, &mut next, &parts);
                     }
                 });
             });

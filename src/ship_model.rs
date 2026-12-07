@@ -308,7 +308,7 @@ pub fn rebuild(
     mut commands: Commands,
     ship: Res<Ship>,
     mut built: Local<Option<(usize, usize, Marks)>>,
-    root: Single<Entity, With<ShipModel>>,
+    root: Single<(Entity, Option<&Children>), With<ShipModel>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -317,12 +317,14 @@ pub fn rebuild(
     // the containers aboard follow the load
     let shown = CLASSES[ship.class].containers_loaded(ship.cargo_used());
     let marks = Marks::of_ship(&ship);
-    if *built == Some((ship.class, shown, marks)) {
+    // (a model with nothing in it yet: a new run's, whatever was built
+    // for the last)
+    let (root, kids) = *root;
+    if *built == Some((ship.class, shown, marks)) && kids.is_some_and(|k| !k.is_empty()) {
         return;
     }
     let new_class = built.map(|b| b.0) != Some(ship.class);
     *built = Some((ship.class, shown, marks));
-    let root = *root;
     commands.entity(root).despawn_related::<Children>();
     let class = &CLASSES[ship.class];
     build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, ship.class, shown, marks);

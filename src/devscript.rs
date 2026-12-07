@@ -52,7 +52,7 @@ impl Plugin for DevScriptPlugin {
             steps,
             ..default()
         })
-        .add_systems(PreUpdate, run.after(InputSystems));
+        .add_systems(PreUpdate, (run.run_if(resource_exists::<crate::player::Ship>), run_start.run_if(not(resource_exists::<crate::player::Ship>))).after(InputSystems));
     }
 }
 
@@ -93,6 +93,34 @@ fn key(name: &str) -> Option<KeyCode> {
             }
         }
     })
+}
+
+/// On the start screen (no game yet): keys, screenshots and quitting.
+fn run_start(mut script: ResMut<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut commands: Commands, mut exit: MessageWriter<AppExit>) {
+    script.frame += 1;
+    let frame = script.frame;
+    for k in std::mem::take(&mut script.release_next) {
+        keys.release(k);
+    }
+    let due: Vec<String> = script.steps.iter().filter(|(f, _)| *f == frame).map(|(_, a)| a.clone()).collect();
+    for a in due {
+        let (verb, arg) = a.split_once(' ').unwrap_or((a.as_str(), ""));
+        match verb {
+            "tap" => {
+                if let Some(k) = key(arg) {
+                    keys.press(k);
+                    script.release_next.push(k);
+                }
+            }
+            "shot" => {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(arg.to_string()));
+            }
+            "quit" => {
+                exit.write(AppExit::Success);
+            }
+            _ => warn!("devscript: {a} needs a game (pick on the start screen first)"),
+        }
+    }
 }
 
 fn run(
