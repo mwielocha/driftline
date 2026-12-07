@@ -380,6 +380,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             spawn_slug_fx(commands, meshes, materials, sid);
             crate::weapons::blast_coloured(commands, meshes, materials, now, at, v, t1, 1.2, 0.25, [16.0, 13.0, 9.0], None);
             msg.show(format!("RAILGUN: {name} fires at you!"));
+            ship.fired_on(t1, format!("{name}'s railgun"));
         }
     }
     let me = CLASSES[ship.class].length as f64 * 0.35;

@@ -912,6 +912,7 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
     }
     let share = (points / CLASSES[ship.class].hull_strength()) as f32;
     ship.hull = (ship.hull - share).max(0.0);
+    ship.hit(t, by);
     if ship.hull > 0.0 {
         if !quiet {
             fx.blast(at, ship.vel, t, 5.0, 0.3);
@@ -987,6 +988,11 @@ impl Missiles {
     }
 
     /// missiles fired by `owner` still flying
+    /// how many are coming for `target`
+    pub fn aimed_at(&self, target: Side) -> usize {
+        self.list.iter().filter(|m| m.target == target).count()
+    }
+
     pub fn fired_by(&self, owner: Side) -> usize {
         self.list.iter().filter(|m| m.owner == owner).count()
     }

@@ -680,6 +680,13 @@ fine streak of light, too, so it shows far off), flying out from the
 muzzle; a hit flashes. While a
 slug flies time runs at most ten times faster.
 
+When anyone fires on you (a warship's railgun, a missile launched at
+you, a ship's point defence guns turned on you) a red banner blinks
+across the upper screen saying who, "UNDER FIRE", or "HIT" with your
+hull left once something strikes home, and how many missiles are
+coming for you; each hit flashes the screen's edge red. The first shot
+after a quiet spell drops time to x1.
+
 Your hull can be hit now: a missile takes its warhead, a round 0.25,
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
@@ -777,6 +784,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
+- `alarm.rs`: the warning when you are fired on and hit.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
   normal map, lava glow), rings and the starfield, generated in code.
 - `assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what
