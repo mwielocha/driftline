@@ -536,8 +536,11 @@ speed, so manoeuvring round a station costs next to nothing and a
 crossing of an AU at full thrust about a tonne; with the tank dry, the
 engine and thrusters are dead (pump fuel in from the hold). Jumps cost fuel by
 distance (0.45 t a light year), as far as the jump drive reaches (8,
-12 or 16 ly by its mark), and the tank holds 5 t. Fuel is bought at the market into the hold
-and carried like any cargo; the ship screen (I) has a Refuel from hold
+12 or 16 ly by its mark), and the tank holds 5 t. Docked, the market's Refuel tank button
+(lit while the tank isn't full) fills the tank straight from the
+station's fuel, as much as it has and your credits run to, at its price
+("Refuel tank: 2.7 t, 125 cr"). Fuel bought (Buy) goes into the hold
+and is carried like any cargo; the ship screen (I) has a Refuel from hold
 button whenever there is fuel in the hold, docked or not, pumping in
 what the tank takes (with the tank full, it says so).
 
@@ -686,7 +689,7 @@ it is. One that misses comes round for another try, aiming afresh, and
 another, until its fuel runs out; then it blows itself up (the Mk1 has
 too little fuel to come back from a pass at full speed; a Mk2 hits some
 three times in four in the end, a Mk3 all but always). While missiles
-fly time runs at most ten times faster.
+fly time runs at x1 (the rate picked comes back when the fight is over).
 
 Point defence turrets (an external slot each, like the bays) are
 gatlings: a ball turret raised 0.8 m off the capsule on a squat mount
@@ -729,7 +732,7 @@ rest glance off its casing): a Mk1's rounds one time in four, a Mk2's
 45%, a Mk3's 60%, Aegis's Bulwark's 65%; so a missile often gets through
 a short burst from a poor turret;
 one that hits a ship takes 0.05 to 0.11 warhead points off it, by the
-turret's model. While rounds fly, time runs at most ten times faster.
+turret's model. While rounds fly, time runs at x1.
 
 Some of the traffic is armed: about two ships in five carry missile
 bays (full: mostly Mk1s, some Mk2s, the odd Mk3), about half carry a
@@ -820,7 +823,7 @@ metres off), the ship kicked back 0.4 m/s; and the slug, a projectile
 on its own: a white-hot round with a short orange tracer behind it (a
 fine streak of light, too, so it shows far off), flying out from the
 muzzle; a hit flashes. While a
-slug flies time runs at most ten times faster.
+slug flies time runs at x1.
 
 The Systems window has a warning bar across the top of the ship's
 profile, under a warning sign (a triangle with a "!"), blinking: UNDER FIRE when anyone shoots at you (a

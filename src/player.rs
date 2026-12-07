@@ -1053,12 +1053,12 @@ pub fn physics(
 ) {
     // (docked, held by the station: any rate)
     let mut cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
-    // missiles in flight, or gunfire: ten times at most, so a fight can be
-    // followed
+    // missiles in flight, or gunfire: real time, so a fight is fought as
+    // it happens (the rate picked comes back when it is over)
     let fighting = missiles.flying() || guns.active() || rail.active();
-    clock.missile_cap = fighting && cap > 10.0;
+    clock.missile_cap = fighting && cap > 1.0;
     if fighting {
-        cap = cap.min(10.0);
+        cap = cap.min(1.0);
     }
     // (the autopilot steers and thrusts in the physics steps, which stay
     // short whatever the rate, so it needs no limit of its own)
