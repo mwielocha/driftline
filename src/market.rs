@@ -6,8 +6,32 @@ use crate::rng::Rng;
 use bevy::prelude::Resource;
 use std::collections::HashMap;
 
-pub const N_GOODS: usize = 11;
-pub const GOODS: [&str; N_GOODS] = ["Grain", "Machinery", "Medicine", "Alloys", "Ice", "Nickel-iron", "Fuel", "Silicates", "Carbonaceous", "Volatiles", "Platinum"];
+pub const N_GOODS: usize = 23;
+pub const GOODS: [&str; N_GOODS] = [
+    "Grain",
+    "Machinery",
+    "Medicine",
+    "Alloys",
+    "Ice",
+    "Nickel-iron",
+    "Fuel",
+    "Silicates",
+    "Carbonaceous",
+    "Volatiles",
+    "Platinum",
+    "Luxury foods",
+    "Meat",
+    "Spirits",
+    "Textiles",
+    "Fertiliser",
+    "Tools",
+    "Mining equipment",
+    "Plastics",
+    "Consumer goods",
+    "Computers",
+    "Semiconductors",
+    "Robots",
+];
 /// the goods asteroids are mined for, by their kind (as the astronomers
 /// sort them): water ice from the icy bodies out past the frost line,
 /// and from the coldest of them volatiles (ammonia and methane ices);
@@ -25,30 +49,98 @@ pub const SILICATES: usize = 7;
 pub const CARBONACEOUS: usize = 8;
 pub const VOLATILES: usize = 9;
 pub const PLATINUM: usize = 10;
-const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0, 30.0, 60.0, 85.0, 700.0];
-/// how much of each good a station keeps, against the rest: platinum is
-/// scarce everywhere
-const PLENTY: [f64; N_GOODS] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.04];
+/// what each good is worth, cr/t, before a market's economy has its say
+const BASE_PRICE: [f64; N_GOODS] = [
+    20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0, 30.0, 60.0, 85.0, 700.0, // the first goods
+    240.0, 90.0, 160.0, 60.0, 50.0, 80.0, 260.0, 70.0, 130.0, 450.0, 320.0, 950.0,
+];
+/// how much of each good a station keeps, against the rest: the dear
+/// goods are scarce everywhere
+const PLENTY: [f64; N_GOODS] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.04, 0.5, 1.0, 0.5, 1.0, 1.0, 1.0, 0.4, 1.0, 0.8, 0.3, 0.3, 0.15];
 
-pub const SELL_FACTOR: f64 = 0.92;
+/// What a station sells at, by its buying price: what it pays for a
+/// good, a share of what it asks.
+pub const SELL_FACTOR: f64 = 0.95;
 
-/// what each economy pays for each good, relative to its base price: under
-/// 1 for what it makes, over 1 for what it needs
+/// What each economy (agricultural, industrial, mining, high tech) pays
+/// for each good, against its base price: well under 1 for what it makes
+/// (cheap, plenty), well over for what it needs (dear, scarce). Each good
+/// runs from where it is made to where it is wanted:
+/// - grain, meat, luxury foods and spirits from the farms, to the miners
+///   (who grow nothing) and the cities of high tech and industry;
+/// - water ice and volatiles and the carbon-rich C-type dust (soil) from
+///   the mines to the farms; nickel-iron and silicates and platinum to
+///   industry (and silicates and platinum on to high tech, for chips and
+///   catalysts);
+/// - from industry, fertiliser to the farms; machinery, tools, mining
+///   equipment, plastics, textiles and consumer goods to the farms and the
+///   mines; alloys to the mines and high tech; computers to high tech and
+///   the mines;
+/// - from high tech, medicine to everyone, semiconductors to industry and
+///   robots to industry and the mines.
+const FACTORS: [[f64; 4]; N_GOODS] = [
+    [0.45, 1.5, 1.6, 1.3],  // grain
+    [1.45, 0.55, 1.4, 1.0], // machinery
+    [1.3, 1.2, 1.5, 0.5],   // medicine
+    [1.3, 0.5, 1.2, 1.4],   // alloys
+    [1.4, 1.1, 0.6, 1.2],   // ice
+    [1.1, 1.6, 0.45, 1.25], // nickel-iron
+    [1.4, 0.8, 0.55, 1.2],  // fuel
+    [1.1, 1.4, 0.5, 1.5],   // silicates
+    [1.5, 1.1, 0.55, 1.0],  // carbonaceous
+    [1.5, 1.1, 0.6, 1.1],   // volatiles
+    [1.0, 1.3, 0.65, 1.6],  // platinum
+    [0.5, 1.4, 1.7, 1.7],   // luxury foods
+    [0.5, 1.5, 1.6, 1.3],   // meat
+    [0.55, 1.4, 1.7, 1.5],  // spirits
+    [0.7, 0.55, 1.5, 1.3],  // textiles
+    [1.7, 0.5, 1.2, 1.2],   // fertiliser
+    [1.4, 0.5, 1.5, 1.2],   // tools
+    [1.3, 0.55, 1.8, 1.3],  // mining equipment
+    [1.3, 0.5, 1.3, 1.4],   // plastics
+    [1.4, 0.55, 1.6, 1.1],  // consumer goods
+    [1.5, 0.55, 1.5, 1.7],  // computers
+    [1.3, 1.6, 1.4, 0.5],   // semiconductors
+    [1.6, 1.6, 1.7, 0.55],  // robots
+];
+
+/// what each economy pays for each good, relative to its base price
 fn factors(economy: Economy) -> [f64; N_GOODS] {
-    // grain, machinery, medicine, alloys, ice, nickel-iron, fuel,
-    // silicates, carbonaceous, volatiles, platinum: mining stations sell
-    // what is mined cheaply; industry pays well for metal and silicates
-    // (glass, ceramics) and platinum (catalysts); farms for water,
-    // carbonaceous soil and volatiles (ammonia for fertiliser); high tech
-    // for silicates (semiconductors) and platinum (electronics); fuel is
-    // cheapest where it is refined, at mining and industrial stations
-    match economy {
-        Economy::Agricultural => [0.55, 1.35, 1.1, 1.25, 1.3, 1.1, 1.2, 1.1, 1.35, 1.3, 1.0],
-        Economy::Industrial => [1.3, 0.7, 1.05, 0.8, 1.1, 1.4, 0.9, 1.3, 1.15, 1.1, 1.25],
-        Economy::Mining => [1.4, 1.25, 1.2, 0.55, 0.7, 0.5, 0.75, 0.55, 0.6, 0.65, 0.7],
-        Economy::HighTech => [1.2, 0.9, 0.6, 1.15, 1.2, 1.25, 1.1, 1.35, 1.0, 1.1, 1.45],
-    }
+    let col = match economy {
+        Economy::Agricultural => 0,
+        Economy::Industrial => 1,
+        Economy::Mining => 2,
+        Economy::HighTech => 3,
+    };
+    std::array::from_fn(|g| FACTORS[g][col])
 }
+
+/// A line about each good, for the market.
+pub const ABOUT: [&str; N_GOODS] = [
+    "staple grain: farms to the mines and the cities",
+    "heavy machinery: industry to the farms and mines",
+    "medicine: high tech to everyone",
+    "structural alloys: industry to the mines and high tech",
+    "water ice: mined, to the farms",
+    "nickel-iron ore: mined, to industry",
+    "jump and engine fuel: refined at the mines",
+    "silicate rock: mined, to industry and high tech",
+    "carbon-rich dust: mined, soil for the farms",
+    "ammonia and methane ices: mined, fertiliser for the farms",
+    "platinum-group metals: mined, to industry and high tech",
+    "luxury foods: farms to the rich cities and the mines",
+    "meat: farms to the mines and industry",
+    "spirits: farms to the mines and high tech",
+    "textiles: industry to the mines and high tech",
+    "fertiliser: industry to the farms",
+    "tools: industry to the mines and farms",
+    "mining equipment: industry to the mines",
+    "plastics: industry to high tech and the farms",
+    "consumer goods: industry to the mines and farms",
+    "computers: industry to high tech and the mines",
+    "semiconductors: high tech to industry",
+    "robots: high tech to industry and the mines",
+];
 
 /// what each good costs to buy at a station with this economy
 pub fn prices(economy: Economy, station_seed: u64) -> [i64; N_GOODS] {
@@ -177,12 +269,31 @@ mod tests {
 
     #[test]
     fn stock_drifts_back() {
-        let usual = [100, 50, 20, 10, 5, 5, 30, 40, 40, 20, 2];
+        let mut usual = [10; N_GOODS];
+        usual[0] = 100;
         let mut s = Stocks::default();
         assert_eq!(s.get(3, usual, 0.0), usual);
-        s.change(3, usual, 0.0, [-100, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50, 5, 5, 30, 40, 40, 20, 2]);
+        let mut delta = [0; N_GOODS];
+        delta[0] = -100;
+        delta[3] = 40;
+        s.change(3, usual, 0.0, delta);
+        let mut want = usual;
+        want[0] = 0;
+        want[3] = 50;
+        assert_eq!(s.get(3, usual, 0.0), want);
         let later = s.get(3, usual, RESTOCK_SECS * 10.0);
         assert!(later[0] >= 99 && later[3] <= 11, "{later:?}");
+    }
+
+    /// Every good runs somewhere: made cheap at one kind of station, wanted
+    /// dear at another, enough to pay for the run.
+    #[test]
+    fn every_good_has_a_run() {
+        for g in 0..N_GOODS {
+            let f = FACTORS[g];
+            let lo = f.iter().cloned().fold(f64::MAX, f64::min);
+            let hi = f.iter().cloned().fold(0.0, f64::max);
+            assert!(hi * SELL_FACTOR > lo * 1.8, "{}: {f:?}", GOODS[g]);
+        }
     }
 }

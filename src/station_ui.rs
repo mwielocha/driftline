@@ -282,6 +282,10 @@ pub(crate) fn cell(width: f32, s: &str, size: f32, color: Color) -> impl Bundle 
     )
 }
 
+/// the market's line about the good under the pointer
+#[derive(Component)]
+pub struct MarketAbout;
+
 /// What a button of the market or the shipyard does, to tell whether it
 /// can be done now (else the button is dimmed, and can't be clicked).
 #[derive(Component, Clone, Copy)]
@@ -720,7 +724,14 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
             });
             crate::scroll::scroll_box(p, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |p| {
             for g in 0..market::GOODS.len() {
-                p.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                p.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() })
+                    // (the pointer over it: what the good is, where it runs)
+                    .observe(move |_: On<bevy::picking::events::PointerOver>, mut about: Query<&mut Text, With<MarketAbout>>| {
+                        for mut t in about.iter_mut() {
+                            t.0 = format!("{}: {}", market::GOODS[g], market::ABOUT[g]);
+                        }
+                    })
+                    .with_children(|row| {
                     for (c, (w, _)) in MARKET_COLUMNS.iter().enumerate() {
                         row.spawn((cell(*w, "", 15.0, GREEN), MarketCell(g, c)));
                     }
@@ -749,7 +760,9 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                 });
             }
             });
-            // the tank filled straight from the station's fuel
+            // the good under the pointer, and the tank filled straight from
+            // the station's fuel
+            p.spawn((Text::new("(point at a good for what it is, and where it runs)"), text(13.0, GREEN), Node { flex_shrink: 0.0, ..default() }, MarketAbout));
             p.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|r| {
                 button(r, "", (DynLabel::Refuel, Gate::Refuel)).observe(|ev: On<PointerClick>, mut t: Trade| {
                     if left(&ev) {
