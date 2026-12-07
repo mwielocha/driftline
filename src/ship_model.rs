@@ -829,10 +829,10 @@ fn build_modular(
     let (s0, s1) = (lay.capsule_end - 0.1, lay.spine_end + 0.1);
     let r = f.rod_r;
     let neck = r * 0.45;
-    let segs: Vec<(f32, f32)> = if f.segments == 0 {
+    let segs: Vec<(f32, f32)> = if f.segments() == 0 {
         vec![(s0, s1)]
     } else {
-        (0..f.segments).map(|k| (lay.capsule_end + 0.2 + k as f32 * SEGMENT, lay.capsule_end + 0.2 + (k + 1) as f32 * SEGMENT)).collect()
+        (0..f.segments()).map(|k| (lay.capsule_end + 0.2 + k as f32 * SEGMENT, lay.capsule_end + 0.2 + (k + 1) as f32 * SEGMENT)).collect()
     };
     // the thin core through it all, seen at the joints
     part(commands, lathe(&[(neck, s0), (neck, s1)], 16), &dark, Transform::default(), meshes);
@@ -848,7 +848,7 @@ fn build_modular(
         let z = segs[k].0;
         part(commands, lathe(&[(neck * 1.35, z - 0.07), (neck * 1.35, z + 0.07)], 16), &accent, Transform::default(), meshes);
     }
-    if f.segments > 0 && f.per_segment() > 0 {
+    if f.segments() > 0 && f.per_segment() > 0 {
         let places = f.racks.places(f.rod_r);
         let sides_mesh = meshes.add(container_sides());
         let doors_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
@@ -858,7 +858,7 @@ fn build_modular(
         // a container's cradle (arms out from the segment to it) only
         // where one sits
         let loaded: std::collections::HashSet<(usize, usize)> = f.fill_order().into_iter().take(shown).collect();
-        for s in 0..f.segments {
+        for s in 0..f.segments() {
             for (j, &(a, b)) in places.iter().enumerate() {
                 if !loaded.contains(&(s, j)) {
                     continue;
@@ -871,16 +871,16 @@ fn build_modular(
                 }
             }
         }
-        for s in 0..f.segments {
+        for s in 0..f.segments() {
             let zc = f.segment_z(s);
             for (j, &(a, b)) in places.iter().enumerate() {
                 if !loaded.contains(&(s, j)) {
                     continue;
                 }
                 // mostly two colours per ship, odd ones in between
-                let h = (s as u32).wrapping_mul(2_654_435_761) ^ (j as u32).wrapping_mul(40_503) ^ (f.segments as u32 * 977 + f.tanks as u32 * 31);
+                let h = (s as u32).wrapping_mul(2_654_435_761) ^ (j as u32).wrapping_mul(40_503) ^ (f.segments() as u32 * 977 + f.tanks as u32 * 31);
                 let h = h ^ (h >> 13);
-                let main = (f.segments * 3 + f.tanks) % CONTAINER_COLOURS.len();
+                let main = (f.segments() * 3 + f.tanks) % CONTAINER_COLOURS.len();
                 let second = (main + 2 + f.clusters) % CONTAINER_COLOURS.len();
                 let colour = match h % 10 {
                     0..=4 => main,
