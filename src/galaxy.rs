@@ -19,7 +19,8 @@ pub const JUMP_RANGE: f64 = 8.0;
 pub fn drive_range(mk: u8) -> f64 {
     match mk {
         0 | 1 => JUMP_RANGE,
-        2 => 12.0,
+        2 | 4 => 12.0,
+        5 => 10.0,
         _ => 16.0,
     }
 }

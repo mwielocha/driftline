@@ -1510,6 +1510,7 @@ fn module_figures(m: &modules::Module) -> String {
         Kind::MissileBay => format!("\nreleases in {:.2} s, warheads x{:.2}\n", crate::weapons::bay_delay(m.mk), crate::weapons::bay_punch(m.mk)),
         Kind::Railgun => format!("\n{:.0} warhead points a hit, charges in {:.0} s\n", crate::railgun::slug_points(m.mk), crate::railgun::recycle(m.mk)),
         Kind::Engines => format!("\nthrust x{:.2}, fuel x{:.2}\n", modules::engine_k(m.mk), modules::engine_fuel_k(m.mk)),
+        Kind::JumpDrive => format!("\njumps up to {:.0} ly, warms up in {} s\n", crate::galaxy::drive_range(m.mk), modules::drive_warmup(m.mk)),
         Kind::Thrusters => {
             let (t, p) = modules::thruster_k(m.mk);
             format!("\nturning x{t:.1}, side push x{p:.1}\n")

@@ -313,7 +313,7 @@ to any ship you change to.
 | Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
-| Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
+| Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids and fetching containers (below): reaches 5 / 10 / 20 km, mines a load in 120 / 80 / 50 s |
 | Missile bay Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a rack of eight missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
@@ -343,6 +343,8 @@ among them). They are trimmed in the faction's colour:
 | Warden bay | Aegis | 38,000 | releases in 0.1 s, warheads x1.3 (white plating, nose fairings) |
 | Hammer bay | Vanguard | 42,000 | warheads x1.5, releases in 0.3 s (armoured skirts) |
 | Lance railgun | Vanguard | 150,000 | 190 warhead points, charging in 12 s (bigger, ringed with field coils) |
+| Quickstart drive | Meridian | 70,000 | warms up in 3 s, jumps up to 12 ly (a Mk2's build, its field blue) |
+| Flashpoint drive | Lantern | 64,000 | warms up in 1.5 s, jumps up to 10 ly (its field teal) |
 
 The traffic's miners fly their corporation's drones.
 
@@ -359,6 +361,23 @@ wider nozzle bells with cooling bands and a stripe of the mark's colour
 (amber Mk2, red Mk3) at the throat; better thrusters have bigger blocks
 with their nozzles in pairs and the mark's stripe, and Mk3 a propellant
 sphere on each.
+
+A jump takes the drive time to warm up: from the order (J) to the jump,
+20 s for a Mk1 drive, 12 for a Mk2, 7 for a Mk3, and a few seconds for
+the merchants' own drives. The Navigation window's DRIVE line shows it
+ready (and how long it takes), or warming up, a bar filling and the
+seconds left; J again calls it off. When it is warm the jump goes if it
+still can (clear of everything, drones aboard, not docked), or is called
+off with the reason why.
+
+The traffic's drives warm up too, and a jump is any ship's way out: a
+ship leaving burns clear of everything, its drive warming up, and jumps
+when warm; a freighter or miner you fire on runs for it the same way,
+burning clear to jump out to the nearest system; one caught by raiders
+by the star jumps on to its station's planet as soon as its drive is
+warm. Some of the merchant houses' freighters fly their quick drives,
+and get away from raiders more often (off-screen too: the quicker the
+drive, the less likely a ship jumping in is caught).
 
 The screens off the HUD (the station screen, the ship screen, the
 Factions screen, the star map's details, the saved-game lists) keep
@@ -927,7 +946,18 @@ planet. When a ship goes down near them (theirs, or one you shot down),
 each raider sends out its drone, with a blinking light: out to the
 nearest container, latched on, back with it in tow, into the raider's
 hold, one after another until none is left within 20 km; then, laden,
-the raiders head home. The Target window says whose
+the raiders head home.
+
+Raiders run a second kind of raid at the big stations (three docking
+ports or more): arriving, a raider may instead go to the station and
+wait a safe way off it (300 to 500 km), moving with it. A ship leaving
+the station (a freighter or a miner, or you), once it is 150 km out and
+within 3,000 km of them, has the pack on it ("DISTRESS: ... attacked by
+raiders off ..."); its drive starts warming up at once, but it can only
+jump once it is clear of the planet, so it has to live through the run.
+Off-screen these raiders catch ships leaving, as those by the star catch
+ships jumping in. After a run, good or bad, a raider goes home, refuels,
+and sets off again, for a system and a kind of raid picked anew. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on
