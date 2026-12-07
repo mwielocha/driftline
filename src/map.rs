@@ -5,12 +5,13 @@
 //!   less); systems inside it are bright and named. Click a system for its
 //!   details; one in reach becomes the jump destination (J jumps).
 //! - System (F3): the current system from above, every body on its orbit
-//!   round the star (and the station on its orbit round its planet), and
+//!   round the star (and the stations on their orbits round their worlds
+//!   and rocks), and
 //!   the ship. Click a body to make it the target; the Autopilot button (or
 //!   P) flies there.
 //! - Profile (F4): the bodies in a row, left to right by distance from the
-//!   star, sized by their real size (on a compressed scale), the station
-//!   beside its planet. Click one to select it, as in the system view.
+//!   star, sized by their real size (on a compressed scale), each with its
+//!   stations above it and its moons and rocks (and theirs) under it. Click one to select it, as in the system view.
 //!
 //! The galaxy and system views pan with a left drag and zoom with the
 //! scroll wheel, about the pointer. Lines are drawn with gizmos by a second
@@ -408,6 +409,23 @@ fn look_colour(look: Option<Look>) -> Color {
 }
 
 /// a moon or rock round a planet (not the star)
+/// The stations orbiting body `i`.
+fn stations_of(model: &SystemModel, i: usize) -> Vec<usize> {
+    model.stations.iter().copied().filter(|&st| model.bodies[st].orbit.is_some_and(|o| o.parent == i)).collect()
+}
+
+/// A station's kind in a word or two: "station", "shipyard", "mining
+/// station".
+fn station_kind(st: &galaxy::StationInfo) -> &'static str {
+    if st.produce.is_some() {
+        "mining station"
+    } else if st.shipyard {
+        "station, shipyard"
+    } else {
+        "station"
+    }
+}
+
 fn is_satellite(b: &crate::world::Body) -> bool {
     matches!(b.kind, BodyKind::Moon | BodyKind::Asteroid) && b.orbit.is_some_and(|o| o.parent != crate::world::CENTRE)
 }
@@ -680,10 +698,18 @@ fn system_spots(map: &MapState, model: &SystemModel, ship: &Ship, t: f64, size: 
             }
         }
         if b.kind == BodyKind::Station {
-            let parent = b.orbit.unwrap().parent;
+            // beside what it orbits, or, that not drawn apart, beside its
+            // planet; several stacked down
+            let mut parent = b.orbit.unwrap().parent;
+            if !spots.iter().any(|(j, _, _)| *j == parent) {
+                if let Some(o) = model.bodies[parent].orbit {
+                    parent = o.parent;
+                }
+            }
             if let Some(&(_, ps, pr)) = spots.iter().find(|(j, _, _)| *j == parent) {
                 if s.distance(ps) < pr + 10.0 {
-                    s = ps + Vec2::new(pr + 9.0, -(pr + 9.0)) * std::f32::consts::FRAC_1_SQRT_2;
+                    let stacked = spots.iter().filter(|(j, _, _)| model.bodies[*j].kind == BodyKind::Station && model.bodies[*j].orbit.is_some_and(|o| o.parent == parent || model.bodies[o.parent].orbit.is_some_and(|oo| oo.parent == parent))).count() as f32;
+                    s = ps + Vec2::new(pr + 9.0, -(pr + 9.0)) * std::f32::consts::FRAC_1_SQRT_2 + Vec2::new(0.0, 16.0 * stacked);
                 }
             }
         }
@@ -952,13 +978,13 @@ pub fn draw(
                     info.planets.len(),
                     match info.hub() {
                         Some(h) => format!(
-                            "{} economy, {} people\nstation{}: {}\n",
+                            "{} economy, {} people\n{}",
                             h.economy.label(),
                             galaxy::fmt_population(h.population),
-                            if info.stations.len() > 1 { "s" } else { "" },
-                            info.stations.iter().map(|st| st.name.as_str()).collect::<Vec<_>>().join(", ")
+                            info.stations.iter().map(|st| format!("  {} ({})\n", st.name, station_kind(st))).collect::<String>()
                         ),
-                        None => "no station\n".to_string(),
+                        None if !info.stations.is_empty() => format!("no world station\n{}", info.stations.iter().map(|st| format!("  {} ({})\n", st.name, station_kind(st))).collect::<String>()),
+                        None => "no stations\n".to_string(),
                     }
                 );
                 if i == model.index {
@@ -1145,7 +1171,22 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
         let rb = model.bodies[b].orbit.unwrap().radius;
         ra.partial_cmp(&rb).unwrap()
     });
-    let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, station: Option<usize>, moons: Vec<usize>| {
+    let station_chip = |c: &mut ChildSpawnerCommands, s: usize| {
+        c.spawn((
+            Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+            BorderColor::all(Color::NONE),
+            ProfileBody(s),
+        ))
+        .observe(pick_body(s))
+        .with_children(|st| {
+            let info = model.station_info(s);
+            let w = if info.shipyard { 11.0 } else if info.produce.is_some() { 6.0 } else { 8.0 };
+            st.spawn((Node { width: Val::Px(w), height: Val::Px(w), ..default() }, BackgroundColor(Color::srgb(0.6, 0.95, 1.0))));
+            let tag = if info.shipyard { " (shipyard)" } else if info.produce.is_some() { " (mining)" } else { "" };
+            st.spawn((Text::new(format!("{}{tag}", model.bodies[s].name)), text(10.0, Color::srgb(0.6, 0.95, 1.0))));
+        });
+    };
+    let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, stations: Vec<usize>, moons: Vec<usize>| {
         c.spawn(Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -1153,31 +1194,9 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
             ..default()
         })
         .with_children(|col| {
-            // the station, above its planet
-            if let Some(s) = station {
-                col.spawn((
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::all(Val::Px(3.0)),
-                        border: UiRect::all(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BorderColor::all(Color::NONE),
-                    ProfileBody(s),
-                ))
-                .observe(pick_body(s))
-                .with_children(|st| {
-                    st.spawn((Text::new(model.bodies[s].name.clone()), text(11.0, Color::srgb(0.6, 0.95, 1.0))));
-                    st.spawn((
-                        Node {
-                            width: Val::Px(9.0),
-                            height: Val::Px(9.0),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.6, 0.95, 1.0)),
-                    ));
-                });
+            // its stations, above it
+            for s in stations {
+                station_chip(col, s);
             }
             col.spawn((
                 Node {
@@ -1235,6 +1254,10 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
                     ));
                     r.spawn((Text::new(mb.name.clone()), text(10.0, GRID_TEXT)));
                 });
+                // a station round it, under it
+                for s in stations_of(model, m) {
+                    station_chip(col, s);
+                }
             }
         });
     };
@@ -1245,12 +1268,12 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
             150.0,
             Color::srgb(star[0], star[1], star[2]),
             model.info.star_label(),
-            None,
+            Vec::new(),
             Vec::new(),
         );
         for &p in &planets {
             let b = &model.bodies[p];
-            let station = model.stations.iter().copied().find(|&st| model.bodies[st].orbit.unwrap().parent == p);
+            let stations = stations_of(model, p);
             let mut moons: Vec<usize> = (0..model.bodies.len())
                 .filter(|&m| model.bodies[m].kind != BodyKind::Station && model.bodies[m].orbit.is_some_and(|o| o.parent == p))
                 .collect();
@@ -1259,7 +1282,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
             if b.rings.is_some() {
                 under += ", rings";
             }
-            column(r, p, size_px(b.radius), look_colour(b.look), under, station, moons);
+            column(r, p, size_px(b.radius), look_colour(b.look), under, stations, moons);
         }
     });
 }
@@ -1293,8 +1316,12 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
                 o.radius / galaxy::AU,
                 std::f64::consts::TAU / o.omega / 86_400.0
             );
-            if let Some(st) = model.stations.iter().copied().find(|&st| model.bodies[st].orbit.unwrap().parent == i) {
-                s += &format!("{} people\nstation: {}\n", galaxy::fmt_population(model.station_info(st).population), model.bodies[st].name);
+            let mine = stations_of(model, i);
+            if let Some(&st) = mine.iter().find(|&&st| model.station_info(st).produce.is_none()) {
+                s += &format!("{} people\n", galaxy::fmt_population(model.station_info(st).population));
+            }
+            for st in mine {
+                s += &format!("{}: {}\n", station_kind(model.station_info(st)), model.bodies[st].name);
             }
         }
         BodyKind::Moon | BodyKind::Asteroid => {
@@ -1307,6 +1334,9 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
                 model.describe(i),
                 fmt_span(std::f64::consts::TAU / o.omega)
             );
+            for st in stations_of(model, i) {
+                s += &format!("{}: {}\n", station_kind(model.station_info(st)), model.bodies[st].name);
+            }
         }
         BodyKind::Station => {
             let st = model.station_info(i);
