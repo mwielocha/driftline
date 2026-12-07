@@ -24,9 +24,10 @@ the title and a choice of how to start (click one, or 1, 2, 3):
 - **Trading**: a Drayman freighter (a 36 t hold) with autopilot,
   targeting computer, jump drive Mk2 for longer routes and two point
   defence turrets.
-- **Combat**: a Sokol with a Mk1 railgun, a missile bay of Mk3
-  missiles, a point defence turret, Autopilot Mk2 (to intercept ships),
-  targeting computer, jump drive Mk1 and Mk2 thrusters.
+- **Combat**: a Lancer gunboat (armoured, six slots) with a Mk1
+  railgun, a missile bay of Mk3 missiles, two point defence turrets, a
+  drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
+  targeting computer, jump drive Mk1 and Mk2 engines and thrusters.
 
 Game time stands still until you pick. (A dev script skips the screen,
 starting as before, unless DRIFTLINE_START is set.)

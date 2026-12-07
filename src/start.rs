@@ -47,7 +47,7 @@ impl Loadout {
         match self {
             Loadout::Mining => "A Sokol courier with two drones to mine asteroids for ice and ore and to salvage containers from wrecks. Autopilot to park in orbit round a rock, targeting computer, jump drive Mk1 and a point defence turret.",
             Loadout::Trading => "A Drayman freighter with a 36 t hold to haul goods between stations. Autopilot, targeting computer, jump drive Mk2 for longer trade routes, and two point defence turrets against pirates' missiles.",
-            Loadout::Combat => "A Sokol courier stripped for fighting: a Mk1 railgun, a missile bay of Mk3 missiles and a point defence turret. Autopilot Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 thrusters to turn fast.",
+            Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a missile bay of Mk3 missiles, two point defence turrets and a drone to salvage the wrecks. Autopilot Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters.",
         }
     }
 }
@@ -76,14 +76,16 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
             fit.set(Kind::Pds, 2);
         }
         Loadout::Combat => {
-            ship.class = class_named("Sokol");
+            ship.class = class_named("Lancer");
             fit.set(Kind::Autopilot, 2);
             fit.set(Kind::Targeting, 1);
             fit.set(Kind::JumpDrive, 1);
+            fit.set(Kind::Engines, 2);
             fit.set(Kind::Thrusters, 2);
             fit.set(Kind::Railgun, 1);
             fit.set(Kind::MissileBay, 1);
-            fit.set(Kind::Pds, 1);
+            fit.set(Kind::Pds, 2);
+            fit.set(Kind::Drone, 1);
             bays[0] = [Some(2); crate::weapons::SLOTS];
         }
     }
