@@ -372,6 +372,11 @@ window's DRIVE line (one line) shows it ready and how long it takes to
 warm, or warming up (a bar filling, the seconds left); J again calls it
 off.
 
+The mouse pointer is drawn in the UI's style: an arrow, its body the
+panels' dark green, a bright green outline. It hides while the right
+button steers the ship, and comes back as soon as the button is let go,
+whatever happened meanwhile (the ship lost, the title screen).
+
 The HUD's buttons dim when they can do nothing now: Station unless
 docked, Undock unless docked, Next destination with no system in range,
 Jump unless a jump could start (or the drive is warming, to call it

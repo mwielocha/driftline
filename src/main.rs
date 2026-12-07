@@ -3,6 +3,7 @@
 mod alarm;
 mod autopilot;
 mod camera;
+mod cursor;
 mod devscript;
 mod drone;
 mod factions;
@@ -79,7 +80,7 @@ fn main() {
         .init_state::<start::AppState>()
         // the start screen first (a dev script goes straight into the game,
         // unless DRIFTLINE_START is set)
-        .add_systems(Startup, (start::initial_state, factions::make_logos))
+        .add_systems(Startup, (start::initial_state, factions::make_logos, cursor::setup))
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
@@ -93,6 +94,7 @@ fn main() {
         .add_systems(PreUpdate, gamemenu::keys.after(bevy::input::InputSystems).run_if(in_state(start::AppState::Game)))
         // the scrolling boxes of the screens off the HUD
         .add_systems(Update, scroll::update)
+        .add_systems(Update, cursor::keep_visible)
         .add_systems(Update, (hud::drive_status, hud::gate_avail).run_if(in_state(start::AppState::Game)))
         .add_systems(
             Update,
