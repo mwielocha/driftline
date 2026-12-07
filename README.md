@@ -687,8 +687,10 @@ targeting computer and a ship targeted, it also shows where to aim: a
 diamond on the point to put the nose on so that a slug fired now meets
 the target there, worked out afresh every frame from the slug's speed
 (8 km/s off the ship's own) and how the target moves against the ship,
-from the gun's muzzle; with the slug's flight time beside it, amber,
-turning green (ON) when the nose is on it closely enough to hit. Out of
+from the gun's muzzle; with the slug's flight time beside it, amber;
+when the nose is on it closely enough to hit, it and the crosshair both
+turn bright cyan (ON, and ON TARGET under the crosshair: FIRE once the
+gun is charged). Out of
 the slug's reach, or running from it faster, there is none. Space (or the Fire
 button) fires: a gun's blast at the muzzle (a white-hot flash, a tongue
 of flame out ahead, jets out of the muzzle brake's sides, and a puff of
