@@ -202,6 +202,28 @@ pub fn drone_index(id: u32) -> usize {
 }
 
 impl Ship {
+    /// how far its jump drive reaches, ly (a Mk1's, with none fitted)
+    pub fn jump_range(&self) -> f64 {
+        galaxy::drive_range(self.fit.mk(Kind::JumpDrive))
+    }
+
+    /// pump fuel from the hold into the tank, as much as it takes (whole
+    /// tonnes, the last topping it up): what it said
+    pub fn refuel_from_hold(&mut self) -> String {
+        let room = FUEL_CAPACITY - self.fuel;
+        let have = self.cargo[crate::market::FUEL];
+        if have == 0 {
+            return "No fuel in the hold.".into();
+        }
+        if room < 0.05 {
+            return "The tank is full.".into();
+        }
+        let n = (room.ceil() as u32).min(have);
+        self.cargo[crate::market::FUEL] -= n;
+        self.fuel = (self.fuel + n as f32).min(FUEL_CAPACITY);
+        format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
+    }
+
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
     }
@@ -1030,7 +1052,7 @@ pub fn hyperspace(
         seq.t = 0.0;
         return;
     }
-    let near = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE);
+    let near = galaxy::neighbours(&galaxy.systems, model.index, ship.jump_range());
     if keys.just_pressed(KeyCode::KeyN) && !near.is_empty() {
         let cur = near.iter().position(|n| Some(n.0) == ship.jump_dest);
         ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
@@ -1068,7 +1090,7 @@ pub fn hyperspace(
         }
     }
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
-    if ly > JUMP_RANGE {
+    if ly > ship.jump_range() {
         msg.show(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
         return;
     }

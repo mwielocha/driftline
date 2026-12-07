@@ -414,7 +414,7 @@ fn is_satellite(b: &crate::world::Body) -> bool {
 
 /// how far the ship can jump now: the drive's range, or the fuel's
 fn reach(ship: &Ship) -> f64 {
-    JUMP_RANGE.min(ship.fuel as f64 / FUEL_PER_LY)
+    ship.jump_range().min(ship.fuel as f64 / FUEL_PER_LY)
 }
 
 /// M opens and closes the map, F2-F4 pick a view; the pointer pans, zooms
@@ -873,8 +873,8 @@ pub fn draw(
             };
             ring(&mut gizmos, view.right, view.up, reach, GREEN);
             ring(&mut gizmos, DVec3::X, DVec3::Y, reach, Color::srgba(0.55, 1.0, 0.65, 0.35));
-            if reach < JUMP_RANGE {
-                ring(&mut gizmos, view.right, view.up, JUMP_RANGE, Color::srgba(0.55, 1.0, 0.65, 0.2));
+            if reach < ship.jump_range() {
+                ring(&mut gizmos, view.right, view.up, ship.jump_range(), Color::srgba(0.55, 1.0, 0.65, 0.2));
             }
             if let Some((p, _)) = view.project(here + view.up * reach) {
                 label(&mut commands, p + Vec2::new(-30.0, -20.0), format!("reach {reach:.1} ly"), 12.0, GREEN);
@@ -960,7 +960,7 @@ pub fn draw(
                     d += &format!("\n{ly:.1} ly away, {:.1} t of fuel\n", ly * FUEL_PER_LY);
                     d += if ly <= reach {
                         if Some(i) == ship.jump_dest { "jump destination: J to jump" } else { "in reach" }
-                    } else if ly <= JUMP_RANGE {
+                    } else if ly <= ship.jump_range() {
                         "not enough fuel"
                     } else {
                         "out of the drive's range"

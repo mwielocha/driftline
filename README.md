@@ -217,7 +217,7 @@ to any ship you change to.
 | Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot | 8,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer) |
-| Jump drive | 15,000 | J: hyperspace jumps (a glowing field core in three coils, with capacitor banks) |
+| Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Mining drone | 6,000 | mining asteroids (below) |
 
 Every ship has engines and thrusters, so they can only be exchanged for
@@ -313,10 +313,16 @@ middle of the screen, with spiral streaks towards it; the picture is
 mirrored at its edges as it is drawn in, so the screen stays full.
 
 Prices depend on a station's economy (agricultural, industrial, mining,
-high-tech). There are six goods: grain, machinery, medicine and alloys,
-and ice and iron ore, which mining stations sell cheaply and industry
-(ore) and farms (ice) pay well for. Jumps cost fuel by distance (0.45 t
-a light year, 8 ly at most).
+high-tech). There are seven goods: grain, machinery, medicine and
+alloys, ice and iron ore, which mining stations sell cheaply and
+industry (ore) and farms (ice) pay well for, and fuel, cheapest where
+it is refined (mining and industrial stations). Jumps cost fuel by
+distance (0.45 t a light year), as far as the jump drive reaches (8,
+12 or 16 ly by its mark), and the tank holds 5 t. The market's Tank
+row fills the tank at the station; fuel bought into the hold is
+carried like any cargo, to stock up before a long journey: the ship
+screen (I) has a Refuel from hold button while there is fuel in the
+hold and room in the tank, pumping in what the tank takes.
 
 Drones (6,000 cr each) take external slots, as many as a ship has free:
 small round pods built like working spacecraft: a matte white hull

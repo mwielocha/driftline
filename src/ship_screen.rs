@@ -6,7 +6,6 @@
 //! Its 3D view is one of the station screen's views (station_ui.rs), which
 //! also scales both screens to the window.
 
-use crate::galaxy::JUMP_RANGE;
 use crate::market;
 use crate::modules::{Kind, MODULES};
 use crate::player::{FUEL_CAPACITY, FUEL_PER_LY, Ship};
@@ -27,6 +26,10 @@ pub struct Title;
 pub struct Figures;
 #[derive(Component)]
 pub struct Under;
+/// the Refuel from hold button: shown with fuel in the hold and room in
+/// the tank
+#[derive(Component)]
+pub struct RefuelButton;
 /// a module's line: module, column (0 name, 1 state)
 #[derive(Component)]
 pub struct ModuleCell(usize, usize);
@@ -64,6 +67,12 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                     .with_children(|p| {
                         p.spawn(heading("THE SHIP"));
                         p.spawn((Text::new(""), text(14.0, GREEN), Figures));
+                        button(p, "Refuel from hold", RefuelButton).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
+                            if left(&ev) {
+                                let said = ship.refuel_from_hold();
+                                msg.show(said);
+                            }
+                        });
                     });
                 // the ship, and a line under it
                 row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }).with_children(|c| {
@@ -109,7 +118,7 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         Kind::Thrusters => format!("turning and side push x{:.1}", [1.0, 1.5, 2.1][(mk.max(1) - 1) as usize]),
         Kind::Targeting => "draws the target in the Target window".to_string(),
         Kind::Autopilot => "flies to the target (P)".to_string(),
-        Kind::JumpDrive => format!("jumps to other systems (J), {JUMP_RANGE:.0} ly"),
+        Kind::JumpDrive => format!("jumps to other systems (J), {:.0} ly", ship.jump_range()),
         Kind::Drone => "mines asteroids (G)".to_string(),
         Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
@@ -131,7 +140,8 @@ pub fn update(
     screen: Res<StationScreen>,
     map: Res<crate::map::MapState>,
     ship: Res<Ship>,
-    mut root: Single<&mut Node, With<ShipScreenRoot>>,
+    mut root: Single<&mut Node, (With<ShipScreenRoot>, Without<RefuelButton>)>,
+    mut refuel: Single<&mut Node, (With<RefuelButton>, Without<ShipScreenRoot>)>,
     mut texts: Query<(&mut Text, &mut TextColor, Option<&Title>, Option<&Figures>, Option<&Under>, Option<&ModuleCell>)>,
 ) {
     let shown = screen.ship_shown(&map);
@@ -141,6 +151,11 @@ pub fn update(
     }
     if !shown {
         return;
+    }
+    let can = ship.cargo[crate::market::FUEL] > 0 && ship.fuel < FUEL_CAPACITY - 0.05;
+    let want = if can { Display::Flex } else { Display::None };
+    if refuel.display != want {
+        refuel.display = want;
     }
     let c = &CLASSES[ship.class];
     let load = ship.cargo_used();
@@ -156,7 +171,7 @@ pub fn update(
     if cargo.is_empty() {
         cargo = "\n  empty".to_string();
     }
-    let reach = (ship.fuel as f64 / FUEL_PER_LY).min(JUMP_RANGE);
+    let reach = (ship.fuel as f64 / FUEL_PER_LY).min(ship.jump_range());
     let figures = format!(
         "{}, {}\nlength {:.0} m\nhull {:.0}%, strength {:.0}\n\nMASS\nempty {:.0} t, now {:.0} t\nfull {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
         c.name,

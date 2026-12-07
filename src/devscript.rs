@@ -329,6 +329,16 @@ fn run(
                     ship.fit.add_turret(m);
                 }
             }
+            // the tank at N t, and M t of fuel in the hold: `fuel N M`
+            "fuel" => {
+                let v: Vec<f32> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                if let Some(&n) = v.first() {
+                    ship.fuel = n;
+                }
+                if let Some(&m) = v.get(1) {
+                    ship.cargo[crate::market::FUEL] = m as u32;
+                }
+            }
             // a railgun of mark N (in place of a turret, if the slots run
             // out), switched on
             "rail" => {

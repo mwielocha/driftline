@@ -1207,7 +1207,7 @@ fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i
         }
     } else {
         match col {
-            0 => "Fuel".to_string(),
+            0 => "Tank (fill)".to_string(),
             1 => market::FUEL_PRICE.to_string(),
             4 => format!("{:.1} / {:.0}", ship.fuel, FUEL_CAPACITY),
             _ => String::new(),

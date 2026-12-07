@@ -84,7 +84,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 17] = [
+pub const MODULES: [Module; 19] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -144,9 +144,23 @@ pub const MODULES: [Module; 17] = [
     Module {
         kind: Kind::JumpDrive,
         mk: 1,
-        name: "Jump drive",
+        name: "Jump drive Mk1",
         price: 15_000,
-        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system within range (J),\nending near that system's star. Without one, no jumping.",
+        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system up to 8 ly away (J),\nending near that system's star. Without one, no jumping.",
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 2,
+        name: "Jump drive Mk2",
+        price: 32_000,
+        about: "A longer core in five coils, twin capacitor banks and\na cooling jacket: jumps up to 12 ly.",
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 3,
+        name: "Jump drive Mk3",
+        price: 60_000,
+        about: "Two field cores side by side in seven coils, with their\nown radiators and a ring of capacitors: jumps up to 16 ly.",
     },
     Module {
         kind: Kind::Drone,
