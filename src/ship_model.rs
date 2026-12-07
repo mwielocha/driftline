@@ -821,14 +821,30 @@ fn build_modular(
     part(commands, lathe(&aft, 48), &paint, Transform::default(), meshes);
     band(commands, meshes, &accent, sr, p1 - 0.2, 0.25 * k);
 
-    // ---- the rod: round segments, collared at their joints, with the
-    // containers round each
+    // ---- the rod: a row of segments, each a barrel of its own with
+    // bevelled ends and a band round its middle, necked down thin at the
+    // joints between them, where a narrow coupling ring holds them
     let (s0, s1) = (lay.capsule_end - 0.1, lay.spine_end + 0.1);
-    part(commands, lathe(&[(f.rod_r, s0), (f.rod_r, s1)], 24), &metal, Transform::default(), meshes);
-    let joints = f.segments.max(1);
-    for j in 0..=joints {
-        let z = if f.segments == 0 { (s0 + s1) * 0.5 } else { lay.capsule_end + 0.2 + j as f32 * SEGMENT };
-        part(commands, lathe(&[(f.rod_r, z - 0.2), (f.rod_r * 1.7, z - 0.12), (f.rod_r * 1.7, z + 0.12), (f.rod_r, z + 0.2)], 24), &paint, Transform::default(), meshes);
+    let r = f.rod_r;
+    let neck = r * 0.45;
+    let segs: Vec<(f32, f32)> = if f.segments == 0 {
+        vec![(s0, s1)]
+    } else {
+        (0..f.segments).map(|k| (lay.capsule_end + 0.2 + k as f32 * SEGMENT, lay.capsule_end + 0.2 + (k + 1) as f32 * SEGMENT)).collect()
+    };
+    // the thin core through it all, seen at the joints
+    part(commands, lathe(&[(neck, s0), (neck, s1)], 16), &dark, Transform::default(), meshes);
+    let bevel = (r * 0.8).min(0.35);
+    for (k, &(a, b)) in segs.iter().enumerate() {
+        let (a, b) = (a + 0.12, b - 0.12);
+        let barrel = lathe(&[(neck, a), (r, a + bevel), (r, b - bevel), (neck, b)], 24);
+        // (every other one a shade darker, so the segments read)
+        part(commands, barrel, if k % 2 == 0 { &metal } else { &paint }, Transform::default(), meshes);
+        part(commands, lathe(&[(r + 0.02, (a + b) * 0.5 - 0.12), (r + 0.02, (a + b) * 0.5 + 0.12)], 24), &accent, Transform::default(), meshes);
+    }
+    for k in 1..segs.len() {
+        let z = segs[k].0;
+        part(commands, lathe(&[(neck * 1.35, z - 0.07), (neck * 1.35, z + 0.07)], 16), &accent, Transform::default(), meshes);
     }
     if f.segments > 0 && f.per_segment() > 0 {
         let places = f.racks.places(f.rod_r);
@@ -836,19 +852,23 @@ fn build_modular(
         let doors_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
         let front_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
         let steel_mesh = meshes.add(container_hardware());
-        // the cradles: arms from the collars out to where the containers sit
+        // as many containers as the load needs, in the order racks fill;
+        // a container's cradle (arms out from the segment to it) only
+        // where one sits
+        let loaded: std::collections::HashSet<(usize, usize)> = f.fill_order().into_iter().take(shown).collect();
         for s in 0..f.segments {
-            for &(a, b) in &places {
+            for (j, &(a, b)) in places.iter().enumerate() {
+                if !loaded.contains(&(s, j)) {
+                    continue;
+                }
                 let out = Vec3::new(a, b, 0.0);
-                for z in [f.segment_z(s) - CONTAINER_L * 0.5 - 0.05, f.segment_z(s) + CONTAINER_L * 0.5 + 0.05] {
+                for z in [f.segment_z(s) - CONTAINER_L * 0.5 + 0.2, f.segment_z(s) + CONTAINER_L * 0.5 - 0.2] {
                     let foot = out.normalize_or(Vec3::X) * f.rod_r;
                     let (m, t) = beam(foot + Vec3::Z * z, out + Vec3::Z * z, 0.08);
                     part(commands, m, &metal, t, meshes);
                 }
             }
         }
-        // as many containers as the load needs, in the order racks fill
-        let loaded: std::collections::HashSet<(usize, usize)> = f.fill_order().into_iter().take(shown).collect();
         for s in 0..f.segments {
             let zc = f.segment_z(s);
             for (j, &(a, b)) in places.iter().enumerate() {

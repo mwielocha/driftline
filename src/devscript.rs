@@ -59,6 +59,7 @@ impl Plugin for DevScriptPlugin {
 fn key(name: &str) -> Option<KeyCode> {
     Some(match name {
         "Tab" => KeyCode::Tab,
+        "Enter" => KeyCode::Enter,
         "Shift" => KeyCode::ShiftLeft,
         "Ctrl" => KeyCode::ControlLeft,
         "Up" => KeyCode::ArrowUp,
@@ -336,6 +337,8 @@ fn run(
                     ship.fit.add_turret(m);
                 }
             }
+            // the ship destroyed (the death screen)
+            "die" => crate::player::lost(&mut ship, "a test"),
             // the tank at N t, and M t of fuel in the hold: `fuel N M`
             "fuel" => {
                 let v: Vec<f32> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();

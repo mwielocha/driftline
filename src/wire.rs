@@ -157,10 +157,9 @@ pub fn railgun(mk: u8) -> Image {
 /// size of a drone's picture, px on screen
 pub const POD: (u32, u32) = (30, 30);
 
-/// A drone, side on, standing: the capsule (a cone over a
-/// rounded heat shield, a little engine bell under it), the thruster
-/// thruster head on top, and its spider legs, knees high, down
-/// to their feet.
+/// A drone, side on: the capsule (a cone over a rounded heat shield, a
+/// little engine bell under it), its flat docking plate on top, its
+/// thruster pods on its sides and its antennas out sideways.
 pub fn pod() -> Image {
     let mut c = Canvas::new(POD.0, POD.1);
     let (w, h) = (c.w as f32, c.h as f32);
@@ -174,21 +173,23 @@ pub fn pod() -> Image {
     c.arc((cx, base - rb * 0.6), rb * 1.17, 0.54, std::f32::consts::PI - 0.54, GREEN);
     c.line((cx - 3.0, base + rb * 0.58), (cx - 5.0, base + rb * 0.58 + 6.0), FAINT);
     c.line((cx + 3.0, base + rb * 0.58), (cx + 5.0, base + rb * 0.58 + 6.0), FAINT);
-    // the thruster head: a short drum, its jets out to the sides
-    let head = top - 5.0;
-    c.line((cx - rt, top), (cx - rt, head), GREEN);
-    c.line((cx + rt, top), (cx + rt, head), GREEN);
-    c.line((cx - rt, head), (cx + rt, head), GREEN);
-    c.line((cx - rt, head + 2.0), (cx - rt - 4.0, head - 1.0), FAINT);
-    c.line((cx + rt, head + 2.0), (cx + rt + 4.0, head - 1.0), FAINT);
-    // the legs: out and up to the knees, long shins down
-    for (side, knee_x, foot_x) in [(-1.0f32, w * 0.12, w * 0.1), (1.0, w * 0.88, w * 0.9)] {
-        let hip = (cx + side * rb, base - 2.0);
-        let knee = (knee_x, base - h * 0.12);
-        c.line(hip, knee, GREEN);
-        c.line(knee, (foot_x, h - 3.0), GREEN);
+    // the flat top, its docking plate
+    let plate = top - 3.0;
+    c.line((cx - rt - 3.0, plate), (cx + rt + 3.0, plate), GREEN);
+    c.line((cx - rt, top), (cx - rt, plate), FAINT);
+    c.line((cx + rt, top), (cx + rt, plate), FAINT);
+    // the thruster pods on its sides
+    let pod_y = (top + base) * 0.5 + 4.0;
+    for side in [-1.0f32, 1.0] {
+        let x = cx + side * (rb * 0.75 + 4.0);
+        c.line((x - 2.5, pod_y - 3.0), (x + 2.5, pod_y - 3.0), GREEN);
+        c.line((x - 2.5, pod_y + 3.0), (x + 2.5, pod_y + 3.0), GREEN);
+        c.line((x - 2.5, pod_y - 3.0), (x - 2.5, pod_y + 3.0), GREEN);
+        c.line((x + 2.5, pod_y - 3.0), (x + 2.5, pod_y + 3.0), GREEN);
     }
-    c.line((cx, base + 2.0), (cx + 4.0, base + h * 0.06), FAINT);
-    c.line((cx + 4.0, base + h * 0.06), (cx + 2.0, h - 3.0), FAINT);
+    // the antennas straight out to the sides
+    let ant_y = top + (base - top) * 0.35;
+    c.line((cx - rb * 0.55, ant_y), (2.0, ant_y), FAINT);
+    c.line((cx + rb * 0.55, ant_y), (w - 2.0, ant_y), FAINT);
     c.image()
 }

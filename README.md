@@ -375,10 +375,13 @@ Systems have their own number of stations, none in a few. The main one
 orbits the most habitable world (an ocean world always has one; a system
 without one, two times in three), its size and its market by the
 people below; only the biggest (orbital cities) have a shipyard, built
-on: an open dock frame on a boom out of the station, on the side its
-docking ports face least, a half-built hull in it on its cradles, plated
-at one end and bare ribs at the other, gantry cranes over it and
-floodlights at its corners (solid, as the rest is). A station without
+on: a construction dock on a boom out of the station, on the side its
+docking ports face least, a tunnel of close-set eight-sided armoured
+ring frames tied by spines along its top and bottom, a header block on
+its mouth with a red light strip, point defence turrets on the front
+ring's flanks and floodlights round the rear one; inside it, a ship
+under construction, one of the ship classes (by the station's seed),
+built as the ship models are (solid, as the rest is). A station without
 one has no Shipyard tab. Many systems also have a small mining station
 or two round a moon of ice or bare rock, or an ore-bearing rock of the
 belt: a mining economy, a crew of a few thousand, and plenty of what its
@@ -406,14 +409,13 @@ hold and room in the tank, pumping in what the tank takes.
 Drones (6,000 cr each) take external slots, as many as a ship has free:
 small capsules in the manner of the re-entry capsules of the late
 sixties, with no windows (they fly themselves): a white cone over a
-rounded brown heat shield, its shoulder banded, panel lines and
-thruster quads round the cone, a hatch and a little dish; on its top a
-short thruster head (a drum with four orange jet blocks round it, their
-nozzles angled out and forward) and under the heat shield a small
-engine bell. Round its shoulder hang three spider legs, each a thigh up
-and out to a knee and a shin down to a foot, telescoped in tight while
-it rides aboard or flies. It flies head first, its engine speeding it
-up and its head's jets slowing it down,
+rounded brown heat shield, its shoulder banded, panel lines round the
+cone and a hatch; on its top the docking tunnel, ending in a flat
+docking plate with orange latches; four thruster pods on its sides,
+each with jets out, forward and aft; two long straight antennas
+sticking out sideways and a short one up; and under the heat shield a
+small engine bell. It flies top first, its engine speeding it up and
+its pods' forward jets slowing it down,
 the flames and puffs showing. Each rides in its slot on the capsule,
 its engine to the hull.
 
@@ -427,10 +429,10 @@ when it can't be given now (clicking one then says why):
   out will bring) or the asteroid is mined out; then it stays aboard.
 - **Collect**, with a cargo container targeted (one tumbled from a
   wreck: they can be targeted like anything else, and show what they
-  hold): it flies out to it (it stops tumbling as the drone nears),
-  turns engine down as it arrives and settles on the container's broad
-  face toward the ship, lined up along it, its legs gripping its long
-  sides, and brings it in, held under it, a tonne of what the wrecked ship carried. One container to
+  hold): it flies out and round it, bowing out to the side, to its
+  broad face away from the ship (it stops tumbling as the drone nears),
+  turns its flat top on it, lined up along it, latches on, and pushes it
+  home ahead of it, its engine burning behind, a tonne of what the wrecked ship carried. One container to
   an order, and one drone to a container.
 - **Recall**: it comes straight back from wherever it is.
 
@@ -443,16 +445,16 @@ Asteroids can be mined. Each is made of ice or iron ore (ice more often
 out where it is cold, round the giants; ice asteroids look icy), and the
 target window says which. Get into orbit round one (the autopilot parks
 there) and order drones to Mine: each flies down to a spot on the
-surface below the ship, turning engine down as it comes, its legs
-reaching out, and stands on them over the ground as drawn (the rock's
-facets, not the smooth shape they approximate), its heat shield five
-metres up, knees high, locked to the rock and riding round with it as
-the asteroid tumbles; the Target window shows it from the side, the
+surface below the ship, turning engine down as it comes, and hovers
+over the ground as drawn (the rock's facets, not the smooth shape they
+approximate), its heat shield four metres up, locked to the rock and
+riding round with it as the asteroid tumbles, turning slowly about its
+own axis, dust kicked up from the rock under it spreading and fading; the Target window shows it from the side, the
 ground at the foot of the view. It never flies through the rock: it
 keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
-straight down from there, and going back rises straight up, drawing its
-legs in, and goes round to the ship, wherever the ship has got to. It
+straight down from there, and going back rises straight up and goes
+round to the ship, wherever the ship has got to. It
 mines for two and a half minutes and flies back with a tonne of ice or
 ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
 2 km rock, several hundred in the biggest), which the target window
@@ -644,8 +646,13 @@ Your hull can be hit now: a missile takes its warhead, a round 0.25,
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
-destroyed: the insurer puts you back at the station in one like it,
-fitted as it was, for a tenth of its price; cargo and missiles are lost.
+destroyed: game time stops and the death screen shows you in your suit
+(sitting as in a seat that is gone, a big life-support pack on your
+back) floating and slowly turning where the ship was, its wreckage
+drifting off round you, some of it still glowing, and says what
+destroyed it and where. Continue (or Enter) and the insurer puts you
+back at the nearest station in one like it, fitted as it was, for a
+tenth of its price; cargo and missiles are lost.
 Missiles coming for you while you are docked give up.
 
 The Target window is the targeting computer: the target drawn (with a
