@@ -183,6 +183,8 @@ pub struct Ship {
     pub reverse: Option<DVec3>,
     /// P: flying itself to a target
     pub autopilot: Option<Autopilot>,
+    /// what Tab steps through
+    pub filter: TargetFilter,
     /// P with a ship (or a container) targeted, on an Autopilot Mk2:
     /// intercepting it
     pub intercept: Option<Intercept>,
@@ -359,6 +361,7 @@ pub fn setup(
         thrust: 0.0,
         match_velocity: false,
         hold: None,
+        filter: TargetFilter::All,
         intercept: None,
         hold_matched: false,
         face_away: false,
@@ -427,11 +430,18 @@ pub fn controls(
         clock.wanted -= 1;
     }
     // Tab: the next target out, nearest first, among the bodies and the
-    // ships in sensor range; shift+Tab back in; with ctrl, ships only
+    // ships in sensor range, of the sort the filter takes; shift+Tab back
+    // in; ctrl+Tab steps the filter on
     if keys.just_pressed(KeyCode::Tab) {
         let back = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-        let ships_only = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-        cycle_target(&mut ship, &model, &fleet, clock.t, back, ships_only, &mut msg);
+        if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
+            let k = TargetFilter::ALL.iter().position(|&f| f == ship.filter).unwrap_or(0);
+            let n = TargetFilter::ALL.len();
+            ship.filter = TargetFilter::ALL[if back { (k + n - 1) % n } else { (k + 1) % n }];
+            msg.show(format!("Targeting: {} (Tab steps through them)", ship.filter.name().to_lowercase()));
+        } else {
+            cycle_target(&mut ship, &model, &fleet, clock.t, back, &mut msg);
+        }
     }
 
     if keys.just_pressed(KeyCode::KeyP) {
@@ -747,15 +757,61 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
     list
 }
 
-fn cycle_target(ship: &mut Ship, model: &SystemModel, fleet: &Fleet, t: f64, back: bool, ships_only: bool, msg: &mut Message) {
-    let mut list = targets_in_range(ship, model, fleet, t);
-    if ships_only {
-        list.retain(|e| e.1.is_err());
-    }
-    if list.is_empty() {
-        if ships_only {
-            msg.show("No ships within 100 km.");
+/// What Tab steps through: everything, or one sort of thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TargetFilter {
+    #[default]
+    All,
+    Ships,
+    /// ships fighting the player, or hunting it
+    Hostile,
+    /// ships that aren't
+    Neutral,
+    Stations,
+    /// planets, moons, asteroids, the star
+    Bodies,
+    Containers,
+}
+
+impl TargetFilter {
+    pub const ALL: [TargetFilter; 7] = [TargetFilter::All, TargetFilter::Ships, TargetFilter::Hostile, TargetFilter::Neutral, TargetFilter::Stations, TargetFilter::Bodies, TargetFilter::Containers];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TargetFilter::All => "All",
+            TargetFilter::Ships => "Ships",
+            TargetFilter::Hostile => "Hostile",
+            TargetFilter::Neutral => "Neutral",
+            TargetFilter::Stations => "Stations",
+            TargetFilter::Bodies => "Bodies",
+            TargetFilter::Containers => "Containers",
         }
+    }
+
+    /// does it take in this (a body, or a ship / drone / container /
+    /// missile by its id)?
+    pub fn takes(self, e: Result<usize, u32>, model: &SystemModel, fleet: &Fleet, t: f64) -> bool {
+        let ship = |id: u32| !is_drone(id) && !crate::weapons::is_crate(id) && !crate::weapons::is_missile(id);
+        let hostile = |id: u32| fleet.npc(id).is_some_and(|n| n.alert_until > t);
+        match (self, e) {
+            (TargetFilter::All, _) => true,
+            (TargetFilter::Ships, Err(id)) => ship(id),
+            (TargetFilter::Hostile, Err(id)) => ship(id) && hostile(id),
+            (TargetFilter::Neutral, Err(id)) => ship(id) && !hostile(id),
+            (TargetFilter::Stations, Ok(i)) => model.bodies[i].kind == BodyKind::Station,
+            (TargetFilter::Bodies, Ok(i)) => model.bodies[i].kind != BodyKind::Station,
+            (TargetFilter::Containers, Err(id)) => crate::weapons::is_crate(id),
+            _ => false,
+        }
+    }
+}
+
+fn cycle_target(ship: &mut Ship, model: &SystemModel, fleet: &Fleet, t: f64, back: bool, msg: &mut Message) {
+    let filter = ship.filter;
+    let mut list = targets_in_range(ship, model, fleet, t);
+    list.retain(|e| filter.takes(e.1, model, fleet, t));
+    if list.is_empty() {
+        msg.show(format!("Nothing in range to target ({}).", filter.name().to_lowercase()));
         return;
     }
     let cur: Option<Result<usize, u32>> = match (ship.target_ship, ship.target) {
