@@ -325,56 +325,64 @@ screen (I) has a Refuel from hold button while there is fuel in the
 hold and room in the tank, pumping in what the tank takes.
 
 Drones (6,000 cr each) take external slots, as many as a ship has free:
-small round pods built like working spacecraft: a matte white hull
-with its panel seams, the back and the hatches a shade greyer, its
-front cut flat for the face, with no window (they fly themselves) but a
-sensor bar (a stereo pair of cameras and a laser rangefinder's window),
-a status light and a grapple fixture; boxed floodlights over the face,
-handrails, an antenna dish and a whip aerial on top, red and green
-navigation lights. Under the face two jointed arms, aluminium booms
-between black actuators: the left ends in a three-fingered gripper, the
-right in a core drill whose bit spins while it mines. A bell nozzle at
-the back and four thruster quads round its middle, its flame and puffs
-showing as it speeds up and slows down. Each
-rides in its slot on the capsule, its back to the hull. The Drone
-control window draws each one, says what it is doing and has its
-Active / Inactive button; click a drone's picture while it is out at
-work and it is targeted. An active drone aboard goes to work by itself:
-with a cargo container targeted (one tumbled from a wreck: they can be
-targeted like anything else, and show what they hold) it flies out,
-takes it in its arms (it stops tumbling) and brings it back (a tonne of what the wrecked
-ship carried); in orbit round an asteroid (the targeted one, or else the
-nearest the ship is bound to) it mines as below, trip after trip, until
-the asteroid is mined out, the hold is full (allowing for what the
-drones out will bring), or it is made inactive, when it comes straight
-back. They set off a few seconds apart; no more go to an asteroid than
-it has tonnes left. Wreckage and containers fall as everything else
-does, so they keep their orbit beside the ship.
+small capsules in the manner of the re-entry capsules of the late
+sixties, with no windows (they fly themselves): a white cone over a
+rounded brown heat shield, its shoulder banded, panel lines and
+thruster quads round the cone, a hatch and a little dish; on its top a
+thruster tower (an orange lattice of four struts up to a small white
+rocket with four jets angled out round its foot) and under the heat
+shield a small engine bell. Round its shoulder hang three long spider
+legs, each a thigh up and out to a knee and a long shin down to a foot,
+telescoped in tight while it rides aboard or flies. It flies tower
+first, its engine speeding it up and its tower's jets slowing it down,
+the flames and puffs showing. Each rides in its slot on the capsule,
+its engine to the hull.
+
+The Drone control window draws each one, says what it is doing and
+gives it orders, each a button, lit while it is in force and dimmed
+when it can't be given now (clicking one then says why):
+
+- **Mine**, while the ship is in orbit round an asteroid (the targeted
+  one, or else the nearest the ship is bound to): it mines as below,
+  trip after trip, until the hold is full (allowing for what the drones
+  out will bring) or the asteroid is mined out; then it stays aboard.
+- **Collect**, with a cargo container targeted (one tumbled from a
+  wreck: they can be targeted like anything else, and show what they
+  hold): it flies out to it, turns engine down onto it as it arrives
+  (it stops tumbling), takes it in its legs and brings it in, held
+  under it, a tonne of what the wrecked ship carried. One container to
+  an order, and one drone to a container.
+- **Recall**: it comes straight back from wherever it is.
+
+Click a drone's picture while it is out and it is targeted. They set
+off a few seconds apart; no more go to an asteroid than it has tonnes
+left. Wreckage and containers fall as everything else does, so they
+keep their orbit beside the ship.
 
 Asteroids can be mined. Each is made of ice or iron ore (ice more often
 out where it is cold, round the giants; ice asteroids look icy), and the
 target window says which. Get into orbit round one (the autopilot parks
-there) with active drones aboard: each flies down to a spot on the
-surface below the ship and hovers there, a couple of metres up, facing
-the ground as drawn (the rock's facets, not the smooth shape they
-approximate), bobbing a little, its arms reaching down and working the
-rock (the drill spinning), riding round with it as the asteroid
-tumbles; the Target window shows it from the side, the ground at the
-foot of the view. It never flies through the rock: it
+there) and order drones to Mine: each flies down to a spot on the
+surface below the ship, turning engine down as it comes, its legs
+reaching out, and stands on them over the ground as drawn (the rock's
+facets, not the smooth shape they approximate), its heat shield five
+metres up, knees high, locked to the rock and riding round with it as
+the asteroid tumbles; the Target window shows it from the side, the
+ground at the foot of the view. It never flies through the rock: it
 keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
-straight down from there, and going back rises straight up and goes
-round to the ship, wherever the ship has got to. It mines for two and a
-half minutes and flies back with a tonne of ice or ore to sell. Each
-asteroid holds a deposit by its size (some 14 t in a 2 km rock, several
-hundred in the biggest), which the target window shows and each trip
-runs down, until it is mined out. It all runs in game time, so time
-acceleration hurries it. A label marks each drone on screen while it is
-out, and it can be targeted then like a ship (click it or its label, or
-Tab): the target window says what it is doing, and the Target window's
-picture follows it, framed in its own frame. The ship can't jump or
-dock while drones are out (make them inactive, and they come back).
-Drones move across to any ship you change to.
+straight down from there, and going back rises straight up, drawing its
+legs in, and goes round to the ship, wherever the ship has got to. It
+mines for two and a half minutes and flies back with a tonne of ice or
+ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
+2 km rock, several hundred in the biggest), which the target window
+shows and each trip runs down, until it is mined out. It all runs in
+game time, so time acceleration hurries it. A label marks each drone on
+screen while it is out, and it can be targeted then like a ship (click
+it or its label, or Tab): the target window says what it is doing, and
+the Target window's picture follows it, framed in its own frame. The
+ship can't jump or dock while drones are out (Recall them). Drones move
+across to any ship you change to.
 
 Stars come in five ordinary kinds, from red dwarfs to blue-white stars,
 and their light takes their colour: a red dwarf's worlds and stations lie

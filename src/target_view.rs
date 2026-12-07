@@ -110,7 +110,7 @@ fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(St
     match ship.target_ship {
         Some(id) if crate::player::is_drone(id) => {
             let d = ship.drones_out.iter().find(|d| d.0 == id)?;
-            Some((format!("drone {}", crate::player::drone_index(id) + 1), d.1 - ship.pos, Some(d.3), 2.0))
+            Some((format!("drone {}", crate::player::drone_index(id) + 1), d.1 - ship.pos, Some(d.3), d.4))
         }
         Some(id) if crate::weapons::is_crate(id) => {
             let c = ship.crates.iter().find(|c| c.id == id)?;

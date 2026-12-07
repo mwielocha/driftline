@@ -225,8 +225,8 @@ AUTOPILOT (an upgrade) P: fly to the target   T: face it   V: match speed and ho
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
           shift+K: the locked ship
           the Target window draws it, with a targeting computer (drag: turn, scroll: zoom)
-DRONES    in the Drone control window, set each drone active: it mines the asteroid the ship
-          is in orbit round, or fetches a targeted container
+DRONES    in the Drone control window give each drone an order: Mine (the asteroid the ship is
+          in orbit round, until the hold is full), Collect (the targeted container), Recall
 SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
@@ -780,7 +780,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let i = crate::player::drone_index(id);
         s = format!("TARGET  drone {}\nyours, a pod 1.1 m across\n{}\n", i + 1, drones.units.get(i).map_or(String::new(), |u| u.doing(model, t)));
     } else if let Some(c) = ship.target_ship.and_then(|id| ship.crates.iter().find(|c| c.id == id)) {
-        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\nan active drone will fetch it\n", 1, market::GOODS[c.good].to_lowercase());
+        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\na drone ordered to Collect brings it in\n", 1, market::GOODS[c.good].to_lowercase());
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
         s = format!("TARGET  {} missile\nyours, 3.3 m long\n", ty.name);

@@ -302,9 +302,16 @@ fn run(
                     ship.fit.set(crate::modules::Kind::MissileBay, bays);
                 }
             }
+            // orders: with a container targeted, the first drone collects
+            // it; else all mine
             "activate" => {
-                for u in extra.0.units.iter_mut() {
-                    u.active = true;
+                let container = ship.target_ship.filter(|&id| crate::weapons::is_crate(id));
+                for (k, u) in extra.0.units.iter_mut().enumerate() {
+                    u.order = match container {
+                        Some(id) if k == 0 => crate::drone::Order::Collect(id),
+                        Some(_) => crate::drone::Order::Idle,
+                        None => crate::drone::Order::Mine,
+                    };
                 }
             }
             // target the nearest container

@@ -162,7 +162,7 @@ pub struct Ship {
     /// the drones out, as the targeting computer sees them: id (see
     /// `drone_id`), where, how fast, and the frame its view of it turns
     /// with (drone.rs, `Unit::view`)
-    pub drones_out: Vec<(u32, DVec3, DVec3, Quat)>,
+    pub drones_out: Vec<(u32, DVec3, DVec3, Quat, f32)>,
     /// cargo containers drifting from wrecks, to be fetched by a drone
     pub crates: Vec<crate::weapons::CrateTrack>,
     /// what is left of the hull, 0..1

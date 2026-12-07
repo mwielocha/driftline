@@ -1350,7 +1350,7 @@ impl Previews<'_, '_> {
                 let (at, r) = crate::drone::mount(o.class, i);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, false);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::Legs::Fixed(0.0));
             }
         }
 

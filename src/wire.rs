@@ -157,32 +157,39 @@ pub fn railgun(mk: u8) -> Image {
 /// size of a drone's picture, px on screen
 pub const POD: (u32, u32) = (30, 30);
 
-/// A mining drone: a round pod, its flat face (a panel, no window: they
-/// fly themselves) to the left, two arms reaching out under it.
+/// A mining drone, side on, standing: the capsule (a cone over a
+/// rounded heat shield, a little engine bell under it), the thruster
+/// tower on top with its rocket, and its spider legs, knees high, down
+/// to their feet.
 pub fn pod() -> Image {
     let mut c = Canvas::new(POD.0, POD.1);
     let (w, h) = (c.w as f32, c.h as f32);
-    let (cx, cy, r) = (w * 0.56, h * 0.44, w * 0.32);
-    c.arc((cx, cy), r, 0.0, std::f32::consts::TAU, GREEN);
-    // the face, a flat disc seen edge on, and its panel
-    let fx = cx - r * 0.82;
-    c.line((fx, cy - r * 0.55), (fx, cy + r * 0.55), GREEN);
-    c.line((fx - 3.0, cy - r * 0.3), (fx - 3.0, cy + r * 0.3), FAINT);
-    // its ribs
-    c.arc((cx, cy), r * 0.62, -1.2, 1.2, FAINT);
-    // the arms: from under the face, out and down, with claws
-    for (dy, reach) in [(0.35f32, 1.0f32), (0.6, 0.8)] {
-        let a = (cx - r * 0.5, cy + r * dy);
-        let b = (a.0 - r * 0.5 * reach, a.1 + r * 0.45);
-        let d = (b.0 - r * 0.35 * reach, b.1 - r * 0.1);
-        c.line(a, b, GREEN);
-        c.line(b, d, GREEN);
-        c.line(d, (d.0 - 3.0, d.1 - 4.0), GREEN);
-        c.line(d, (d.0 - 4.0, d.1 + 3.0), GREEN);
+    let cx = w * 0.5;
+    // the capsule: the cone, the shield, the bell
+    let (base, top) = (h * 0.5, h * 0.3);
+    let (rb, rt) = (w * 0.17, w * 0.05);
+    c.line((cx - rb, base), (cx - rt, top), GREEN);
+    c.line((cx + rb, base), (cx + rt, top), GREEN);
+    c.line((cx - rt, top), (cx + rt, top), GREEN);
+    c.arc((cx, base - rb * 0.6), rb * 1.17, 0.54, std::f32::consts::PI - 0.54, GREEN);
+    c.line((cx - 3.0, base + rb * 0.58), (cx - 5.0, base + rb * 0.58 + 6.0), FAINT);
+    c.line((cx + 3.0, base + rb * 0.58), (cx + 5.0, base + rb * 0.58 + 6.0), FAINT);
+    // the tower, and its rocket
+    let rocket = h * 0.1;
+    c.line((cx - rt, top), (cx - 2.0, rocket + 6.0), FAINT);
+    c.line((cx + rt, top), (cx + 2.0, rocket + 6.0), FAINT);
+    c.line((cx - 2.0, rocket + 6.0), (cx - 2.0, rocket), GREEN);
+    c.line((cx + 2.0, rocket + 6.0), (cx + 2.0, rocket), GREEN);
+    c.line((cx - 2.0, rocket), (cx, rocket - 4.0), GREEN);
+    c.line((cx + 2.0, rocket), (cx, rocket - 4.0), GREEN);
+    // the legs: out and up to the knees, long shins down
+    for (side, knee_x, foot_x) in [(-1.0f32, w * 0.12, w * 0.1), (1.0, w * 0.88, w * 0.9)] {
+        let hip = (cx + side * rb, base - 2.0);
+        let knee = (knee_x, base - h * 0.12);
+        c.line(hip, knee, GREEN);
+        c.line(knee, (foot_x, h - 3.0), GREEN);
     }
-    // the thruster at its back, and an aerial on top
-    c.line((cx + r, cy - 4.0), (cx + r + 5.0, cy - 6.0), GREEN);
-    c.line((cx + r, cy + 4.0), (cx + r + 5.0, cy + 6.0), GREEN);
-    c.line((cx + 2.0, cy - r), (cx + 6.0, cy - r - 8.0), FAINT);
+    c.line((cx, base + 2.0), (cx + 4.0, base + h * 0.06), FAINT);
+    c.line((cx + 4.0, base + h * 0.06), (cx + 2.0, h - 3.0), FAINT);
     c.image()
 }

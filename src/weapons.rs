@@ -75,6 +75,11 @@ pub struct CrateTrack {
 }
 
 /// A drone has hold of this piece: it stops tumbling.
+/// A container a drone has taken hold of (which drone): carried in its
+/// legs, no longer drifting (drone.rs places it).
+#[derive(Component)]
+pub struct HeldBy(pub usize);
+
 pub fn hold_still(d: &mut Debris) {
     d.spin = DVec3::ZERO;
 }
@@ -1132,7 +1137,7 @@ pub fn place(
     model: Res<SystemModel>,
     missiles: Res<Missiles>,
     mut models: Query<(&mut Transform, &mut Visibility), (With<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>, Without<MissilePuff>)>,
-    mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>)>,
+    mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>, Without<HeldBy>)>,
     mut blasts: Query<(Entity, &Blast, &mut Transform), (Without<MissileModel>, Without<Debris>)>,
     mut plumes: Query<(&MissilePlume, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePuff>)>,
     mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>)>,
