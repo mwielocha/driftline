@@ -32,8 +32,7 @@ pub struct DeathScreen {
 /// continue.
 #[allow(clippy::too_many_arguments)]
 pub fn update(
-    mut commands: Commands,
-    time: Res<Time>,
+    mut fx: crate::weapons::Fx,
     keys: Res<ButtonInput<KeyCode>>,
     mut screen: ResMut<DeathScreen>,
     ship: Res<Ship>,
@@ -44,7 +43,8 @@ pub fn update(
     mut next: ResMut<NextState<crate::start::AppState>>,
     parts: Query<Entity, With<DeathPart>>,
 ) {
-    let now = time.elapsed_secs();
+    let now = fx.time.elapsed_secs();
+    let dt = fx.time.delta_secs();
     let Some(by) = ship.wrecked.clone() else {
         screen.since = None;
         screen.done = false;
@@ -56,12 +56,19 @@ pub fn update(
     }
     let Some(since) = screen.since else {
         screen.since = Some(now);
-        // its attackers break off
+        // it blows up and breaks apart as any ship does, its pieces
+        // tumbling off; its attackers break off
+        let t = clock.t;
+        let c = &crate::ships::CLASSES[ship.class];
+        fx.blast(ship.pos, ship.vel, t, c.length * 0.7, 0.6);
+        let mut rng = crate::rng::Rng::new((t * 1000.0) as u64 ^ 0xDEAD_5417);
+        let crate::weapons::Fx { commands, meshes, materials, images, .. } = &mut fx;
+        crate::weapons::wreck(commands, meshes, materials, images, &mut rng, ship.class, ship.cargo, ship.pos, ship.vel, ship.rot, t);
         fleet.stand_down();
         return;
     };
     // the camera circling the wreck all the while, time at x1
-    view.circle_wreck(time.delta_secs(), crate::ships::CLASSES[ship.class].length);
+    view.circle_wreck(dt, crate::ships::CLASSES[ship.class].length);
     clock.wanted = 0;
     if !screen.shown {
         screen.shown = true;
@@ -82,12 +89,12 @@ pub fn update(
             ("distance jumped", format!("{:.1} ly", r.ly)),
             ("time out", if days < 1.0 { format!("{:.1} hours", days * 24.0) } else { format!("{days:.1} days") }),
         ];
-        spawn(&mut commands, &text, &summary);
+        spawn(&mut fx.commands, &text, &summary);
         return;
     }
     let age = now - since;
     if age > 0.5 && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
-        carry_on(&mut commands, &mut screen, &mut next, &parts);
+        carry_on(&mut fx.commands, &mut screen, &mut next, &parts);
     }
 }
 

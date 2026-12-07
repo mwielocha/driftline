@@ -21,8 +21,12 @@ const GIMBAL: f64 = 0.14;
 /// how fast the autopilot turns the ship when time runs faster than real
 /// time (it then turns in game time), rad/s
 const AP_SLEW: f64 = 1.0;
-/// hitting a station faster than this (towards it) is a crash, m/s
-const CRASH_SPEED: f64 = 3.0;
+/// hitting a station faster than this (towards it) wrecks the ship, m/s;
+/// at a free docking port, it docks at up to PORT_SPEED (faster, it is
+/// wrecked) within PORT_REACH of the port's face, m
+const CRASH_SPEED: f64 = 1.0;
+const PORT_SPEED: f64 = 4.0;
+const PORT_REACH: f64 = 10.0;
 
 /// Engage the autopilot to `target`. Time runs at the rate the player
 /// set: the game only ever slows it down, never speeds it up.
@@ -43,22 +47,9 @@ fn slew(ship: &mut Ship, to: DVec3, h: f64) {
     ship.spin = DVec3::ZERO;
 }
 
-/// A port of station `st` to be put in after a rescue: a free one, if any.
+/// A free port of station `st` (the first, if none is).
 fn free_port(model: &SystemModel, st: usize) -> usize {
     model.dock(st).occupied.iter().position(|o| o.is_none()).unwrap_or(0)
-}
-
-/// Put the ship back, docked, at the station nearest it (rescued); false
-/// if there is none in the system.
-fn rescue(ship: &mut Ship, model: &SystemModel, t: f64) -> bool {
-    let Some(st) = model.nearest_station(ship.pos, t) else { return false };
-    ship.docked = true;
-    ship.station = st;
-    ship.port = Some(free_port(model, st));
-    ship.autopilot = None;
-    ship.intercept = None;
-    ship.docking = None;
-    true
 }
 
 /// The ship has been destroyed (by `by`): everything it was doing stops,
@@ -1284,7 +1275,9 @@ pub fn physics(
 
         // the station is solid: a bump stops the ship, a hit wrecks it
         let closing_in = matches!(ship.docking, Some(d) if d.phase == docking::Phase::CloseIn);
-        if let Some(st) = model.nearest_station(ship.pos, t).filter(|_| !closing_in) {
+        // (a wreck already: its pieces fly on)
+        let whole = ship.wrecked.is_none();
+        if let Some(st) = model.nearest_station(ship.pos, t).filter(|_| !closing_in && whole) {
             let (sp, sv, sq) = model.station_frame(st, t);
             if (ship.pos - sp).length() < model.dock(st).shape.radius as f64 + 12.0 {
                 let sun = model.sun_at_station(st, t);
@@ -1297,12 +1290,27 @@ pub fn physics(
                     let n = sq * n.as_dvec3();
                     let rel = ship.vel - sv;
                     let into = -rel.dot(n);
-                    if into > CRASH_SPEED {
-                        let name = model.bodies[st].name.clone();
-                        rescue(&mut ship, &model, t);
-                        ship.cargo = [0; crate::market::N_GOODS];
-                        ship.credits = (ship.credits - 200).max(0);
-                        msg.show(format!("You hit {name} at {into:.0} m/s. Rescued (200 cr), cargo lost."));
+                    // at a free port's mouth, coming in: a slow one docks
+                    let dock = model.dock(st);
+                    let port = (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).find(|&i| (model.port_frame(st, i, t).0 - at).length() < PORT_REACH);
+                    let name = model.bodies[st].name.clone();
+                    if let (Some(i), true) = (port, into > 0.05 && into <= PORT_SPEED) {
+                        ship.docked = true;
+                        ship.station = st;
+                        ship.port = Some(i);
+                        ship.docking = None;
+                        ship.autopilot = None;
+                        ship.intercept = None;
+                        ship.hold = None;
+                        ship.thrust = 0.0;
+                        ship.target = Some(st);
+                        ship.target_ship = None;
+                        ship.rcs = DVec3::ZERO;
+                        clock.wanted = 0;
+                        msg.show(format!("Docked at {name}, port {} of {}.", i + 1, dock.ports.len()));
+                    } else if into > if port.is_some() { PORT_SPEED } else { CRASH_SPEED } {
+                        // into the station: wrecked
+                        lost(&mut ship, &format!("a collision with {name} at {into:.0} m/s"));
                     } else {
                         ship.pos += n * depth as f64;
                         if into > 0.0 {
@@ -1321,17 +1329,11 @@ pub fn physics(
             if b.kind == BodyKind::Station {
                 continue;
             }
-            if (model.state(i, t).0 - ship.pos).length() < b.radius {
-                // a crash puts you back at the station, minus your cargo
+            if whole && (model.state(i, t).0 - ship.pos).length() < b.radius {
+                // into a world: wrecked on it, coming to rest with it
                 let name = b.name.clone();
-                if !rescue(&mut ship, &model, t) {
-                    // (none here: patched up and put back out, clear of it)
-                    ship.pos = model.state(i, t).0 + (ship.pos - model.state(i, t).0).normalize_or(DVec3::Y) * b.radius * 1.5;
-                    ship.vel = model.state(i, t).1;
-                }
-                ship.cargo = [0; crate::market::N_GOODS];
-                ship.credits = (ship.credits - 200).max(0);
-                msg.show(format!("You crashed into {name}. Rescued (200 cr), cargo lost."));
+                lost(&mut ship, &format!("a crash into {name}"));
+                ship.vel = model.state(i, t).1;
                 break;
             }
         }
