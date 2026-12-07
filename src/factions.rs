@@ -169,6 +169,95 @@ pub fn ship_owner(warship: bool, miner: bool, u: f64) -> Option<u8> {
     }
 }
 
+/// at or below this standing a faction's stations turn you away
+pub const REFUSE: f32 = -40.0;
+
+/// Does station `st` refuse the player docking: what it says if so.
+pub fn refuses(ship: &crate::player::Ship, model: &crate::world::SystemModel, st: usize) -> Option<String> {
+    let f = station_owner(model.station_info(st))?;
+    let s = ship.standing[f as usize];
+    (s <= REFUSE).then(|| format!("{} ({}) refuses you docking: your standing with it is {s:+.0}.", model.bodies[st].name, FACTIONS[f as usize].name))
+}
+
+/// Selling `value` cr of goods at a station of faction `f`: in its favour
+/// a little (a point for every 2,000 cr).
+pub fn on_sale(standing: &mut [f32; N_FACTIONS], f: Option<u8>, value: i64) {
+    if let Some(f) = f {
+        let s = &mut standing[f as usize];
+        *s = (*s + value as f32 / 2000.0).min(100.0);
+    }
+}
+
+/// The player has fired on a ship of faction `f` (it fights back now).
+pub fn on_attack(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
+    if let Some(f) = f {
+        bump(standing, f, -5.0);
+    }
+}
+
+/// The player has destroyed a ship of faction `f`: its own hate it for
+/// it, and the police frown on it (but thank you for a pirate).
+pub fn on_kill(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
+    match f {
+        Some(PIRATES) => {
+            bump(standing, PIRATES, -15.0);
+            bump(standing, 4, 6.0);
+            bump(standing, 5, 6.0);
+        }
+        Some(f) => {
+            bump(standing, f, -25.0);
+            for p in [4u8, 5] {
+                if p != f {
+                    bump(standing, p, -10.0);
+                }
+            }
+        }
+        None => {
+            bump(standing, 4, -5.0);
+            bump(standing, 5, -5.0);
+        }
+    }
+}
+
+fn bump(standing: &mut [f32; N_FACTIONS], f: u8, by: f32) {
+    let s = &mut standing[f as usize];
+    *s = (*s + by).clamp(-100.0, 100.0);
+}
+
+/// how near an armed ship must be to take against the player, m, and how
+/// often each one may (game s)
+const GRUDGE_RANGE: f64 = 40_000.0;
+const GRUDGE_EVERY: f64 = 30.0;
+
+/// The traffic's armed ships near the player take against it now and
+/// then, the likelier the lower its standing with their faction: a
+/// warship below -20 (more and more so down to -100), a freighter only
+/// when hated (below -60). One that does comes for the player as if
+/// fired on.
+pub fn grudges(clock: Res<crate::player::SimClock>, ship: Res<crate::player::Ship>, mut fleet: ResMut<crate::npc::Fleet>, mut msg: ResMut<crate::player::Message>, mut next: Local<f64>) {
+    let t = clock.t;
+    if t < *next || ship.docked || ship.wrecked.is_some() {
+        return;
+    }
+    *next = t + GRUDGE_EVERY;
+    let near: Vec<u32> = fleet.live_states().filter(|(_, p, _, _, docked)| !docked && (*p - ship.pos).length() < GRUDGE_RANGE).map(|s| s.0).collect();
+    for id in near {
+        let Some(n) = fleet.npc(id) else { continue };
+        let Some(f) = n.faction else { continue };
+        if n.alert_until > t || !(n.arms.railgun > 0 || !n.arms.missiles.is_empty() || !n.arms.turrets.is_empty()) {
+            continue;
+        }
+        let s = ship.standing[f as usize];
+        let p = if n.is_warship() { ((-s - 20.0) / 80.0).clamp(0.0, 1.0) } else { ((-s - 60.0) / 40.0).clamp(0.0, 1.0) * 0.5 };
+        if p <= 0.0 || crate::systems::roll() >= p as f64 {
+            continue;
+        }
+        let name = n.name.clone();
+        crate::weapons::alert(&mut fleet, id, t);
+        msg.show(format!("{name} ({}) is coming for you!", FACTIONS[f as usize].name));
+    }
+}
+
 /// The player's standing with each faction, -100 to 100.
 pub fn start_standing() -> [f32; N_FACTIONS] {
     std::array::from_fn(|k| FACTIONS[k].start)

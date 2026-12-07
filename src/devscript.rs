@@ -414,6 +414,12 @@ fn run(
                 ship.target = Some(0);
                 ship.target_ship = None;
             }
+            // the standing with every faction at S: `standing -50`
+            "standing" => {
+                if let Ok(v) = arg.trim().parse::<f32>() {
+                    ship.standing = [v; crate::factions::N_FACTIONS];
+                }
+            }
             // the hull at F (0 to 1)
             "hull" => {
                 if let Ok(h) = arg.trim().parse::<f32>() {

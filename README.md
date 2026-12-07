@@ -864,6 +864,17 @@ Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
 lists them all, with a line about each, its logo and your standing as
 a bar.
 
+Your standing moves with what you do. Selling at a faction's station
+raises it a little (a point for every 2,000 cr sold); firing on one of
+its ships lowers it (5), and destroying one drops it hard (25), the
+police frowning on it too (10 each), unless it was a pirate (the police
+thank you for that, 6 each). Every half minute or so each armed ship of
+the traffic within 40 km may take against you, the likelier the lower
+your standing with its faction: a warship below -20 (surely at -100), a
+freighter only when hated (below -60); one that does comes for you as
+if fired on ("... is coming for you!"). At -40 or below, a faction's
+stations turn you away: no docking, by hand, with L or the autopilot.
+
 ## Saved games and versions
 
 The game menu (the taskbar's Main menu) saves the game, docked at a
