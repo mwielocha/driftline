@@ -96,13 +96,16 @@ pub fn spawn(mut commands: Commands) {
                     move |ev: On<PointerClick>,
                           ship: Res<crate::player::Ship>,
                           model: Res<crate::world::SystemModel>,
-                          clock: Res<SimClock>,
+                          mut clock: ResMut<SimClock>,
                           fleet: Res<crate::npc::Fleet>,
                           stocks: Res<crate::market::Stocks>,
                           deposits: Res<crate::drone::Deposits>,
-                          mut msg: ResMut<crate::player::Message>| {
+                          mut msg: ResMut<crate::player::Message>,
+                          mut menu: ResMut<GameMenu>| {
                         if left(&ev) {
                             crate::savegame::save_now(&ship, &model, &clock, &fleet, &stocks, &deposits, &mut msg);
+                            // (back to the game, where the message says how it went)
+                            menu.close(&mut clock);
                         }
                     },
                 );
