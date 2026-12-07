@@ -41,7 +41,7 @@ them to a system whose economy pays more, sell, repeat.
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
 Systems (the ship's profile, its hull and each system's durability,
-credits and cargo), Messages (the last few, under the Systems window; on the station and ship screens, which hide the
+credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is), Autopilot (its
@@ -772,8 +772,11 @@ they were, and nobody after you.
 Missiles coming for you while you are docked give up.
 
 The Target window is the targeting computer: the target drawn (with a
-targeting computer fitted) over what it is and how it moves: a ship's
-hull as a bar, and its arms (its missile bays and what is left in them,
+targeting computer fitted) over a card as the Drone and Weapon
+control's: its name (red when hostile or locked, the card's frame too)
+and distance, what it is in a line under it, a ship's hull (a
+missile's fuel) as a bar going green to red with its figure, then the
+rest: and its arms (its missile bays and what is left in them,
 by mark, and its turrets; HOSTILE while it is fighting back), and your missiles in flight, which can be targeted like
 anything else (Tab, or a click), with their fuel as a bar, the ship they
 are after and how fast they are closing on it.
