@@ -63,6 +63,20 @@ pub fn lock_marker(
     square.height = Val::Px(px);
 }
 
+/// the Navigation window's Undock button: dimmed when not docked
+#[derive(Component)]
+pub struct UndockButton;
+
+pub fn undock_button(mut commands: Commands, ship: Res<Ship>, buttons: Query<(Entity, Has<win::Disabled>), With<UndockButton>>) {
+    for (e, off) in buttons.iter() {
+        if ship.docked && off {
+            commands.entity(e).remove::<win::Disabled>();
+        } else if !ship.docked && !off {
+            commands.entity(e).insert(win::Disabled);
+        }
+    }
+}
+
 /// a target filter's chip in the Target window
 #[derive(Component)]
 pub struct FilterChip(crate::player::TargetFilter);
@@ -345,7 +359,6 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             });
             win::button_row(b, |r| {
                 key_button(r, "Station (O)", &[K::KeyO]);
-                key_button(r, "Dock / undock (L)", &[K::KeyL]);
             });
         });
         win::window(c, Win::Mining, true, left(), |b| {
@@ -363,7 +376,8 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         win::window(c, Win::Navigation, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), PanelText));
             win::button_row(b, |r| {
-                key_button(r, "Dock / undock (L)", &[K::KeyL]);
+                // (docking is L, or the autopilot; undocking, from here)
+                win::key_button_with(r, "Undock (L)", &[K::KeyL], false, UndockButton);
                 key_button(r, "Station (O)", &[K::KeyO]);
             });
             win::button_row(b, |r| {

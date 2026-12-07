@@ -91,11 +91,11 @@ fn main() {
                 .chain(),
         )
         // the drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::legs, drone::status).chain().after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
+        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::dust, drone::status).chain().after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
-        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips))
+        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::undock_button))
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate))
         .add_systems(
             PostUpdate,

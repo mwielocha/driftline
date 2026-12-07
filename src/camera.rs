@@ -138,8 +138,8 @@ pub fn controls(
             view.auto = true;
             view.dist = view.dist.max(40.0);
             behind(&mut view);
-        } else if !ship.docked && view.auto {
-            view.external = false;
+        } else if !ship.docked {
+            // (undocking keeps the view as it is)
             view.auto = false;
         }
     }

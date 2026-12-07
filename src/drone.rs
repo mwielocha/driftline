@@ -19,7 +19,7 @@
 
 use crate::market;
 use crate::player::{Message, ShipCamera, SimClock, Ship};
-use crate::ships::{CLASSES, CONTAINER_W, Design};
+use crate::ships::{CLASSES, CONTAINER_L, CONTAINER_W, Design};
 use crate::world::{BodyKind, BodyVisual, SystemModel};
 use bevy::app::Propagate;
 use bevy::camera::visibility::RenderLayers;
@@ -37,9 +37,9 @@ pub const MAX_DRONES: usize = 6;
 const SHIELD_Z: f32 = 0.41;
 const BELL_Z: f32 = 0.62;
 const POD_R: f32 = 0.76;
-/// a drone stands this high over its spot on its legs (the heat
-/// shield's bottom over the ground), m
-const STANCE: f64 = 5.0;
+/// a mining drone hovers this high over its spot (the heat shield's
+/// bottom over the ground), m
+const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
 const MINE_SECS: f64 = 150.0;
 const GRAB_SECS: f64 = 4.0;
@@ -135,10 +135,6 @@ pub struct Unit {
     hold_face: DVec3,
     hold_long: DVec3,
     hold_up: bool,
-    /// its legs: how far out standing on the rock, and round a container
-    /// held, 0..1 each (neither: drawn in)
-    pub stand: f32,
-    pub grip: f32,
     /// its engines (for the flames): the main engine under it, 0..1, and
     /// the way the attitude jets push, in its own frame
     pub main: f32,
@@ -170,8 +166,6 @@ impl Unit {
             hold_face: DVec3::Y,
             hold_long: DVec3::Z,
             hold_up: true,
-            stand: 0.0,
-            grip: 0.0,
             main: 0.0,
             push: Vec3::ZERO,
             idle: String::new(),
@@ -332,7 +326,7 @@ pub fn keep(
         u.entity = commands
             .spawn((Transform::default(), Visibility::Hidden, DroneModel(i), Propagate(RenderLayers::layer(crate::camera::OWN_SHIP_LAYER))))
             .id();
-        build_pod(&mut commands, u.entity, &mut meshes, &mut materials, Legs::Live(i));
+        build_pod(&mut commands, u.entity, &mut meshes, &mut materials, PodUse::Live(i));
         u.label = commands
             .spawn((
                 Text::new(""),
@@ -520,8 +514,6 @@ pub fn fly(
         let home = mount_at(i, &ship);
         let u = &mut drones.units[i];
         if !u.out() {
-            u.stand = 0.0;
-            u.grip = 0.0;
             continue;
         }
         let k = ((t - u.t0) / (u.t1 - u.t0).max(1e-3)).clamp(0.0, 1.0);
@@ -532,7 +524,6 @@ pub fn fly(
         // holding, which way its side is (it flies tower first; over its
         // spot it stands engine down, tower up)
         let mut upright: Option<DVec3> = None;
-        let (mut stand, mut grip) = (0.0f32, 0.0f32);
         let (pos, face): (DVec3, DVec3) = match u.job {
             Job::Mine(b) if b < model.bodies.len() => {
                 let body = &model.bodies[b];
@@ -542,7 +533,7 @@ pub fn fly(
                 let normal = (rot * u.normal).as_dvec3();
                 // standing on its legs over its spot, riding round with
                 // the rock
-                let at_ground = low + normal * (SHIELD_Z as f64 + STANCE);
+                let at_ground = low + normal * (SHIELD_Z as f64 + HOVER);
                 let clear = body.radius * CLEAR_RADII;
                 let ship_rel = home - ap;
                 let at = |k: f64, u: &Unit| match u.phase {
@@ -559,8 +550,6 @@ pub fn fly(
                     Phase::Working => 1.0,
                     Phase::Stowed => 0.0,
                 };
-                // its legs out as it comes down, drawn in as it goes up
-                stand = smooth((vertical - 0.35) / 0.55) as f32;
                 // engine down over the spot (turning to it as it comes
                 // down, from tower first)
                 let side = normal.cross(DVec3::Z).try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
@@ -575,7 +564,7 @@ pub fn fly(
                         u.phase = Phase::Working;
                         u.t0 = t;
                         u.t1 = t + MINE_SECS;
-                        msg.show(format!("Drone {} standing on {}: mining.", i + 1, body.name));
+                        msg.show(format!("Drone {} hovering over {}: mining.", i + 1, body.name));
                     }
                     Phase::Working if k >= 1.0 => {
                         let left = deposits.left(model.index, b, body.radius);
@@ -594,10 +583,10 @@ pub fn fly(
             }
             Job::Salvage(id) => {
                 let c = ship.crates.iter().find(|c| c.id == id).map(|c| (c.pos, c.vel, c.rot, c.good));
-                // it settles engine down on the container's broad face
-                // toward the ship, lined up with it, and takes it in its
-                // legs, holding it under it
-                let hold = HOLD_Z as f64;
+                // it comes round to the container's broad face away from
+                // the ship, lined up with it, sets its flat top against it,
+                // and pushes it home ahead of it
+                let hold = HOLD_D as f64;
                 // (which way its side is, for a face and the container's
                 // long axis: its X along the container)
                 let side_for = |face: DVec3, long: DVec3| (-face).cross(long).try_normalize().unwrap_or_else(|| face.any_orthonormal_vector());
@@ -612,18 +601,20 @@ pub fn fly(
                             continue;
                         };
                         let up_y = rot * DVec3::Y;
-                        u.hold_up = up_y.dot(home - cp) >= 0.0;
+                        u.hold_up = up_y.dot(cp - home) >= 0.0;
                         u.hold_face = if u.hold_up { up_y } else { -up_y };
                         u.hold_long = rot * DVec3::Z;
-                        // from its slot (the ship carrying it along) out to
-                        // over that face, drifting; turning engine down
-                        // onto it at the end
-                        let over = cp + u.hold_face * hold;
-                        let p = home.lerp(over, smooth(k));
-                        let ahead = (over - home).normalize_or(-u.hold_face);
-                        let face = turn_toward(ahead, u.hold_face, smooth((k - 0.55) / 0.4));
+                        // from its slot (the ship carrying it along) round
+                        // the container (a bow out to the side) to beyond
+                        // that face, then in to it, its flat top turned on
+                        // it
+                        let beyond = cp + u.hold_face * (hold + 12.0 * (1.0 - smooth((k - 0.7) / 0.3)));
+                        let side = (cp - home).any_orthonormal_vector();
+                        let bow = side * (std::f64::consts::PI * k).sin() * (CONTAINER_L as f64 + 12.0);
+                        let p = home.lerp(beyond, smooth(k)) + bow;
+                        let ahead = (beyond - home).normalize_or(-u.hold_face);
+                        let face = turn_toward(ahead, -u.hold_face, smooth((k - 0.55) / 0.4));
                         upright = Some(side_for(face, u.hold_long));
-                        grip = smooth((k - 0.8) / 0.2) as f32 * 0.4;
                         // (the container steadied as it comes, so it can
                         // line up)
                         if k > 0.5 {
@@ -648,11 +639,10 @@ pub fn fly(
                             u.t1 = t + flight_secs((u.pos - home).length());
                             continue;
                         };
-                        upright = Some(side_for(u.hold_face, u.hold_long));
-                        grip = 0.4 + 0.6 * smooth(k) as f32;
+                        upright = Some(side_for(-u.hold_face, u.hold_long));
                         if k >= 1.0 {
-                            // got it: the container goes with the drone,
-                            // held in its legs (no longer a target)
+                            // latched on: the container goes with the drone,
+                            // pushed ahead of it (no longer a target)
                             for (e, cr, _) in crates.iter() {
                                 if cr.id == id {
                                     commands.entity(e).remove::<crate::weapons::Crate>().insert(crate::weapons::HeldBy(i));
@@ -669,7 +659,7 @@ pub fn fly(
                             u.t1 = t + flight_secs((cp - home).length());
                             msg.show(format!("Drone {} has the container ({}): bringing it in.", i + 1, market::GOODS[good].to_lowercase()));
                         }
-                        (cp + u.hold_face * hold, u.hold_face)
+                        (cp + u.hold_face * hold, -u.hold_face)
                     }
                     _ => {
                         let (gp, gv, gt) = u.grab;
@@ -677,10 +667,9 @@ pub fn fly(
                         let p = from.lerp(home, smooth(k));
                         let to_home = (home - from).normalize_or(DVec3::NEG_Z);
                         if u.carrying.is_some() {
-                            // the container held under it, all the way in;
-                            // turning from over it to tower first
-                            grip = 1.0;
-                            let face = turn_toward(u.hold_face, to_home, smooth(k / 0.2));
+                            // pushing the container ahead of it, all the way
+                            // in, turning it toward the ship
+                            let face = turn_toward(-u.hold_face, to_home, smooth(k / 0.2));
                             upright = Some(side_for(face, u.hold_long));
                             (p, face)
                         } else {
@@ -694,13 +683,9 @@ pub fn fly(
                 continue;
             }
         };
-        u.stand = stand;
-        u.grip = grip;
         // back aboard
         if was == Phase::Returning && u.phase == Phase::Returning && k >= 1.0 {
             u.phase = Phase::Stowed;
-            u.stand = 0.0;
-            u.grip = 0.0;
             if let Job::Salvage(_) = u.job {
                 // the container's in: that order done
                 for (e, h) in held.iter() {
@@ -745,6 +730,10 @@ pub fn fly(
             }
             _ => u.rot,
         };
+        // mining, it turns slowly about its own axis over the rock
+        if let (Job::Mine(_), Phase::Working) = (u.job, u.phase) {
+            u.rot *= Quat::from_rotation_z((t * 0.25 % std::f64::consts::TAU) as f32);
+        }
         // the engine under it speeds it up the first third of a leg, and
         // brakes it coming down onto the rock; the tower's jets slow it
         // the last third
@@ -769,12 +758,12 @@ pub fn fly(
         .iter()
         .enumerate()
         .filter(|(_, u)| u.out())
-        .map(|(i, u)| (crate::player::drone_id(i), u.pos, u.vel, u.view, 2.2 + 7.0 * u.stand + 2.0 * u.grip))
+        .map(|(i, u)| (crate::player::drone_id(i), u.pos, u.vel, u.view, if u.carrying.is_some() && matches!(u.job, Job::Salvage(_)) { 4.5 } else if u.phase == Phase::Working { 3.5 } else { 2.6 }))
         .collect();
 }
 
 /// where a held container's middle is, under the drone, m (+Z)
-const HOLD_Z: f32 = BELL_Z + 0.12 + CONTAINER_W * 0.5;
+const HOLD_D: f32 = TOP_Z + 0.02 + CONTAINER_W * 0.5;
 
 /// Put the models where the drones are: in their slots (seen from
 /// outside), or out at work, and the containers they hold under them; and
@@ -808,13 +797,13 @@ pub fn place(
             tr.rotation = q * r;
         }
     }
-    // a container held: under the drone, across it, in its legs
+    // a container being pushed: against the drone's flat top, across it
     for (h, mut tr) in held.iter_mut() {
         let Some(u) = drones.units.get(h.0) else { continue };
-        tr.translation = (u.pos - ship.pos).as_vec3() + u.rot * Vec3::Z * HOLD_Z;
-        // (its long axis along the drone's X, the face it settled on up
-        // against it: as it lay when taken)
-        let r = if u.hold_up { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) } else { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) };
+        tr.translation = (u.pos - ship.pos).as_vec3() + u.rot * Vec3::NEG_Z * HOLD_D;
+        // (its long axis along the drone's X, the face it pushes on
+        // against the top: as it lay when taken)
+        let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };
         tr.rotation = u.rot * Quat::from_mat3(&r);
         tr.scale = Vec3::ONE;
     }
@@ -984,111 +973,30 @@ pub fn flames(
     }
 }
 
-/// How a drone's legs are built: worked by `legs` (which drone), or fixed
-/// out this far (0 drawn in, 1 standing).
+/// How a drone's model is built: a working drone's (which, with its
+/// flames), or a still one (a picture of one).
 #[derive(Clone, Copy)]
-pub enum Legs {
+pub enum PodUse {
     Live(usize),
-    Fixed(f32),
+    Still,
 }
 
-/// A drone's leg's parts, worked by `legs`: which drone, which leg, and
-/// which part (0 its hip, 1 its thigh's length, 2 its knee, 3 its shin's
-/// length, 4 its foot).
-#[derive(Component)]
-pub struct DroneLeg(usize, u8, u8);
+/// from the drone's middle to its flat top (the docking plate it pushes a
+/// container with), m
+const TOP_Z: f32 = 0.9;
 
-/// the legs: their thighs and shins (at full stretch), m, and where round
-/// the drone they are (rad: one up its side, two below)
-const THIGH: f32 = 2.4;
-const SHIN: f32 = 4.6;
-const LEG_ANGLES: [f32; 3] = [FRAC_PI_2, FRAC_PI_2 + TAU / 3.0, FRAC_PI_2 + 2.0 * TAU / 3.0];
-/// the hips: out from the axis, and down it, m
-const HIP: (f32, f32) = (POD_R - 0.04, 0.12);
-
-/// Leg `k`'s hip, and its frame: X out from the axis, Y round it, Z down
-/// the axis (the drone's +Z).
-fn hip_frame(k: usize) -> (Vec3, Quat) {
-    let a = LEG_ANGLES[k];
-    let out = Vec3::new(a.cos(), a.sin(), 0.0);
-    let round = Vec3::Z.cross(out);
-    (out * HIP.0 + Vec3::Z * HIP.1, Quat::from_mat3(&Mat3::from_cols(out, round, Vec3::Z)))
-}
-
-/// The legs' pose for how far out they are standing and how far round a
-/// container: how far its parts are stretched (0..1), and the hip's and
-/// the knee's angles (rad, round the leg's Y: up the axis from straight
-/// out, for the hip; bent back, for the knee).
-fn leg_pose(stand: f32, grip: f32, k: usize) -> (f32, f32, f32) {
-    // where the foot goes, (out from the axis, down it): drawn in close up
-    // the side; standing on the rock; pressed to a held container's long
-    // sides, halfway down them (the container lies long along the drone's
-    // X: leg 0, at 90 degrees, has one side to itself, legs 1 and 2, at
-    // 210 and 330, the other between them)
-    let tucked = (POD_R + 0.25, 0.9);
-    let standing = (3.0, SHIELD_Z + STANCE as f32);
-    let side = CONTAINER_W * 0.5 + 0.07;
-    let holding = (if k == 0 { side } else { side / 0.5 }, HOLD_Z);
-    let lerp = |a: (f32, f32), b: (f32, f32), k: f32| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k);
-    let foot = lerp(lerp(tucked, standing, stand), holding, grip);
-    // telescoped in when drawn in
-    let reach = (0.3 + 0.7 * stand).max(0.3 + 0.15 * grip);
-    let (l1, l2) = (THIGH * reach, SHIN * reach);
-    let (dx, dz) = (foot.0 - HIP.0, foot.1 - HIP.1);
-    let d = (dx * dx + dz * dz).sqrt().clamp((l1 - l2).abs() + 1e-3, l1 + l2 - 1e-3);
-    // (an angle a points the part along (cos a, -sin a) in (out, down):
-    // up the axis for a > 0)
-    let to_foot = (-dz).atan2(dx);
-    let bend = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0).acos();
-    let hip = to_foot + bend;
-    let knee_at = (HIP.0 + l1 * hip.cos(), HIP.1 - l1 * hip.sin());
-    let shin = (-(foot.1 - knee_at.1)).atan2(foot.0 - knee_at.0);
-    (reach, hip, shin - hip)
-}
-
-/// Work the drones' legs: drawn in aboard and in flight, out to stand on
-/// the rock, round a container held.
-pub fn legs(drones: Res<Drones>, mut parts: Query<(&DroneLeg, &mut Transform)>) {
-    for (leg, mut tr) in parts.iter_mut() {
-        let Some(u) = drones.units.get(leg.0) else { continue };
-        set_leg(&mut tr, leg.1 as usize, leg.2, leg_pose(u.stand, u.grip, leg.1 as usize));
-    }
-}
-
-/// Pose one part of leg `k`.
-fn set_leg(tr: &mut Transform, k: usize, part: u8, (reach, hip, knee): (f32, f32, f32)) {
-    match part {
-        0 => {
-            let (at, frame) = hip_frame(k);
-            tr.translation = at;
-            tr.rotation = frame * Quat::from_rotation_y(hip);
-        }
-        1 => tr.scale = Vec3::new(THIGH * reach, 1.0, 1.0),
-        2 => {
-            tr.translation = Vec3::X * THIGH * reach;
-            tr.rotation = Quat::from_rotation_y(knee);
-        }
-        3 => tr.scale = Vec3::new(SHIN * reach, 1.0, 1.0),
-        _ => {
-            tr.translation = Vec3::X * SHIN * reach;
-            // (the foot pad flat on the ground: undo the leg's angles)
-            tr.rotation = Quat::from_rotation_y(-(hip + knee));
-        }
-    }
-}
-
-/// A drone under `root`: its middle at the origin, its tower up -Z, its
-/// engine down +Z, its legs `legs`. Worked live, with its engine's and
-/// jets' flames (hidden until they fire).
+/// A drone under `root`: its middle at the origin, its flat top up -Z,
+/// its engine down +Z. Worked live, with its engine's and jets' flames
+/// (hidden until they fire).
 ///
 /// A capsule in the manner of the re-entry capsules of the late sixties:
 /// a white cone, a rounded heat shield under it, its shoulder banded, a
-/// docking tunnel at its top with a short thruster head on it (a drum
-/// with four jet blocks round it, their nozzles angled out and forward),
-/// thruster quads round the cone, a little dish, and under the heat
-/// shield a small engine bell. Round its shoulder three spider legs, each
-/// a thigh up and out to a knee and a shin down to a foot.
-pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, legs: Legs) {
+/// docking tunnel at its top ending in a flat docking plate with its
+/// latches (what it pushes a container home with); four thruster pods on
+/// its sides, each with jets out, forward and aft; two straight antennas
+/// sticking out sideways and a short one up; and under the heat shield a
+/// small engine bell.
+pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, use_: PodUse) {
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
@@ -1098,7 +1006,6 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     let dark = mat(materials, [0.08, 0.08, 0.09], 0.4, 0.5);
     let steel = mat(materials, [0.62, 0.63, 0.66], 0.85, 0.35);
     let orange = mat(materials, [0.9, 0.42, 0.1], 0.1, 0.6);
-    let dish_m = materials.add(StandardMaterial { base_color: Color::srgb(0.85, 0.86, 0.88), metallic: 0.5, perceptual_roughness: 0.45, double_sided: true, cull_mode: None, ..default() });
     let mut add_to = |commands: &mut Commands, parent: Entity, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(parent).add_child(e);
@@ -1122,83 +1029,56 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         })
         .collect();
     add_to(commands, root, crate::ship_model::lathe(&heat, 40), &shield, Transform::default());
-    // panel lines round the cone
+    let cone_r = |z: f32| 0.21 + (r - 0.02 - 0.21) * (z + 0.68) / 0.78;
+    // panel lines round the cone, and a hatch
     for z in [-0.4f32, -0.05] {
-        let rr = 0.21 + (r - 0.02 - 0.21) * (z + 0.68) / 0.78;
+        let rr = cone_r(z);
         add_to(commands, root, Mesh::from(Torus::new(rr - 0.004, rr + 0.006)), &dark, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
     }
-    // thruster quads round the cone, a hatch, a little dish
+    add_to(commands, root, Mesh::from(Cuboid::new(0.26, 0.012, 0.3)), &band, Transform::from_xyz(0.0, 0.5, -0.25).with_rotation(Quat::from_rotation_x(-0.55)));
+
+    // ---- the flat top: the docking plate on the tunnel, its latches
+    add_to(commands, root, Mesh::from(Cylinder::new(0.26, 0.08)), &steel, Transform::from_xyz(0.0, 0.0, -0.84).with_rotation(along));
+    add_to(commands, root, Mesh::from(Torus::new(0.2, 0.25)), &dark, Transform::from_xyz(0.0, 0.0, -0.885).with_rotation(along));
+    for k in 0..3 {
+        let a = k as f32 / 3.0 * TAU;
+        add_to(commands, root, Mesh::from(Cuboid::new(0.07, 0.07, 0.05)), &orange, Transform::from_xyz(a.cos() * 0.2, a.sin() * 0.2, -TOP_Z + 0.01));
+    }
+
+    // ---- four thruster pods on its sides, each a block with jets out,
+    // forward (slowing it) and aft
+    let mut jets: Vec<(Vec3, Vec3)> = Vec::new();
+    let z = -0.15f32;
     for q in 0..4 {
         let a = q as f32 * FRAC_PI_2 + TAU / 8.0;
         let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let z = -0.2;
-        let rr = 0.21 + (r - 0.02 - 0.21) * (z + 0.68) / 0.78;
-        add_to(commands, root, Mesh::from(Cuboid::new(0.08, 0.08, 0.1)), &dark, Transform::from_translation(out * (rr + 0.03) + Vec3::Z * z).with_rotation(Quat::from_rotation_arc(Vec3::X, out)));
+        let at = out * (cone_r(z) + 0.1) + Vec3::Z * z;
+        add_to(commands, root, Mesh::from(Cuboid::new(0.16, 0.16, 0.22)), &dark, Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::X, out)));
+        let (m, tr) = strut(at - out * 0.12, out * (cone_r(z) - 0.02) + Vec3::Z * z, 0.03);
+        add_to(commands, root, m, &steel, tr);
+        for d in [out, Vec3::NEG_Z, Vec3::Z] {
+            let p = at + d * 0.1;
+            add_to(commands, root, crate::ship_model::lathe(&[(0.014, 0.0), (0.032, 0.06)], 10), &steel, Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)));
+            jets.push((p + d * 0.06, d));
+        }
     }
-    add_to(commands, root, Mesh::from(Cuboid::new(0.26, 0.012, 0.3)), &band, Transform::from_xyz(0.0, 0.5, -0.25).with_rotation(Quat::from_rotation_x(-0.55)));
-    let dish = crate::ship_model::lathe(&[(0.0, 0.0), (0.06, 0.012), (0.1, 0.04)], 20);
-    let (m, tr) = strut(Vec3::new(-0.45, 0.0, -0.1), Vec3::new(-0.62, 0.0, -0.3), 0.01);
-    add_to(commands, root, m, &steel, tr);
-    add_to(commands, root, dish, &dish_m, Transform::from_xyz(-0.64, 0.0, -0.32).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::new(-0.6, 0.0, -0.8).normalize())));
 
-    // ---- the thruster head on the docking tunnel: a short drum, and
-    // round it four jet blocks, their nozzles angled out and forward
-    let top = -0.8f32;
-    add_to(commands, root, Mesh::from(Cylinder::new(0.2, 0.2)), &white, Transform::from_xyz(0.0, 0.0, top - 0.1).with_rotation(along));
-    add_to(commands, root, Mesh::from(Cylinder::new(0.22, 0.04)), &dark, Transform::from_xyz(0.0, 0.0, top - 0.2).with_rotation(along));
-    let mut jets: Vec<(Vec3, Vec3)> = Vec::new();
-    for s in 0..4 {
-        let a = s as f32 * FRAC_PI_2;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        add_to(commands, root, Mesh::from(Cuboid::new(0.1, 0.1, 0.12)), &orange, Transform::from_translation(out * 0.24 + Vec3::Z * (top - 0.1)).with_rotation(Quat::from_rotation_arc(Vec3::X, out)));
-        // (angled out and forward: they slow it, flying head first)
-        let d = (out * 0.7 + Vec3::NEG_Z).normalize();
-        let at = out * 0.29 + Vec3::Z * (top - 0.14);
-        add_to(commands, root, crate::ship_model::lathe(&[(0.012, 0.0), (0.03, 0.06)], 10), &dark, Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)));
-        jets.push((at + d * 0.06, d));
+    // ---- antennas: two long ones straight out to the sides, a short one
+    // up, each with a ball at its tip
+    for (dir, len) in [(Vec3::X, 1.3f32), (Vec3::NEG_X, 1.3), (Vec3::Y, 0.5)] {
+        let foot = dir * (cone_r(-0.45) - 0.02) + Vec3::Z * -0.45;
+        let tip = foot + dir * len;
+        let (m, tr) = strut(foot, tip, 0.008);
+        add_to(commands, root, m, &steel, tr);
+        add_to(commands, root, Sphere::new(0.025).mesh().uv(8, 6), &orange, Transform::from_translation(tip));
+        add_to(commands, root, Mesh::from(Cylinder::new(0.03, 0.05)), &dark, Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)));
     }
 
     // ---- the engine under the heat shield: a mount, and a small bell
     add_to(commands, root, Mesh::from(Cylinder::new(0.1, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.02).with_rotation(along));
     add_to(commands, root, crate::ship_model::lathe(&[(0.04, SHIELD_Z + 0.03), (0.06, SHIELD_Z + 0.07), (0.12, BELL_Z)], 20), &steel, Transform::default());
 
-    // ---- the legs: for each, its hip (turning), its thigh (a strut
-    // stretched to length), its knee (turning), its shin and its foot
-    for k in 0..3 {
-        let pose = match legs {
-            Legs::Live(_) => leg_pose(0.0, 0.0, k),
-            Legs::Fixed(s) => leg_pose(s, 0.0, k),
-        };
-        let tag = |part: u8| match legs {
-            Legs::Live(d) => Some(DroneLeg(d, k as u8, part)),
-            Legs::Fixed(_) => None,
-        };
-        let joint = |commands: &mut Commands, parent: Entity, part: u8| {
-            let mut tr = Transform::default();
-            set_leg(&mut tr, k, part, pose);
-            let e = commands.spawn((tr, Visibility::Inherited)).id();
-            if let Some(t) = tag(part) {
-                commands.entity(e).insert(t);
-            }
-            commands.entity(parent).add_child(e);
-            e
-        };
-        // the hip's housing on the shoulder
-        let (hip_at, frame) = hip_frame(k);
-        add_to(commands, root, Mesh::from(Cylinder::new(0.07, 0.12)), &dark, Transform::from_translation(hip_at).with_rotation(frame * Quat::from_rotation_x(FRAC_PI_2)));
-        let hip = joint(commands, root, 0);
-        let thigh = joint(commands, hip, 1);
-        // (a unit strut along X, stretched by its parent's scale)
-        add_to(commands, thigh, Mesh::from(Cylinder::new(0.035, 1.0)), &steel, Transform::from_xyz(0.5, 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-        let knee = joint(commands, hip, 2);
-        add_to(commands, knee, Sphere::new(0.06).mesh().uv(10, 6), &dark, Transform::default());
-        let shin = joint(commands, knee, 3);
-        add_to(commands, shin, Mesh::from(Cylinder::new(0.025, 1.0)), &steel, Transform::from_xyz(0.5, 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-        let foot = joint(commands, knee, 4);
-        add_to(commands, foot, Mesh::from(Cylinder::new(0.12, 0.04)), &dark, Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    }
-
-    let Legs::Live(drone) = legs else { return };
+    let PodUse::Live(drone) = use_ else { return };
     let flame_mesh = meshes.add(crate::ship_model::flame(true));
     let flame_mat = crate::ship_model::flame_material(materials);
     let e = commands
@@ -1217,6 +1097,79 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
             ))
             .id();
         commands.entity(root).add_child(e);
+    }
+}
+
+/// A puff of dust kicked up from under a mining drone: which drone, where
+/// it started (in the drone's steady frame, its Y up from the ground),
+/// how it drifts, and when it was kicked up (real s).
+#[derive(Component)]
+pub struct DustPuff {
+    drone: usize,
+    from: Vec3,
+    drift: Vec3,
+    born: f32,
+    material: Handle<StandardMaterial>,
+}
+
+/// how long a puff of dust lasts, real s, and how often one is kicked up
+const DUST_SECS: f32 = 2.6;
+const DUST_EVERY: f32 = 0.12;
+
+/// Dust kicked up from the rock under each mining drone, spreading out
+/// and fading.
+#[allow(clippy::too_many_arguments)]
+pub fn dust(
+    mut commands: Commands,
+    time: Res<Time>,
+    ship: Res<Ship>,
+    drones: Res<Drones>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut puffs: Query<(Entity, &DustPuff, &mut Transform)>,
+    mut next: Local<f32>,
+    mut seed: Local<u64>,
+) {
+    let now = time.elapsed_secs();
+    let ground = -(SHIELD_Z + HOVER as f32);
+    if now >= *next {
+        *next = now + DUST_EVERY;
+        for (i, u) in drones.units.iter().enumerate() {
+            if !(matches!(u.job, Job::Mine(_)) && u.phase == Phase::Working) {
+                continue;
+            }
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
+            let mut rng = crate::rng::Rng::new(*seed);
+            let a = rng.range(0.0, std::f64::consts::TAU) as f32;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let material = materials.add(StandardMaterial {
+                base_color: Color::srgba(0.72, 0.66, 0.58, 0.5),
+                alpha_mode: AlphaMode::Blend,
+                unlit: true,
+                ..default()
+            });
+            commands.spawn((
+                Mesh3d(meshes.add(Sphere::new(1.0).mesh().uv(12, 8))),
+                MeshMaterial3d(material.clone()),
+                Transform::from_scale(Vec3::ZERO),
+                NotShadowCaster,
+                DustPuff { drone: i, from: out * rng.range(0.2, 0.8) as f32 + Vec3::Y * (ground + 0.2), drift: out * rng.range(0.8, 2.2) as f32 + Vec3::Y * rng.range(0.1, 0.5) as f32, born: now, material },
+                crate::world::SystemEntity,
+            ));
+        }
+    }
+    for (e, p, mut tr) in puffs.iter_mut() {
+        let age = now - p.born;
+        let Some(u) = drones.units.get(p.drone).filter(|u| u.out() && age < DUST_SECS) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let k = age / DUST_SECS;
+        tr.translation = (u.pos - ship.pos).as_vec3() + u.view * (p.from + p.drift * age);
+        tr.scale = Vec3::splat(0.4 + 1.8 * k.sqrt());
+        if let Some(mut m) = materials.get_mut(&p.material) {
+            m.base_color = Color::srgba(0.72, 0.66, 0.58, 0.5 * (1.0 - k) * (1.0 - k));
+        }
     }
 }
 
