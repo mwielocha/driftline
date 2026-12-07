@@ -32,6 +32,7 @@ pub enum Win {
     Flight,
     Ship,
     Navigation,
+    Autopilot,
     Target,
     Mining,
     Weapons,
@@ -40,15 +41,16 @@ pub enum Win {
 }
 
 impl Win {
-    pub const ALL: [Win; 8] = [Win::Flight, Win::Ship, Win::Navigation, Win::Target, Win::Mining, Win::Weapons, Win::Messages, Win::Help];
+    pub const ALL: [Win; 9] = [Win::Flight, Win::Ship, Win::Navigation, Win::Autopilot, Win::Target, Win::Mining, Win::Weapons, Win::Messages, Win::Help];
 
     pub fn title(self) -> &'static str {
         match self {
             Win::Flight => "Flight",
             Win::Ship => "Ship",
             Win::Navigation => "Navigation",
+            Win::Autopilot => "Autopilot",
             Win::Target => "Target",
-            Win::Mining => "Mining",
+            Win::Mining => "Drone control",
             Win::Weapons => "Weapon control",
             Win::Messages => "Messages",
             Win::Help => "Help",
@@ -219,11 +221,6 @@ fn spawn_button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: im
 /// A button that taps `keys` when clicked.
 pub fn key_button(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode]) {
     key_button_with(parent, label, keys, false, ());
-}
-
-/// A button that holds `keys` down while the mouse button is down on it.
-pub fn hold_button(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode]) {
-    key_button_with(parent, label, keys, true, ());
 }
 
 /// A key button with `extra` components (a marker to find it by).

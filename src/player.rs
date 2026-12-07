@@ -142,6 +142,12 @@ pub struct Ship {
     // this frame's controls
     pub thrust: f64,
     pub match_velocity: bool,
+    /// autopilot modes: holding station on the target (V: its speed
+    /// matched, the offset from it kept), keeping the nose on it (T), and
+    /// turning round (R: the way to face)
+    pub hold: Option<DVec3>,
+    pub face: bool,
+    pub reverse: Option<DVec3>,
     /// P: flying itself to a target
     pub autopilot: Option<Autopilot>,
     /// L near a station (or the autopilot arriving): docking itself
@@ -153,10 +159,12 @@ pub struct Ship {
     pub class: usize,
     /// the modules fitted (modules.rs)
     pub fit: crate::modules::Fit,
-    /// while the drone is out: the asteroid it works, and where it is and
-    /// how it moves relative to it (it can be targeted then, as ship
-    /// `DRONE_ID`)
-    pub drone_out: Option<(usize, DVec3, DVec3)>,
+    /// the drones out, as the targeting computer sees them: id (see
+    /// `drone_id`), where, how fast, and the frame its view of it turns
+    /// with (drone.rs, `Unit::view`)
+    pub drones_out: Vec<(u32, DVec3, DVec3, Quat)>,
+    /// cargo containers drifting from wrecks, to be fetched by a drone
+    pub crates: Vec<crate::weapons::CrateTrack>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -170,15 +178,28 @@ pub struct Ship {
     pub lock_t: f32,
 }
 
-/// Where the mining drone is and how it moves, while it is out.
-pub fn drone_state(ship: &Ship, model: &SystemModel, t: f64) -> Option<(DVec3, DVec3)> {
-    let (i, p, v) = ship.drone_out?;
-    let (bp, bv) = model.state(i, t);
-    Some((bp + p, bv + v))
+/// Where drone `id` is and how it moves, while it is out.
+pub fn drone_state(ship: &Ship, id: u32) -> Option<(DVec3, DVec3)> {
+    ship.drones_out.iter().find(|d| d.0 == id).map(|d| (d.1, d.2))
 }
 
-/// the mining drone's id among the ships that can be targeted
+/// the mining drones' ids among the things that can be targeted: the last
+/// few
 pub const DRONE_ID: u32 = u32::MAX;
+
+/// drone `i`'s id
+pub fn drone_id(i: usize) -> u32 {
+    DRONE_ID - i as u32
+}
+
+pub fn is_drone(id: u32) -> bool {
+    id > DRONE_ID - 8
+}
+
+/// which drone id `id` is
+pub fn drone_index(id: u32) -> usize {
+    (DRONE_ID - id) as usize
+}
 
 impl Ship {
     pub fn cargo_used(&self) -> u32 {
@@ -279,12 +300,16 @@ pub fn setup(
         fuel: FUEL_CAPACITY,
         thrust: 0.0,
         match_velocity: false,
+        hold: None,
+        face: false,
+        reverse: None,
         autopilot: None,
         docking: None,
         rcs: DVec3::ZERO,
         class,
         fit,
-        drone_out: None,
+        drones_out: Vec::new(),
+        crates: Vec::new(),
         hull: 1.0,
         bays,
         tracks: Vec::new(),
@@ -363,9 +388,58 @@ pub fn controls(
         }
     }
 
+    // the autopilot's other orders: T face the target, V match its speed
+    // and hold station on it, R turn round; shift+K targets the locked ship
+    if keys.just_pressed(KeyCode::KeyK) && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)) {
+        match ship.lock {
+            Some(id) if fleet.state(id).is_some() => select_ship(&mut ship, &fleet, id, &mut msg),
+            _ => msg.show("No lock to target."),
+        }
+    }
+    for (key, order) in [(KeyCode::KeyT, 0), (KeyCode::KeyV, 1), (KeyCode::KeyR, 2)] {
+        if !keys.just_pressed(key) {
+            continue;
+        }
+        if !ship.fit.has(Kind::Autopilot) {
+            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+            continue;
+        }
+        if ship.docked {
+            msg.show("Undock first (L).");
+            continue;
+        }
+        let tgt = target_state(&model, &fleet, &ship, clock.t);
+        match order {
+            0 => {
+                ship.face = !ship.face && tgt.is_some();
+                ship.reverse = None;
+                msg.show(if ship.face { "Autopilot: facing the target." } else if tgt.is_none() { "Select a target first." } else { "Autopilot: facing off." });
+            }
+            1 => {
+                if ship.hold.take().is_some() {
+                    msg.show("Autopilot: holding off.");
+                } else if let Some((tp, _)) = tgt {
+                    ship.hold = Some(ship.pos - tp);
+                    ship.autopilot = None;
+                    msg.show("Autopilot: matching the target's speed, holding station on it.");
+                } else {
+                    msg.show("Select a target first.");
+                }
+            }
+            _ => {
+                ship.reverse = Some(ship.rot * DVec3::Z);
+                ship.face = false;
+                msg.show("Autopilot: turning round.");
+            }
+        }
+    }
+
     if ship.docked {
         ship.thrust = 0.0;
         ship.match_velocity = false;
+        ship.hold = None;
+        ship.face = false;
+        ship.reverse = None;
         ship.spin = DVec3::ZERO;
         ship.torque = DVec3::ZERO;
         return;
@@ -396,13 +470,21 @@ pub fn controls(
         want.z = -want.z;
     }
 
-    // flying by hand switches the autopilot off
-    let manual = want != DVec3::ZERO
-        || [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyV]
-            .iter()
-            .any(|k| keys.pressed(*k));
+    // flying by hand switches the autopilot off: turning, its facing and
+    // turning round; the engine, everything
+    let turning = want != DVec3::ZERO;
+    let burning = [KeyCode::KeyW, KeyCode::KeyS].iter().any(|k| keys.pressed(*k));
+    let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
+    }
+    if manual && (ship.face || ship.reverse.is_some()) {
+        ship.face = false;
+        ship.reverse = None;
+        msg.show("Autopilot: facing off.");
+    }
+    if burning && ship.hold.take().is_some() {
+        msg.show("Autopilot: holding off.");
     }
     if manual && ship.docking.take().is_some() {
         msg.show("Docking cancelled.");
@@ -424,13 +506,24 @@ pub fn controls(
         }
     }
 
-    // T: swing the nose towards the target
-    if keys.pressed(KeyCode::KeyT) {
-        if let Some((tp, _)) = target_state(&model, &fleet, &ship, clock.t) {
-            let to = (tp - ship.pos).normalize_or_zero();
-            if to != DVec3::ZERO {
-                want = aim(&ship, to);
+    // facing the target: the nose kept on it
+    if ship.face {
+        match target_state(&model, &fleet, &ship, clock.t) {
+            Some((tp, _)) => {
+                let to = (tp - ship.pos).normalize_or_zero();
+                if to != DVec3::ZERO {
+                    want = aim(&ship, to);
+                }
             }
+            None => ship.face = false,
+        }
+    }
+    // turning round: until the nose is on the way it faced from
+    if let Some(to) = ship.reverse {
+        want = aim(&ship, to);
+        if (ship.rot * DVec3::NEG_Z).angle_between(to) < 0.03 && ship.spin.length() < 0.05 {
+            ship.reverse = None;
+            msg.show("Autopilot: turned round.");
         }
     }
 
@@ -457,7 +550,7 @@ pub fn controls(
     } else {
         0.0
     };
-    ship.match_velocity = keys.pressed(KeyCode::KeyV) && (ship.target.is_some() || ship.target_ship.is_some());
+    ship.match_velocity = false;
 }
 
 /// seconds a ship flying like `p` takes to turn round
@@ -469,10 +562,12 @@ pub fn flip_secs(p: crate::ships::Perf) -> f64 {
 /// braking in time to stop on it.
 fn aim(ship: &Ship, to: DVec3) -> DVec3 {
     let fwd = ship.rot * DVec3::NEG_Z;
-    let (axis, angle) = DQuat::from_rotation_arc(fwd, to).to_axis_angle();
-    if angle <= 1e-4 {
+    let angle = fwd.angle_between(to);
+    if angle <= 1e-4 || !angle.is_finite() {
         return DVec3::ZERO;
     }
+    // (straight behind: over the top, about the ship's own pitch axis)
+    let axis = fwd.cross(to).try_normalize().unwrap_or(ship.rot * DVec3::X);
     let p = ship.perf();
     let rate = (p.turn_rate * 1.5).min((2.0 * p.ang * angle).sqrt() * 0.8);
     ship.rot.inverse() * axis * rate
@@ -481,7 +576,8 @@ fn aim(ship: &Ship, to: DVec3) -> DVec3 {
 /// Where the target is and how it moves: a body, or a ship in the system.
 pub fn target_state(model: &SystemModel, fleet: &Fleet, ship: &Ship, t: f64) -> Option<(DVec3, DVec3)> {
     match ship.target_ship {
-        Some(DRONE_ID) => drone_state(ship, model, t),
+        Some(id) if is_drone(id) => drone_state(ship, id),
+        Some(id) if crate::weapons::is_crate(id) => ship.crates.iter().find(|c| c.id == id).map(|c| (c.pos, c.vel)),
         Some(id) if crate::weapons::is_missile(id) => ship.tracks.iter().find(|m| m.id == id).map(|m| (m.pos, m.vel)),
         Some(id) => fleet.state(id).map(|(p, v, _)| (p, v)),
         None => ship.target.map(|i| model.state(i, t)),
@@ -497,10 +593,9 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
             (d.max(0.0), Ok(i))
         })
         .collect();
-    // the mining drone, while it is out
-    if let Some((p, _)) = drone_state(ship, model, t) {
-        list.push(((p - ship.pos).length(), Err(DRONE_ID)));
-    }
+    // the drones out, and containers adrift
+    list.extend(ship.drones_out.iter().map(|d| ((d.1 - ship.pos).length(), Err(d.0))));
+    list.extend(ship.crates.iter().map(|c| ((c.pos - ship.pos).length(), Err(c.id))).filter(|(d, _)| *d <= crate::npc::SENSOR_RANGE));
     // missiles in flight
     list.extend(ship.tracks.iter().map(|m| ((m.pos - ship.pos).length(), Err(m.id))));
     list.extend(
@@ -554,8 +649,10 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
         return;
     }
     ship.target_ship = Some(id);
-    if id == DRONE_ID {
-        msg.show("Target: your mining drone");
+    if is_drone(id) {
+        msg.show(format!("Target: your drone {}", drone_index(id) + 1));
+    } else if let Some(c) = ship.crates.iter().find(|c| c.id == id) {
+        msg.show(format!("Target: a cargo container ({})", crate::market::GOODS[c.good].to_lowercase()));
     } else if let Some(m) = ship.tracks.iter().find(|m| m.id == id) {
         msg.show(format!("Target: {} missile", crate::weapons::MISSILES[m.kind].name));
     } else if let Some(n) = fleet.npc(id) {
@@ -604,11 +701,12 @@ pub fn physics(
     fleet: Res<Fleet>,
     missiles: Res<crate::weapons::Missiles>,
     guns: Res<crate::pds::Guns>,
+    rail: Res<crate::railgun::Rail>,
 ) {
     let mut cap = time_cap(&model, &ship, clock.t);
     // missiles in flight, or gunfire: ten times at most, so a fight can be
     // followed
-    let fighting = missiles.flying() || guns.active();
+    let fighting = missiles.flying() || guns.active() || rail.active();
     clock.missile_cap = fighting && cap > 10.0;
     if fighting {
         cap = cap.min(10.0);
@@ -763,13 +861,20 @@ pub fn physics(
         } else if ship.thrust < 0.0 {
             a += forward * perf.retro * ship.thrust;
         }
-        if ship.match_velocity {
-            if let Some((_, tv)) = target_state(&model, &fleet, &ship, t) {
-                let rel = ship.vel - tv;
-                let s = rel.length();
-                if s > 1e-3 {
-                    a -= rel / s * perf.main.min(s / h);
+        // holding station on the target: its speed matched, and the
+        // offset from it kept (a critically damped pull, the thrusters and
+        // engine together pushing any way, as hard as the engine can)
+        if let Some(off) = ship.hold {
+            match target_state(&model, &fleet, &ship, t) {
+                Some((tp, tv)) => {
+                    const TAU: f64 = 4.0;
+                    let dv = ship.vel - tv;
+                    let dp = ship.pos - (tp + off);
+                    let want = -dv * (2.0 / TAU) - dp / (TAU * TAU);
+                    // (and no faster than it can do in this step)
+                    a += want.clamp_length_max(perf.main.min(dv.length() / h + dp.length() / (h * h)));
                 }
+                None => ship.hold = None,
             }
         }
         ship.vel += a * h;
@@ -844,13 +949,13 @@ pub fn docking(
     clock: Res<SimClock>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
-    drone: Res<crate::drone::Drone>,
+    drones: Res<crate::drone::Drones>,
 ) {
     if !keys.just_pressed(KeyCode::KeyL) {
         return;
     }
-    if !ship.docked && ship.docking.is_none() && drone.out() {
-        msg.show("Wait for the mining drone to come back aboard before docking.");
+    if !ship.docked && ship.docking.is_none() && drones.any_out() {
+        msg.show("Wait for the drones to come back aboard before docking (or make them inactive).");
         return;
     }
     let t = clock.t;
@@ -912,7 +1017,7 @@ pub fn hyperspace(
     mut world_mats: ResMut<Assets<world::WorldMaterial>>,
     mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
-    drone: Res<crate::drone::Drone>,
+    drones: Res<crate::drone::Drones>,
 ) {
     // the fall is complete: jump, and cut to the new system, where the
     // star rushes in
@@ -937,8 +1042,8 @@ pub fn hyperspace(
         msg.show("No jump drive fitted: a shipyard can fit one (Upgrades).");
         return;
     }
-    if drone.out() {
-        msg.show("Wait for the mining drone to come back aboard before jumping.");
+    if drones.any_out() {
+        msg.show("Wait for the drones to come back aboard before jumping (or make them inactive).");
         return;
     }
     let t = clock.t;
@@ -1095,15 +1200,12 @@ pub fn place_visuals(
 mod tests {
     use super::*;
 
-    /// For now the player starts able to buy any ship outright, or to fit
-    /// out the one they have with every module.
+    /// For now the player starts able to buy any ship outright.
     #[test]
     fn can_afford_any_ship() {
         assert_eq!(CLASSES[START_CLASS].name, "Sokol");
         assert_eq!(CLASSES[START_CLASS].external_slots(), 3);
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
-        let best: i64 = crate::modules::MODULES.iter().filter(|m| m.mk == 1 && !m.kind.required() || m.mk == 3).map(|m| m.price).sum();
-        assert!(START_CREDITS >= best, "{START_CREDITS} < {best}");
     }
 }

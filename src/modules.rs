@@ -23,20 +23,22 @@ pub enum Kind {
     MissileBay,
     /// point defence turrets
     Pds,
+    /// a railgun, firing straight ahead
+    Railgun,
 }
 
-const N_KINDS: usize = 8;
+const N_KINDS: usize = 9;
 
 impl Kind {
     /// missile bays: a ship has as many as it buys (the count is kept
     /// where other kinds keep their mark)
     pub fn counted(self) -> bool {
-        matches!(self, Kind::MissileBay | Kind::Pds)
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds)
     }
 
     /// takes one of the ship's external slots (the drone, missile bays)
     pub fn external(self) -> bool {
-        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds)
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun)
     }
 
     /// engines and thrusters: every ship has one mark or another
@@ -54,6 +56,7 @@ impl Kind {
             Kind::Drone => "mining drone",
             Kind::MissileBay => "missile bay",
             Kind::Pds => "point defence turret",
+            Kind::Railgun => "railgun",
         }
     }
 }
@@ -81,7 +84,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 12] = [
+pub const MODULES: [Module; 17] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -162,47 +165,128 @@ pub const MODULES: [Module; 12] = [
     Module {
         kind: Kind::Pds,
         mk: 1,
-        name: "Point defence turret",
-        price: 7_000,
-        about: "A gatling turret: six barrels, fifteen rounds a second out to\n3 km. In defence it shoots down missiles coming\nfor the ship, in offence the locked ship, in auto both.\nEach turret takes an external slot.",
+        name: "Point defence Mk1",
+        price: 5_000,
+        about: "A gatling turret, six barrels: 10 rounds a second out to 3 km.\nLoose tracking and a wide spread; it runs hot, overheating\nin some ten seconds of fire. Each turret an external slot.",
+    },
+    Module {
+        kind: Kind::Pds,
+        mk: 2,
+        name: "Point defence Mk2",
+        price: 9_000,
+        about: "A gatling turret: 15 rounds a second, a tighter spread and\nbetter tracking of a target crossing its sights; it can fire\nfor some twenty seconds before it overheats.",
+    },
+    Module {
+        kind: Kind::Pds,
+        mk: 3,
+        name: "Point defence Mk3",
+        price: 16_000,
+        about: "A gatling turret: 22 rounds a second, the tightest spread and\nthe best tracking, and cooling that keeps up with all but\nthe longest bursts.",
+    },
+    Module {
+        kind: Kind::Railgun,
+        mk: 1,
+        name: "Railgun Mk1",
+        price: 30_000,
+        about: "Two rails along the hull, a slug driven down them at 8 km/s,\nstraight where the nose points: 110 warhead points a hit. Its\ncapacitors take 24 s to charge again. An external slot.",
+    },
+    Module {
+        kind: Kind::Railgun,
+        mk: 2,
+        name: "Railgun Mk2",
+        price: 55_000,
+        about: "A railgun with a bigger capacitor bank: the same slug, the same\nhit, ready again in 15 s.",
+    },
+    Module {
+        kind: Kind::Railgun,
+        mk: 3,
+        name: "Railgun Mk3",
+        price: 90_000,
+        about: "A railgun with superconducting rails and the best capacitors:\nready again in 9 s.",
     },
 ];
 
-/// What a ship is fitted with: a mark per kind, 0 for none.
+/// What a ship is fitted with: a mark per kind, 0 for none (for drones,
+/// missile bays and turrets: how many); and the turrets' marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Fit([u8; N_KINDS]);
+pub struct Fit {
+    k: [u8; N_KINDS],
+    turrets: [u8; 6],
+}
 
 impl Default for Fit {
     /// a new ship: Mk1 engines and thrusters, and nothing more
     fn default() -> Self {
-        let mut f = Fit([0; N_KINDS]);
-        f.0[Kind::Engines as usize] = 1;
-        f.0[Kind::Thrusters as usize] = 1;
+        let mut f = Fit { k: [0; N_KINDS], turrets: [0; 6] };
+        f.k[Kind::Engines as usize] = 1;
+        f.k[Kind::Thrusters as usize] = 1;
         f
     }
 }
 
 impl Fit {
     pub fn mk(&self, kind: Kind) -> u8 {
-        self.0[kind as usize]
+        self.k[kind as usize]
     }
 
     pub fn has(&self, kind: Kind) -> bool {
         self.mk(kind) > 0
     }
 
+    /// (turrets: their number, new ones Mk1)
     pub fn set(&mut self, kind: Kind, mk: u8) {
-        self.0[kind as usize] = mk;
+        if kind == Kind::Pds {
+            let mk = mk.min(6);
+            for t in self.mk(kind)..mk {
+                self.turrets[t as usize] = 1;
+            }
+        }
+        self.k[kind as usize] = mk;
     }
 
-    /// is module `m` fitted (missile bays: any of them)
+    /// the point defence turrets' marks, in their slots' order
+    pub fn turrets(&self) -> &[u8] {
+        &self.turrets[..self.mk(Kind::Pds) as usize]
+    }
+
+    /// add a turret of mark `mk`
+    pub fn add_turret(&mut self, mk: u8) {
+        let n = self.mk(Kind::Pds) as usize;
+        if n < 6 {
+            self.turrets[n] = mk;
+            self.k[Kind::Pds as usize] += 1;
+        }
+    }
+
+    /// take off a turret of mark `mk` (the last), if there is one
+    pub fn remove_turret(&mut self, mk: u8) -> bool {
+        let n = self.mk(Kind::Pds) as usize;
+        let Some(i) = self.turrets[..n].iter().rposition(|&t| t == mk) else { return false };
+        self.turrets.copy_within(i + 1..n, i);
+        self.k[Kind::Pds as usize] -= 1;
+        true
+    }
+
+    /// is module `m` fitted (drones, bays: any of them; turrets: one of
+    /// its mark)
     pub fn fitted(&self, m: &Module) -> bool {
-        if m.kind.counted() { self.has(m.kind) } else { self.mk(m.kind) == m.mk }
+        if m.kind == Kind::Pds {
+            self.turrets().contains(&m.mk)
+        } else if m.kind.counted() {
+            self.has(m.kind)
+        } else {
+            self.mk(m.kind) == m.mk
+        }
+    }
+
+    /// how many of module `m` are fitted (counted kinds)
+    pub fn count(&self, m: &Module) -> usize {
+        if m.kind == Kind::Pds { self.turrets().iter().filter(|&&t| t == m.mk).count() } else { self.mk(m.kind) as usize }
     }
 
     /// external slots taken: the drone's, and one per missile bay
     pub fn externals(&self) -> usize {
-        self.has(Kind::Drone) as usize + self.mk(Kind::MissileBay) as usize + self.mk(Kind::Pds) as usize
+        self.mk(Kind::Drone) as usize + self.mk(Kind::MissileBay) as usize + self.mk(Kind::Pds) as usize + self.has(Kind::Railgun) as usize
     }
 
     /// the module of `kind` fitted, if any
@@ -222,8 +306,13 @@ impl Fit {
     /// what is fitted, in a line or two
     pub fn summary(&self) -> String {
         let mut s = format!("engines Mk{}, thrusters Mk{}", self.mk(Kind::Engines), self.mk(Kind::Thrusters));
-        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds] {
-            if k.counted() && self.mk(k) > 1 {
+        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
+            if k == Kind::Railgun && self.has(k) {
+                s += &format!(", railgun Mk{}", self.mk(k));
+            } else if k == Kind::Pds && self.has(k) {
+                let marks: Vec<String> = self.turrets().iter().map(|m| format!("Mk{m}")).collect();
+                s += &format!(", point defence {}", marks.join(" "));
+            } else if k.counted() && self.mk(k) > 1 {
                 s += &format!(", {} {}s", self.mk(k), k.label());
             } else if self.has(k) {
                 s += ", ";
@@ -267,8 +356,12 @@ pub fn buy(fit: &mut Fit, credits: &mut i64, m: &Module) -> (String, bool) {
             return (format!("Not enough credits: {} costs {} cr.", m.name, m.price), false);
         }
         *credits -= m.price;
-        fit.set(m.kind, fit.mk(m.kind) + 1);
-        return (format!("{} fitted for {} cr: {} now.", m.name, m.price, fit.mk(m.kind)), true);
+        if m.kind == Kind::Pds {
+            fit.add_turret(m.mk);
+        } else {
+            fit.set(m.kind, fit.mk(m.kind) + 1);
+        }
+        return (format!("{} fitted for {} cr: {} now.", m.name, m.price, fit.count(m)), true);
     }
     if fit.fitted(m) {
         return (format!("{} fitted already.", m.name), false);
@@ -295,9 +388,13 @@ pub fn sell(fit: &mut Fit, credits: &mut i64, m: &Module) -> String {
     } else if m.kind.required() {
         format!("The ship needs its {}: buy another mark to exchange them.", m.kind.label())
     } else if m.kind.counted() {
-        fit.set(m.kind, fit.mk(m.kind) - 1);
+        if m.kind == Kind::Pds {
+            fit.remove_turret(m.mk);
+        } else {
+            fit.set(m.kind, fit.mk(m.kind) - 1);
+        }
         *credits += m.resale();
-        format!("{} sold for {} cr: {} left.", m.name, m.resale(), fit.mk(m.kind))
+        format!("{} sold for {} cr: {} left.", m.name, m.resale(), fit.count(m))
     } else {
         fit.set(m.kind, 0);
         *credits += m.resale();

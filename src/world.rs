@@ -50,6 +50,10 @@ pub struct Body {
     pub ore: Option<usize>,
 }
 
+/// An orbit's parent: the system's centre (where a single star sits, and
+/// a binary's pair goes round), not a body.
+pub const CENTRE: usize = usize::MAX;
+
 #[derive(Resource)]
 pub struct SystemModel {
     pub index: usize,
@@ -68,12 +72,24 @@ pub struct SystemModel {
 impl SystemModel {
     pub fn new(galaxy: &Galaxy, index: usize) -> Self {
         let info = galaxy::generate_system(&galaxy.systems[index]);
+        // a binary's stars go round each other, about the system's centre
+        // (where a single star sits still)
+        let pair = info.companion.as_ref().map(|c| {
+            let m = info.star.mu + c.star.mu;
+            let a = c.orbit_radius;
+            let omega = (m / a.powi(3)).sqrt();
+            let tilt = DQuat::from_rotation_x(0.05);
+            (
+                Orbit { parent: CENTRE, radius: a * c.star.mu / m, omega, phase: c.phase, tilt },
+                Orbit { parent: CENTRE, radius: a * info.star.mu / m, omega, phase: c.phase + std::f64::consts::PI, tilt },
+            )
+        });
         let mut bodies = vec![Body {
             name: galaxy.systems[index].name.clone(),
             kind: BodyKind::Star,
             radius: info.star.radius,
             mu: info.star.mu,
-            orbit: None,
+            orbit: pair.map(|p| p.0),
             look: None,
             seed: 0,
             equator: DQuat::IDENTITY,
@@ -90,7 +106,7 @@ impl SystemModel {
                 radius: p.radius,
                 mu: p.mu,
                 orbit: Some(Orbit {
-                    parent: 0,
+                    parent: CENTRE,
                     radius: p.orbit_radius,
                     omega: (info.central_mu() / p.orbit_radius.powi(3)).sqrt(),
                     phase: p.phase,
@@ -129,7 +145,7 @@ impl SystemModel {
             }
         }
         for a in &info.asteroids {
-            bodies.push(satellite(a, 0, info.central_mu(), flat));
+            bodies.push(satellite(a, CENTRE, info.central_mu(), flat));
         }
         let parent = 1 + info.station.planet;
         let r = info.station.orbit_radius;
@@ -152,22 +168,15 @@ impl SystemModel {
             ore: None,
         });
         let station = bodies.len() - 1;
-        // a binary's second star, last: round the first (both move round
-        // their middle, but the first is kept still, at the origin)
+        // a binary's second star, last: it and the first go round each
+        // other, about the system's centre
         if let Some(c) = &info.companion {
             bodies.push(Body {
                 name: c.name.clone(),
                 kind: BodyKind::Star,
                 radius: c.star.radius,
                 mu: c.star.mu,
-                orbit: Some(Orbit {
-                    parent: 0,
-                    radius: c.orbit_radius,
-                    omega: ((info.star.mu + c.star.mu) / c.orbit_radius.powi(3)).sqrt(),
-                    phase: c.phase,
-                    // a little out of the planets' plane
-                    tilt: DQuat::from_rotation_x(0.12),
-                }),
+                orbit: pair.map(|p| p.1),
                 look: None,
                 seed: 0,
                 equator: DQuat::IDENTITY,
@@ -251,7 +260,7 @@ impl SystemModel {
         match self.bodies[i].orbit {
             None => (DVec3::ZERO, DVec3::ZERO),
             Some(o) => {
-                let (pp, pv) = self.state(o.parent, t);
+                let (pp, pv) = if o.parent == CENTRE { (DVec3::ZERO, DVec3::ZERO) } else { self.state(o.parent, t) };
                 let a = o.phase + o.omega * t;
                 let pos = o.tilt * DVec3::new(a.cos(), 0.0, -a.sin()) * o.radius;
                 let vel = o.tilt * DVec3::new(-a.sin(), 0.0, -a.cos()) * (o.radius * o.omega);
@@ -291,7 +300,7 @@ impl SystemModel {
             }
             BodyKind::Asteroid => {
                 let parent = b.orbit.unwrap().parent;
-                let where_ = if parent == 0 { "in the asteroid belt".to_string() } else { format!("round {}", self.bodies[parent].name) };
+                let where_ = if parent == CENTRE { "in the asteroid belt".to_string() } else { format!("round {}", self.bodies[parent].name) };
                 let ore = b.ore.map_or("rock".to_string(), |g| crate::market::GOODS[g].to_lowercase());
                 format!("{ore} asteroid {} across, {where_}", km(b.radius * 2.0))
             }
@@ -929,5 +938,41 @@ pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, mut q: Query<(&m
     let dt = time.delta_secs() * sim.accel as f32;
     for (mut t, s) in q.iter_mut() {
         t.rotate_local_y(s.0 * dt.min(10.0));
+    }
+}
+
+#[cfg(test)]
+mod binary_tests {
+    use super::*;
+
+    /// A binary's stars go round each other about the system's centre: it
+    /// stays their centre of mass, they stay the same distance apart, and
+    /// each moves at the speed its orbit asks (real two-body motion).
+    #[test]
+    fn binary_stars_orbit_each_other() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut seen = 0;
+        for i in 0..g.systems.len() {
+            let m = SystemModel::new(&g, i);
+            let Some(c) = &m.info.companion else { continue };
+            seen += 1;
+            let b = m.bodies.len() - 1;
+            assert_eq!(m.bodies[b].kind, BodyKind::Star);
+            let (m1, m2) = (m.bodies[0].mu, m.bodies[b].mu);
+            for k in 0..8 {
+                let t = k as f64 * 3.7e4;
+                let ((p1, v1), (p2, v2)) = (m.state(0, t), m.state(b, t));
+                let centre = (p1 * m1 + p2 * m2) / (m1 + m2);
+                assert!(centre.length() < c.orbit_radius * 1e-9, "the centre of mass moves");
+                assert!(((p1 - p2).length() / c.orbit_radius - 1.0).abs() < 1e-9);
+                // the relative speed of a circular two-body orbit
+                let want = ((m1 + m2) / c.orbit_radius).sqrt();
+                assert!(((v1 - v2).length() / want - 1.0).abs() < 1e-9);
+            }
+            // the planets go round both, clear of them
+            let first = m.bodies.iter().filter(|b| b.kind == BodyKind::Planet).map(|b| b.orbit.unwrap().radius).fold(f64::MAX, f64::min);
+            assert!(first > c.orbit_radius * 3.9);
+        }
+        assert!(seen > 10);
     }
 }

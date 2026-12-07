@@ -16,7 +16,9 @@
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
-//! targeted ship), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
+//! (a cargo container D m ahead), `tcrate` (target the nearest container), `rail N` (a railgun Mk N,
+//! switched on), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -68,6 +70,7 @@ fn key(name: &str) -> Option<KeyCode> {
         "F3" => KeyCode::F3,
         "F4" => KeyCode::F4,
         "Esc" => KeyCode::Escape,
+        "Space" => KeyCode::Space,
         _ => {
             let c = name.chars().next()?;
             if name.len() != 1 {
@@ -105,6 +108,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -284,6 +288,52 @@ fn run(
                     ship.fit.set(crate::modules::Kind::MissileBay, bays);
                 }
             }
+            // N mining drones (in place of other things, if the slots run
+            // out), and all of them active
+            "drones" => {
+                if let Ok(n) = arg.trim().parse::<u8>() {
+                    let slots = crate::ships::CLASSES[ship.class].external_slots() as u8;
+                    let n = n.min(slots);
+                    ship.fit.set(crate::modules::Kind::Drone, n);
+                    let left = slots - n;
+                    let pds = ship.fit.mk(crate::modules::Kind::Pds).min(left);
+                    ship.fit.set(crate::modules::Kind::Pds, pds);
+                    let bays = ship.fit.mk(crate::modules::Kind::MissileBay).min(left - pds);
+                    ship.fit.set(crate::modules::Kind::MissileBay, bays);
+                }
+            }
+            "activate" => {
+                for u in extra.0.units.iter_mut() {
+                    u.active = true;
+                }
+            }
+            // target the nearest container
+            "tcrate" => {
+                let near = ship.crates.iter().min_by(|a, b| (a.pos - ship.pos).length().partial_cmp(&(b.pos - ship.pos).length()).unwrap()).map(|c| c.id);
+                if let Some(id) = near {
+                    ship.target_ship = Some(id);
+                }
+            }
+            // a railgun of mark N (in place of a turret, if the slots run
+            // out), switched on
+            "rail" => {
+                if let Ok(n) = arg.trim().parse::<u8>() {
+                    use crate::modules::Kind;
+                    ship.fit.set(Kind::Railgun, 0);
+                    while ship.fit.externals() >= crate::ships::CLASSES[ship.class].external_slots() && ship.fit.mk(Kind::Pds) > 0 {
+                        let k = ship.fit.mk(Kind::Pds) - 1;
+                        ship.fit.set(Kind::Pds, k);
+                    }
+                    ship.fit.set(Kind::Railgun, n.min(3));
+                    extra.2.on = true;
+                }
+            }
+            // a cargo container D m ahead
+            "crate" => {
+                if let Ok(d) = arg.trim().parse::<f64>() {
+                    extra.1.0 = Some(d);
+                }
+            }
             // arm the turrets
             "armpds" => guns.mode = crate::pds::PdsMode::Auto,
             // the targeted ship gets a missile bay (full) and a turret
@@ -291,7 +341,7 @@ fn run(
                 if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
                     if let Some(n) = f.npc_mut(id) {
                         n.arms.bays = 1;
-                        n.arms.pds = 1;
+                        n.arms.turrets = vec![2];
                         n.arms.missiles = vec![0, 0, 1, 1, 1, 2];
                     }
                 }

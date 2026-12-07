@@ -53,6 +53,9 @@ fn vnoise(p: vec3<f32>, seed: u32) -> f32 {
     return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
 }
 
+// the finest footprint the detail is drawn for, in radii (see `foot`)
+const MIN_FOOT: f32 = 2.0e-6;
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -67,8 +70,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let lat = 3.14159265359 * (0.5 - in.uv.y);
     let dir = vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon));
     let q = vec3(dir.x / detail.params.w, dir.y, dir.z / detail.params.w);
-    // how much of the sphere one pixel covers, in radii
-    let foot = max(length(fwidth(dir)), 1e-9);
+    // how much of the sphere one pixel covers, in radii. Close up (a drone
+    // on an asteroid, metres off) a pixel is a few millimetres, finer
+    // than 32-bit positions there can tell apart: below some 20 steps of
+    // their rounding the footprint is mostly that rounding, changing from
+    // frame to frame, so it is held at that, and no finer detail is drawn
+    // (it would shimmer)
+    let raw_foot = length(fwidth(dir));
+    let foot = max(raw_foot, MIN_FOOT);
 
     var f = detail.params.x;
     var amp = 1.0;
@@ -102,9 +111,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let r1 = cross(dpy, n);
     let r2 = cross(n, dpx);
     let det = dot(dpx, r1);
-    if abs(det) > 1e-12 {
+    // (the slopes come from the world position's change across a pixel,
+    // as noisy as the footprint close up: there the bumps fade out)
+    let steady = clamp((raw_foot - MIN_FOOT) / MIN_FOOT, 0.0, 1.0);
+    if abs(det) > 1e-12 && steady > 0.0 {
         let grad = sign(det) * (dhx * r1 + dhy * r2);
-        pbr_input.N = normalize(abs(det) * n - grad);
+        pbr_input.N = normalize(abs(det) * n - grad * steady);
     }
 
 @if(PREPASS_PIPELINE) {

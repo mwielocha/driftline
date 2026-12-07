@@ -637,7 +637,8 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                         let ship = &mut *ship;
                                         match MODULES.get(screen.module) {
                                             // the drone and missile bays each take an external slot
-                                            Some(m) if m.kind.external() && !ship.fit.fitted(m) | m.kind.counted() && ship.fit.externals() >= CLASSES[ship.class].external_slots() => {
+                                            // (a new mark of one fitted takes its slot)
+                                            Some(m) if m.kind.external() && (m.kind.counted() || !ship.fit.has(m.kind)) && ship.fit.externals() >= CLASSES[ship.class].external_slots() => {
                                                 msg.show(format!("No external slot free: the {} has {}.", CLASSES[ship.class].name, CLASSES[ship.class].external_slots()))
                                             }
                                             Some(m) => msg.show(modules::buy(&mut ship.fit, &mut ship.credits, m).0),
@@ -1049,7 +1050,7 @@ pub fn update(
             module_info.clone()
         } else if let Some(f) = fitted_m {
             match MODULES.get(f.0) {
-                Some(m) if m.kind.counted() && ship.fit.has(m.kind) => format!("x{}", ship.fit.mk(m.kind)),
+                Some(m) if m.kind.counted() && ship.fit.fitted(m) => format!("x{}", ship.fit.count(m)),
                 Some(m) => if ship.fit.fitted(m) { "fitted".to_string() } else { String::new() },
                 None => match crate::weapons::count(&ship, f.0 - MODULES.len()) {
                     0 => String::new(),
@@ -1229,14 +1230,14 @@ impl OwnShip {
         OwnShip {
             class: ship.class,
             shown: CLASSES[ship.class].containers_loaded(ship.cargo_used()),
-            marks: crate::ship_model::Marks::of(&ship.fit),
-            drone: ship.fit.has(modules::Kind::Drone),
+            marks: crate::ship_model::Marks::of_ship(ship),
+            drone: false,
         }
     }
 
     /// what the model was built for, to tell when it must be built again
     fn key(&self) -> usize {
-        self.class * 10_000_000_000 + self.shown * 1_000_000 + self.marks.engines as usize * 100_000 + self.marks.thrusters as usize * 10_000 + (self.marks.bays as usize * 7 + self.marks.pds as usize) * 10 + self.drone as usize
+        self.class * 10_000_000_000 + self.shown * 1_000_000 + self.marks.engines as usize * 100_000 + self.marks.thrusters as usize * 10_000 + (self.marks.bays as usize * 7 + self.marks.pds as usize) * 10 + self.marks.drones as usize + self.drone as usize * 0
     }
 }
 
@@ -1345,11 +1346,11 @@ impl Previews<'_, '_> {
                 ))
                 .id();
             crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, o.class, o.shown, o.marks);
-            if o.drone {
-                let (at, r) = crate::drone::mount(o.class);
+            for i in 0..o.marks.drones as usize {
+                let (at, r) = crate::drone::mount(o.class, i);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_lander(commands, bay, &mut self.meshes, &mut self.materials, false);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, false);
             }
         }
 

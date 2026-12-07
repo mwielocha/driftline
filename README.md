@@ -23,7 +23,9 @@ it: Flight (where you are, time, speed, what the ship is doing), Ship
 under the Ship window; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
-targeting computer: the target drawn, and what it is), Mining and
+targeting computer: the target drawn, and what it is), Autopilot (its
+orders, with an autopilot fitted: fly to the target, face it, match and
+hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
 bottom lists them all, lit when open; click one to open or close it.
@@ -38,20 +40,22 @@ behind (no target picked, no camera turned).
 | arrows, A / D | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
-| T (hold) | turn to face the target |
 | B | rear view: look back past the engine, to line up a braking burn |
-| V (hold) | match velocity with the target |
-| P | autopilot to the target (P again, or any flying by hand, to stop; needs an autopilot) |
+| P | autopilot: fly to the target (P again, or any flying by hand, to stop) |
+| T | autopilot: keep the nose on the target (again: stop; turning by hand stops it) |
+| V | autopilot: match the target's speed and hold station on it, wherever it goes (again, or the engine by hand: stop) |
+| R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| G | send the mining drone down to the targeted asteroid (in orbit round it) |
 | O | station screen open / close (docked; it opens on docking): station, market, shipyard |
 | I | the ship screen |
-| K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets arm, with a click in the Weapon control window |
+| K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
+| shift+K | target the locked ship again |
+| Space | fire the railgun (fitted and switched on in the Weapon control window) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -314,44 +318,57 @@ and ice and iron ore, which mining stations sell cheaply and industry
 (ore) and farms (ice) pay well for. Jumps cost fuel by distance (0.45 t
 a light year, 8 ly at most).
 
+Drones (6,000 cr each) take external slots, as many as a ship has free:
+small round pods built like working spacecraft: a matte white hull
+with its panel seams, the back and the hatches a shade greyer, its
+front cut flat for the face, with no window (they fly themselves) but a
+sensor bar (a stereo pair of cameras and a laser rangefinder's window),
+a status light and a grapple fixture; boxed floodlights over the face,
+handrails, an antenna dish and a whip aerial on top, red and green
+navigation lights. Under the face two jointed arms, aluminium booms
+between black actuators: the left ends in a three-fingered gripper, the
+right in a core drill whose bit spins while it mines. A bell nozzle at
+the back and four thruster quads round its middle, its flame and puffs
+showing as it speeds up and slows down. Each
+rides in its slot on the capsule, its back to the hull. The Drone
+control window draws each one, says what it is doing and has its
+Active / Inactive button; click a drone's picture while it is out at
+work and it is targeted. An active drone aboard goes to work by itself:
+with a cargo container targeted (one tumbled from a wreck: they can be
+targeted like anything else, and show what they hold) it flies out,
+takes it in its arms (it stops tumbling) and brings it back (a tonne of what the wrecked
+ship carried); in orbit round an asteroid (the targeted one, or else the
+nearest the ship is bound to) it mines as below, trip after trip, until
+the asteroid is mined out, the hold is full (allowing for what the
+drones out will bring), or it is made inactive, when it comes straight
+back. They set off a few seconds apart; no more go to an asteroid than
+it has tonnes left. Wreckage and containers fall as everything else
+does, so they keep their orbit beside the ship.
+
 Asteroids can be mined. Each is made of ice or iron ore (ice more often
 out where it is cold, round the giants; ice asteroids look icy), and the
-target window says which. A mining drone, from the Upgrades tab of a
-station's shipyard (6,000 cr; it sells back for half), rides on the side
-of the ship's crew capsule, in the middle of a straight section of it
-(the cone capsules and the Soyuz descent module have a cylindrical
-section for it before the heat shield, the domed module a longer
-cylinder; the sphere carries it on its equator; these longer cabins are
-light, so masses and performance are as they were): a small lander, a gold-foil octagonal
-descent stage on four splayed legs, an angular cabin on top (an
-original design in the manner of the lunar landers). Target an
-asteroid, get into orbit round it (the autopilot parks there), and press
-G or the Mining window's Launch button. The drone flies down, lands on
-the surface below the ship and rides it round as the asteroid tumbles,
-anchored to it: it stands on the ground as drawn (the rock's facets, not
-the smooth shape they approximate), square to its slope. It never flies
-through the rock: it keeps some 1.45 radii from its middle (the lumps
-reach about 1.3) as it goes round to its spot, which the turning
-asteroid carries along, comes straight down from there on its descent
-engine, and going back lifts straight off on it and goes round to the
-ship, wherever the ship has got to. Its flames show: the descent engine
-under its bell coming down and lifting off, and the thruster quads at
-its corners pushing it along round the asteroid, speeding up and
-slowing down. The Target window's picture frames it in its own frame (feet down),
-from beside it, at each leg of the trip. It mines for two and a half minutes and flies back with a tonne of ice or
-ore to sell. Each asteroid holds a deposit by its size (some 14 t in a
-2 km rock, several hundred in the biggest), which the target window
-shows and each trip runs down, until it is mined out. It all runs in
-game time, so time acceleration hurries it. The Mining window, shown
-only with a drone fitted, says what it is doing, or why it can't go (no
-asteroid targeted, not in orbit, hold full, mined out); its Launch
-button is greyed out while the drone is out, the hold is full or the
-asteroid is mined out. A label marks the drone on screen while it is
-out, and it can be targeted then like a ship (click it or its label,
-Tab, or ctrl+Tab): the target window says what it is doing, T faces it,
-V matches its speed and the Target window's picture follows it. When it comes back aboard the target goes back to the
-asteroid. The ship can't jump or dock until it is
-back aboard. It moves across to any ship you change to.
+target window says which. Get into orbit round one (the autopilot parks
+there) with active drones aboard: each flies down to a spot on the
+surface below the ship and hovers there, a couple of metres up, facing
+the ground as drawn (the rock's facets, not the smooth shape they
+approximate), bobbing a little, its arms reaching down and working the
+rock (the drill spinning), riding round with it as the asteroid
+tumbles; the Target window shows it from the side, the ground at the
+foot of the view. It never flies through the rock: it
+keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
+goes round to its spot, which the turning asteroid carries along, comes
+straight down from there, and going back rises straight up and goes
+round to the ship, wherever the ship has got to. It mines for two and a
+half minutes and flies back with a tonne of ice or ore to sell. Each
+asteroid holds a deposit by its size (some 14 t in a 2 km rock, several
+hundred in the biggest), which the target window shows and each trip
+runs down, until it is mined out. It all runs in game time, so time
+acceleration hurries it. A label marks each drone on screen while it is
+out, and it can be targeted then like a ship (click it or its label, or
+Tab): the target window says what it is doing, and the Target window's
+picture follows it, framed in its own frame. The ship can't jump or
+dock while drones are out (make them inactive, and they come back).
+Drones move across to any ship you change to.
 
 Stars come in five ordinary kinds, from red dwarfs to blue-white stars,
 and their light takes their colour: a red dwarf's worlds and stations lie
@@ -363,20 +380,24 @@ as it spins (once a second or two). Its worlds are barren, their oceans
 long since stripped away. Its gravity is crushing close in, so jumps
 end, the autopilot stops and jumps are allowed as if it were a small
 sun. About one system in three is a binary, with a smaller second star:
-either close, inside the first planet's orbit, the planets going round
-both (jumps then end outside the pair), or far out beyond the planets. Each star
-lights the ship and everything round it from where it is, the light
-shared between them by how much of each reaches you. The system, its
-stars and its binary companion show in the star map's details.
+the two go round each other in the middle of the system, about their
+centre of mass (which stays still at the system's centre), each on its
+real two-body orbit, a few hundredths to a few tenths of an AU apart;
+the planets go round both, their orbits widened where the pair would
+crowd them. Both pull on the ship and light it from where they are,
+each in its colour, the light shared by how much of each reaches you;
+the stars and their orbit show in the star map's details.
 
 Combat is with homing missiles. Every ship has external slots, by its
 size: three on the smallest (the Skiff and the Sokol), four on the
 small freighters, five on the Drayman and the Barge, six on the rest.
 The mining drone takes one, and so does each missile bay (9,000 cr
 each, bought as many times as there are slots; one sells back for half
-once its tubes are empty): a launcher pod on the crew capsule, six tubes
-facing out, the pods spaced round the capsule from the far side of the
-drone's. A ship with more drone and bays than a new one has slots can't
+once its tubes are empty): an open rack on the crew capsule's side, a
+long narrow box frame one rocket wide, its rockets lying along the hull,
+noses forward, stacked three layers deep out from the hull, two end to
+end in each, each shown while it is aboard, the racks spaced round the
+capsule from the far side of the drone's. A ship with more drone and bays than a new one has slots can't
 be part-exchanged for it. Missiles are bought in the Upgrades tab into
 the first empty tube (and sold back for half). They are all Wyverns, in
 three marks:
@@ -391,12 +412,13 @@ Firing is with the mouse. With a targeting computer too, target a ship
 (Tab, ctrl for ships only, or a click) and lock on (K or the Lock
 button: two seconds, within 100 km; the lock then holds on that ship,
 whatever else you target, until it goes out of range; K on it again lets
-go). A locked target's square on the view turns red (flashing while the
+go). The locked ship has a red square round it on the view, whatever is
+targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
 bays two to a line, each a row of six tubes, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
 outline in an empty one: click a missile to fire it at the locked ship,
-and its tube shows empty. A missile is thrown out of its tube sideways,
+and its tube shows empty. A missile is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume and its attitude jets
 showing: each moment it works out when it would meet the target burning
 flat out (the soonest such time) and pushes that way, so it hits at full
@@ -407,21 +429,38 @@ too little fuel to come back from a pass at full speed; a Mk2 hits some
 three times in four in the end, a Mk3 all but always). While missiles
 fly time runs at most ten times faster.
 
-Point defence turrets (7,000 cr each, an external slot each, like the
-bays) are gatlings: six spinning barrels in a turret on the capsule,
-turning to aim, firing fifteen rounds a second at 1.4 km/s on top of the
-ship's own speed, gone after 2.5 s (some 3.5 km), drawn as streaks of
-tracer. They lead what they shoot at, firing when on it, with a little
-scatter, but never through their own ship: a turret on the capsule's
-side can't shoot at what is behind the hull, only out to its side and
-forward past the bow (or aft where the ship is narrow). When every
-turret that has a target in reach has it behind the hull, the Weapon
-control window says to turn the ship; nose-on to a missile, all of
-them bear. The Weapon control window sets their mode, with the mouse,
-and says what they are doing: Off; Defence, shooting only at missiles
-coming for the ship (the nearest first, within 3 km); Offence, shooting
-only at the locked ship, if it is that near; and Auto, both, missiles
-first. A new game starts with them off. A round that comes within 2.5 m of a
+Point defence turrets (an external slot each, like the bays) are
+gatlings: a ball turret raised 0.8 m off the capsule on a squat mount
+(a square base plate bolted to the hull, an eight-sided housing
+tapering up from it, braced by ribs, an access panel in one face, the
+bearing ring the ball turns in on top), the ball turning every way, its sensor's window in it and six
+spinning barrels out of a shroud in its front, turning to aim, firing rounds at 1.4 km/s on top of the ship's own speed, gone after
+2.5 s (some 3.5 km), drawn as streaks of tracer. They come in three
+marks:
+
+| turret | cr | rounds a second | spread | tracking | overheats after (firing on) |
+|---|---|---|---|---|---|
+| Point defence Mk1 | 5,000 | 10 | 0.008 rad | loose | some 11 s, then in bursts |
+| Point defence Mk2 | 9,000 | 15 | 0.005 rad | better | slows, but keeps firing |
+| Point defence Mk3 | 16,000 | 22 | 0.003 rad | best | barely slows |
+
+A turret leads what it shoots at, but not perfectly: each round goes a
+little off by its spread, and further off the faster the target crosses
+its sights (a missile coming head on is easy, a ship crossing fast
+hard), the more so the looser its tracking; and a missile weaves, the
+better ones more, so a Mk3 missile is the hardest to bring down. Each
+round heats the turret, and it cools all the time: hot (over some
+220 C) it fires slower, down to half its rate; at about 380 C it pauses,
+and once it has cooled to some 290 C it fires again. So it never stops
+for long, but a Mk1 held on a target comes to fire in bursts, while a
+Mk2 or Mk3 settles at a rate its cooling keeps up with. The Weapon
+control window draws each turret from above, in a box like a missile's
+tube, by its mark, flashing yellow while it fires and red while it
+pauses, its temperature under it, and sets their mode,
+with the mouse: Off; Defence, shooting only at missiles coming for the
+ship (the nearest first, within 3 km); Offence, shooting only at the
+locked ship, if it is that near; and Auto, both, missiles first. A new
+game starts with them off.
 missile brings it down; one that hits a ship takes 0.8 warhead points
 off it (a Leviathan loses some 6% a second to a turret's stream). While
 rounds fly, time runs at most ten times faster.
@@ -429,7 +468,8 @@ rounds fly, time runs at most ten times faster.
 Some of the traffic is armed: about two ships in five carry missile
 bays (full: mostly Mk1s, some Mk2s, the odd Mk3), about half carry a
 turret or two, as many as their external slots hold; their models show
-them. Their turrets always shoot at missiles coming for them, and once a
+them. Their turrets always shoot at missiles coming for them (and, once they
+have been fired on, at you when you come within 3 km), and once a
 missile is within some 4 km a ship with turrets stops dodging and
 turns its nose on it, so they all bear (a docked ship can't). Fired on
 by the player (a missile at them, or gunfire), a ship fights back for
@@ -439,6 +479,43 @@ and if it has missiles it fires one at you every 12 s or so, two at a
 time at most, while you are within 100 km. You see them come ("MISSILE:
 ... fires a Wyvern Mk2 at you!"); they show in the Target window as
 HOSTILE, and turrets in defence or auto go for them first.
+
+The railgun (an external slot too, one to a ship) is built as a plain
+cannon on top of the capsule, right over the ship's axis, on the same
+mount as the point defence turrets':
+a cradle with its trunnions, the breech and receiver behind, recoil
+cylinders under a long tapering barrel with a fume extractor halfway
+and a slotted muzzle brake, its mark as bands round the barrel's
+jacket. From the cockpit its shot runs straight out ahead, into the
+crosshair. It drives a slug out at 8 km/s on top of the ship's own
+speed, straight where the nose points, for 8 s (some 64 km): no
+guidance, no turret, so you aim it with the ship (the autopilot's Face
+target helps, but leads nothing). A hit takes 110 warhead points (a
+Leviathan's hull more than half; a passing missile is simply gone), but
+the capacitors then take a while to charge:
+
+| railgun | cr | charges again in |
+|---|---|---|
+| Railgun Mk1 | 30,000 | 24 s |
+| Railgun Mk2 | 55,000 | 15 s |
+| Railgun Mk3 | 90,000 | 9 s |
+
+The Weapon control window draws it from above in a box like a missile's
+tube, filling from the bottom like a loading bar as it charges, red
+through amber to green, its border lit green when it is ready; click it
+to fire (it switches the gun on too), or switch it on with its On
+button. Switched on, a crosshair shows in the middle of the view, a ring with
+four ticks, red while the gun charges, turning through amber to green
+when it is ready, RAIL and the charge under it. Space (or the Fire
+button) fires: a gun's blast at the muzzle (a white-hot flash, a tongue
+of flame out ahead, jets out of the muzzle brake's sides, and a puff of
+gas swelling and fading), held on the muzzle as the ship moves and
+turns and gone in half a second (smaller seen from the cockpit, a few
+metres off), the ship kicked back 0.4 m/s; and the slug, a projectile
+on its own: a white-hot round with a short orange tracer behind it (a
+fine streak of light, too, so it shows far off), flying out from the
+muzzle; a hit flashes. While a
+slug flies time runs at most ten times faster.
 
 Your hull can be hit now: a missile takes its warhead, a round 0.8,
 over your hull's strength off it. A station mends it (the Repair hull
@@ -525,8 +602,10 @@ and go back to now; each body trails a tenth of its orbit behind it.
   launch, hits, blasts and wreckage.
 - `pds.rs`: point defence turrets and their rounds, and the traffic
   fighting back.
-- `drone.rs`: the mining drone: its model, its mount on the capsule, its
-  flights to and from the asteroid and what it brings back.
+- `drone.rs`: the drones: their pod model, their slots on the capsule,
+  what they set off to do, their flights to and from asteroids and
+  containers, and what they bring back.
+- `wire.rs`: the wireframe pictures in the HUD's windows (turrets, drones).
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.

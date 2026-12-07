@@ -467,17 +467,23 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
             p.kind = PlanetKind::Rocky;
         }
     }
-    // one system in three or so is a binary: a smaller second star close
-    // in, the planets going round both, or far out beyond them
+    // one system in three or so is a binary: a second, smaller star, the
+    // two going round each other in the middle of the system and the
+    // planets round both. Where the pair would crowd the first planet, the
+    // planets' orbits are widened to make room.
     let companion = (xr.f64() < 0.3).then(|| {
         let class = *xr.pick(&[StarClass::M, StarClass::M, StarClass::K, StarClass::K, StarClass::G, StarClass::F]);
         let c = StarInfo::of(class, &mut xr);
-        let snug = (planets[0].orbit_radius * xr.range(0.12, 0.2)).max((star.standoff + c.radius) * 6.0);
-        let wide = planets.last().unwrap().orbit_radius * xr.range(1.6, 2.6);
-        // close only where it fits well inside the first planet's orbit
-        let close = xr.f64() < 0.5 && snug < planets[0].orbit_radius * 0.3;
-        let orbit_radius = if close { snug } else { wide };
-        Companion { name: format!("{} B", sys.name), star: c, orbit_radius, phase: xr.range(0.0, std::f64::consts::TAU), close }
+        let apart = (planets[0].orbit_radius * xr.range(0.12, 0.2)).max((star.standoff + c.radius) * 6.0);
+        let room = apart / (planets[0].orbit_radius * 0.25);
+        if room > 1.0 {
+            for p in planets.iter_mut() {
+                p.orbit_radius *= room;
+            }
+        }
+        // (the old "wide" binaries' draw, kept so the rest stays as it was)
+        let _ = xr.f64();
+        Companion { name: format!("{} B", sys.name), star: c, orbit_radius: apart, phase: xr.range(0.0, std::f64::consts::TAU), close: true }
     });
 
     // the station orbits the most habitable world

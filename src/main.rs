@@ -16,6 +16,7 @@ mod modules;
 mod npc;
 mod pds;
 mod player;
+mod railgun;
 mod rng;
 mod ship_model;
 mod ship_screen;
@@ -25,6 +26,7 @@ mod station_ui;
 mod target_view;
 mod textures;
 mod weapons;
+mod wire;
 mod world;
 
 use bevy::prelude::*;
@@ -50,14 +52,16 @@ fn main() {
         .init_resource::<map::MapState>()
         .init_resource::<station_ui::StationScreen>()
         .init_resource::<market::Stocks>()
-        .init_resource::<drone::Drone>()
+        .init_resource::<drone::Drones>()
         .init_resource::<drone::Deposits>()
         .init_resource::<weapons::Missiles>()
         .init_resource::<weapons::FireRequest>()
         .init_resource::<pds::Guns>()
+        .init_resource::<railgun::Rail>()
+        .init_resource::<weapons::DevCrate>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
-        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, drone::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
+        .add_systems(Startup, (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup).chain())
         .add_systems(
             Update,
             (
@@ -85,13 +89,14 @@ fn main() {
                 .chain(),
         )
         // the mining drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::launch, drone::fly, drone::place, drone::flames, drone::status, weapons::input, weapons::fly, pds::guns, weapons::split_wrecks, weapons::place, pds::show, weapons::status, modules::gate_buttons, target_view::update).chain().after(camera::place).before(hud::update))
+        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::tag_flames, drone::flames, drone::arms, drone::status).chain().after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
+        .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
-        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages))
+        .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate))
         .add_systems(
             PostUpdate,
-            (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker).chain())
+            (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker).chain())
                 .after(TransformSystems::Propagate),
         )
         .run();

@@ -91,7 +91,8 @@ pub struct Npc {
 #[derive(Clone, Debug, Default)]
 pub struct Arms {
     pub bays: u8,
-    pub pds: u8,
+    /// its point defence turrets' marks
+    pub turrets: Vec<u8>,
     pub missiles: Vec<u8>,
 }
 
@@ -108,7 +109,10 @@ impl Arms {
         }
         let left = slots - a.bays as i64;
         if left > 0 && rng.f64() < 0.5 {
-            a.pds = rng.int(1, left.min(2)) as u8;
+            for _ in 0..rng.int(1, left.min(2)) {
+                let r = rng.f64();
+                a.turrets.push(if r < 0.6 { 1 } else if r < 0.9 { 2 } else { 3 });
+            }
         }
         for _ in 0..a.bays as usize * crate::weapons::SLOTS {
             let r = rng.f64();
@@ -119,7 +123,15 @@ impl Arms {
 
     /// how its model shows them
     pub fn marks(&self) -> ship_model::Marks {
-        ship_model::Marks { bays: self.bays, pds: self.pds, ..ship_model::Marks::STANDARD }
+        let mut loaded = [[0u8; 6]; 6];
+        for (k, &m) in self.missiles.iter().enumerate().take(36) {
+            loaded[k / 6][k % 6] = m + 1;
+        }
+        let mut pds_mk = [1u8; 6];
+        for (k, &m) in self.turrets.iter().enumerate().take(6) {
+            pds_mk[k] = m.clamp(1, 3);
+        }
+        ship_model::Marks { bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, ..ship_model::Marks::STANDARD }
     }
 }
 
@@ -932,7 +944,7 @@ impl Fleet {
     /// Ship `id` is destroyed: it leaves the traffic for good (its docking
     /// port freed). Its model, if it has one, and what it was: where, how
     /// fast, its attitude, its class and the tonnes aboard.
-    pub fn destroy(&mut self, id: u32, model: &mut SystemModel) -> Option<(Entity, DVec3, DVec3, DQuat, usize, u32)> {
+    pub fn destroy(&mut self, id: u32, model: &mut SystemModel) -> Option<(Entity, DVec3, DVec3, DQuat, usize, [u32; market::N_GOODS])> {
         let k = self.live.iter().position(|l| self.npcs[l.idx].id == id)?;
         let l = self.live.remove(k);
         for o in model.occupied.iter_mut() {
@@ -943,9 +955,8 @@ impl Fleet {
         let n = &mut self.npcs[l.idx];
         n.leg = Leg::Lost;
         n.hull = 0.0;
-        let load = n.cargo.iter().sum();
-        n.cargo = [0; market::N_GOODS];
-        Some((l.entity, l.pos, l.vel, l.rot, n.class, load))
+        let cargo = std::mem::replace(&mut n.cargo, [0; market::N_GOODS]);
+        Some((l.entity, l.pos, l.vel, l.rot, n.class, cargo))
     }
 
     /// for testing: ship `id` holds `dist` m off the station, out of its

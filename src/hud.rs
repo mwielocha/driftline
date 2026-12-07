@@ -8,7 +8,7 @@ use crate::market;
 use crate::player::{
     FUEL_CAPACITY, Message, ShipCamera, SimClock, Ship, TIME_STEPS,
 };
-use crate::hud_window::{self as win, HudWindow, Win, hold_button, key_button};
+use crate::hud_window::{self as win, HudWindow, Win, key_button};
 use crate::world::{BodyKind, SystemModel};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
@@ -23,6 +23,90 @@ pub struct ShipText;
 /// the navigation window's text
 #[derive(Component)]
 pub struct PanelText;
+/// the square round the locked ship
+#[derive(Component)]
+pub struct LockSquare;
+
+/// Put a red square round the locked ship, if it is in view (a little
+/// bigger than the target's, so both show when they are the same).
+pub fn lock_marker(
+    ship: Res<Ship>,
+    fleet: Res<crate::npc::Fleet>,
+    time: Res<Time>,
+    camera: Single<(&Camera, &GlobalTransform, &Projection), With<ShipCamera>>,
+    mut square: Single<&mut Node, With<LockSquare>>,
+) {
+    square.display = Display::None;
+    let Some((p, ..)) = ship.lock.and_then(|id| fleet.state(id)) else { return };
+    // flashing while the lock is coming
+    if ship.lock_t < crate::weapons::LOCK_SECS && (time.elapsed_secs() * 6.0) as i32 % 2 == 1 {
+        return;
+    }
+    let (cam, cam_gt, proj) = *camera;
+    let rel = p - ship.pos;
+    let from_cam = rel - cam_gt.translation().as_dvec3();
+    if from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
+        return;
+    }
+    let (Ok(at), Some(size)) = (cam.world_to_viewport(cam_gt, rel.as_vec3()), cam.logical_viewport_size()) else { return };
+    let fov = match proj {
+        Projection::Perspective(p) => p.fov,
+        _ => 1.2,
+    };
+    let across = ship.lock.and_then(|id| fleet.npc(id)).map_or(30.0, |n| crate::ships::CLASSES[n.class].length as f64);
+    let ang = ((across * 0.5) / from_cam.length().max(1e-3)).min(1.0).asin() as f32;
+    let px = (ang.tan() / (fov * 0.5).tan() * size.y).clamp(SQUARE_MIN, SQUARE_MAX) + 8.0;
+    square.display = Display::Flex;
+    square.left = Val::Px(at.x - px * 0.5);
+    square.top = Val::Px(at.y - px * 0.5);
+    square.width = Val::Px(px);
+    square.height = Val::Px(px);
+}
+
+/// the autopilot window's text
+#[derive(Component)]
+pub struct AutopilotText;
+
+/// The Autopilot window: shown with an autopilot fitted; the orders in
+/// force.
+pub fn autopilot_window(
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    fleet: Res<crate::npc::Fleet>,
+    mut windows: Query<&mut HudWindow>,
+    mut text: Single<&mut Text, With<AutopilotText>>,
+) {
+    let fitted = ship.fit.has(Kind::Autopilot);
+    for mut w in windows.iter_mut() {
+        if w.id == Win::Autopilot && w.available != fitted {
+            w.available = fitted;
+        }
+    }
+    let name = match ship.target_ship {
+        Some(id) if crate::weapons::is_missile(id) => "the missile".to_string(),
+        Some(id) if crate::player::is_drone(id) => format!("drone {}", crate::player::drone_index(id) + 1),
+        Some(id) if crate::weapons::is_crate(id) => "the container".to_string(),
+        Some(id) => fleet.npc(id).map_or("the target".to_string(), |n| n.name.clone()),
+        None => ship.target.map_or("no target".to_string(), |i| model.bodies[i].name.clone()),
+    };
+    let mut lines = Vec::new();
+    if let Some(ap) = ship.autopilot {
+        lines.push(format!("FLYING to {}: {}", model.bodies[ap.target].name, ap.status));
+    }
+    if ship.face {
+        lines.push(format!("FACING {name}"));
+    }
+    if ship.hold.is_some() {
+        lines.push(format!("HOLDING station on {name}"));
+    }
+    if ship.reverse.is_some() {
+        lines.push("TURNING ROUND".into());
+    }
+    let s = if lines.is_empty() { format!("standing by; target: {name}") } else { lines.join("\n") };
+    if text.0 != s {
+        text.0 = s;
+    }
+}
 /// line `.0` of the message log
 #[derive(Component)]
 pub struct MessageLine(usize);
@@ -133,16 +217,22 @@ const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
 FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
-          right mouse drag: steer   T (hold): face target   V (hold): match velocity
+          right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          Z X: time slower / faster   P: autopilot to the target (an upgrade)
+          Z X: time slower / faster
+AUTOPILOT (an upgrade) P: fly to the target   T: face it   V: match speed and hold station
+          on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
+          shift+K: the locked ship
           the Target window draws it, with a targeting computer (drag: turn, scroll: zoom)
-MINING    G: send the mining drone down to the targeted asteroid (in orbit round it)
+DRONES    in the Drone control window, set each drone active: it mines the asteroid the ship
+          is in orbit round, or fetches a targeted container
 SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
           (Off, Defence: missiles only, Offence: the locked ship only, Auto: both)
+RAILGUN   switch it on in the Weapon control window: a crosshair in the middle, red while
+          it charges, green when ready; Space fires straight ahead
 STATION   L: dock (within 5 km, under 150 m/s) / undock   O: station screen (docked)
 JUMP      N: next destination   J: jump (away from planets; needs a jump drive)
 UPGRADES  bought at a station: shipyard, Upgrades tab
@@ -224,10 +314,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             });
         });
         win::window(c, Win::Mining, true, left(), |b| {
-            b.spawn((Text::new(""), text(14.0, GREEN), crate::drone::MiningText));
-            win::button_row(b, |r| {
-                win::key_button_with(r, "Launch drone (G)", &[K::KeyG], false, crate::drone::LaunchButton);
-            });
+            crate::drone::window_body(b, icons.pod.clone());
         });
         win::window(c, Win::Weapons, true, left(), |b| {
             crate::weapons::window_body(b, &icons);
@@ -245,12 +332,21 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Station (O)", &[K::KeyO]);
             });
             win::button_row(b, |r| {
-                win::key_button_with(r, "Autopilot (P)", &[K::KeyP], false, Needs(Kind::Autopilot));
                 key_button(r, "Star map (M)", &[K::KeyM]);
+                key_button(r, "Next dest. (N)", &[K::KeyN]);
+                win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Needs(Kind::JumpDrive));
+            });
+        });
+        // the autopilot's orders (shown with an autopilot fitted)
+        win::window(c, Win::Autopilot, true, Node::default(), |b| {
+            b.spawn((Text::new(""), text(14.0, GREEN), AutopilotText));
+            win::button_row(b, |r| {
+                key_button(r, "Fly to target (P)", &[K::KeyP]);
+                key_button(r, "Reverse (R)", &[K::KeyR]);
             });
             win::button_row(b, |r| {
-                key_button(r, "Next destination (N)", &[K::KeyN]);
-                win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Needs(Kind::JumpDrive));
+                key_button(r, "Face target (T)", &[K::KeyT]);
+                key_button(r, "Match & hold (V)", &[K::KeyV]);
             });
         });
         // the targeting computer: what is targeted, drawn (with a targeting
@@ -276,9 +372,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Next ship", &[K::ControlLeft, K::Tab]);
             });
             win::button_row(b, |r| {
-                hold_button(r, "Face (T)", &[K::KeyT]);
-                hold_button(r, "Match speed (V)", &[K::KeyV]);
-                win::key_button_with(r, "Autopilot (P)", &[K::KeyP], false, Needs(Kind::Autopilot));
+                key_button(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK]);
             });
         });
     });
@@ -386,6 +480,22 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
             ..default()
         },
         ProgradeSpeed,
+    ));
+
+    // the railgun's crosshair
+    crate::railgun::spawn_crosshair(&mut commands);
+
+    // the locked ship: a red square round it, whatever is targeted
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            border: UiRect::all(Val::Px(2.0)),
+            display: Display::None,
+            ..default()
+        },
+        BorderColor::all(RED),
+        Pickable::IGNORE,
+        LockSquare,
     ));
 
     // the target: a square round it with its distance, or an arrow at the
@@ -514,7 +624,7 @@ pub fn update(
     mut lines: Query<(&MessageLine, &mut TextSpan, &mut TextColor)>,
     mut windows: Query<&mut HudWindow>,
     fleet: Res<crate::npc::Fleet>,
-    drone: Res<crate::drone::Drone>,
+    drones: Res<crate::drone::Drones>,
     deposits: Res<crate::drone::Deposits>,
 ) {
     let t = clock.t;
@@ -568,8 +678,8 @@ pub fn update(
         } else if ship.thrust < 0.0 {
             s += "RETRO\n";
         }
-        if ship.match_velocity {
-            s += "MATCHING VELOCITY\n";
+        if ship.hold.is_some() {
+            s += "HOLDING STATION\n";
         }
         if let Some(ap) = ship.autopilot {
             s += &format!("AUTOPILOT to {}: {}\n", model.bodies[ap.target].name, ap.status);
@@ -598,7 +708,7 @@ pub fn update(
         perf.turn_rate.to_degrees(),
         ship.fit.summary()
     );
-    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drone, &deposits, t)
+    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drones, &deposits, t)
         .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());
 
     // where the ship is, and where it can jump to
@@ -661,13 +771,16 @@ pub fn scroll_target(
 
 /// The target window: what the target is, and how it moves relative to us.
 #[allow(clippy::too_many_arguments)]
-fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, drone: &crate::drone::Drone, deposits: &crate::drone::Deposits, t: f64) -> Option<String> {
+fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, drones: &crate::drone::Drones, deposits: &crate::drone::Deposits, t: f64) -> Option<String> {
     let (tp, tv) = crate::player::target_state(model, fleet, ship, t)?;
     let mut s;
     // how far to its surface
     let mut surface = (tp - ship.pos).length();
-    if ship.target_ship == Some(crate::player::DRONE_ID) {
-        s = format!("TARGET  mining drone\nyours, a lander 2 m tall\n{}\n", drone.doing(model, t));
+    if let Some(id) = ship.target_ship.filter(|&id| crate::player::is_drone(id)) {
+        let i = crate::player::drone_index(id);
+        s = format!("TARGET  drone {}\nyours, a pod 1.1 m across\n{}\n", i + 1, drones.units.get(i).map_or(String::new(), |u| u.doing(model, t)));
+    } else if let Some(c) = ship.target_ship.and_then(|id| ship.crates.iter().find(|c| c.id == id)) {
+        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\nan active drone will fetch it\n", 1, market::GOODS[c.good].to_lowercase());
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
         s = format!("TARGET  {} missile\nyours, 3.3 m long\n", ty.name);
@@ -901,8 +1014,9 @@ fn arms(a: &crate::npc::Arms, hostile: bool) -> String {
         let left = if marks.is_empty() { "empty".to_string() } else { marks.join(", ") };
         parts.push(format!("{} missile bay{} ({left})", a.bays, if a.bays == 1 { "" } else { "s" }));
     }
-    if a.pds > 0 {
-        parts.push(format!("{} point defence turret{}", a.pds, if a.pds == 1 { "" } else { "s" }));
+    if !a.turrets.is_empty() {
+        let marks: Vec<String> = a.turrets.iter().map(|m| format!("Mk{m}")).collect();
+        parts.push(format!("point defence {}", marks.join(", ")));
     }
     let mut s = if parts.is_empty() { "none".to_string() } else { parts.join(", ") };
     if hostile {
@@ -919,8 +1033,11 @@ fn bar(share: f32) -> String {
 
 /// how big the target is, m (across), and how far its surface is
 fn target_size(model: &SystemModel, fleet: &crate::npc::Fleet, ship: &Ship, centre_dist: f64) -> (f64, f64) {
-    if ship.target_ship == Some(crate::player::DRONE_ID) {
-        return (2.6, centre_dist);
+    if ship.target_ship.is_some_and(crate::player::is_drone) {
+        return (1.1, centre_dist);
+    }
+    if ship.target_ship.is_some_and(crate::weapons::is_crate) {
+        return (3.2, centre_dist);
     }
     if ship.target_ship.is_some_and(crate::weapons::is_missile) {
         return (3.3, centre_dist);
@@ -1137,9 +1254,14 @@ pub fn click_select(
     }
     // ships in sensor range, and the mining drone while it is out: on
     // them, or on their label
-    let drone = crate::player::drone_state(&ship, &model, t).map(|(p, _)| (crate::player::DRONE_ID, p));
-    let tracks: Vec<(u32, bevy::math::DVec3)> = ship.tracks.iter().map(|m| (m.id, m.pos)).collect();
-    for (id, p) in fleet.positions().chain(drone).chain(tracks) {
+    let tracks: Vec<(u32, bevy::math::DVec3)> = ship
+        .tracks
+        .iter()
+        .map(|m| (m.id, m.pos))
+        .chain(ship.drones_out.iter().map(|d| (d.0, d.1)))
+        .chain(ship.crates.iter().map(|c| (c.id, c.pos)))
+        .collect();
+    for (id, p) in fleet.positions().chain(tracks) {
         let rel = p - ship.pos;
         if rel.length() > crate::npc::SENSOR_RANGE || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
             continue;

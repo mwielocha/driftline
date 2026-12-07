@@ -1,0 +1,184 @@
+//! Wireframe pictures for the HUD's windows: lines drawn into an image,
+//! in the windows' green, two pixels wide at twice the size shown.
+
+use bevy::prelude::*;
+
+pub const GREEN: [u8; 4] = [140, 255, 166, 255];
+pub const FAINT: [u8; 4] = [70, 140, 90, 255];
+
+/// An image being drawn in.
+pub struct Canvas {
+    pub w: u32,
+    pub h: u32,
+    px: Vec<u8>,
+}
+
+impl Canvas {
+    /// `w` x `h` on screen (drawn at twice that)
+    pub fn new(w: u32, h: u32) -> Canvas {
+        Canvas { w: w * 2, h: h * 2, px: vec![0; (w * h * 16) as usize] }
+    }
+
+    fn plot(&mut self, x: i32, y: i32, c: [u8; 4]) {
+        for dx in 0..2 {
+            for dy in 0..2 {
+                let (x, y) = (x + dx, y + dy);
+                if x >= 0 && y >= 0 && (x as u32) < self.w && (y as u32) < self.h {
+                    let i = ((y as u32 * self.w + x as u32) * 4) as usize;
+                    self.px[i..i + 4].copy_from_slice(&c);
+                }
+            }
+        }
+    }
+
+    /// a line, in the drawn image's pixels
+    pub fn line(&mut self, a: (f32, f32), b: (f32, f32), c: [u8; 4]) {
+        let n = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) as i32).max(1);
+        for i in 0..=n {
+            let t = i as f32 / n as f32;
+            self.plot((a.0 + (b.0 - a.0) * t).round() as i32, (a.1 + (b.1 - a.1) * t).round() as i32, c);
+        }
+    }
+
+    /// a circle's arc from `a0` to `a1` (rad; 0 is +x, y down)
+    pub fn arc(&mut self, centre: (f32, f32), r: f32, a0: f32, a1: f32, c: [u8; 4]) {
+        let n = 32;
+        let at = |k: i32| {
+            let a = a0 + (a1 - a0) * k as f32 / n as f32;
+            (centre.0 + r * a.cos(), centre.1 + r * a.sin())
+        };
+        for k in 0..n {
+            self.line(at(k), at(k + 1), c);
+        }
+    }
+
+    pub fn image(self) -> Image {
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        Image::new(Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 }, TextureDimension::D2, self.px, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())
+    }
+}
+
+/// size of a missile tube's picture (and a turret's, beside them), px on
+/// screen
+pub const TUBE: (u32, u32) = (20, 61);
+
+/// A point defence turret from above, standing as a missile does in its
+/// tube: the ring it turns on at the foot, the housing over it, and the
+/// cluster of six barrels running up to the muzzle, clamped twice; its
+/// mark as bands across the ring (in the mark's colour).
+pub fn turret(mk: u8) -> Image {
+    let mut c = Canvas::new(TUBE.0, TUBE.1);
+    let (w, h) = (c.w as f32, c.h as f32);
+    let cx = w / 2.0;
+    // the ring, and the housing on it
+    let (ry, rr) = (h - 22.0, 15.0);
+    c.arc((cx, ry), rr, 0.0, std::f32::consts::TAU, GREEN);
+    c.arc((cx, ry), rr - 5.0, 0.0, std::f32::consts::TAU, FAINT);
+    let (hw, top) = (9.0, ry - 22.0);
+    c.line((cx - hw, ry + 4.0), (cx - hw, top), GREEN);
+    c.line((cx + hw, ry + 4.0), (cx + hw, top), GREEN);
+    c.line((cx - hw, top), (cx + hw, top), GREEN);
+    // the barrels: the cluster's outline (wider for more barrels), and
+    // inside it the half seen from above: two for a Mk1's four, three for
+    // a Mk2's six, four for a Mk3's eight
+    let seen = 1 + mk.clamp(1, 3) as usize;
+    let (bw, muzzle) = (3.0 + seen as f32 * 1.2, 8.0);
+    c.line((cx - bw, top), (cx - bw, muzzle), GREEN);
+    c.line((cx + bw, top), (cx + bw, muzzle), GREEN);
+    for k in 0..seen {
+        let x = -bw + 2.0 * bw * (k as f32 + 1.0) / (seen as f32 + 1.0);
+        c.line((cx + x, top - 2.0), (cx + x, muzzle + 2.0), FAINT);
+    }
+    // the clamps, and the muzzle ring
+    for y in [top - 14.0, muzzle + 26.0] {
+        c.line((cx - bw - 2.0, y), (cx + bw + 2.0, y), GREEN);
+    }
+    c.line((cx - bw - 2.0, muzzle), (cx + bw + 2.0, muzzle), GREEN);
+    c.line((cx - bw - 2.0, muzzle - 3.0), (cx + bw + 2.0, muzzle - 3.0), GREEN);
+    // its mark
+    let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);
+    for k in 0..mk {
+        let y = ry + 5.0 + k as f32 * 4.0;
+        c.line((cx - 8.0, y), (cx + 8.0, y), [col[0], col[1], col[2], 255]);
+    }
+    c.image()
+}
+
+/// A railgun from above, muzzle up, as a missile stands in its tube: the
+/// pedestal's ring at the foot, the cradle and the breech over it, the
+/// barrel running up (its jacket, the fume extractor's bulge halfway, the
+/// muzzle brake at the top); its mark as bands across the jacket.
+pub fn railgun(mk: u8) -> Image {
+    let mut c = Canvas::new(TUBE.0, TUBE.1);
+    let (w, h) = (c.w as f32, c.h as f32);
+    let cx = w / 2.0;
+    let rect = |c: &mut Canvas, x0: f32, y0: f32, x1: f32, y1: f32, col: [u8; 4]| {
+        c.line((x0, y0), (x1, y0), col);
+        c.line((x1, y0), (x1, y1), col);
+        c.line((x1, y1), (x0, y1), col);
+        c.line((x0, y1), (x0, y0), col);
+    };
+    // the pedestal's ring, the cradle on it and the breech behind
+    let ry = h - 26.0;
+    c.arc((cx, ry), 15.0, 0.0, std::f32::consts::TAU, FAINT);
+    rect(&mut c, cx - 11.0, ry - 14.0, cx + 11.0, ry + 10.0, GREEN);
+    rect(&mut c, cx - 8.0, ry + 10.0, cx + 8.0, h - 4.0, GREEN);
+    // the jacket out of the cradle, then the tube, tapering
+    let jt = ry - 34.0;
+    c.line((cx - 6.0, ry - 14.0), (cx - 6.0, jt), GREEN);
+    c.line((cx + 6.0, ry - 14.0), (cx + 6.0, jt), GREEN);
+    c.line((cx - 6.0, jt), (cx - 4.0, jt - 2.0), GREEN);
+    c.line((cx + 6.0, jt), (cx + 4.0, jt - 2.0), GREEN);
+    let top = 18.0;
+    c.line((cx - 4.0, jt - 2.0), (cx - 3.0, top), GREEN);
+    c.line((cx + 4.0, jt - 2.0), (cx + 3.0, top), GREEN);
+    // the fume extractor
+    let fy = (jt + top) * 0.5 + 6.0;
+    rect(&mut c, cx - 6.0, fy - 7.0, cx + 6.0, fy + 7.0, GREEN);
+    // the muzzle brake and its slots
+    rect(&mut c, cx - 7.0, 6.0, cx + 7.0, top, GREEN);
+    for y in [10.0f32, 14.0] {
+        c.line((cx - 9.0, y), (cx - 7.0, y), FAINT);
+        c.line((cx + 7.0, y), (cx + 9.0, y), FAINT);
+    }
+    // its mark
+    let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);
+    for k in 0..mk {
+        let y = ry - 20.0 - k as f32 * 4.0;
+        c.line((cx - 5.0, y), (cx + 5.0, y), [col[0], col[1], col[2], 255]);
+    }
+    c.image()
+}
+
+/// size of a drone's picture, px on screen
+pub const POD: (u32, u32) = (30, 30);
+
+/// A mining drone: a round pod, its flat face (a panel, no window: they
+/// fly themselves) to the left, two arms reaching out under it.
+pub fn pod() -> Image {
+    let mut c = Canvas::new(POD.0, POD.1);
+    let (w, h) = (c.w as f32, c.h as f32);
+    let (cx, cy, r) = (w * 0.56, h * 0.44, w * 0.32);
+    c.arc((cx, cy), r, 0.0, std::f32::consts::TAU, GREEN);
+    // the face, a flat disc seen edge on, and its panel
+    let fx = cx - r * 0.82;
+    c.line((fx, cy - r * 0.55), (fx, cy + r * 0.55), GREEN);
+    c.line((fx - 3.0, cy - r * 0.3), (fx - 3.0, cy + r * 0.3), FAINT);
+    // its ribs
+    c.arc((cx, cy), r * 0.62, -1.2, 1.2, FAINT);
+    // the arms: from under the face, out and down, with claws
+    for (dy, reach) in [(0.35f32, 1.0f32), (0.6, 0.8)] {
+        let a = (cx - r * 0.5, cy + r * dy);
+        let b = (a.0 - r * 0.5 * reach, a.1 + r * 0.45);
+        let d = (b.0 - r * 0.35 * reach, b.1 - r * 0.1);
+        c.line(a, b, GREEN);
+        c.line(b, d, GREEN);
+        c.line(d, (d.0 - 3.0, d.1 - 4.0), GREEN);
+        c.line(d, (d.0 - 4.0, d.1 + 3.0), GREEN);
+    }
+    // the thruster at its back, and an aerial on top
+    c.line((cx + r, cy - 4.0), (cx + r + 5.0, cy - 6.0), GREEN);
+    c.line((cx + r, cy + 4.0), (cx + r + 5.0, cy + 6.0), GREEN);
+    c.line((cx + 2.0, cy - r), (cx + 6.0, cy - r - 8.0), FAINT);
+    c.image()
+}

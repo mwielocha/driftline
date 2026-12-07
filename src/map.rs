@@ -409,7 +409,7 @@ fn look_colour(look: Option<Look>) -> Color {
 
 /// a moon or rock round a planet (not the star)
 fn is_satellite(b: &crate::world::Body) -> bool {
-    matches!(b.kind, BodyKind::Moon | BodyKind::Asteroid) && b.orbit.is_some_and(|o| o.parent != 0)
+    matches!(b.kind, BodyKind::Moon | BodyKind::Asteroid) && b.orbit.is_some_and(|o| o.parent != crate::world::CENTRE)
 }
 
 /// how far the ship can jump now: the drive's range, or the fuel's
@@ -640,7 +640,7 @@ fn fit_system(map: &mut MapState, model: &SystemModel, size: Vec2) {
         let extent = model
             .bodies
             .iter()
-            .filter_map(|b| b.orbit.filter(|o| o.parent == 0).map(|o| o.radius))
+            .filter_map(|b| b.orbit.filter(|o| o.parent == crate::world::CENTRE && b.kind != BodyKind::Star).map(|o| o.radius))
             .fold(1.0e9, f64::max);
         map.s_scale = size.y.min(size.x) as f64 * 0.46 / extent;
         map.s_centre = DVec2::ZERO;
@@ -1130,7 +1130,7 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
     let mut planets: Vec<usize> = (0..model.bodies.len())
         .filter(|&i| {
             let b = &model.bodies[i];
-            b.kind != BodyKind::Station && b.kind != BodyKind::Star && b.orbit.is_some_and(|o| o.parent == 0)
+            b.kind != BodyKind::Station && b.kind != BodyKind::Star && b.orbit.is_some_and(|o| o.parent == crate::world::CENTRE)
         })
         .collect();
     planets.sort_by(|&a, &b| {
@@ -1271,8 +1271,9 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
             } else {
                 format!("{}\nradius {:.2} suns\n", st.class.label(), b.radius / 6.96e8)
             };
-            if let (Some(c), Some(o)) = (&model.info.companion, b.orbit) {
-                s += &format!("{} round {}, {:.2} AU\n", if c.close { "close companion" } else { "distant companion" }, model.bodies[o.parent].name, o.radius / galaxy::AU);
+            if let Some(c) = &model.info.companion {
+                let other = if i == 0 { &c.name } else { &model.bodies[0].name };
+                s += &format!("round each other with {other}, {:.3} AU apart, once in {}\n", c.orbit_radius / galaxy::AU, b.orbit.map_or(String::new(), |o| fmt_span(std::f64::consts::TAU / o.omega)));
             }
         }
         BodyKind::Planet => {
@@ -1297,7 +1298,7 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
             let o = b.orbit.unwrap();
             let g = b.mu / (b.radius * b.radius) / 9.81;
             let gravity = if g >= 0.01 { format!("{g:.2} g") } else { format!("{:.2} mm/s²", g * 9810.0) };
-            let around = if o.parent == 0 { format!("{:.2} AU", o.radius / galaxy::AU) } else { crate::hud::fmt_dist(o.radius) };
+            let around = if o.parent == crate::world::CENTRE { format!("{:.2} AU", o.radius / galaxy::AU) } else { crate::hud::fmt_dist(o.radius) };
             s += &format!(
                 "{}\nsurface gravity {gravity}\norbit {around}, once in {}\n",
                 model.describe(i),

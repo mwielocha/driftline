@@ -113,6 +113,7 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         Kind::Drone => "mines asteroids (G)".to_string(),
         Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
+        Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
     };
     if mk > 0 {
         (name, what, true)
