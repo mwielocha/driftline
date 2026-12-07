@@ -47,7 +47,7 @@ fn locked_on(fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> bool {
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update(
     time: Res<Time>,
-    mut clock: ResMut<SimClock>,
+    clock: Res<SimClock>,
     mut ship: ResMut<Ship>,
     missiles: Res<Missiles>,
     fleet: Res<crate::npc::Fleet>,
@@ -56,9 +56,10 @@ pub fn update(
     mut text: Single<(&mut Text, &mut TextColor), With<WarnText>>,
 ) {
     let t = clock.t;
+    // (fired on: time is held at x1 while the fight lasts, and the rate
+    // picked comes back after; nothing to change here)
     if ship.alarm.fresh {
         ship.alarm.fresh = false;
-        clock.wanted = 0;
     }
     let quiet = ship.wrecked.is_some() || ship.docked;
     let coming = if quiet { 0 } else { missiles.aimed_at(Side::Player) };
