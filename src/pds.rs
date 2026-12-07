@@ -86,6 +86,9 @@ const SLEW: f64 = 3.0;
 const ON_TARGET: f64 = 0.03;
 /// a round within this of a missile brings it down, m
 const MISSILE_R: f64 = 2.5;
+/// the share of rounds that close that bring it down (the rest glance
+/// off its casing, or miss what matters)
+const MISSILE_KILL: f64 = 0.45;
 /// a ship fired on fires a missile back this often, s, with no more than
 /// this many in flight at a time
 const NPC_FIRE_EVERY: f64 = 12.0;
@@ -585,7 +588,10 @@ pub fn guns(
             if m.4 == r.owner || downed.contains(&m.0) {
                 continue;
             }
-            if near(m.1 - m.2 * dt, m.1).0 < MISSILE_R {
+            // (a round that close: a hit, which may glance off; the roll
+            // by where the round is and which missile)
+            let roll = ((p1.x.to_bits() ^ p1.y.to_bits().rotate_left(21) ^ p1.z.to_bits().rotate_left(42) ^ m.0 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64;
+            if near(m.1 - m.2 * dt, m.1).0 < MISSILE_R && roll < MISSILE_KILL {
                 downed.push(m.0);
                 downed_by.push(r.owner);
                 return false;

@@ -721,10 +721,11 @@ pauses, its temperature under it, and sets their mode,
 with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new
-game starts with them off.
-missile brings it down; one that hits a ship takes 0.25 warhead points
-off it (a Leviathan loses some 2% a second to a turret's stream). While
-rounds fly, time runs at most ten times faster.
+game starts with them off. A round passing within 2.5 m of a missile
+hits it, and brings it down a little under half the time (45%: the rest
+glance off its casing), so a missile often gets through a short burst;
+one that hits a ship takes 0.05 to 0.11 warhead points off it, by the
+turret's model. While rounds fly, time runs at most ten times faster.
 
 Some of the traffic is armed: about two ships in five carry missile
 bays (full: mostly Mk1s, some Mk2s, the odd Mk3), about half carry a
