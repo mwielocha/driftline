@@ -1535,6 +1535,21 @@ pub fn hyperspace(
 /// Jump to system `dest`: pay the fuel, load the system, and arrive near
 /// its inhabited planet, facing it.
 #[allow(clippy::too_many_arguments)]
+/// Where a jump into system `model` ends at game time `t`, and how fast
+/// it leaves the ship going: near the star, in a circular orbit round it
+/// (going the way the planets do), ARRIVAL_STAR_RADII out, on the side of
+/// the station's planet (with no station, the first planet's). (The
+/// raiders lie in wait here.)
+pub fn arrival_point(model: &SystemModel, t: f64) -> (DVec3, DVec3) {
+    let parent = model.hub.and_then(|h| model.bodies[h].orbit).map_or(1.min(model.bodies.len() - 1), |o| o.parent);
+    let (pp, _) = model.state(parent, t);
+    let out = pp.normalize_or(DVec3::X);
+    // (clear of a close companion, going round both)
+    let close = model.info.companion.as_ref().filter(|c| c.close).map_or(0.0, |c| c.orbit_radius * 3.0);
+    let r = (model.standoff(0) * ARRIVAL_STAR_RADII).max(close);
+    (out * r, DVec3::Y.cross(out) * (model.info.central_mu() / r).sqrt())
+}
+
 fn jump(
     galaxy: &Galaxy,
     model: &SystemModel,
@@ -1555,18 +1570,10 @@ fn jump(
     ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
     ship.run.ly += ly;
     let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
-    // every jump ends near the star: in a circular orbit round it (going
-    // the way the planets do), ARRIVAL_STAR_RADII out, on the side of the
-    // station's planet, facing the star
-    // (the station's planet; with no station, the first planet)
-    let parent = new.hub.and_then(|h| new.bodies[h].orbit).map_or(1.min(new.bodies.len() - 1), |o| o.parent);
-    let (pp, _) = new.state(parent, t);
-    let out = pp.normalize_or(DVec3::X);
-    // (clear of a close companion, going round both)
-    let close = new.info.companion.as_ref().filter(|c| c.close).map_or(0.0, |c| c.orbit_radius * 3.0);
-    let r = (new.standoff(0) * ARRIVAL_STAR_RADII).max(close);
-    ship.pos = out * r;
-    ship.vel = DVec3::Y.cross(out) * (new.info.central_mu() / r).sqrt();
+    let (pos, vel) = arrival_point(&new, t);
+    let out = pos.normalize_or(DVec3::X);
+    ship.pos = pos;
+    ship.vel = vel;
     ship.rot = DQuat::from_rotation_arc(DVec3::NEG_Z, -out);
     ship.spin = DVec3::ZERO;
     ship.autopilot = None;

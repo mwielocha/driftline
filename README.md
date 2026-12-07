@@ -910,7 +910,12 @@ trade, and a faction that raids (the Black Comet Syndicate; any faction
 can be made one) keeps a few havens, each with three to five raiders
 ("Raider ..."): fast attack ships (patrol boats and gunboats) with the
 best engines, missile bays full of good missiles, a turret and a drone
-to fetch the cargo of what they bring down. The Target window says whose
+to fetch the cargo of what they bring down. A raider flies scavenger runs: it
+leaves its haven, jumps to a system near with a station, and lies in
+wait by its star, where jumps end, for an hour to three; a ship jumping
+in there (a freighter or a miner, not a patrol, nor one of its own) may
+be caught, plundered of what the raider's hold takes and its hull
+holed (mended when it next docks), and the raider takes the loot home. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on
