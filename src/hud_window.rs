@@ -46,7 +46,7 @@ impl Win {
     pub fn title(self) -> &'static str {
         match self {
             Win::Flight => "Flight",
-            Win::Ship => "Ship",
+            Win::Ship => "Systems",
             Win::Navigation => "Navigation",
             Win::Autopilot => "Autopilot",
             Win::Target => "Target",
