@@ -267,6 +267,12 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         return;
     }
     rail.charge = 0.0;
+    // damaged, it may misfire (the charge spent all the same)
+    let h = ship.health.of(crate::modules::Kind::Railgun, 0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { "The railgun is wrecked: it won't fire.".to_string() } else { format!("The railgun misfires ({:.0}%).", h * 100.0) });
+        return;
+    }
     let t = clock.t;
     let fwd = ship.rot * DVec3::NEG_Z;
     let at = ship.pos + ship.rot * muzzle(&ship).as_dvec3();

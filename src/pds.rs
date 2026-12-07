@@ -266,8 +266,9 @@ struct Shooter {
     vel: DVec3,
     rot: DQuat,
     mounts: Vec<(DVec3, DVec3)>,
-    /// its turrets' marks
+    /// its turrets' marks, and how whole each is
     marks: Vec<u8>,
+    health: Vec<f32>,
     targets: Vec<Aim>,
 }
 
@@ -351,6 +352,7 @@ pub fn guns(
             rot: ship.rot,
             mounts: mounts(ship.class, crate::weapons::bays(&ship), pds, drones),
             marks: ship.fit.turrets().to_vec(),
+            health: (0..pds).map(|k| ship.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
         });
     } else {
@@ -386,6 +388,7 @@ pub fn guns(
             rot: q,
             mounts: mounts(n.class, n.arms.bays as usize, n.arms.turrets.len(), 0),
             marks: n.arms.turrets.clone(),
+            health: (0..n.arms.turrets.len()).map(|k| n.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
         });
     }
@@ -418,7 +421,9 @@ pub fn guns(
             let muzzle = s.pos + s.rot * (*at + *out * 0.2);
             // the first target it can reach, and not through its own hull
             let local_muzzle = *at + *out * 0.2;
-            let shot = s.targets.iter().find_map(|a| {
+            // damaged, it jams now and then (wrecked, it never fires)
+            let jammed = crate::systems::fails(s.health.get(k).copied().unwrap_or(1.0), crate::systems::roll());
+            let shot = if jammed { None } else { s.targets.iter().find_map(|a| {
                 let rel = a.pos - muzzle;
                 let t = lead(rel, a.vel - s.vel)?;
                 let dir = (rel + (a.vel - s.vel) * t).normalize();
@@ -430,7 +435,7 @@ pub fn guns(
                     return None;
                 }
                 Some((dir, *a, t))
-            });
+            }) };
             any_shot |= shot.is_some();
             let Some((dir, aim, flight)) = shot else {
                 gun.owed = 0.0;

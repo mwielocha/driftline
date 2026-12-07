@@ -365,6 +365,15 @@ fn run(
                     ship.fit.add_turret(m);
                 }
             }
+            // every system down to F (0 to 1): `sysdmg 0.4`
+            "sysdmg" => {
+                if let Ok(h) = arg.trim().parse::<f64>() {
+                    for sys in ship.fitted().systems() {
+                        let now = ship.health.get(sys) as f64;
+                        ship.health.damage(sys, (now - h).max(0.0) * crate::systems::SYS_POINTS);
+                    }
+                }
+            }
             // the ship destroyed (the death screen)
             "die" => crate::player::lost(&mut ship, "a test"),
             // the tank at N t, and M t of fuel in the hold: `fuel N M`

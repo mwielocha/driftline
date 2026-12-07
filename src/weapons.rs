@@ -679,7 +679,14 @@ pub fn input(
                 ship.lock_t += dt;
                 if was && ship.lock_t >= LOCK_SECS {
                     let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
-                    msg.show(format!("Locked on {name}: click a missile to fire it."));
+                    // a damaged targeting computer may lose it
+                    let h = ship.health.of(crate::modules::Kind::Targeting, 0);
+                    if crate::systems::fails(h, crate::systems::roll()) {
+                        ship.lock = None;
+                        msg.show(format!("The targeting computer failed to lock on {name} ({:.0}%).", h * 100.0));
+                    } else {
+                        msg.show(format!("Locked on {name}: click a missile to fire it."));
+                    }
                 }
             }
             false => {
@@ -696,6 +703,7 @@ pub fn input(
             msg.show("Lock released.");
         } else {
             match can_lock(&ship, &fleet) {
+                Ok(_) if ship.health.of(crate::modules::Kind::Targeting, 0) <= 0.0 => msg.show("The targeting computer is wrecked: it can't lock on."),
                 Ok(id) => {
                     ship.lock = Some(id);
                     ship.lock_t = 0.0;
@@ -723,6 +731,12 @@ pub fn input(
         return;
     }
     missiles.since_fire = 0.0;
+    // a damaged bay may not let it go
+    let h = ship.health.of(crate::modules::Kind::MissileBay, tube.0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the missile hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
+        return;
+    }
     let Some(kind) = ship.bays[tube.0][tube.1].take() else { return };
     let pick = kind as usize;
     // thrown out of its bay sideways, aiming off the target's middle by

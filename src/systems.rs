@@ -229,6 +229,18 @@ pub fn hit(health: &mut Health, class: usize, fitted: &Fitted, local: DVec3, poi
     HitResult { hull_points: points, hurt }
 }
 
+/// A random number, 0..1 (for the chances things go wrong: no need to
+/// replay them).
+pub fn roll() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut z = STATE.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
+
 /// Does a use of a system at durability `h` fail (`roll` random 0..1)?
 /// Never when whole, always at 0, and in between likelier the worse it
 /// is: at 50%, about one in four.
@@ -248,6 +260,64 @@ pub fn drops_out(h: f32, dt: f64, roll: f64) -> bool {
     }
     let rate = (1.0 - h as f64).powi(2) * 0.07;
     roll < rate * dt
+}
+
+/// The player's systems that run all the while, damaged, dropping out
+/// now and then (by real time): the main engine and the thrusters cut out
+/// for a few seconds; the autopilot (flying, facing, matching, holding,
+/// intercepting) fails to engage, or lets go; the targeting computer loses
+/// its lock.
+pub fn running(time: bevy::prelude::Res<bevy::prelude::Time>, mut ship: bevy::prelude::ResMut<crate::player::Ship>, mut msg: bevy::prelude::ResMut<crate::player::Message>, mut was_flying: bevy::prelude::Local<bool>) {
+    let dt = time.delta_secs();
+    if ship.wrecked.is_some() || ship.docked {
+        *was_flying = false;
+        return;
+    }
+    ship.engine_cut = (ship.engine_cut - dt).max(0.0);
+    ship.rcs_cut = (ship.rcs_cut - dt).max(0.0);
+    let dt = dt as f64;
+    let h = |ship: &crate::player::Ship, k: Kind| ship.health.of(k, 0);
+    // the main engine, while burning
+    let e = h(&ship, Kind::Engines);
+    if ship.thrust != 0.0 && ship.engine_cut <= 0.0 && e > 0.0 && drops_out(e, dt, roll()) {
+        ship.engine_cut = 1.5 + 2.5 * roll() as f32;
+        msg.show(format!("The main engine cut out ({:.0}%)!", e * 100.0));
+    }
+    // the thrusters, while turning
+    let r = h(&ship, Kind::Thrusters);
+    if ship.spin.length() > 0.02 && ship.rcs_cut <= 0.0 && r > 0.0 && drops_out(r, dt, roll()) {
+        ship.rcs_cut = 1.0 + 2.0 * roll() as f32;
+        msg.show(format!("The thrusters cut out ({:.0}%)!", r * 100.0));
+    }
+    // the autopilot, in any of its modes
+    let flying = ship.autopilot.is_some() || ship.intercept.is_some() || ship.hold.is_some() || ship.face || ship.face_away || ship.reverse.is_some();
+    if flying && ship.fit.has(Kind::Autopilot) {
+        let a = h(&ship, Kind::Autopilot);
+        let failed = if !*was_flying { fails(a, roll()) } else { drops_out(a, dt, roll()) };
+        if failed {
+            ship.autopilot = None;
+            ship.intercept = None;
+            ship.hold = None;
+            ship.face = false;
+            ship.face_away = false;
+            ship.reverse = None;
+            ship.thrust = 0.0;
+            msg.show(if a <= 0.0 {
+                "The autopilot is wrecked: it won't engage.".to_string()
+            } else if !*was_flying {
+                format!("The autopilot failed to engage ({:.0}%).", a * 100.0)
+            } else {
+                format!("The autopilot dropped out ({:.0}%)!", a * 100.0)
+            });
+        }
+    }
+    *was_flying = ship.autopilot.is_some() || ship.intercept.is_some() || ship.hold.is_some() || ship.face || ship.face_away || ship.reverse.is_some();
+    // the lock, held
+    let tg = h(&ship, Kind::Targeting);
+    if ship.lock.is_some() && tg < 1.0 && drops_out(tg, dt, roll()) {
+        ship.lock = None;
+        msg.show(format!("The targeting computer lost its lock ({:.0}%)!", tg * 100.0));
+    }
 }
 
 /// A colour from green (whole) through amber to red (wrecked).
