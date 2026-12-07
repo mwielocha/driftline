@@ -329,7 +329,7 @@ pub struct Message {
 }
 
 /// how many messages the log keeps
-pub const MESSAGE_LOG: usize = 5;
+pub const MESSAGE_LOG: usize = 50;
 
 impl Message {
     pub fn show(&mut self, text: impl Into<String>) {

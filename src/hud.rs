@@ -166,6 +166,88 @@ pub struct TargetBox;
 #[derive(Component)]
 pub struct TargetText;
 
+/// the Target window's card: its frame, the target's name, its distance,
+/// the line under it, its bars (label, fill, figure)
+#[derive(Component)]
+pub struct TargetCard;
+#[derive(Component)]
+pub struct TargetTitle;
+#[derive(Component)]
+pub struct TargetDist;
+#[derive(Component)]
+pub struct TargetSub;
+#[derive(Component)]
+pub struct TargetBar(usize);
+#[derive(Component)]
+pub struct TargetBarLabel(usize);
+#[derive(Component)]
+pub struct TargetBarFill(usize);
+#[derive(Component)]
+pub struct TargetBarValue(usize);
+
+/// Fill the Target window's card in.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn target_card(
+    model: Res<SystemModel>,
+    galaxy: Res<Galaxy>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    fleet: Res<crate::npc::Fleet>,
+    drones: Res<crate::drone::Drones>,
+    deposits: Res<crate::drone::Deposits>,
+    mut texts: Query<(&mut Text, &mut TextColor, Option<&TargetTitle>, Option<&TargetDist>, Option<&TargetSub>, Option<&TargetText>, Option<&TargetBarLabel>, Option<&TargetBarValue>)>,
+    mut rows: Query<(&TargetBar, &mut Node), Without<TargetBarFill>>,
+    mut fills: Query<(&TargetBarFill, &mut Node, &mut BackgroundColor), Without<TargetBar>>,
+    mut card: Single<&mut BorderColor, With<TargetCard>>,
+) {
+    let info = target_window(&model, &galaxy, &fleet, &ship, &drones, &deposits, clock.t);
+    let red = Color::srgb(1.0, 0.35, 0.3);
+    let (title, colour) = match &info {
+        Some(i) => (i.title.clone(), if i.hostile { red } else { GREEN }),
+        None => ("NO TARGET".to_string(), Color::srgb(0.5, 0.65, 0.58)),
+    };
+    **card = BorderColor::all(if info.as_ref().is_some_and(|i| i.hostile) { red.with_alpha(0.7) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
+    let bars = info.as_ref().map_or(Vec::new(), |i| i.bars.clone());
+    for (mut t, mut c, ti, di, si, bi, bl, bv) in texts.iter_mut() {
+        let s = if ti.is_some() {
+            c.0 = colour;
+            title.clone()
+        } else if di.is_some() {
+            info.as_ref().map_or(String::new(), |i| i.dist.clone())
+        } else if si.is_some() {
+            info.as_ref().map_or("click a body or a ship, or Next (Tab)".to_string(), |i| i.sub.clone())
+        } else if bi.is_some() {
+            info.as_ref().map_or(String::new(), |i| i.body.clone())
+        } else if let Some(l) = bl {
+            bars.get(l.0).map_or(String::new(), |b| b.0.to_string())
+        } else if let Some(v) = bv {
+            if let Some(b) = bars.get(v.0) {
+                c.0 = crate::systems::colour(b.1);
+            }
+            bars.get(v.0).map_or(String::new(), |b| b.2.clone())
+        } else {
+            continue;
+        };
+        if t.0 != s {
+            t.0 = s;
+        }
+    }
+    for (r, mut node) in rows.iter_mut() {
+        let want = if r.0 < bars.len() { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    for (f, mut node, mut bg) in fills.iter_mut() {
+        let Some(b) = bars.get(f.0) else { continue };
+        let w = Val::Percent(b.1.clamp(0.0, 1.0) * 100.0);
+        if node.width != w {
+            node.width = w;
+        }
+        bg.0 = crate::systems::colour(b.1);
+    }
+}
+
 
 /// the yellow square round the target, its distance, and the arrow at the
 /// edge of the screen when the target is off it
@@ -200,6 +282,38 @@ pub struct ProgradeArrow;
 /// The flight display's root, hidden while the map is open.
 #[derive(Component)]
 pub struct HudRoot;
+
+/// the Messages window's scrolling box, and how tall it is, px
+#[derive(Component)]
+pub struct MessageBox;
+const MESSAGES_H: f32 = 120.0;
+
+/// Scroll the message log: the wheel over it; a new message brings it
+/// down to the latest.
+pub fn scroll_messages(
+    scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    msg: Res<crate::player::Message>,
+    mut seen: Local<(usize, u32, String)>,
+    mut q: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<MessageBox>>,
+) {
+    let (computed, transform, ref mut pos) = *q;
+    let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
+    let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n)| (msg.log.len(), *n, m.clone()));
+    if *seen != latest {
+        *seen = latest;
+        pos.0.y = f32::MAX;
+    }
+    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
+    let lines = match scroll.unit {
+        bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
+        bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 18.0,
+    };
+    if over && lines != 0.0 {
+        pos.0.y = pos.0.y.min(max) - lines * 18.0;
+    }
+    pos.0.y = pos.0.y.clamp(0.0, max);
+}
 
 /// The latest message, shown on the screens that hide the HUD (and its
 /// Messages window): the station screen, the ship screen.
@@ -350,14 +464,14 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Ship screen (I)", &[K::KeyI]);
             });
         });
+        // the log, scrolling (the wheel over it), the latest at the foot
         win::window(c, Win::Messages, true, left(), |b| {
-            b.spawn((Text::new(""), text(14.0, AMBER), Pickable::IGNORE)).with_children(|t| {
-                for i in 0..crate::player::MESSAGE_LOG {
-                    t.spawn((TextSpan::new(""), text(14.0, AMBER), MessageLine(i)));
-                }
-            });
-            win::button_row(b, |r| {
-                key_button(r, "Station (O)", &[K::KeyO]);
+            b.spawn((Node { height: Val::Px(MESSAGES_H), overflow: Overflow::scroll_y(), flex_direction: FlexDirection::Column, ..default() }, ScrollPosition::default(), MessageBox)).with_children(|m| {
+                m.spawn((Text::new(""), text(13.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE)).with_children(|t| {
+                    for i in 0..crate::player::MESSAGE_LOG {
+                        t.spawn((TextSpan::new(""), text(13.0, AMBER), MessageLine(i)));
+                    }
+                });
             });
         });
         win::window(c, Win::Mining, true, left(), |b| {
@@ -403,18 +517,45 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         // computer fitted), and what it is
         win::window(c, Win::Target, true, Node::default(), |b| {
             crate::target_view::window_body(b, view_image.clone(), VIEW_H);
+            // a card as the Drone and Weapon control's: its name (red when
+            // hostile) and distance, a line under it, its bars, the rest
             b.spawn((
-                Node {
-                    height: Val::Px(TARGET_TEXT_H),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-                ScrollPosition::default(),
-                TargetBox,
+                Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(4.0)), ..default() },
+                BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
+                BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
+                TargetCard,
             ))
-            .with_children(|t| {
-                t.spawn((Text::new(""), text(14.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
+            .with_children(|card| {
+                card.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: Val::Px(8.0), height: Val::Px(17.0), overflow: Overflow::clip(), ..default() }).with_children(|h| {
+                    h.spawn((Text::new(""), text(14.0, GREEN), TargetTitle));
+                    h.spawn((Text::new(""), text(13.0, Color::srgb(0.5, 0.65, 0.58)), TargetDist));
+                });
+                card.spawn(Node { height: Val::Px(15.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+                    t.spawn((Text::new(""), text(12.0, Color::srgb(0.6, 0.75, 0.66)), TargetSub));
+                });
+                for k in 0..2 {
+                    card.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), display: Display::None, ..default() }, TargetBar(k))).with_children(|r| {
+                        r.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { width: Val::Px(42.0), ..default() }, TargetBarLabel(k)));
+                        r.spawn((Node { height: Val::Px(7.0), flex_grow: 1.0, border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.35)), BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.1)))).with_children(|t| {
+                            t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(100.0), ..default() }, BackgroundColor(GREEN), TargetBarFill(k)));
+                        });
+                        r.spawn((Text::new(""), text(12.0, GREEN), Node { width: Val::Px(44.0), ..default() }, TargetBarValue(k)));
+                    });
+                }
+                card.spawn((
+                    Node {
+                        height: Val::Px(TARGET_TEXT_H),
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        margin: UiRect::top(Val::Px(2.0)),
+                        ..default()
+                    },
+                    ScrollPosition::default(),
+                    TargetBox,
+                ))
+                .with_children(|t| {
+                    t.spawn((Text::new(""), text(13.0, Color::srgb(0.6, 0.75, 0.66)), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
+                });
             });
             // what Tab steps through: a chip for each sort (ctrl+Tab steps
             // them on)
@@ -691,26 +832,16 @@ pub fn update(
     keys: Res<ButtonInput<KeyCode>>,
     model: Res<SystemModel>,
     galaxy: Res<Galaxy>,
-    clock: Res<SimClock>,
     ship: Res<Ship>,
     time: Res<Time>,
     mut msg: ResMut<Message>,
     mut panel: Single<&mut Text, (With<PanelText>, Without<FlightText>)>,
-    mut target_text: Single<&mut Text, (With<TargetText>, Without<FlightText>, Without<PanelText>)>,
     mut lines: Query<(&MessageLine, &mut TextSpan, &mut TextColor)>,
     mut windows: Query<&mut HudWindow>,
-    fleet: Res<crate::npc::Fleet>,
-    drones: Res<crate::drone::Drones>,
-    deposits: Res<crate::drone::Deposits>,
 ) {
-    let t = clock.t;
     if keys.just_pressed(KeyCode::F1) {
         win::toggle(&mut windows, Win::Help);
     }
-
-
-    target_text.0 = target_window(&model, &galaxy, &fleet, &ship, &drones, &deposits, t)
-        .unwrap_or_else(|| "No target.\nClick a body or a ship, or Next (Tab).".to_string());
 
     // where the ship is, and where it can jump to
     let mut p = String::new();
@@ -772,29 +903,50 @@ pub fn scroll_target(
 
 /// The target window: what the target is, and how it moves relative to us.
 #[allow(clippy::too_many_arguments)]
-fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, drones: &crate::drone::Drones, deposits: &crate::drone::Deposits, t: f64) -> Option<String> {
+/// What the Target window says about the target: its name (and how to
+/// colour it), a line under it, its distance, bars (hull, fuel: label,
+/// share, figure), and the rest.
+struct TargetInfo {
+    title: String,
+    hostile: bool,
+    sub: String,
+    dist: String,
+    bars: Vec<(&'static str, f32, String)>,
+    body: String,
+}
+
+fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet, ship: &Ship, drones: &crate::drone::Drones, deposits: &crate::drone::Deposits, t: f64) -> Option<TargetInfo> {
     let (tp, tv) = crate::player::target_state(model, fleet, ship, t)?;
     let mut s;
+    let (title, sub);
+    let mut hostile = false;
+    let mut bars: Vec<(&'static str, f32, String)> = Vec::new();
     // how far to its surface
     let mut surface = (tp - ship.pos).length();
     if let Some(id) = ship.target_ship.filter(|&id| crate::player::is_drone(id)) {
         let i = crate::player::drone_index(id);
-        s = format!("TARGET  drone {}\nyours, a pod 1.1 m across\n{}\n", i + 1, drones.units.get(i).map_or(String::new(), |u| u.doing(model, t)));
+        title = format!("DRONE {}", i + 1);
+        sub = "yours, a pod 1.1 m across".to_string();
+        s = format!("{}\n", drones.units.get(i).map_or(String::new(), |u| u.doing(model, t)));
     } else if let Some(c) = ship.target_ship.and_then(|id| ship.crates.iter().find(|c| c.id == id)) {
-        s = format!("TARGET  cargo container\nfrom a wreck, adrift\n{} t of {}\na drone ordered to Collect brings it in\n", 1, market::GOODS[c.good].to_lowercase());
+        title = "CARGO CONTAINER".to_string();
+        sub = "from a wreck, adrift".to_string();
+        s = format!("{} t of {}\na drone ordered to Collect brings it in\n", crate::ships::CONTAINER_T, market::GOODS[c.good].to_lowercase());
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
-        s = format!("TARGET  {} missile\nyours, 3.3 m long\n", ty.name);
-        s += &format!("FUEL {} {:.0} s\n", bar((m.fuel / ty.burn) as f32), m.fuel);
+        title = format!("{} MISSILE", ty.name.to_uppercase());
+        bars.push(("FUEL", (m.fuel / ty.burn) as f32, format!("{:.0} s", m.fuel)));
         use crate::weapons::Side;
         let who = |side: Side| match side {
             Side::Player => "you".to_string(),
             Side::Npc(id) => fleet.npc(id).map_or("a ship gone".to_string(), |n| n.name.clone()),
         };
-        s = s.replace("yours, 3.3 m long", &match m.owner {
+        hostile = m.owner != Side::Player;
+        sub = match m.owner {
             Side::Player => "yours, 3.3 m long".to_string(),
-            Side::Npc(_) => format!("HOSTILE, fired by {}", who(m.owner)),
-        });
+            Side::Npc(_) => format!("hostile, fired by {}", who(m.owner)),
+        };
+        s = String::new();
         s += &format!("after {}{}\n", who(m.target), if m.misses > 0 { format!(", missed {} time{}: coming round", m.misses, if m.misses == 1 { "" } else { "s" }) } else { String::new() });
         let tgt = match m.target {
             Side::Player => Some((ship.pos, ship.vel)),
@@ -807,8 +959,11 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let n = fleet.npc(id)?;
         let c = &crate::ships::CLASSES[n.class];
         let load: u32 = n.cargo.iter().sum();
-        s = format!("TARGET  {}{}\n{}, {}, {:.0} m\n", n.name, if ship.lock == Some(id) { "   LOCKED" } else { "" }, c.name, c.kind, c.length);
-        s += &format!("HULL {} {:.0}% (strength {:.0})\n", bar(n.hull), n.hull * 100.0, c.hull_strength());
+        title = format!("{}{}", n.name, if ship.lock == Some(id) { "  LOCKED" } else { "" });
+        hostile = ship.lock == Some(id) || n.alert_until > t;
+        sub = format!("{}, {}, {:.0} m", c.name, c.kind, c.length);
+        bars.push(("HULL", n.hull, format!("{:.0}%", n.hull * 100.0)));
+        s = String::new();
         // its systems hurt
         let hurt: Vec<String> = crate::systems::Fitted::of_arms(&n.arms)
             .systems()
@@ -839,7 +994,9 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
     } else {
         let i = ship.target?;
         let b = &model.bodies[i];
-        s = format!("TARGET  {}\n", b.name);
+        title = b.name.clone();
+        s = String::new();
+        let kind;
         match b.kind {
             BodyKind::Station => {
                 let st = model.station_info(i);
@@ -848,18 +1005,12 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                     .filter(|&p| dock.occupied.get(p).is_some_and(|o| o.is_none()) && !(ship.docked && ship.station == i && ship.port == Some(p)))
                     .count();
                 let people = if st.produce.is_some() { format!("{} aboard", galaxy::fmt_population(st.population)) } else { format!("{} below", galaxy::fmt_population(st.population)) };
-                s += &format!(
-                    "{}, {} economy{}\n{people}\ndocking ports: {} of {} free\n",
-                    if st.produce.is_some() { "mining station" } else { "station" },
-                    st.economy.label(),
-                    if st.shipyard { ", shipyard" } else { "" },
-                    free,
-                    dock.ports.len()
-                );
+                kind = format!("{}, {} economy{}", if st.produce.is_some() { "mining station" } else { "station" }, st.economy.label(), if st.shipyard { ", shipyard" } else { "" });
+                s += &format!("{people}\ndocking ports: {} of {} free\n", free, dock.ports.len());
             }
             _ => {
                 surface -= b.radius;
-                s += &format!("{}\n", model.describe(i));
+                kind = model.describe(i);
                 if b.ore.is_some() {
                     match deposits.left(model.index, i, b.radius) {
                         0 => s += "mined out\n",
@@ -868,18 +1019,20 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                 }
             }
         }
+        sub = kind;
     }
+    let info = |body: String, dist: String| TargetInfo { title: title.clone(), hostile, sub: sub.clone(), dist, bars: bars.clone(), body: body.trim_end().to_string() };
     if ship.docked && (ship.target == Some(ship.station) && ship.target_ship.is_none()) {
-        return Some(s.trim_end().to_string());
+        return Some(info(s, "docked".into()));
     }
     let d = tp - ship.pos;
     let rel = ship.vel - tv;
     let closing = if d.length() > 0.0 { rel.dot(d.normalize()) } else { 0.0 };
-    s += &format!("\ndistance {}\nrel. speed {}\nclosing {}", fmt_dist(surface), fmt_speed(rel.length()), fmt_speed(closing));
+    s += &format!("rel. speed {}, closing {}", fmt_speed(rel.length()), fmt_speed(closing));
     if closing > 1.0 {
         s += &format!("\narrival in {}", fmt_eta(surface.max(0.0) / closing));
     }
-    Some(s)
+    Some(info(s, fmt_dist(surface)))
 }
 
 fn fmt_eta(s: f64) -> String {
@@ -1045,10 +1198,6 @@ fn arms(a: &crate::npc::Arms, hostile: bool) -> String {
 }
 
 /// A bar of ten blocks, `share` (0..1) of them full.
-fn bar(share: f32) -> String {
-    let n = (share.clamp(0.0, 1.0) * 10.0).round() as usize;
-    format!("[{}{}]", "#".repeat(n), "-".repeat(10 - n))
-}
 
 /// how big the target is, m (across), and how far its surface is
 fn target_size(model: &SystemModel, fleet: &crate::npc::Fleet, ship: &Ship, centre_dist: f64) -> (f64, f64) {
