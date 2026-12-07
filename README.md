@@ -722,8 +722,10 @@ with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new
 game starts with them off. A round passing within 2.5 m of a missile
-hits it, and brings it down a little under half the time (45%: the rest
-glance off its casing), so a missile often gets through a short burst;
+hits it, and brings it down as often as the turret tracks well (the
+rest glance off its casing): a Mk1's rounds one time in four, a Mk2's
+45%, a Mk3's 60%, Aegis's Bulwark's 65%; so a missile often gets through
+a short burst from a poor turret;
 one that hits a ship takes 0.05 to 0.11 warhead points off it, by the
 turret's model. While rounds fly, time runs at most ten times faster.
 
