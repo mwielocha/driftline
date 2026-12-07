@@ -6,30 +6,47 @@ use crate::rng::Rng;
 use bevy::prelude::Resource;
 use std::collections::HashMap;
 
-pub const N_GOODS: usize = 7;
-pub const GOODS: [&str; N_GOODS] = ["Grain", "Machinery", "Medicine", "Alloys", "Ice", "Iron ore", "Fuel"];
-/// the goods asteroids are mined for
+pub const N_GOODS: usize = 11;
+pub const GOODS: [&str; N_GOODS] = ["Grain", "Machinery", "Medicine", "Alloys", "Ice", "Nickel-iron", "Fuel", "Silicates", "Carbonaceous", "Volatiles", "Platinum"];
+/// the goods asteroids are mined for, by their kind (as the astronomers
+/// sort them): water ice from the icy bodies out past the frost line,
+/// and from the coldest of them volatiles (ammonia and methane ices);
+/// silicates from the stony S-types, the commonest in an inner belt;
+/// carbonaceous material (carbon, organics, water-bearing clays) from the
+/// dark C-types; nickel-iron from the metallic M-types (the cores of
+/// shattered bodies), and from the richest of them the platinum-group
+/// metals, rare and dear
 pub const ICE: usize = 4;
-pub const IRON_ORE: usize = 5;
+pub const NICKEL_IRON: usize = 5;
 /// jump fuel, by the tonne: bought into the hold, to be pumped into the
 /// tank (the ship screen) on a long journey
 pub const FUEL: usize = 6;
-const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0];
+pub const SILICATES: usize = 7;
+pub const CARBONACEOUS: usize = 8;
+pub const VOLATILES: usize = 9;
+pub const PLATINUM: usize = 10;
+const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0, 30.0, 60.0, 85.0, 700.0];
+/// how much of each good a station keeps, against the rest: platinum is
+/// scarce everywhere
+const PLENTY: [f64; N_GOODS] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.04];
 
 pub const SELL_FACTOR: f64 = 0.92;
 
 /// what each economy pays for each good, relative to its base price: under
 /// 1 for what it makes, over 1 for what it needs
 fn factors(economy: Economy) -> [f64; N_GOODS] {
-    // grain, machinery, medicine, alloys, ice, iron ore, fuel: mining
-    // stations sell ice and ore cheaply, industry pays well for ore, farms
-    // for water; fuel is cheapest where it is refined, at mining and
-    // industrial stations
+    // grain, machinery, medicine, alloys, ice, nickel-iron, fuel,
+    // silicates, carbonaceous, volatiles, platinum: mining stations sell
+    // what is mined cheaply; industry pays well for metal and silicates
+    // (glass, ceramics) and platinum (catalysts); farms for water,
+    // carbonaceous soil and volatiles (ammonia for fertiliser); high tech
+    // for silicates (semiconductors) and platinum (electronics); fuel is
+    // cheapest where it is refined, at mining and industrial stations
     match economy {
-        Economy::Agricultural => [0.55, 1.35, 1.1, 1.25, 1.3, 1.1, 1.2],
-        Economy::Industrial => [1.3, 0.7, 1.05, 0.8, 1.1, 1.4, 0.9],
-        Economy::Mining => [1.4, 1.25, 1.2, 0.55, 0.7, 0.5, 0.75],
-        Economy::HighTech => [1.2, 0.9, 0.6, 1.15, 1.2, 1.25, 1.1],
+        Economy::Agricultural => [0.55, 1.35, 1.1, 1.25, 1.3, 1.1, 1.2, 1.1, 1.35, 1.3, 1.0],
+        Economy::Industrial => [1.3, 0.7, 1.05, 0.8, 1.1, 1.4, 0.9, 1.3, 1.15, 1.1, 1.25],
+        Economy::Mining => [1.4, 1.25, 1.2, 0.55, 0.7, 0.5, 0.75, 0.55, 0.6, 0.65, 0.7],
+        Economy::HighTech => [1.2, 0.9, 0.6, 1.15, 1.2, 1.25, 1.1, 1.35, 1.0, 1.1, 1.45],
     }
 }
 
@@ -56,7 +73,7 @@ pub fn usual_stock(economy: Economy, size: f32) -> [i64; N_GOODS] {
     let scale = 30.0 + 570.0 * size as f64;
     std::array::from_fn(|i| {
         let k = if f[i] < 0.8 { 3.0 } else if f[i] < 1.15 { 1.0 } else { 0.35 };
-        (scale * k).round() as i64
+        (scale * k * PLENTY[i]).round() as i64
     })
 }
 
@@ -138,13 +155,33 @@ impl Stocks {
 mod tests {
     use super::*;
 
+    /// What the asteroids hold, across the galaxy: every kind found, the
+    /// icy ones commoner out where it is cold, platinum rare.
+    #[test]
+    fn asteroids_hold_their_kinds() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let mut count = [0usize; N_GOODS];
+        for sys in &g.systems {
+            let info = crate::galaxy::generate_system(sys);
+            for a in info.asteroids.iter().chain(info.planets.iter().flat_map(|p| p.moons.iter())) {
+                if let Some(o) = a.ore {
+                    count[o] += 1;
+                }
+            }
+        }
+        for good in [ICE, NICKEL_IRON, SILICATES, CARBONACEOUS, VOLATILES, PLATINUM] {
+            assert!(count[good] > 0, "no {} anywhere: {count:?}", GOODS[good]);
+        }
+        assert!(count[PLATINUM] * 5 < count[NICKEL_IRON], "{count:?}");
+    }
+
     #[test]
     fn stock_drifts_back() {
-        let usual = [100, 50, 20, 10, 5, 5, 30];
+        let usual = [100, 50, 20, 10, 5, 5, 30, 40, 40, 20, 2];
         let mut s = Stocks::default();
         assert_eq!(s.get(3, usual, 0.0), usual);
-        s.change(3, usual, 0.0, [-100, 0, 0, 40, 0, 0, 0]);
-        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50, 5, 5, 30]);
+        s.change(3, usual, 0.0, [-100, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(s.get(3, usual, 0.0), [0, 50, 20, 50, 5, 5, 30, 40, 40, 20, 2]);
         let later = s.get(3, usual, RESTOCK_SECS * 10.0);
         assert!(later[0] >= 99 && later[3] <= 11, "{later:?}");
     }

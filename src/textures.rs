@@ -407,6 +407,24 @@ fn shade(look: Look, seed: u64, hue: f64, sx: f64, sy: f64, sz: f64, lod: Lod) -
             let (a, b) = if hue < 0.5 { ([0.78, 0.66, 0.38], [0.92, 0.86, 0.6]) } else { ([0.7, 0.55, 0.35], [0.88, 0.76, 0.52]) };
             (mix(a, b, band * 0.8 + grain * 0.2), 0.0)
         }
+        Look::Carbonaceous => {
+            // near black (it reflects some five per cent of the light),
+            // a faint brown, with paler streaks of clay
+            let base = mix([0.07, 0.065, 0.06], [0.16, 0.14, 0.12], n * 1.6 - 0.3 + grain);
+            let streak = smoothstep(0.62, 0.7, lod.fbm(seed ^ 0xC1A7, sx * 9.0, sy * 9.0, sz * 9.0, 4));
+            let (big, small, bowls) = craters();
+            let c = mix(base, [0.22, 0.19, 0.16], streak * 0.5);
+            let c = mix(c, [0.04, 0.04, 0.04], big * 0.5 + small * 0.3);
+            (c, n * 1.2 + grain * 0.2 - bowls * 0.4)
+        }
+        Look::Metallic => {
+            // grey metal, bright where fresh, pitted and scarred
+            let base = mix([0.42, 0.43, 0.46], [0.78, 0.79, 0.82], n * 1.6 - 0.3 + grain * 0.6);
+            let (big, small, bowls) = craters();
+            let c = mix(base, [0.3, 0.3, 0.32], big * 0.5);
+            let c = mix(c, [0.55, 0.5, 0.42], small * 0.25);
+            (c, n * 1.0 + grain * 0.15 - bowls * 0.35)
+        }
         Look::Ice => {
             let c = mix([0.62, 0.72, 0.82], [0.95, 0.97, 1.0], n * 1.8 - 0.4 + grain * 0.5);
             // cracks
@@ -467,7 +485,11 @@ pub fn surface(look: Look, seed: u64, w: u32, full_w: u32) -> Surface {
         (lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin())
     };
     // asteroids are dark rock, barely tinted
-    let (dark, tint_k) = if look == Look::Rock { (0.55, 0.25) } else { (1.0, 1.0) };
+    let (dark, tint_k) = match look {
+        Look::Rock => (0.55, 0.25),
+        Look::Carbonaceous | Look::Metallic => (1.0, 0.15),
+        _ => (1.0, 1.0),
+    };
     let px = par_rows(w, h, |y, line| {
         for x in 0..w {
             let (sx, sy, sz) = dir(x, y, w, h);
@@ -498,7 +520,7 @@ pub fn surface(look: Look, seed: u64, w: u32, full_w: u32) -> Surface {
         // change of 1, and from it the slope a height step across one
         // texel makes (a texel is 2 pi / nw radii wide at the equator)
         let relief = match look {
-            Look::Rock => 0.05,
+            Look::Rock | Look::Carbonaceous | Look::Metallic => 0.05,
             Look::Barren => 0.012,
             Look::Lava => 0.008,
             _ => 0.005,

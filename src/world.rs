@@ -605,8 +605,12 @@ pub fn spawn_system_visuals(
                     base: StandardMaterial {
                         base_color_texture: Some(images.add(quick.albedo)),
                         normal_map_texture: quick.normal.map(|n| images.add(n)),
-                        perceptual_roughness: if look == Look::Terran { 0.6 } else { 0.95 },
-                        metallic: 0.0,
+                        perceptual_roughness: match look {
+                            Look::Terran => 0.6,
+                            Look::Metallic => 0.45,
+                            _ => 0.95,
+                        },
+                        metallic: if look == Look::Metallic { 0.6 } else { 0.0 },
                         emissive: if glow.is_some() { LinearRgba::rgb(4.0, 4.0, 4.0) } else { LinearRgba::BLACK },
                         emissive_texture: glow,
                         ..default()
@@ -903,7 +907,7 @@ fn detail_for(look: Look, radius: f64, w: u32, seed: u64) -> SurfaceDetail {
         Look::Desert => (0.3, 0.4, 1.0),
         Look::Lava => (0.3, 0.5, 1.0),
         Look::Barren => (0.35, 0.6, 1.0),
-        Look::Rock => (0.4, 0.7, 1.0),
+        Look::Rock | Look::Carbonaceous | Look::Metallic => (0.4, 0.7, 1.0),
     };
     SurfaceDetail {
         params: Vec4::new(w as f32 / (4.0 * std::f32::consts::PI), shade, bump, stretch),
