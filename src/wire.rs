@@ -193,3 +193,28 @@ pub fn pod() -> Image {
     c.line((cx + rb * 0.55, ant_y), (w - 2.0, ant_y), FAINT);
     c.image()
 }
+
+pub const WARNING: (u32, u32) = (18, 16);
+
+/// A warning sign: a triangle with a "!" in it, in white (tinted where it
+/// is shown).
+pub fn warning() -> Image {
+    let mut c = Canvas::new(WARNING.0, WARNING.1);
+    let (w, h) = (c.w as f32, c.h as f32);
+    let white = [255, 255, 255, 255];
+    let (top, left, right) = ((w * 0.5, 2.0), (2.0, h - 3.0), (w - 3.0, h - 3.0));
+    // (twice over, a pixel in, for a bolder line)
+    for d in [0.0f32, 1.5] {
+        c.line((top.0, top.1 + d * 1.6), (left.0 + d, left.1 - d), white);
+        c.line((top.0, top.1 + d * 1.6), (right.0 - d, right.1 - d), white);
+        c.line((left.0 + d, left.1 - d), (right.0 - d, right.1 - d), white);
+    }
+    // the "!": a bar and a dot
+    for dx in [-1.0f32, 0.0, 1.0] {
+        c.line((w * 0.5 + dx, h * 0.34), (w * 0.5 + dx, h * 0.66), white);
+    }
+    for dx in [-1.0f32, 0.0, 1.0] {
+        c.line((w * 0.5 + dx, h * 0.75), (w * 0.5 + dx, h * 0.8), white);
+    }
+    c.image()
+}

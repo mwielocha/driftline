@@ -1,54 +1,40 @@
-//! The warning when you are fired on: a red banner across the top of the
-//! screen, blinking, saying who is shooting (and how many missiles are
-//! coming for you), and on each hit a red flash round the screen's edge.
-//! The first shot after a quiet spell drops time to x1.
+//! The warning, a line in the Flight window under a warning sign (a
+//! triangle with a "!"): UNDER FIRE when anyone shoots at you, HIT (with
+//! the hull left) when something strikes home, LOCKED ON while a hostile
+//! ship has you in its weapons' reach, and how many missiles are coming;
+//! blinking, red (amber for a lock alone). Each hit also flashes the
+//! screen's edge red, and the first shot after a quiet spell drops time
+//! to x1.
 
 use crate::player::{SimClock, Ship};
 use crate::weapons::{Missiles, Side};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
-const RED: Color = Color::srgb(1.0, 0.3, 0.25);
-/// game seconds the banner stays up after the last shot
+const RED: Color = Color::srgb(1.0, 0.35, 0.3);
+const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+/// game seconds the warning holds after the last shot
 const SHOWN_SECS: f64 = 8.0;
 /// real seconds a hit's flash takes to fade
 const FLASH_SECS: f64 = 0.8;
 
+/// the Flight window's warning line, its sign and its words
 #[derive(Component)]
-pub struct AlarmBanner;
-
+pub struct WarnRow;
 #[derive(Component)]
-pub struct AlarmText;
+pub struct WarnIcon;
+#[derive(Component)]
+pub struct WarnText;
 
 #[derive(Component)]
 pub struct HitFlash;
 
-pub fn spawn(mut commands: Commands) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(24.0),
-                width: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                display: Display::None,
-                ..default()
-            },
-            Pickable::IGNORE,
-            GlobalZIndex(20),
-            AlarmBanner,
-        ))
-        .with_children(|b| {
-            b.spawn((
-                Node { padding: UiRect::axes(Val::Px(18.0), Val::Px(6.0)), border: UiRect::all(Val::Px(2.0)), ..default() },
-                BorderColor::all(RED),
-                BackgroundColor(Color::srgba(0.35, 0.02, 0.02, 0.85)),
-                Pickable::IGNORE,
-            ))
-            .with_children(|p| {
-                p.spawn((Text::new(""), TextFont::from_font_size(18.0), TextColor(Color::srgb(1.0, 0.85, 0.8)), TextLayout::justify(Justify::Center), Pickable::IGNORE, AlarmText));
-            });
-        });
+/// The hit flash round the screen, and the warning sign's picture.
+pub fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, icons: Query<Entity, With<WarnIcon>>) {
+    let sign = images.add(crate::wire::warning());
+    for e in icons.iter() {
+        commands.entity(e).insert(ImageNode { image: sign.clone(), color: RED, ..default() });
+    }
     commands.spawn((
         Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), border: UiRect::all(Val::Px(36.0)), ..default() },
         BorderColor::all(Color::NONE),
@@ -58,17 +44,30 @@ pub fn spawn(mut commands: Commands) {
     ));
 }
 
-/// Show the banner while being fired on, flash on a hit, and drop time
-/// to x1 at the first shot.
-#[allow(clippy::type_complexity)]
+/// Is a hostile ship holding the player in its weapons' reach: one that
+/// is after you, out of port, armed, near enough for what it carries.
+fn locked_on(fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> bool {
+    fleet.live_states().any(|(id, p, _, _, docked)| {
+        let Some(n) = fleet.npc(id) else { return false };
+        if docked || n.alert_until <= t {
+            return false;
+        }
+        let d = (p - ship.pos).length();
+        (!n.arms.missiles.is_empty() && d < crate::weapons::LOCK_RANGE) || (n.arms.railgun > 0 && d < crate::railgun::NPC_RAIL_RANGE) || (!n.arms.turrets.is_empty() && d < crate::pds::PDS_RANGE)
+    })
+}
+
+/// Fill in the warning line, flash on a hit, and drop time to x1 at the
+/// first shot.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update(
     time: Res<Time>,
     mut clock: ResMut<SimClock>,
     mut ship: ResMut<Ship>,
     missiles: Res<Missiles>,
-    mut banner: Single<(&mut Node, &Children), (With<AlarmBanner>, Without<HitFlash>)>,
-    mut panels: Query<&mut BackgroundColor, Without<HitFlash>>,
-    mut text: Single<&mut Text, With<AlarmText>>,
+    fleet: Res<crate::npc::Fleet>,
+    mut icon: Single<(&mut Visibility, &mut ImageNode), With<WarnIcon>>,
+    mut text: Single<(&mut Text, &mut TextColor), With<WarnText>>,
     mut flash: Single<&mut BorderColor, With<HitFlash>>,
 ) {
     let t = clock.t;
@@ -76,37 +75,42 @@ pub fn update(
         ship.alarm.fresh = false;
         clock.wanted = 0;
     }
-    let coming = missiles.aimed_at(Side::Player);
-    let since_shot = t - ship.alarm.shot_t;
-    let up = ship.wrecked.is_none() && !ship.docked && (since_shot < SHOWN_SECS || coming > 0);
-    let (ref mut node, children) = *banner;
-    let want = if up { Display::Flex } else { Display::None };
-    if node.display != want {
-        node.display = want;
+    let quiet = ship.wrecked.is_some() || ship.docked;
+    let coming = if quiet { 0 } else { missiles.aimed_at(Side::Player) };
+    let fired = !quiet && t - ship.alarm.shot_t < SHOWN_SECS;
+    let hit = fired && t - ship.alarm.hit_t < SHOWN_SECS;
+    let lock = !quiet && locked_on(&fleet, &ship, t);
+    let mut parts: Vec<String> = Vec::new();
+    if hit {
+        parts.push(format!("HIT  hull {:.0}%", ship.hull * 100.0));
+    } else if fired {
+        parts.push("UNDER FIRE".into());
     }
-    if up {
-        let mut s = String::new();
-        if since_shot < SHOWN_SECS {
-            let hit = t - ship.alarm.hit_t < SHOWN_SECS;
-            s = format!("{}: {}", if hit { "HIT" } else { "UNDER FIRE" }, ship.alarm.by);
-            if hit {
-                s += &format!("   hull {:.0}%", ship.hull * 100.0);
-            }
-        }
-        if coming > 0 {
-            if !s.is_empty() {
-                s += "\n";
-            }
-            s += &format!("{coming} MISSILE{} INCOMING", if coming == 1 { "" } else { "S" });
-        }
-        if text.0 != s {
-            text.0 = s;
-        }
-        // blinking
-        let on = (time.elapsed_secs() * 3.0).fract() < 0.6;
-        if let Some(mut bg) = children.first().and_then(|&c| panels.get_mut(c).ok()) {
-            bg.0 = if on { Color::srgba(0.45, 0.02, 0.02, 0.9) } else { Color::srgba(0.2, 0.01, 0.01, 0.75) };
-        }
+    if coming > 0 {
+        parts.push(format!("{coming} MISSILE{} INCOMING", if coming == 1 { "" } else { "S" }));
+    }
+    if lock && parts.is_empty() {
+        parts.push("LOCKED ON".into());
+    }
+    let s = parts.join("  |  ");
+    // red when shot at, amber for a lock alone; blinking
+    let colour = if fired || coming > 0 { RED } else { AMBER };
+    let on = !s.is_empty() && (time.elapsed_secs() * 2.5).fract() < 0.65;
+    let (ref mut tx, ref mut tc) = *text;
+    if tx.0 != s {
+        tx.0 = s.clone();
+    }
+    let c = if on { colour } else { colour.with_alpha(0.35) };
+    if tc.0 != c {
+        tc.0 = c;
+    }
+    let (ref mut vis, ref mut img) = *icon;
+    let want = if s.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
+    if **vis != want {
+        **vis = want;
+    }
+    if img.color != c {
+        img.color = c;
     }
     // the hit's flash: by real time (game time runs faster at a higher
     // rate)
