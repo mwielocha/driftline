@@ -375,10 +375,13 @@ Systems have their own number of stations, none in a few. The main one
 orbits the most habitable world (an ocean world always has one; a system
 without one, two times in three), its size and its market by the
 people below; only the biggest (orbital cities) have a shipyard, built
-on: an open dock frame on a boom out of the station, on the side its
-docking ports face least, a half-built hull in it on its cradles, plated
-at one end and bare ribs at the other, gantry cranes over it and
-floodlights at its corners (solid, as the rest is). A station without
+on: a construction dock on a boom out of the station, on the side its
+docking ports face least, a tunnel of close-set eight-sided armoured
+ring frames tied by spines along its top and bottom, a header block on
+its mouth with a red light strip, point defence turrets on the front
+ring's flanks and floodlights round the rear one; inside it, a ship
+under construction, one of the ship classes (by the station's seed),
+built as the ship models are (solid, as the rest is). A station without
 one has no Shipyard tab. Many systems also have a small mining station
 or two round a moon of ice or bare rock, or an ore-bearing rock of the
 belt: a mining economy, a crew of a few thousand, and plenty of what its
@@ -643,8 +646,13 @@ Your hull can be hit now: a missile takes its warhead, a round 0.25,
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
-destroyed: the insurer puts you back at the station in one like it,
-fitted as it was, for a tenth of its price; cargo and missiles are lost.
+destroyed: game time stops and the death screen shows you in your suit
+(sitting as in a seat that is gone, a big life-support pack on your
+back) floating and slowly turning where the ship was, its wreckage
+drifting off round you, some of it still glowing, and says what
+destroyed it and where. Continue (or Enter) and the insurer puts you
+back at the nearest station in one like it, fitted as it was, for a
+tenth of its price; cargo and missiles are lost.
 Missiles coming for you while you are docked give up.
 
 The Target window is the targeting computer: the target drawn (with a

@@ -903,7 +903,10 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
 /// `points` of damage to the player's ship, at `at`: a blast; at no hull
 /// left it is lost (and the player starts again, docked).
 #[allow(clippy::too_many_arguments)]
-pub fn hit_player(fx: &mut Fx, ship: &mut Ship, model: &SystemModel, msg: &mut Message, points: f64, at: DVec3, t: f64, by: &str, quiet: bool) {
+pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut Message, points: f64, at: DVec3, t: f64, by: &str, quiet: bool) {
+    if ship.wrecked.is_some() {
+        return;
+    }
     let share = (points / CLASSES[ship.class].hull_strength()) as f32;
     ship.hull = (ship.hull - share).max(0.0);
     if ship.hull > 0.0 {
@@ -914,7 +917,7 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, model: &SystemModel, msg: &mut M
         return;
     }
     fx.blast(ship.pos, ship.vel, t, CLASSES[ship.class].length * 0.7, 0.6);
-    crate::player::lost(ship, model, t, msg);
+    crate::player::lost(ship, by);
 }
 
 /// Ship `id` has been fired on by the player: it fights back for a while.

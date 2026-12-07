@@ -61,10 +61,27 @@ fn rescue(ship: &mut Ship, model: &SystemModel, t: f64) -> bool {
     true
 }
 
-/// The ship has been destroyed: the insurer puts you back at the station
-/// in a ship like it, fitted as it was, for 10% of its price; its cargo
-/// and missiles are gone.
-pub fn lost(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
+/// The ship has been destroyed (by `by`): everything it was doing stops,
+/// and the death screen shows until Continue (`recover`).
+pub fn lost(ship: &mut Ship, by: &str) {
+    ship.wrecked = Some(by.to_string());
+    ship.hull = 0.0;
+    ship.thrust = 0.0;
+    ship.autopilot = None;
+    ship.intercept = None;
+    ship.docking = None;
+    ship.hold = None;
+    ship.face = false;
+    ship.face_away = false;
+    ship.reverse = None;
+    ship.lock = None;
+}
+
+/// After the death screen: the insurer puts you back at the station in a
+/// ship like the one lost, fitted as it was, for 10% of its price; its
+/// cargo and missiles are gone.
+pub fn recover(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
+    ship.wrecked = None;
     let c = &CLASSES[ship.class];
     let excess = c.price() / 10;
     let rescued = rescue(ship, model, t);
@@ -75,9 +92,9 @@ pub fn lost(ship: &mut Ship, model: &SystemModel, t: f64, msg: &mut Message) {
     ship.target_ship = None;
     ship.credits = (ship.credits - excess).max(0);
     msg.show(if rescued {
-        format!("YOUR SHIP WAS DESTROYED. The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.", c.name, model.bodies[ship.station].name)
+        format!("The insurer has a new {} waiting at {} ({excess} cr excess); cargo and missiles lost.", c.name, model.bodies[ship.station].name)
     } else {
-        format!("YOUR SHIP WAS DESTROYED. With no station in the system, the insurer's tug patched up a new {} where it was ({excess} cr excess); cargo and missiles lost.", c.name)
+        format!("With no station in the system, the insurer's tug patched up a new {} where it was ({excess} cr excess); cargo and missiles lost.", c.name)
     });
 }
 
@@ -228,6 +245,9 @@ pub struct Ship {
     /// lock has got, real seconds
     pub lock: Option<u32>,
     pub lock_t: f32,
+    /// destroyed, by what: the death screen shows until Continue, which
+    /// puts you back in a new ship (`recover`)
+    pub wrecked: Option<String>,
 }
 
 /// Where drone `id` is and how it moves, while it is out.
@@ -396,6 +416,7 @@ pub fn setup(
         tracks: Vec::new(),
         lock: None,
         lock_t: 0.0,
+        wrecked: None,
     });
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
@@ -429,6 +450,9 @@ pub fn controls(
     fleet: Res<Fleet>,
 ) {
     let dt = time.delta_secs();
+    if ship.wrecked.is_some() {
+        return;
+    }
     // on the map, the right button moves the map, not the ship
     let steer_mouse = !map.open;
     if mouse.just_pressed(MouseButton::Right) && steer_mouse {
