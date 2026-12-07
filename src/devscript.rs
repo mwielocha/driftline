@@ -389,6 +389,26 @@ fn run(
                     ship.fit.add_turret(m);
                 }
             }
+            // undocked, D m off a free port of the station, nose to it,
+            // closing at V m/s: `nearport D V`
+            "nearport" => {
+                let v: Vec<f64> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                if let (Some(&d), Some(&sp)) = (v.first(), v.get(1)) {
+                    let st = ship.station;
+                    let t = clock.t;
+                    let dock = model.dock(st);
+                    let i = (0..dock.ports.len()).rev().find(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).unwrap_or(0);
+                    let (face, dir) = model.port_frame(st, i, t);
+                    let (_, sv, _) = model.station_frame(st, t);
+                    let nose = crate::ships::CLASSES[ship.class].nose;
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = face + dir * (d + nose);
+                    ship.vel = sv - dir * sp;
+                    ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -dir);
+                    ship.spin = bevy::math::DVec3::ZERO;
+                }
+            }
             // the hull at F (0 to 1)
             "hull" => {
                 if let Ok(h) = arg.trim().parse::<f32>() {

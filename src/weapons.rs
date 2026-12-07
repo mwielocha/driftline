@@ -837,7 +837,7 @@ pub fn blast_coloured(commands: &mut Commands, meshes: &mut Assets<Mesh>, materi
 /// Break ship class `class` up where it was: its model, to be split into
 /// pieces next frame, and some of its containers.
 #[allow(clippy::too_many_arguments)]
-fn wreck(
+pub(crate) fn wreck(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -1006,12 +1006,7 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
         }
         return;
     }
-    fx.blast(ship.pos, ship.vel, t, CLASSES[ship.class].length * 0.7, 0.6);
-    // it breaks up as any ship does, its pieces tumbling off
-    let mut wrng = Rng::new((t * 1000.0) as u64 ^ 0xDEAD_5417);
-    let (class, cargo, pos, vel, rot) = (ship.class, ship.cargo, ship.pos, ship.vel, ship.rot);
-    let Fx { commands, meshes, materials, images, .. } = fx;
-    wreck(commands, meshes, materials, images, &mut wrng, class, cargo, pos, vel, rot, t);
+    // (it blows up and breaks apart: death.rs)
     crate::player::lost(ship, by);
 }
 

@@ -275,8 +275,11 @@ the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). It then switches to the outside view; L
 again undocks, and springs push the ship gently off. Stations are solid:
-touching one gently stops the ship, hitting it at more than 3 m/s wrecks
-it (you are rescued, minus 200 credits and the cargo).
+touching one gently (under 1 m/s) stops the ship, hitting it harder
+destroys it, ending the run. At the mouth of a free docking port (within
+10 m of it) it is kinder: coming in at up to 4 m/s, the latches catch
+and the ship docks there by hand; faster, it is destroyed. Flying into
+a planet, a moon or a rock destroys the ship too.
 
 The station screen opens when you dock (O opens and closes it, Esc
 closes it, L or its Undock button undocks). It has three tabs:
