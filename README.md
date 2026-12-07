@@ -818,9 +818,13 @@ and go back to now; each body trails a tenth of its orbit behind it.
 ## Saved games and versions
 
 The game menu (the taskbar's Main menu) saves the game, docked at a
-station (so nothing is in flight), and loads it again; the title screen
-has Continue for the saved game, with its credits and day. There is
-one save, `~/.driftline/save.bin`: binary, a header (the magic
+station (so nothing is in flight), and loads one: each shows the five
+slots, what is in each (the ship, the system, the credits, the day, and
+how long ago it was saved; empty; or why it can't be loaded), and a
+click saves into one (over what was there) or loads it. The title
+screen has Continue (the game saved last) and Load game (the slots).
+Each slot is a file, `~/.driftline/save1.bin` to `save5.bin` (an older
+single `save.bin` becomes slot 1): binary, a header (the magic
 `DRIFTSAV` and the version of the game that wrote it, three
 little-endian u16s), then the game: the ship (class, fit, each system's
 durability, cargo, fuel, credits, missiles, the run's figures) and
@@ -881,7 +885,7 @@ title screen says which version wrote it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
-- `savegame.rs`: the saved game: its header and version, what is in it, saving and loading.
+- `savegame.rs`: the saved games: the slots, the header and version, what is in a save, saving and loading, the slot lists.
 - `gamemenu.rs`: the game menu (Resume, Exit to title screen, Quit game).
 - `alarm.rs`: the warning bar on the Systems window's profile.
 - `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.

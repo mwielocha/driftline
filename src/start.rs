@@ -329,6 +329,29 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
             StartPart,
         ))
         .with_children(|s| {
+            // the slots to load, over the rest (Load game)
+            s.spawn((
+                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, display: Display::None, ..default() },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+                GlobalZIndex(5),
+                TitleSlots,
+            ))
+            .with_children(|o| {
+                o.spawn((
+                    Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(20.0), Val::Px(16.0)), border: UiRect::all(Val::Px(1.0)), width: Val::Px(380.0), ..default() },
+                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                    BackgroundColor(Color::srgba(0.0, 0.06, 0.03, 0.95)),
+                ))
+                .with_children(|p| {
+                    p.spawn((Text::new("LOAD GAME: pick a slot"), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, bevy::picking::Pickable::IGNORE));
+                    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: false, built: true }));
+                    title_button(p, "Back").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            panel.display = Display::None;
+                        }
+                    });
+                });
+            });
             s.spawn((
                 Text::new(format!("version {}", crate::savegame::version_label())),
                 TextFont::from_font_size(11.0),
@@ -371,42 +394,30 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                         });
                     }
                 });
-                // the saved game, if there is one: Continue (or why it can't)
-                match crate::savegame::peek() {
-                    Some(Ok(about)) => {
-                        bottom
-                            .spawn((
-                                Node { padding: UiRect::axes(Val::Px(28.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(8.0)), ..default() },
-                                BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.8)),
-                                BackgroundColor(PANEL),
-                            ))
-                            .with_children(|b| {
-                                b.spawn((Text::new(format!("Continue  ({about})")), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
-                            })
-                            .observe(|ev: On<PointerOver>, mut bg: Query<&mut BackgroundColor>| {
-                                if let Ok(mut b) = bg.get_mut(ev.entity) {
-                                    b.0 = LIT;
+                // the saved games: Continue (the latest), Load game (any
+                // slot)
+                let latest = crate::savegame::latest();
+                let any = crate::savegame::slots().iter().any(|st| !matches!(st, crate::savegame::SlotState::Empty));
+                bottom.spawn((Node { column_gap: Val::Px(10.0), margin: UiRect::top(Val::Px(8.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
+                    if let Some((k, about)) = latest {
+                        title_button(row, &format!("Continue  ({about})")).observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                if let Ok(save) = crate::savegame::read(k) {
+                                    commands.insert_resource(crate::savegame::PendingLoad(save));
+                                    next.set(AppState::Game);
                                 }
-                            })
-                            .observe(|ev: On<PointerOut>, mut bg: Query<&mut BackgroundColor>| {
-                                if let Ok(mut b) = bg.get_mut(ev.entity) {
-                                    b.0 = PANEL;
-                                }
-                            })
-                            .observe(|ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
-                                if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                                    if let Ok(save) = crate::savegame::read() {
-                                        commands.insert_resource(crate::savegame::PendingLoad(save));
-                                        next.set(AppState::Game);
-                                    }
-                                }
-                            });
+                            }
+                        });
                     }
-                    Some(Err(why)) => {
-                        bottom.spawn((Text::new(format!("Saved game: {why}.")), TextFont::from_font_size(12.0), TextColor(Color::srgb(1.0, 0.6, 0.5)), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }, bevy::picking::Pickable::IGNORE));
+                    if any {
+                        title_button(row, "Load game").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>, mut list: Single<&mut crate::savegame::SlotList>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                panel.display = Display::Flex;
+                                list.built = false;
+                            }
+                        });
                     }
-                    None => {}
-                }
+                });
                 // quit the game
                 bottom
                     .spawn((
@@ -434,6 +445,33 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                     });
             });
         });
+}
+
+/// the title screen's slots to load (Load game)
+#[derive(Component)]
+pub struct TitleSlots;
+
+/// A button on the title screen, lit under the pointer.
+fn title_button<'a>(p: &'a mut ChildSpawnerCommands, label: &str) -> EntityCommands<'a> {
+    let mut e = p.spawn((
+        Node { padding: UiRect::axes(Val::Px(22.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.8)),
+        BackgroundColor(PANEL),
+    ));
+    e.with_children(|b| {
+        b.spawn((Text::new(label), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
+    })
+    .observe(|ev: On<PointerOver>, mut bg: Query<&mut BackgroundColor>| {
+        if let Ok(mut b) = bg.get_mut(ev.entity) {
+            b.0 = LIT;
+        }
+    })
+    .observe(|ev: On<PointerOut>, mut bg: Query<&mut BackgroundColor>| {
+        if let Ok(mut b) = bg.get_mut(ev.entity) {
+            b.0 = PANEL;
+        }
+    });
+    e
 }
 
 /// a choice on the menu, lit under the pointer

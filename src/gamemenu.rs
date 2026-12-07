@@ -1,7 +1,8 @@
 //! The game menu (the taskbar's Main menu button, again or Esc to close):
 //! a panel in the middle of the screen over a dimmed view, the game
-//! paused while it is up: Resume, Save game (docked), Load game, Exit to
-//! title screen (the run ends), Quit game.
+//! paused while it is up: Resume, Save game (docked) and Load game (each
+//! to a list of the slots), Exit to title screen (the run ends), Quit
+//! game.
 
 use crate::player::SimClock;
 use bevy::picking::Pickable;
@@ -19,6 +20,9 @@ const LIT: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
 pub struct GameMenu {
     pub open: bool,
     was_paused: bool,
+    /// the slots shown, to save into (true) or load from (false); None:
+    /// the menu's own buttons
+    slots: Option<bool>,
 }
 
 impl GameMenu {
@@ -32,7 +36,8 @@ impl GameMenu {
         }
     }
 
-    fn close(&mut self, clock: &mut SimClock) {
+    pub fn close(&mut self, clock: &mut SimClock) {
+        self.slots = None;
         if self.open {
             self.open = false;
             clock.paused = self.was_paused;
@@ -42,6 +47,13 @@ impl GameMenu {
 
 #[derive(Component)]
 pub struct MenuRoot;
+/// the menu's own page, and the slots' (its title)
+#[derive(Component)]
+pub struct MenuMain;
+#[derive(Component)]
+pub struct MenuSlots;
+#[derive(Component)]
+pub struct MenuSlotsTitle;
 
 /// A button on the menu, lit under the pointer.
 fn menu_button<'a>(p: &'a mut ChildSpawnerCommands, label: &str) -> EntityCommands<'a> {
@@ -81,6 +93,7 @@ pub fn spawn(mut commands: Commands) {
                 Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Stretch, row_gap: Val::Px(10.0), padding: UiRect::axes(Val::Px(28.0), Val::Px(20.0)), border: UiRect::all(Val::Px(1.0)), width: Val::Px(300.0), ..default() },
                 BorderColor::all(GREEN.with_alpha(0.6)),
                 BackgroundColor(Color::srgba(0.0, 0.06, 0.03, 0.95)),
+                MenuMain,
             ))
             .with_children(|p| {
                 p.spawn((Text::new("D R I F T L I N E"), TextFont::from_font_size(20.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, Pickable::IGNORE));
@@ -91,35 +104,22 @@ pub fn spawn(mut commands: Commands) {
                         menu.close(&mut clock);
                     }
                 });
-                // saved docked only (nothing then in flight)
-                menu_button(p, "Save game").observe(
-                    move |ev: On<PointerClick>,
-                          ship: Res<crate::player::Ship>,
-                          model: Res<crate::world::SystemModel>,
-                          mut clock: ResMut<SimClock>,
-                          fleet: Res<crate::npc::Fleet>,
-                          stocks: Res<crate::market::Stocks>,
-                          deposits: Res<crate::drone::Deposits>,
-                          mut msg: ResMut<crate::player::Message>,
-                          mut menu: ResMut<GameMenu>| {
-                        if left(&ev) {
-                            crate::savegame::save_now(&ship, &model, &clock, &fleet, &stocks, &deposits, &mut msg);
-                            // (back to the game, where the message says how it went)
+                // saved docked only (nothing then in flight): into a slot
+                menu_button(p, "Save game").observe(move |ev: On<PointerClick>, ship: Res<crate::player::Ship>, mut menu: ResMut<GameMenu>, mut clock: ResMut<SimClock>, mut msg: ResMut<crate::player::Message>| {
+                    if left(&ev) {
+                        if ship.docked && ship.wrecked.is_none() {
+                            menu.slots = Some(true);
+                        } else {
+                            msg.show("Dock at a station to save the game.");
                             menu.close(&mut clock);
                         }
-                    },
-                );
+                    }
+                });
                 // (the game is built again from the save, through the
                 // title screen)
-                menu_button(p, "Load game").observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<crate::start::AppState>>, mut msg: ResMut<crate::player::Message>| {
+                menu_button(p, "Load game").observe(move |ev: On<PointerClick>, mut menu: ResMut<GameMenu>| {
                     if left(&ev) {
-                        match crate::savegame::read() {
-                            Ok(save) => {
-                                commands.insert_resource(crate::savegame::PendingLoad(save));
-                                next.set(crate::start::AppState::Start);
-                            }
-                            Err(e) => msg.show(format!("Can't load: {e}.")),
-                        }
+                        menu.slots = Some(false);
                     }
                 });
                 menu_button(p, "Exit to title screen").observe(move |ev: On<PointerClick>, mut next: ResMut<NextState<crate::start::AppState>>| {
@@ -134,16 +134,61 @@ pub fn spawn(mut commands: Commands) {
                 });
                 p.spawn((Text::new(format!("version {}", crate::savegame::version_label())), TextFont::from_font_size(11.0), TextColor(DIM), Node { align_self: AlignSelf::Center, margin: UiRect::top(Val::Px(4.0)), ..default() }, Pickable::IGNORE));
             });
+            // the slots: to save into or load from
+            s.spawn((
+                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Stretch, row_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(20.0), Val::Px(16.0)), border: UiRect::all(Val::Px(1.0)), width: Val::Px(380.0), display: Display::None, ..default() },
+                BorderColor::all(GREEN.with_alpha(0.6)),
+                BackgroundColor(Color::srgba(0.0, 0.06, 0.03, 0.95)),
+                MenuSlots,
+            ))
+            .with_children(|p| {
+                p.spawn((Text::new(""), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, Pickable::IGNORE, MenuSlotsTitle));
+                p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: true, built: true }));
+                menu_button(p, "Back").observe(|ev: On<PointerClick>, mut menu: ResMut<GameMenu>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                        menu.slots = None;
+                    }
+                });
+            });
         });
 }
 
-/// Show it while it is up; Esc closes it.
-pub fn update(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<GameMenu>, mut clock: ResMut<SimClock>, mut root: Single<&mut Node, With<MenuRoot>>) {
+/// Show it while it is up, its own page or the slots (listed afresh each
+/// time they come up); Esc backs out of the slots, or closes it.
+#[allow(clippy::type_complexity)]
+pub fn update(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut menu: ResMut<GameMenu>,
+    mut clock: ResMut<SimClock>,
+    mut shown: Local<Option<bool>>,
+    mut root: Single<&mut Node, (With<MenuRoot>, Without<MenuMain>, Without<MenuSlots>)>,
+    mut main: Single<&mut Node, (With<MenuMain>, Without<MenuRoot>, Without<MenuSlots>)>,
+    mut slots: Single<&mut Node, (With<MenuSlots>, Without<MenuRoot>, Without<MenuMain>)>,
+    mut title: Single<&mut Text, With<MenuSlotsTitle>>,
+    mut list: Single<&mut crate::savegame::SlotList>,
+) {
     if menu.open && keys.just_pressed(KeyCode::Escape) {
-        menu.close(&mut clock);
+        if menu.slots.is_some() {
+            menu.slots = None;
+        } else {
+            menu.close(&mut clock);
+        }
     }
-    let want = if menu.open { Display::Flex } else { Display::None };
-    if root.display != want {
-        root.display = want;
+    let show = |n: &mut Node, on: bool| {
+        let want = if on { Display::Flex } else { Display::None };
+        if n.display != want {
+            n.display = want;
+        }
+    };
+    show(&mut root, menu.open);
+    show(&mut main, menu.slots.is_none());
+    show(&mut slots, menu.slots.is_some());
+    if *shown != menu.slots {
+        *shown = menu.slots;
+        if let Some(save) = menu.slots {
+            list.save = save;
+            list.built = false;
+            title.0 = if save { "SAVE GAME: pick a slot".into() } else { "LOAD GAME: pick a slot".into() };
+        }
     }
 }
