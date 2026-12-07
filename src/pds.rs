@@ -308,7 +308,7 @@ pub fn guns(
     let in_flight: Vec<(u32, DVec3, DVec3, Side, Side, usize)> = missiles.states().collect();
 
     // ---- the traffic: dodging, firing back
-    npc_combat(&mut fx, &mut fleet, &mut missiles, &ship, &mut msg, &in_flight, t1);
+    npc_combat(&mut fx, &mut fleet, &mut missiles, &mut ship, &mut msg, &in_flight, t1);
 
     // ---- who shoots, at what
     let mut shooters = Vec::new();
@@ -372,6 +372,8 @@ pub fn guns(
         // fired on, it shoots at the player too, when near enough
         if n.alert_until > t1 && !ship.docked && (ship.pos - p).length() < PDS_RANGE {
             targets.push(Aim { pos: ship.pos, vel: ship.vel, weave: 0.0 });
+            let who = n.name.clone();
+            ship.fired_on(t1, format!("{who}'s guns"));
         }
         if targets.is_empty() {
             continue;
@@ -598,7 +600,7 @@ pub fn guns(
 /// The traffic fighting back: ships fired on dodge the missiles coming
 /// for them, across their path and jinking, and fire missiles of their
 /// own at the player.
-fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missiles, ship: &Ship, msg: &mut Message, in_flight: &[(u32, DVec3, DVec3, Side, Side, usize)], t: f64) {
+fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missiles, ship: &mut Ship, msg: &mut Message, in_flight: &[(u32, DVec3, DVec3, Side, Side, usize)], t: f64) {
     let states: Vec<(u32, DVec3, DVec3, DQuat, bool)> = fleet.live_states().collect();
     for (id, p, v, q, docked) in states {
         let Some(n) = fleet.npc(id) else { continue };
@@ -645,6 +647,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let name = n.name.clone();
         crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t);
         msg.show(format!("MISSILE: {name} fires a {} at you!", crate::weapons::MISSILES[kind].name));
+        ship.fired_on(t, format!("{name}'s {}", crate::weapons::MISSILES[kind].name));
     }
 }
 

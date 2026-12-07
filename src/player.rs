@@ -230,6 +230,8 @@ pub struct Ship {
     pub wrecked: Option<String>,
     /// how this run has gone
     pub run: RunStats,
+    /// being fired on, and hit: for the warning on the HUD
+    pub alarm: Alarm,
 }
 
 /// Where drone `id` is and how it moves, while it is out.
@@ -330,6 +332,44 @@ impl Message {
 #[derive(Component)]
 pub struct ShipCamera;
 
+/// Being fired on: when last (game time), by what, and when last hit;
+/// whether it is news (the first shot after a quiet spell, for the HUD to
+/// drop time to x1).
+#[derive(Clone, Debug)]
+pub struct Alarm {
+    pub shot_t: f64,
+    pub hit_t: f64,
+    pub by: String,
+    pub fresh: bool,
+}
+
+impl Default for Alarm {
+    fn default() -> Self {
+        Alarm { shot_t: f64::NEG_INFINITY, hit_t: f64::NEG_INFINITY, by: String::new(), fresh: false }
+    }
+}
+
+/// game seconds of quiet before a shot is news again
+const ALARM_QUIET: f64 = 30.0;
+
+impl Ship {
+    /// Fired on at game time `t`, by `by` (a railgun slug, a missile,
+    /// gunfire).
+    pub fn fired_on(&mut self, t: f64, by: impl Into<String>) {
+        if t - self.alarm.shot_t > ALARM_QUIET {
+            self.alarm.fresh = true;
+        }
+        self.alarm.shot_t = t;
+        self.alarm.by = by.into();
+    }
+
+    /// Hit at game time `t`.
+    pub fn hit(&mut self, t: f64, by: &str) {
+        self.fired_on(t, by);
+        self.alarm.hit_t = t;
+    }
+}
+
 /// How a run has gone, for the summary when it ends: ships shot down,
 /// light years jumped, and the credits and game time it began with.
 #[derive(Clone, Copy, Default, Debug)]
@@ -403,6 +443,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         lock_t: 0.0,
         wrecked: None,
         run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
+        alarm: Alarm::default(),
     }
 }
 
