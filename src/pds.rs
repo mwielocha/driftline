@@ -234,8 +234,9 @@ impl Guns {
     }
 
     /// any rounds flying (time is held down while they are)
-    pub fn active(&self) -> bool {
-        !self.rounds.is_empty()
+    /// rounds in the player's fight: its own, or within `range` of `at`
+    pub fn near(&self, at: DVec3, range: f64) -> bool {
+        self.rounds.iter().any(|r| r.owner == Side::Player || (r.pos - at).length() < range)
     }
 }
 
