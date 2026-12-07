@@ -689,9 +689,8 @@ with a "!"), blinking: UNDER FIRE when anyone shoots at you (a
 warship's railgun, a missile launched at you, a ship's point defence
 guns turned on you), HIT with the hull left once something strikes
 home, how many missiles are coming for you, and LOCKED ON (amber) while
-a hostile ship has you within its weapons' reach. Each hit flashes the
-screen's edge red, and the first shot after a quiet spell drops time
-to x1.
+a hostile ship has you within its weapons' reach. The first shot after
+a quiet spell drops time to x1.
 
 ### Systems and damage
 
@@ -830,7 +829,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
-- `alarm.rs`: the Flight window's warning line, and the flash on a hit.
+- `alarm.rs`: the Flight window's warning line.
 - `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.
 - `status.rs`: the Systems window (the profile drawn from the model) and the repairs list.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
