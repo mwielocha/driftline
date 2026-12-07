@@ -71,7 +71,7 @@ behind (no target picked, no camera turned).
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
-| (taskbar) Main menu | back to the title screen, ending the run (click twice to be sure) |
+| (taskbar) Main menu | the game menu, the game paused: Resume (or Esc), Exit to title screen (the run ends), Quit game |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
@@ -851,6 +851,7 @@ and go back to now; each body trails a tenth of its orbit behind it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
+- `gamemenu.rs`: the game menu (Resume, Exit to title screen, Quit game).
 - `alarm.rs`: the warning bar on the Systems window's profile.
 - `systems.rs`: each system's durability, where hits land, malfunctions, repair costs.
 - `status.rs`: the Systems window (the profile drawn from the model) and the repairs list.
