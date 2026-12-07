@@ -26,7 +26,7 @@ pub struct HullFill;
 #[derive(Component)]
 pub struct SysList;
 #[derive(Component)]
-pub struct SysName(Sys);
+pub struct SysName;
 #[derive(Component)]
 pub struct SysFill(Sys);
 #[derive(Component)]
@@ -246,16 +246,14 @@ pub fn update(
     mut pcts: Query<(&SysPct, &mut Text, &mut TextColor), (Without<HullText>, Without<SysName>, Without<Footer>)>,
     mut markers: Query<(&Marker, &mut BackgroundColor), Without<SysFill>>,
     mut footer: Single<&mut Text, (With<Footer>, Without<HullText>, Without<SysPct>, Without<SysName>)>,
-    names: Query<&SysName>,
 ) {
-    let _ = &names;
     let systems = ship.fitted().systems();
     if *listed != systems {
         *listed = systems.clone();
         commands.entity(*list).despawn_related::<Children>().with_children(|l| {
             for &s in &systems {
                 l.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
-                    r.spawn((Text::new(s.name()), text(13.0, DIM), Node { width: Val::Px(165.0), ..default() }, SysName(s)));
+                    r.spawn((Text::new(s.name()), text(13.0, DIM), Node { width: Val::Px(165.0), ..default() }, SysName));
                     bar(r, SysFill(s));
                     r.spawn((Text::new(""), text(13.0, GREEN), SysPct(s)));
                 });
@@ -298,3 +296,77 @@ pub fn update(
     }
 }
 
+
+/// the station's repair list (the shipyard's Upgrades tab)
+#[derive(Component)]
+pub struct RepairList;
+
+/// a repair button
+#[derive(Component)]
+pub struct RepairButton;
+
+/// The repairs panel, in the shipyard's Upgrades tab: each damaged system
+/// with what mending it costs, and Repair all.
+pub fn spawn_repairs(p: &mut ChildSpawnerCommands) {
+    p.spawn((Text::new("SYSTEMS REPAIR"), text(13.0, DIM)));
+    p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() }, RepairList));
+}
+
+/// Mend system `s` (or all), for the damaged share of a new one's price.
+fn repair(ship: &mut Ship, which: Option<Sys>, msg: &mut crate::player::Message) {
+    let damaged: Vec<(Sys, f32)> = ship.fitted().systems().into_iter().map(|s| (s, ship.health.get(s))).filter(|(s, h)| *h < 1.0 && which.is_none_or(|w| w == *s)).collect();
+    if damaged.is_empty() {
+        msg.show("Nothing to repair.");
+        return;
+    }
+    let cost: i64 = damaged.iter().map(|(s, h)| systems::repair_cost(&ship.fit, *s, *h)).sum();
+    if ship.credits < cost {
+        msg.show(format!("Not enough credits: the repair costs {cost} cr."));
+        return;
+    }
+    ship.credits -= cost;
+    for (s, _) in &damaged {
+        ship.health.repair(*s);
+    }
+    msg.show(match which {
+        Some(s) => format!("{} repaired for {cost} cr.", s.name()),
+        None => format!("{} systems repaired for {cost} cr.", damaged.len()),
+    });
+}
+
+/// Keep the repair list to the damaged systems (laid out again when
+/// they change).
+pub fn repairs(mut commands: Commands, ship: Res<Ship>, list: Query<Entity, With<RepairList>>, mut shown: Local<Vec<(Sys, i64)>>) {
+    let Ok(list) = list.single() else { return };
+    let damaged: Vec<(Sys, i64)> = ship.fitted().systems().into_iter().filter_map(|s| {
+        let h = ship.health.get(s);
+        (h < 1.0).then(|| (s, systems::repair_cost(&ship.fit, s, h)))
+    }).collect();
+    if *shown == damaged {
+        return;
+    }
+    *shown = damaged.clone();
+    let click = |which: Option<Sys>| move |ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
+        if crate::station_ui::left(&ev) && ship.docked {
+            repair(&mut ship, which, &mut msg);
+        }
+    };
+    commands.entity(list).despawn_related::<Children>().with_children(|l| {
+        if damaged.is_empty() {
+            l.spawn((Text::new("All systems whole."), text(13.0, DIM)));
+            return;
+        }
+        for &(s, cost) in &damaged {
+            let h = ship.health.get(s);
+            l.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
+                r.spawn((Text::new(s.name()), text(13.0, systems::colour(h)), Node { width: Val::Px(135.0), ..default() }));
+                r.spawn((Text::new(if h <= 0.0 { "wrecked".to_string() } else { format!("{:.0}%", h * 100.0) }), text(13.0, systems::colour(h)), Node { width: Val::Px(52.0), ..default() }));
+                crate::station_ui::button(r, &format!("{cost} cr"), RepairButton).observe(click(Some(s)));
+            });
+        }
+        let total: i64 = damaged.iter().map(|d| d.1).sum();
+        l.spawn(Node { margin: UiRect::top(Val::Px(4.0)), ..default() }).with_children(|r| {
+            crate::station_ui::button(r, &format!("Repair all: {total} cr"), RepairButton).observe(click(None));
+        });
+    });
+}

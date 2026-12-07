@@ -105,9 +105,10 @@ impl Health {
         self.0.retain(|s, _| s.kind != kind);
     }
 
-    /// every system with any damage
-    pub fn damaged(&self) -> impl Iterator<Item = (Sys, f32)> + '_ {
-        self.0.iter().filter(|(_, h)| **h < 1.0).map(|(s, h)| (*s, *h))
+    /// Only the systems fitted kept (one sold goes; one bought in its
+    /// place is new).
+    pub fn trim(&mut self, fitted: &[Sys]) {
+        self.0.retain(|s, _| fitted.contains(s));
     }
 }
 
@@ -273,6 +274,8 @@ pub fn running(time: bevy::prelude::Res<bevy::prelude::Time>, mut ship: bevy::pr
         *was_flying = false;
         return;
     }
+    let fitted = ship.fitted().systems();
+    ship.health.trim(&fitted);
     ship.engine_cut = (ship.engine_cut - dt).max(0.0);
     ship.rcs_cut = (ship.rcs_cut - dt).max(0.0);
     let dt = dt as f64;
@@ -318,6 +321,22 @@ pub fn running(time: bevy::prelude::Res<bevy::prelude::Time>, mut ship: bevy::pr
         ship.lock = None;
         msg.show(format!("The targeting computer lost its lock ({:.0}%)!", tg * 100.0));
     }
+}
+
+/// What a new one of system `s` costs, as fitted (its mark).
+pub fn new_price(fit: &crate::modules::Fit, s: Sys) -> i64 {
+    let mk = match s.kind {
+        Kind::Pds => fit.turrets().get(s.i as usize).copied().unwrap_or(1),
+        Kind::Drone | Kind::MissileBay => 1,
+        k => fit.mk(k).max(1),
+    };
+    crate::modules::MODULES.iter().find(|m| m.kind == s.kind && m.mk == mk).map_or(0, |m| m.price)
+}
+
+/// What mending system `s` at durability `h` costs: the damaged share of
+/// a new one, cr.
+pub fn repair_cost(fit: &crate::modules::Fit, s: Sys, h: f32) -> i64 {
+    ((1.0 - h.clamp(0.0, 1.0) as f64) * new_price(fit, s) as f64).round() as i64
 }
 
 /// A colour from green (whole) through amber to red (wrecked).

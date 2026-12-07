@@ -642,7 +642,14 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                             Some(m) if m.kind.external() && (m.kind.counted() || !ship.fit.has(m.kind)) && ship.fit.externals() >= CLASSES[ship.class].external_slots() => {
                                                 msg.show(format!("No external slot free: the {} has {}.", CLASSES[ship.class].name, CLASSES[ship.class].external_slots()))
                                             }
-                                            Some(m) => msg.show(modules::buy(&mut ship.fit, &mut ship.credits, m).0),
+                                            Some(m) => {
+                                                let before = ship.fit.mk(m.kind);
+                                                msg.show(modules::buy(&mut ship.fit, &mut ship.credits, m).0);
+                                                // (a new mark of one fitted: new, whole)
+                                                if !m.kind.counted() && ship.fit.mk(m.kind) != before {
+                                                    ship.health.forget(m.kind);
+                                                }
+                                            }
                                             None => msg.show(crate::weapons::buy_missile(ship, screen.module - MODULES.len())),
                                         }
                                     }
@@ -664,6 +671,8 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                             i.spawn((Text::new(""), text(14.0, GREEN), ModuleInfoText));
                         });
                 });
+                // the systems' repairs, in a column of their own
+                row.spawn(panel(Node { width: Val::Px(330.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() })).with_children(crate::status::spawn_repairs);
             });
         });
 }
@@ -796,6 +805,8 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
     } else {
         ship.credits -= cost;
         ship.class = class;
+        // (a new hull: its systems as good as new)
+        ship.health = Default::default();
         msg.show(if cost >= 0 {
             format!("Bought a {} for {cost} cr, your old ship in part exchange.", c.name)
         } else {
