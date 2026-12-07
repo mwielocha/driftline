@@ -228,6 +228,8 @@ pub struct Ship {
     pub alarm: Alarm,
     /// each system's durability
     pub health: crate::systems::Health,
+    /// where the player stands with each faction, -100 to 100
+    pub standing: [f32; crate::factions::N_FACTIONS],
     /// a damaged main engine or thrusters cut out: real seconds till they
     /// come back
     pub engine_cut: f32,
@@ -464,6 +466,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
         alarm: Alarm::default(),
         health: crate::systems::Health::default(),
+        standing: crate::factions::start_standing(),
         engine_cut: 0.0,
         rcs_cut: 0.0,
     }

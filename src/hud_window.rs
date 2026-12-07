@@ -303,6 +303,7 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
                     menu.toggle(&mut clock);
                 }
             });
+            key_button(t, "Factions (U)", &[KeyCode::KeyU]);
             t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
             for id in Win::ALL {
                 button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {

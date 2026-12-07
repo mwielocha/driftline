@@ -174,6 +174,10 @@ pub struct Npc {
     pub fuel: f32,
     /// a warship's round
     pub patrol: Option<Patrol>,
+    /// the faction it flies for (None: its own), and its home system (whose
+    /// station it belongs to)
+    pub faction: Option<u8>,
+    pub home: usize,
     rng: Rng,
 }
 
@@ -451,7 +455,12 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 class = navy[rng.int(0, navy.len() as i64 - 1) as usize];
             }
             let id = npcs.len() as u32;
-            let prefix = if warship { "CNS" } else { rng.pick(&["MV", "SS", "CV", "MS"]) };
+            let faction = crate::factions::ship_owner(warship, false, rng.f64());
+            let prefix = match (warship, faction) {
+                (true, Some(crate::factions::PIRATES)) => "Raider",
+                (true, _) => "CNS",
+                _ => rng.pick(&["MV", "SS", "CV", "MS"]),
+            };
             let name = format!("{prefix} {}", galaxy::make_name(&mut rng));
             npcs.push(Npc {
                 id,
@@ -467,6 +476,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 next_rail: 0.0,
                 fuel: NPC_TANK,
                 patrol: None,
+                faction,
+                home: i,
                 rng: Rng::new(rng.next_u64()),
             });
         }

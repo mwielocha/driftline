@@ -961,7 +961,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         let load: u32 = n.cargo.iter().sum();
         title = format!("{}{}", n.name, if ship.lock == Some(id) { "  LOCKED" } else { "" });
         hostile = ship.lock == Some(id) || n.alert_until > t;
-        sub = format!("{}, {}, {:.0} m", c.name, c.kind, c.length);
+        sub = format!("{}, {}, {}", c.name, c.kind, crate::factions::name(n.faction));
         bars.push(("HULL", n.hull, format!("{:.0}%", n.hull * 100.0)));
         s = String::new();
         // its systems hurt
@@ -1005,7 +1005,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                     .filter(|&p| dock.occupied.get(p).is_some_and(|o| o.is_none()) && !(ship.docked && ship.station == i && ship.port == Some(p)))
                     .count();
                 let people = if st.produce.is_some() { format!("{} aboard", galaxy::fmt_population(st.population)) } else { format!("{} below", galaxy::fmt_population(st.population)) };
-                kind = format!("{}, {} economy{}", if st.produce.is_some() { "mining station" } else { "station" }, st.economy.label(), if st.shipyard { ", shipyard" } else { "" });
+                kind = format!("{}, {} economy{}, {}", if st.produce.is_some() { "mining station" } else { "station" }, st.economy.label(), if st.shipyard { ", shipyard" } else { "" }, crate::factions::name(crate::factions::station_owner(st)));
                 s += &format!("{people}\ndocking ports: {} of {} free\n", free, dock.ports.len());
             }
             _ => {
