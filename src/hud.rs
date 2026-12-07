@@ -63,6 +63,22 @@ pub fn lock_marker(
     square.height = Val::Px(px);
 }
 
+/// a target filter's chip in the Target window
+#[derive(Component)]
+pub struct FilterChip(crate::player::TargetFilter);
+const CHIP_ON: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
+const CHIP_OFF: Color = Color::srgba(0.02, 0.08, 0.05, 1.0);
+
+/// Light the target filter in force.
+pub fn filter_chips(ship: Res<Ship>, mut chips: Query<(&FilterChip, &mut BackgroundColor)>) {
+    for (c, mut bg) in chips.iter_mut() {
+        let want = if c.0 == ship.filter { CHIP_ON } else { CHIP_OFF };
+        if bg.0 != want {
+            bg.0 = want;
+        }
+    }
+}
+
 /// the autopilot window's text, and its warning
 #[derive(Component)]
 pub struct AutopilotText;
@@ -240,7 +256,8 @@ FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
 AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
-TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
+TARGET    left click on a body or ship   Tab / shift+Tab: next / previous, of the filter's sort
+          (the chips in the Target window: All, Ships, Hostile, Neutral, ...; ctrl+Tab: next filter)
           shift+K: the locked ship
           the Target window draws it, with a targeting computer (drag: turn, scroll: zoom)
 DRONES    in the Drone control window give each drone an order: Mine (the asteroid the ship is
@@ -386,10 +403,29 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             .with_children(|t| {
                 t.spawn((Text::new(""), text(14.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
             });
+            // what Tab steps through: a chip for each sort (ctrl+Tab steps
+            // them on)
+            b.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(3.0), row_gap: Val::Px(3.0), margin: UiRect::vertical(Val::Px(3.0)), ..default() }).with_children(|r| {
+                for f in crate::player::TargetFilter::ALL {
+                    r.spawn((
+                        Node { padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.45)),
+                        BackgroundColor(CHIP_OFF),
+                        FilterChip(f),
+                    ))
+                    .with_children(|c| {
+                        c.spawn((Text::new(f.name()), text(12.0, GREEN), Pickable::IGNORE));
+                    })
+                    .observe(move |ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            ship.filter = f;
+                        }
+                    });
+                }
+            });
             win::button_row(b, |r| {
                 key_button(r, "Previous", &[K::ShiftLeft, K::Tab]);
                 key_button(r, "Next (Tab)", &[K::Tab]);
-                key_button(r, "Next ship", &[K::ControlLeft, K::Tab]);
             });
             win::button_row(b, |r| {
                 key_button(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK]);

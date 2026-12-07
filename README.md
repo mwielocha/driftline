@@ -49,7 +49,8 @@ behind (no target picked, no camera turned).
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
-| Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
+| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
+| ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
