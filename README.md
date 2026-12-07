@@ -364,11 +364,14 @@ sphere on each.
 
 A jump takes the drive time to warm up: from the order (J) to the jump,
 20 s for a Mk1 drive, 12 for a Mk2, 7 for a Mk3, and a few seconds for
-the merchants' own drives. The Navigation window's DRIVE line shows it
-ready (and how long it takes), or warming up, a bar filling and the
-seconds left; J again calls it off. When it is warm the jump goes if it
-still can (clear of everything, drones aboard, not docked), or is called
-off with the reason why.
+the merchants' own drives. It can start warming up anywhere, docked or
+by the station: the jump goes the moment the drive is warm and the ship
+clear (undocked, its drones aboard, clear of everything), the drive
+holding warm until then; a jump out of range or without the fuel is
+called off. The Navigation window's DRIVE line (one line) shows it
+ready and how long it takes to warm, warming up (a bar filling, the
+seconds left), or warm and what it waits for ("get clear", "launch
+first", "drones out"); J again calls it off.
 
 The traffic's drives warm up too, and a jump is any ship's way out: a
 ship leaving burns clear of everything, its drive warming up, and jumps
