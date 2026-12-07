@@ -169,6 +169,9 @@ pub struct Ship {
     pub target_ship: Option<u32>,
     /// hyperspace destination: a system index
     pub jump_dest: Option<usize>,
+    /// the jump drive warming up: for where, and when it will be ready
+    /// (game time); and when it began
+    pub jump_warm: Option<(usize, f64, f64)>,
     pub credits: i64,
     pub cargo: [u32; crate::market::N_GOODS],
     pub fuel: f32,
@@ -438,6 +441,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         target: Some(home),
         target_ship: None,
         jump_dest: dest,
+        jump_warm: None,
         credits: START_CREDITS,
         cargo: [0; crate::market::N_GOODS],
         fuel: FUEL_CAPACITY,
@@ -1475,25 +1479,67 @@ pub fn hyperspace(
         let cur = near.iter().position(|n| Some(n.0) == ship.jump_dest);
         ship.jump_dest = Some(near[cur.map_or(0, |c| (c + 1) % near.len())].0);
     }
-    if !keys.just_pressed(KeyCode::KeyJ) || seq.busy() {
-        return;
-    }
-    if !ship.fit.has(Kind::JumpDrive) {
-        msg.show("No jump drive fitted: a shipyard can fit one (Upgrades).");
-        return;
-    }
-    if drones.any_out() {
-        msg.show("Wait for the drones to come back aboard before jumping (or make them inactive).");
+    if seq.busy() {
         return;
     }
     let t = clock.t;
+    // warming up: J again calls it off; warm, the jump goes (if it still
+    // can: the checks again)
+    if let Some((dest, ready, _)) = ship.jump_warm {
+        if keys.just_pressed(KeyCode::KeyJ) {
+            ship.jump_warm = None;
+            msg.show("Jump called off: the drive winds down.");
+            return;
+        }
+        if t < ready {
+            return;
+        }
+        ship.jump_warm = None;
+        if let Err(why) = can_jump(&galaxy, &model, &ship, &drones, dest, t) {
+            msg.show(format!("Jump called off: {why}"));
+            return;
+        }
+        ship.autopilot = None;
+        ship.docking = None;
+        clock.wanted = 0;
+        seq.stage = crate::jump_fx::Stage::Collapse(dest);
+        seq.t = 0.0;
+        msg.show(format!("Jump drive engaged: {}.", galaxy.systems[dest].name));
+        return;
+    }
+    if !keys.just_pressed(KeyCode::KeyJ) {
+        return;
+    }
     let Some(dest) = ship.jump_dest else {
         msg.show("No destination in range.");
         return;
     };
-    if ship.docked {
-        msg.show("Launch first (L).");
+    if let Err(why) = can_jump(&galaxy, &model, &ship, &drones, dest, t) {
+        msg.show(why);
         return;
+    }
+    // a damaged drive may not wind up
+    let h = ship.health.of(Kind::JumpDrive, 0);
+    if crate::systems::fails(h, crate::systems::roll()) {
+        msg.show(if h <= 0.0 { "The jump drive is wrecked: it won't wind up.".to_string() } else { format!("The jump drive failed to wind up ({:.0}%): try again.", h * 100.0) });
+        return;
+    }
+    // the drive warms up; the jump comes when it is ready
+    let warm = crate::modules::drive_warmup(ship.fit.mk(Kind::JumpDrive));
+    ship.jump_warm = Some((dest, t + warm, t));
+    msg.show(format!("Jump drive warming up: {} in {warm:.0} s (J again to call it off).", galaxy.systems[dest].name));
+}
+
+/// Whether the ship can jump to `dest` now, or why not.
+fn can_jump(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, drones: &crate::drone::Drones, dest: usize, t: f64) -> Result<(), String> {
+    if !ship.fit.has(Kind::JumpDrive) {
+        return Err("No jump drive fitted: a shipyard can fit one (Upgrades).".into());
+    }
+    if drones.any_out() {
+        return Err("Wait for the drones to come back aboard before jumping (or make them inactive).".into());
+    }
+    if ship.docked {
+        return Err("Launch first (L).".into());
     }
     for (i, b) in model.bodies.iter().enumerate() {
         let limit = match b.kind {
@@ -1503,33 +1549,18 @@ pub fn hyperspace(
             BodyKind::Station => 50_000.0,
         };
         if (model.state(i, t).0 - ship.pos).length() < limit {
-            msg.show(format!("Too close to {} to jump.", b.name));
-            return;
+            return Err(format!("Too close to {} to jump.", b.name));
         }
     }
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
     if ly > ship.jump_range() {
-        msg.show(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
-        return;
+        return Err(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
     }
     let fuel = (ly * FUEL_PER_LY) as f32;
     if fuel > ship.fuel {
-        msg.show(format!("Not enough fuel ({fuel:.1} t needed)."));
-        return;
+        return Err(format!("Not enough fuel ({fuel:.1} t needed)."));
     }
-    // a damaged drive may not wind up
-    let h = ship.health.of(Kind::JumpDrive, 0);
-    if crate::systems::fails(h, crate::systems::roll()) {
-        msg.show(if h <= 0.0 { "The jump drive is wrecked: it won't wind up.".to_string() } else { format!("The jump drive failed to wind up ({:.0}%): try again.", h * 100.0) });
-        return;
-    }
-    // the drive winds up; the jump happens when the fall is complete
-    ship.autopilot = None;
-    ship.docking = None;
-    clock.wanted = 0;
-    seq.stage = crate::jump_fx::Stage::Collapse(dest);
-    seq.t = 0.0;
-    msg.show(format!("Jump drive engaged: {}.", galaxy.systems[dest].name));
+    Ok(())
 }
 
 /// Jump to system `dest`: pay the fuel, load the system, and arrive near

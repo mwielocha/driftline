@@ -62,6 +62,59 @@ pub fn lock_marker(
     square.height = Val::Px(px);
 }
 
+/// the Navigation window's jump drive line: its row, its bar's fill, its
+/// words
+#[derive(Component)]
+pub struct DriveRow;
+#[derive(Component)]
+pub struct DriveFill;
+#[derive(Component)]
+pub struct DriveText;
+
+/// The jump drive's line: hidden without one; ready (and how long it takes
+/// to warm up), or warming up, the bar filling as it does.
+pub fn drive_status(
+    ship: Res<Ship>,
+    clock: Res<crate::player::SimClock>,
+    galaxy: Res<crate::galaxy::Galaxy>,
+    mut row: Query<&mut Node, (With<DriveRow>, Without<DriveFill>)>,
+    mut fill: Query<&mut Node, (With<DriveFill>, Without<DriveRow>)>,
+    mut text: Query<(&mut Text, &mut TextColor), With<DriveText>>,
+) {
+    let mk = ship.fit.mk(Kind::JumpDrive);
+    for mut n in row.iter_mut() {
+        let want = if mk > 0 { Display::Flex } else { Display::None };
+        if n.display != want {
+            n.display = want;
+        }
+    }
+    if mk == 0 {
+        return;
+    }
+    let (share, s, colour) = match ship.jump_warm {
+        Some((dest, ready, from)) => {
+            let left = (ready - clock.t).max(0.0);
+            let share = ((clock.t - from) / (ready - from).max(1e-6)).clamp(0.0, 1.0);
+            (share, format!("WARMING UP for {}, {left:.0} s", galaxy.systems[dest].name), AMBER)
+        }
+        None => (0.0, format!("ready (warms up in {} s)", crate::modules::drive_warmup(mk)), GREEN),
+    };
+    for mut n in fill.iter_mut() {
+        let w = Val::Percent(share as f32 * 100.0);
+        if n.width != w {
+            n.width = w;
+        }
+    }
+    for (mut t, mut c) in text.iter_mut() {
+        if t.0 != s {
+            t.0 = s.clone();
+        }
+        if c.0 != colour {
+            c.0 = colour;
+        }
+    }
+}
+
 /// the Navigation window's Undock button: dimmed when not docked
 #[derive(Component)]
 pub struct UndockButton;
@@ -488,6 +541,14 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     column(commands, Node { top: Val::Px(8.0), right: Val::Px(8.0), width: Val::Px(RIGHT_W), ..default() }).with_children(|c| {
         win::window(c, Win::Navigation, true, Node::default(), |b| {
             b.spawn((Text::new(""), text(14.0, GREEN), PanelText));
+            // the jump drive: ready, or warming up (a bar filling)
+            b.spawn((Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, margin: UiRect::vertical(Val::Px(3.0)), ..default() }, DriveRow)).with_children(|r| {
+                r.spawn((Text::new("DRIVE"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
+                r.spawn((Node { width: Val::Px(90.0), height: Val::Px(7.0), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() }, BorderColor::all(GREEN.with_alpha(0.4)), BackgroundColor(GREEN.with_alpha(0.06)))).with_children(|b| {
+                    b.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(AMBER), DriveFill));
+                });
+                r.spawn((Text::new(""), text(12.0, GREEN), DriveText));
+            });
             win::button_row(b, |r| {
                 // (docking is L, or the autopilot; undocking, from here)
                 win::key_button_with(r, "Undock (L)", &[K::KeyL], false, UndockButton);

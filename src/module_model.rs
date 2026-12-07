@@ -344,13 +344,15 @@ fn autopilot(p: &mut Parts) -> f32 {
 /// field amber, radiator panels over them and a ring of capacitors round
 /// their middle.
 fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
-    let mk = mk.clamp(1, 3);
+    // (the merchants' own: a Mk2's build, its field their colour)
+    let raw = mk;
+    let mk = if raw > 3 { 2 } else { mk.clamp(1, 3) };
     let steel = p.mat([0.58, 0.6, 0.63], 0.9, 0.3);
     let dark = p.mat([0.12, 0.12, 0.14], 0.5, 0.5);
     let copper = p.mat([0.75, 0.42, 0.22], 0.95, 0.28);
     let cap = p.mat([0.25, 0.3, 0.45], 0.4, 0.5);
     let radiator = p.mat([0.82, 0.83, 0.85], 0.3, 0.45);
-    let field = [[0.55, 0.35, 1.0], [0.3, 0.75, 1.0], [1.0, 0.6, 0.25]][(mk - 1) as usize];
+    let field = if raw > 3 { crate::modules::trim(Kind::JumpDrive, raw) } else { [[0.55, 0.35, 1.0], [0.3, 0.75, 1.0], [1.0, 0.6, 0.25]][(mk - 1) as usize] };
     let core = p.glow(field, 6.0);
     let halo = p.materials.add(StandardMaterial {
         base_color: Color::srgba(field[0], field[1], field[2], 0.25),

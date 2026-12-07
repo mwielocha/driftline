@@ -91,6 +91,7 @@ fn main() {
         .add_systems(Update, savegame::slot_lists)
         // the scrolling boxes of the screens off the HUD
         .add_systems(Update, scroll::update)
+        .add_systems(Update, hud::drive_status.run_if(in_state(start::AppState::Game)))
         .add_systems(
             Update,
             (

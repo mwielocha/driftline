@@ -120,6 +120,19 @@ pub fn thruster_k(mk: u8) -> (f64, f64) {
     }
 }
 
+/// how long a jump drive of this model takes to warm up, from the order
+/// to jump to the jump, s (game): the better the quicker; the merchants'
+/// own, a few seconds
+pub fn drive_warmup(mk: u8) -> f64 {
+    match mk {
+        2 => 12.0,
+        3 => 7.0,
+        4 => 3.0,
+        5 => 1.5,
+        _ => 20.0,
+    }
+}
+
 /// the colour a model of a kind is trimmed in (its stripes, bands): the
 /// mark's (green, amber, red), or a faction make's, its faction's
 pub fn trim(kind: Kind, mk: u8) -> [f32; 3] {
@@ -142,7 +155,7 @@ pub fn mark_label(kind: Kind, mk: u8) -> String {
     }
 }
 
-pub const MODULES: [Module; 34] = [
+pub const MODULES: [Module; 36] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -220,7 +233,7 @@ pub const MODULES: [Module; 34] = [
         mk: 1,
         name: "Jump drive Mk1",
         price: 15_000,
-        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system up to 8 ly away (J),\nending near that system's star. Without one, no jumping.",
+        about: "A field core in three coils, with its capacitor banks.\nIt takes the ship to another system up to 8 ly away (J),\nending near that system's star, after 20 s warming up.\nWithout one, no jumping.",
         faction: None,
     },
     Module {
@@ -228,7 +241,7 @@ pub const MODULES: [Module; 34] = [
         mk: 2,
         name: "Jump drive Mk2",
         price: 32_000,
-        about: "A longer core in five coils, twin capacitor banks and\na cooling jacket: jumps up to 12 ly.",
+        about: "A longer core in five coils, twin capacitor banks and\na cooling jacket: jumps up to 12 ly, warming up in 12 s.",
         faction: None,
     },
     Module {
@@ -236,7 +249,7 @@ pub const MODULES: [Module; 34] = [
         mk: 3,
         name: "Jump drive Mk3",
         price: 60_000,
-        about: "Two field cores side by side in seven coils, with their\nown radiators and a ring of capacitors: jumps up to 16 ly.",
+        about: "Two field cores side by side in seven coils, with their\nown radiators and a ring of capacitors: jumps up to 16 ly,\nwarming up in 7 s.",
         faction: None,
     },
     Module {
@@ -414,6 +427,22 @@ pub const MODULES: [Module; 34] = [
         price: 150_000,
         about: "Vanguard's heavy railgun: longer rails and a denser slug, 190\nwarhead points a hit; its capacitors charge in 12 s.",
         faction: Some(5),
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 4,
+        name: "Meridian Quickstart drive",
+        price: 70_000,
+        about: "Meridian Trade Combine's drive for its fast freighters: a\nprimed core that warms up in 3 s (a Mk1 takes 20), jumps up\nto 12 ly. A merchant's way out of trouble.",
+        faction: Some(2),
+    },
+    Module {
+        kind: Kind::JumpDrive,
+        mk: 5,
+        name: "Lantern Flashpoint drive",
+        price: 64_000,
+        about: "Lantern Freight Lines' courier drive: its core held hot, it\nwarms up in a second and a half; jumps up to 10 ly.",
+        faction: Some(3),
     },
 ];
 
