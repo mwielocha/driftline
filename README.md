@@ -901,10 +901,33 @@ it, and a pirate syndicate preys on them all:
 
 Each has its own logo (drawn in its colour). Every station belongs to
 one (a mining station to a mining corporation, a world's station mostly
-to a trading house, sometimes a navy) or to none; every ship of the
-traffic flies for one (warships for a navy or the pirates, whose ships
-go by "Raider"; freighters mostly for a trading house) or for itself,
-and belongs to its home system's station. The Target window says whose
+to a trading house, sometimes a navy, now and then a raiding faction's
+haven) or to none; every ship of the traffic flies for one (warships on
+patrol for a navy; freighters mostly for a trading house) or for
+itself, and belongs to its home system's station. Each faction does its
+own work: the miners mine, the navies patrol, the trading houses
+trade, and a faction that raids (the Black Comet Syndicate; any faction
+can be made one) keeps a few havens, each with three to five raiders
+("Raider ..."): fast attack ships (patrol boats and gunboats) with the
+best engines, missile bays full of good missiles, a turret and a drone
+to fetch the cargo of what they bring down. A raider flies scavenger runs: it
+leaves its haven, jumps to a system near with a station, and lies in
+wait by its star, where jumps end, for an hour to three; a ship jumping
+in there (a freighter or a miner, not a patrol, nor one of its own) may
+be caught, plundered of what the raider's hold takes and its hull
+holed (mended when it next docks), and the raider takes the loot home.
+In your own system you see it happen. Jump into a system where raiders
+lie in wait and you drop out among them, by the star: they see you
+within 60 km and the pack comes for you ("RAIDERS: ... coming for
+you!"), hunting and firing as warships do. A freighter or miner jumping
+in there may drop out by the star too ("DISTRESS: ... ambushed by
+raiders by the star!"): the pack falls on it with missiles while it runs
+for it, dodging; if it lasts four minutes it jumps on to its station's
+planet. When a ship goes down near them (theirs, or one you shot down),
+each raider sends out its drone, with a blinking light: out to the
+nearest container, latched on, back with it in tow, into the raider's
+hold, one after another until none is left within 20 km; then, laden,
+the raiders head home. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on
