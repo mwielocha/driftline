@@ -78,7 +78,7 @@ const SLEW: f64 = 3.0;
 /// it fires when on target to within this, rad
 const ON_TARGET: f64 = 0.03;
 /// damage a round does to a ship, warhead points
-const ROUND_POINTS: f64 = 0.8;
+const ROUND_POINTS: f64 = 0.25;
 /// a round within this of a missile brings it down, m
 const MISSILE_R: f64 = 2.5;
 /// a ship fired on fires a missile back this often, s, with no more than

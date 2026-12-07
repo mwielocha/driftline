@@ -987,6 +987,9 @@ fn arms(a: &crate::npc::Arms, hostile: bool) -> String {
         let marks: Vec<String> = a.turrets.iter().map(|m| format!("Mk{m}")).collect();
         parts.push(format!("point defence {}", marks.join(", ")));
     }
+    if a.railgun > 0 {
+        parts.push(format!("railgun Mk{}", a.railgun));
+    }
     let mut s = if parts.is_empty() { "none".to_string() } else { parts.join(", ") };
     if hostile {
         s += "  HOSTILE";

@@ -346,6 +346,19 @@ fn run(
                     ship.cargo[crate::market::FUEL] = m as u32;
                 }
             }
+            // target the nearest warship flying here
+            "twarship" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.is_warship())).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
+            // the targeted ship fired on (the warships near take up the hunt)
+            "provoke" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    crate::weapons::alert(f, id, clock.t);
+                }
+            }
             // an Autopilot Mk2
             "ap2" => ship.fit.set(crate::modules::Kind::Autopilot, 2),
             // a railgun of mark N (in place of a turret, if the slots run

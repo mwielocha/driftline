@@ -9,6 +9,18 @@
 //! the docking ports are all taken it waits near the station for one to
 //! free up.
 //!
+//! Warships patrol instead: each has a round of systems within its jump
+//! drive's reach; in each it flies to the station, docks only if it needs
+//! fuel for the next jump (else it turns and burns away), and jumps on to
+//! the next system of its round, and round again. Fired on, or seeing the
+//! player fire on any ship within 100 km, it hunts the player: it closes
+//! in (intercepting as the Autopilot Mk2 does), turns its nose on the
+//! player and fires everything it has: missiles, turrets, its railgun.
+//!
+//! Each ship has its own loadout (`Arms`): its engines' and its jump
+//! drive's marks (its reach), missile bays, turrets and, now and then, a
+//! railgun.
+//!
 //! Ships away from the player are kept as a timetable (`Leg`): docked until,
 //! leaving (to jump at), approaching (to dock at). Ships in the player's
 //! system fly for real (`Live`), with the same autopilot and docking
@@ -17,7 +29,7 @@
 
 use crate::autopilot::{self, Autopilot};
 use crate::docking::{self, Docking};
-use crate::galaxy::{self, Economy, Galaxy, JUMP_RANGE};
+use crate::galaxy::{self, Economy, Galaxy};
 use crate::market;
 use crate::player::{Ship, ShipCamera, SimClock};
 use crate::rng::Rng;
@@ -30,6 +42,8 @@ use bevy::prelude::*;
 /// how long a ship stays docked, s
 const STAY_MIN: f64 = 3.0 * 60.0;
 const STAY_MAX: f64 = 10.0 * 60.0;
+/// a ship fired on fights back (and warships hunt) this long, s
+pub const ALERT_SECS: f64 = 600.0;
 /// how long the timetable allows to leave a system, s
 const LEAVE_TIME: f64 = 40.0 * 60.0;
 /// Ships jump in this many radii of the station's planet out from it.
@@ -47,9 +61,71 @@ fn come_dist(secs: f64, accel: f64) -> f64 {
 }
 
 impl Npc {
-    /// its main engine, laden as it is, m/s^2
+    /// its main engine, laden as it is, m/s^2 (by its engines' mark)
     fn accel(&self) -> f64 {
-        CLASSES[self.class].perf(self.cargo.iter().sum()).main
+        CLASSES[self.class].perf(self.cargo.iter().sum()).main * engine_k(self.arms.engines)
+    }
+
+    /// how it flies, laden as it is, with its engines
+    fn perf(&self) -> Perf {
+        let mut p = CLASSES[self.class].perf(self.cargo.iter().sum());
+        p.main *= engine_k(self.arms.engines);
+        p.retro *= engine_k(self.arms.engines);
+        p
+    }
+
+    /// how far its jump drive reaches, ly
+    pub fn reach(&self) -> f64 {
+        galaxy::drive_range(self.arms.drive)
+    }
+
+    pub fn is_warship(&self) -> bool {
+        CLASSES[self.class].spec().role == crate::ships::Role::Military
+    }
+
+    /// a patrol that hasn't the fuel for its next jump and a margin
+    fn needs_fuel(&self, sys: usize, ports: &[Port]) -> bool {
+        let Some(p) = &self.patrol else { return false };
+        let to = p.next();
+        let ly = ports[sys].near.iter().find(|n| n.0 == to).map_or(0.0, |n| n.1);
+        self.fuel < (ly * crate::player::FUEL_PER_LY) as f32 + 0.5 || self.fuel < NPC_TANK * 0.4
+    }
+
+    /// it has jumped from `from` to `to`: the fuel it burnt, and (on
+    /// patrol) on round its route
+    fn jumped(&mut self, from: usize, to: usize, ports: &[Port]) {
+        let ly = ports[from].near.iter().find(|n| n.0 == to).map_or(0.0, |n| n.1);
+        self.fuel = (self.fuel - (ly * crate::player::FUEL_PER_LY) as f32).max(0.0);
+        if let Some(p) = &mut self.patrol {
+            if p.route.get((p.at + 1) % p.route.len()) == Some(&to) {
+                p.at = (p.at + 1) % p.route.len();
+            } else if let Some(k) = p.route.iter().position(|&s| s == to) {
+                p.at = k;
+            }
+        }
+    }
+}
+
+/// the engines' push, by their mark, against Mk1s
+fn engine_k(mk: u8) -> f64 {
+    [1.0, 1.3, 1.65][(mk.clamp(1, 3) - 1) as usize]
+}
+
+/// an NPC's fuel tank, t
+const NPC_TANK: f32 = 6.0;
+
+/// A warship's patrol: the systems of its round (each in reach of the
+/// last, and of the first from the last), and which it is at.
+#[derive(Clone, Debug)]
+pub struct Patrol {
+    pub route: Vec<usize>,
+    pub at: usize,
+}
+
+impl Patrol {
+    /// the next system of the round
+    pub fn next(&self) -> usize {
+        self.route[(self.at + 1) % self.route.len()]
     }
 }
 /// waiting for a port, the timetable looks again after this long, s
@@ -83,6 +159,12 @@ pub struct Npc {
     /// fire its next missile
     pub alert_until: f64,
     pub next_fire: f64,
+    /// its railgun charged again at (game time)
+    pub next_rail: f64,
+    /// fuel in its tank, t
+    pub fuel: f32,
+    /// a warship's round
+    pub patrol: Option<Patrol>,
     rng: Rng,
 }
 
@@ -94,6 +176,11 @@ pub struct Arms {
     /// its point defence turrets' marks
     pub turrets: Vec<u8>,
     pub missiles: Vec<u8>,
+    /// its railgun's mark (0: none)
+    pub railgun: u8,
+    /// its engines' and its jump drive's marks
+    pub engines: u8,
+    pub drive: u8,
 }
 
 impl Arms {
@@ -102,11 +189,25 @@ impl Arms {
     /// generator of its own (by the ship's id), so the traffic is as it was.
     fn for_ship(id: u32, class: usize) -> Arms {
         let mut rng = Rng::new((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA2_35);
-        let slots = CLASSES[class].external_slots() as i64;
-        let mut a = Arms::default();
+        let mut slots = CLASSES[class].external_slots() as i64;
+        let mut a = Arms { engines: 1, drive: 1, ..default() };
+        // its engines and jump drive: mostly its class's and Mk1s; better
+        // now and then, warships' better still
+        let stock = CLASSES[class].spec().stock_engines;
+        let r = rng.f64();
+        a.engines = (stock as i64 + if r < 0.15 { -1 } else if r > 0.8 { 1 } else { 0 }).clamp(1, 3) as u8;
+        let r = rng.f64();
+        a.drive = if r < 0.7 { 1 } else if r < 0.95 { 2 } else { 3 };
         if CLASSES[class].spec().role == crate::ships::Role::Military {
-            // a warship: always armed, half its ports bays, the rest
-            // turrets, better ones; its racks full of better missiles
+            // a warship: always armed; a railgun more often than not, half
+            // its ports bays, the rest turrets, better ones; its racks full
+            // of better missiles; a longer reach
+            a.drive = if rng.f64() < 0.5 { 2 } else { 3 };
+            if rng.f64() < 0.65 {
+                let r = rng.f64();
+                a.railgun = if r < 0.4 { 1 } else if r < 0.8 { 2 } else { 3 };
+                slots -= 1;
+            }
             a.bays = (slots / 2).max(1) as u8;
             for _ in 0..(slots - a.bays as i64).max(0) {
                 a.turrets.push(if rng.f64() < 0.5 { 2 } else { 3 });
@@ -115,6 +216,11 @@ impl Arms {
                 a.missiles.push(if rng.f64() < 0.5 { 1 } else { 2 });
             }
             return a;
+        }
+        // a freighter: armed or not; once in a while, a railgun
+        if slots > 1 && rng.f64() < 0.04 {
+            a.railgun = 1;
+            slots -= 1;
         }
         if rng.f64() < 0.4 {
             a.bays = rng.int(1, (slots / 2).max(1)) as u8;
@@ -144,7 +250,8 @@ impl Arms {
         for (k, &m) in self.turrets.iter().enumerate().take(6) {
             pds_mk[k] = m.clamp(1, 3);
         }
-        ship_model::Marks { engines: CLASSES[class].spec().stock_engines, bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, ..ship_model::Marks::STANDARD }
+        let _ = class;
+        ship_model::Marks { engines: self.engines, bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, railgun: self.railgun, ..ship_model::Marks::STANDARD }
     }
 }
 
@@ -160,6 +267,9 @@ enum Mode {
     Arriving(Autopilot),
     Waiting,
     Docking(Docking),
+    /// a warship hunting the player: closing in, then its nose on the
+    /// player, firing
+    Hunting,
 }
 
 struct Live {
@@ -188,7 +298,8 @@ struct Port {
     seed: u64,
     /// docking ports the timetable assumes
     ports: usize,
-    near: Vec<usize>,
+    /// the systems within the longest jump drive's reach, and how far, ly
+    near: Vec<(usize, f64)>,
     /// how far from the station ships jump in, m
     arrival: f64,
 }
@@ -208,6 +319,11 @@ pub struct Fleet {
     /// the system flown for real, and the game time it has been run to
     system: usize,
     run_to: f64,
+    /// where the player is (system frame), how fast, and when: the hunters
+    /// close on it
+    player: (DVec3, DVec3, f64),
+    /// news for the message log (warships taking up the hunt)
+    pub news: Vec<String>,
     /// goods the ships flying in the player's system have unloaded at its
     /// station (positive) or loaded there (negative), not yet put to the
     /// station's stock
@@ -230,7 +346,10 @@ impl Leg {
 fn plan(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
     let here = market::prices(ports[sys].economy, ports[sys].seed);
     let mut best: Vec<(i64, usize, usize)> = Vec::new();
-    for &to in &ports[sys].near {
+    for &(to, ly) in &ports[sys].near {
+        if ly > npc.reach() {
+            continue;
+        }
         let there = market::prices(ports[to].economy, ports[to].seed);
         for g in 0..market::N_GOODS {
             best.push((market::sell_price(there[g]) - here[g], to, g));
@@ -250,6 +369,37 @@ fn plan(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
     Some(to)
 }
 
+/// a hunter closes to this far from the player before turning its nose on
+/// it, m (inside its turrets' reach)
+const HUNT_CLOSE: f64 = 3_000.0;
+/// warships this near a ship fired on (or the player firing) take up the
+/// hunt, m
+const PATROL_RANGE: f64 = 100_000.0;
+
+/// What a ship does on arriving at the station: a patrol fuelled for its
+/// next jump turns and burns away for it; anything else waits for a port.
+fn arrived(l: &mut Live, npc: &mut Npc, model: &SystemModel, ports: &[Port], t: f64) -> Mode {
+    if npc.patrol.is_some() && !npc.needs_fuel(model.index, ports) {
+        l.to = npc.patrol.as_ref().unwrap().next();
+        let (sp, _, _) = model.station_frame(t);
+        return Mode::Departing { to: l.to, out: (l.pos - sp).normalize_or(DVec3::X) };
+    }
+    Mode::Waiting
+}
+
+/// Where `npc` goes next from `sys`: a patrol, the next system of its
+/// round (refuelled, docked); a freighter, where its load pays (`plan`).
+fn next_stop(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
+    match &npc.patrol {
+        Some(p) => {
+            npc.cargo = [0; market::N_GOODS];
+            npc.fuel = NPC_TANK;
+            Some(p.next())
+        }
+        None => plan(npc, sys, ports),
+    }
+}
+
 /// The fleets of all systems, from the galaxy's seed.
 pub fn generate(galaxy: &Galaxy) -> Fleet {
     let mut rng = Rng::new(galaxy::GALAXY_SEED ^ 0xF1EE7);
@@ -266,7 +416,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             economy: info.station.economy,
             seed: info.station.seed,
             ports: 1 + (size * 5.0).round() as usize,
-            near: galaxy::neighbours(&galaxy.systems, i, JUMP_RANGE).into_iter().map(|n| n.0).collect(),
+            near: galaxy::neighbours(&galaxy.systems, i, galaxy::drive_range(3)).into_iter().map(|n| (n.0, sys.pos.distance(galaxy.systems[n.0].pos))).collect(),
             arrival: info.planets[info.station.planet].radius * ARRIVAL_RADII,
         });
         let count = 2 + (size * 12.0).round() as usize;
@@ -291,29 +441,52 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 arms: Arms::for_ship(id, class),
                 alert_until: 0.0,
                 next_fire: 0.0,
+                next_rail: 0.0,
+                fuel: NPC_TANK,
+                patrol: None,
                 rng: Rng::new(rng.next_u64()),
             });
         }
+    }
+    // the warships' rounds: from home, a few jumps on, each to a system
+    // not yet on it, as far as its drive reaches; then back the way it
+    // came (so the round closes, whatever the map)
+    for npc in npcs.iter_mut().filter(|n| n.is_warship()) {
+        let home = npc.leg.sys();
+        let mut route = vec![home];
+        let hops = npc.rng.int(3, 5) as usize;
+        for _ in 0..hops {
+            let here = *route.last().unwrap();
+            let options: Vec<usize> = ports[here].near.iter().filter(|n| n.1 <= npc.reach() && !route.contains(&n.0)).map(|n| n.0).collect();
+            if options.is_empty() {
+                break;
+            }
+            route.push(options[npc.rng.int(0, options.len() as i64 - 1) as usize]);
+        }
+        let back: Vec<usize> = route[1..route.len().saturating_sub(1)].iter().rev().copied().collect();
+        route.extend(back);
+        npc.fuel = NPC_TANK * npc.rng.range(0.5, 1.0) as f32;
+        npc.patrol = Some(Patrol { route, at: 0 });
     }
     // spread them out: some have already left, some are on their way in
     for npc in npcs.iter_mut() {
         let sys = npc.leg.sys();
         let r = npc.rng.f64();
         if r < 0.3 {
-            if let Some(to) = plan(npc, sys, &ports) {
+            if let Some(to) = next_stop(npc, sys, &ports) {
                 let jump_at = npc.rng.range(0.0, LEAVE_TIME);
                 npc.leg = Leg::Leaving { sys, to, jump_at };
             }
         } else if r < 0.6 {
             // on its way in, with a load from a neighbour
-            if let Some(&from) = ports[sys].near.first() {
+            if let (Some(&(from, _)), None) = (ports[sys].near.first(), &npc.patrol) {
                 plan(npc, from, &ports);
             }
             let come = ports[sys].come_secs(npc);
             npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, come) };
         }
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, traded: [0; market::N_GOODS] }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), news: Vec::new(), traded: [0; market::N_GOODS] }
 }
 
 impl Fleet {
@@ -333,7 +506,7 @@ impl Fleet {
                     break;
                 }
                 match npc.leg {
-                    Leg::Docked { sys, until } if t >= until => match plan(npc, sys, ports) {
+                    Leg::Docked { sys, until } if t >= until => match next_stop(npc, sys, ports) {
                         Some(to) => {
                             docked[sys] -= 1;
                             let jump_at = until + LEAVE_TIME * npc.rng.range(0.7, 1.3);
@@ -341,9 +514,16 @@ impl Fleet {
                         }
                         None => npc.leg = Leg::Docked { sys, until: until + STAY_MAX },
                     },
-                    Leg::Leaving { to, jump_at, .. } if t >= jump_at => {
+                    Leg::Leaving { sys, to, jump_at } if t >= jump_at => {
+                        npc.jumped(sys, to, ports);
                         let dock_at = jump_at + ports[to].come_secs(npc) * npc.rng.range(0.9, 1.1);
                         npc.leg = Leg::Approaching { sys: to, dock_at };
+                    }
+                    Leg::Approaching { sys, dock_at } if t >= dock_at && npc.patrol.is_some() && !npc.needs_fuel(sys, ports) => {
+                        // a patrol, fuelled: at the station, it turns and
+                        // burns away for the next system of its round
+                        let to = npc.patrol.as_ref().unwrap().next();
+                        npc.leg = Leg::Leaving { sys, to, jump_at: dock_at + LEAVE_TIME * npc.rng.range(0.4, 0.7) };
                     }
                     Leg::Approaching { sys, dock_at } if t >= dock_at => {
                         if docked[sys] < ports[sys].ports {
@@ -600,6 +780,7 @@ fn step_for(mode: &Mode) -> f64 {
     match mode {
         Mode::Docked { .. } => 30.0,
         Mode::Docking(_) | Mode::Undocking { .. } | Mode::Waiting => 0.1,
+        Mode::Hunting => 0.25,
         _ => 1.0,
     }
 }
@@ -614,7 +795,7 @@ const WATCH_RANGE: f64 = 200_000.0;
 /// Fly one ship from `t0` to `t1`. Returns true when it has jumped away.
 /// `watched`: the player is near enough the station to see it.
 #[allow(clippy::too_many_arguments)]
-fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], watched: bool, t0: f64, t1: f64) -> bool {
+fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], player: (DVec3, DVec3, f64), watched: bool, t0: f64, t1: f64) -> bool {
     let class = &CLASSES[npc.class];
     let station = model.station;
     let mut t = t0;
@@ -643,14 +824,15 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.vel = sv + dir * 3.0;
                     l.spin = DVec3::ZERO;
                     model.occupied[port] = None;
-                    l.mode = Mode::Departing { to: l.to, out: dir };
+                    l.mode = if npc.is_warship() && npc.alert_until > t { Mode::Hunting } else { Mode::Departing { to: l.to, out: dir } };
                     continue;
                 }
                 Mode::Arriving(_) if (l.pos - model.station_frame(t).0).length() < 20_000.0 => {
                     // arrived: holding beside the station (what the
-                    // autopilot hands over to, after settling)
+                    // autopilot hands over to, after settling); a patrol
+                    // with fuel enough turns and burns away
                     l.vel = model.station_frame(t).1;
-                    l.mode = Mode::Waiting;
+                    l.mode = arrived(l, npc, model, ports, t);
                     continue;
                 }
                 Mode::Waiting => {
@@ -670,12 +852,19 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 _ => {}
             }
         }
+        // a warship roused, out in space (or about to dock): it hunts
+        if npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting | Mode::Docking(_)) {
+            if let Mode::Docking(d) = l.mode {
+                model.occupied[d.port] = None;
+            }
+            l.mode = Mode::Hunting;
+        }
         // a missile coming: docking is off (it holds, and tries again)
         if let (true, Mode::Docking(d)) = (l.evade.is_some() || l.face.is_some(), l.mode) {
             model.occupied[d.port] = None;
             l.mode = Mode::Waiting;
         }
-        let dodging = (l.evade.is_some() || l.face.is_some()) && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting);
+        let dodging = (l.evade.is_some() || l.face.is_some()) && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting | Mode::Hunting);
         let h = if dodging {
             // dodging a missile: short steps
             0.1
@@ -697,13 +886,20 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
         l.thrust = 0.0;
         l.rcs = DVec3::ZERO;
         l.torque = DVec3::ZERO;
-        let p = class.perf(npc.cargo.iter().sum());
+        let p = npc.perf();
         let mut a = model.gravity(l.pos, tp);
         match l.mode {
             Mode::Docked { port, unload_at, load_at, until } => {
                 let (p, v, q) = model.docked_pose(port, t, class.nose);
                 (l.pos, l.vel, l.rot) = (p, v, q);
                 l.spin = DVec3::ZERO;
+                if npc.is_warship() && npc.alert_until > t {
+                    // a warship roused: out of its port, to hunt
+                    let (_, dir) = model.port_frame(port, t);
+                    l.vel = v + dir * 2.0;
+                    l.mode = Mode::Undocking { port, until: t + UNDOCK_SECS };
+                    continue;
+                }
                 if unload_at >= 0.0 && t >= unload_at {
                     for g in 0..market::N_GOODS {
                         traded[g] += npc.cargo[g] as i64;
@@ -712,7 +908,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at, until };
                 } else if load_at >= 0.0 && t >= load_at {
                     // load for the next run
-                    l.to = plan(npc, model.index, ports).unwrap_or(model.index);
+                    l.to = next_stop(npc, model.index, ports).unwrap_or(model.index);
                     for g in 0..market::N_GOODS {
                         traded[g] -= npc.cargo[g] as i64;
                     }
@@ -735,7 +931,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.rcs = l.rot.inverse() * push / p.rcs;
                 if t >= until {
                     model.occupied[port] = None;
-                    l.mode = Mode::Departing { to: l.to, out: dir };
+                    l.mode = if npc.is_warship() && npc.alert_until > t { Mode::Hunting } else { Mode::Departing { to: l.to, out: dir } };
                 }
             }
             Mode::Departing { to, out } => {
@@ -767,6 +963,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     (model.state(i, tp).0 - l.pos).length() > limit
                 });
                 if clear {
+                    npc.jumped(model.index, to, ports);
                     let dock_at = t + ports[to].come_secs(npc) * npc.rng.range(0.9, 1.1);
                     npc.leg = Leg::Approaching { sys: to, dock_at };
                     return true;
@@ -785,7 +982,42 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 }
                 l.mode = Mode::Arriving(ap);
                 if cmd.done {
-                    l.mode = Mode::Waiting;
+                    l.mode = arrived(l, npc, model, ports, t);
+                }
+            }
+            Mode::Hunting => {
+                // where the player is now (from where it was last seen)
+                let (pp, pv) = (player.0 + player.1 * (tp - player.2), player.1);
+                let r = pp - l.pos;
+                let d = r.length();
+                let u = l.vel - pv;
+                if d > HUNT_CLOSE {
+                    // closing in, as the Autopilot Mk2 intercepts
+                    let plan = autopilot::plan(r, u, p.main * 0.8, HUNT_CLOSE * 0.7);
+                    turn(l, plan.aim, p, h);
+                    let fwd = l.rot * DVec3::NEG_Z;
+                    if fwd.dot(plan.aim) > 0.97 {
+                        a += fwd * p.main.min(plan.dv / h);
+                        l.thrust = 1.0;
+                    }
+                } else {
+                    // in close: its nose on the player, led for a railgun
+                    // slug, keeping its distance on its thrusters
+                    let lead = pp + (pv - l.vel) * (d / crate::railgun::SLUG_SPEED);
+                    turn(l, (lead - l.pos).normalize_or(r.normalize()), p, h);
+                    let keep = r.normalize() * ((d - HUNT_CLOSE * 0.6) / 20.0);
+                    let push = ((pv - l.vel) / 3.0 + keep).clamp_length_max(p.rcs.max(p.main * 0.25));
+                    a += push;
+                    l.rcs = l.rot.inverse() * push / p.rcs.max(1e-6);
+                }
+                if t > npc.alert_until {
+                    // the hunt is over: on its way again
+                    l.mode = if l.to != model.index {
+                        let planet = model.bodies[station].orbit.unwrap().parent;
+                        Mode::Departing { to: l.to, out: (l.pos - model.state(planet, t).0).normalize_or(DVec3::X) }
+                    } else {
+                        Mode::Arriving(Autopilot::new(station))
+                    };
                 }
             }
             Mode::Waiting => {
@@ -865,11 +1097,11 @@ impl Fleet {
         if t_end <= t0 {
             return gone;
         }
-        let Fleet { npcs, live, ports, traded, .. } = self;
+        let Fleet { npcs, live, ports, traded, player, .. } = self;
         let mut k = 0;
         while k < live.len() {
             let l = &mut live[k];
-            if fly(l, &mut npcs[l.idx], model, held, ports, traded, watched, t0, t_end) {
+            if fly(l, &mut npcs[l.idx], model, held, ports, traded, *player, watched, t0, t_end) {
                 gone.push(live.remove(k).entity);
             } else {
                 k += 1;
@@ -928,7 +1160,29 @@ impl Fleet {
             Mode::Arriving(ap) => (if ap.braking { "inbound, braking" } else { "inbound" }.into(), None),
             Mode::Waiting => ("holding: no free docking port".into(), None),
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
+            Mode::Hunting => ("HUNTING YOU".into(), None),
         })
+    }
+
+    /// Ship `id` has been fired on by the player: the warships flying
+    /// within `PATROL_RANGE` of it (it among them) take up the hunt.
+    pub fn rouse_patrols(&mut self, id: u32, t: f64) {
+        let Some(at) = self.state(id).map(|s| s.0) else { return };
+        let Fleet { npcs, live, news, .. } = self;
+        for l in live.iter_mut() {
+            let n = &mut npcs[l.idx];
+            if !n.is_warship() || (l.pos - at).length() > PATROL_RANGE {
+                continue;
+            }
+            let was = n.alert_until > t;
+            n.alert_until = t + ALERT_SECS;
+            if !was {
+                n.next_fire = n.next_fire.max(t + 4.0);
+                news.push(format!("WARNING: {} is coming for you!", n.name));
+            }
+            // (it turns to the hunt as it flies: `fly`)
+            let _ = &l.mode;
+        }
     }
 
     /// Take `share` (0..1) off ship `id`'s hull: what is left, or None if
@@ -1039,6 +1293,10 @@ pub fn simulate(
     mut stocks: ResMut<crate::market::Stocks>,
 ) {
     let targeted = ship.target_ship.filter(|&id| fleet.state(id).is_some());
+    fleet.player = (ship.pos, ship.vel, clock.t);
+    for news in std::mem::take(&mut fleet.news) {
+        msg.show(news);
+    }
     let watched = (model.station_frame(clock.t).0 - ship.pos).length() < WATCH_RANGE;
     for e in fleet.advance(&mut model, held(&ship), watched, clock.t) {
         if e != Entity::PLACEHOLDER {
@@ -1168,7 +1426,7 @@ mod tests {
             let Fleet { npcs, live, ports, traded, .. } = &mut fleet;
             let mut t = 0.0;
             while t < 12.0 * 3600.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
-                fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, false, t, t + 60.0);
+                fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, (DVec3::ZERO, DVec3::ZERO, 0.0), false, t, t + 60.0);
                 t += 60.0;
             }
             let err = (t - expect).abs() / expect;
@@ -1179,6 +1437,35 @@ mod tests {
     /// A few hours of traffic at the starting station: ships dock, load,
     /// leave and jump, others jump in and dock, and no port is ever held
     /// by two ships.
+    #[test]
+    fn patrols_go_round() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut fleet = generate(&g);
+        let warships: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].is_warship()).collect();
+        assert!(!warships.is_empty());
+        for &i in &warships {
+            let n = &fleet.npcs[i];
+            let p = n.patrol.as_ref().expect("a warship patrols");
+            assert!(n.cargo.iter().sum::<u32>() == 0 && CLASSES[n.class].spec().containers() == 0);
+            for k in 0..p.route.len() {
+                let (a, b) = (p.route[k], p.route[(k + 1) % p.route.len()]);
+                if a != b {
+                    let ly = g.systems[a].pos.distance(g.systems[b].pos);
+                    assert!(ly <= n.reach() + 1e-6, "{}: {a} to {b} is {ly} ly, reach {}", n.name, n.reach());
+                }
+            }
+        }
+        // a day of the timetable: patrols keep moving, and never run dry
+        for k in 1..=96 {
+            fleet.run_timetable(k as f64 * 900.0);
+        }
+        for &i in &warships {
+            assert!(fleet.npcs[i].fuel >= 0.0);
+        }
+        let moved = warships.iter().filter(|&&i| fleet.npcs[i].patrol.as_ref().unwrap().at != 0).count();
+        assert!(moved * 2 > warships.len(), "{moved} of {} moved on", warships.len());
+    }
+
     #[test]
     fn traffic_flows() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);

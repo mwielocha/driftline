@@ -94,6 +94,7 @@ impl Cabin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Racks {
     None,
+    #[allow(dead_code)]
     Pair,
     Cross,
     Grid(usize, usize),
@@ -126,6 +127,7 @@ impl Racks {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Cargo,
+    /// (warships carry no cargo containers: their rods are bare)
     Military,
 }
 
@@ -490,9 +492,9 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 3.0, ports: 6, segments: 10, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, clusters: 6, radiators: true, antennas: 4, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..base.clone() }),
         // ---- warships
         class("Kestrel", "patrol boat", ShipSpec { cabin_r: 1.5, tanks: 2, clusters: 2, armour: 1.6, ..military.clone() }),
-        class("Lancer", "gunboat", ShipSpec { cabin_r: 1.9, ports: 6, segments: 1, racks: Racks::Pair, tanks: 4, clusters: 2, armour: 2.0, paint: field, ..military.clone() }),
-        class("Vanguard", "frigate", ShipSpec { cabin_r: 2.3, ports: 6, segments: 2, racks: Racks::Cross, rod_r: 0.45, tanks: 4, spherical: true, clusters: 3, armour: 2.4, radiators: true, antennas: 5, stock_engines: 3, ..military.clone() }),
-        class("Dominion", "cruiser", ShipSpec { cabin_r: 3.0, ports: 6, segments: 4, racks: Racks::Cross, rod_r: 0.6, tanks: 6, clusters: 4, armour: 3.0, radiators: true, antennas: 6, paint: grey, stock_engines: 3, ..military.clone() }),
+        class("Lancer", "gunboat", ShipSpec { cabin_r: 1.9, ports: 6, segments: 1, racks: Racks::None, tanks: 4, clusters: 2, armour: 2.0, paint: field, ..military.clone() }),
+        class("Vanguard", "frigate", ShipSpec { cabin_r: 2.3, ports: 6, segments: 2, racks: Racks::None, rod_r: 0.45, tanks: 4, spherical: true, clusters: 3, armour: 2.4, radiators: true, antennas: 5, stock_engines: 3, ..military.clone() }),
+        class("Dominion", "cruiser", ShipSpec { cabin_r: 3.0, ports: 6, segments: 4, racks: Racks::None, rod_r: 0.6, tanks: 6, clusters: 4, armour: 3.0, radiators: true, antennas: 6, paint: grey, stock_engines: 3, ..military.clone() }),
     ];
     // smallest first: the traffic picks by size
     classes.sort_by_key(|c| c.capacity);

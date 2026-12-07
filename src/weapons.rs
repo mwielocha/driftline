@@ -923,12 +923,11 @@ pub fn alert(fleet: &mut crate::npc::Fleet, id: u32, t: f64) {
         if n.alert_until < t {
             n.next_fire = n.next_fire.max(t + 4.0);
         }
-        n.alert_until = t + ALERT_SECS;
+        n.alert_until = t + crate::npc::ALERT_SECS;
     }
+    // and the warships near take up the hunt
+    fleet.rouse_patrols(id, t);
 }
-
-/// a ship fired on fights back this long, s
-const ALERT_SECS: f64 = 600.0;
 
 /// Launch a missile of mark `kind` from `owner` at `target` (`size` m
 /// long): from `pos`, thrown out along `out` (both system frame), its nose
