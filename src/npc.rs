@@ -95,6 +95,11 @@ impl Npc {
         galaxy::drive_range(self.arms.drive)
     }
 
+    /// how long its jump drive takes to warm up, s
+    pub fn warmup(&self) -> f64 {
+        crate::modules::drive_warmup(self.arms.drive)
+    }
+
     pub fn is_warship(&self) -> bool {
         CLASSES[self.class].spec().role == crate::ships::Role::Military
     }
@@ -343,8 +348,9 @@ enum Mode {
 const RAID_SEE: f64 = 60_000.0;
 /// a raider's drone fetches the containers this near it, m
 pub const SALVAGE_RANGE: f64 = 20_000.0;
-/// a ship caught by raiders runs this long before it can jump on, s
-const FLEE_SECS: f64 = 240.0;
+/// a ship caught by raiders takes this long to see it and start its
+/// drive warming up, to jump out of it, s
+const FLEE_REACT: f64 = 3.0;
 /// a raider gives up on salvage after this long, s
 const SALVAGE_SECS: f64 = 900.0;
 
@@ -366,6 +372,8 @@ struct Live {
     evade: Option<DVec3>,
     /// a missile near: the way it turns its nose, for its turrets
     face: Option<DVec3>,
+    /// its jump drive warming up: when it will be ready (game time)
+    warm: Option<f64>,
 }
 
 /// a system's market and size, for planning routes
@@ -586,6 +594,17 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 raider: false,
                 rng: Rng::new(rng.next_u64()),
             });
+            // a merchant house's freighters fly its own quick drives, some
+            // of them (by the ship's id, so the rest is as it was)
+            let n = npcs.last_mut().unwrap();
+            let roll = ((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64;
+            if !n.is_warship() && roll < 0.4 {
+                match n.faction {
+                    Some(2) => n.arms.drive = 4,
+                    Some(3) => n.arms.drive = 5,
+                    _ => {}
+                }
+            }
         }
         // the miners: a few in a system with a station and rocks worth
         // working, small haulers flying for a mining corporation
@@ -779,7 +798,9 @@ impl Fleet {
                 npcs[r].raider && npcs[r].faction != npcs[v].faction && matches!(npcs[r].leg, Leg::Lurking { sys: s, until } if s == sys && until > at)
             });
             let Some(r) = lurker else { continue };
-            if npcs[r].rng.f64() >= AMBUSH {
+            // (a ship with a quick drive is off again before most can close:
+            // the quicker, the likelier it gets away)
+            if npcs[r].rng.f64() >= AMBUSH * (npcs[v].warmup() / 20.0).sqrt() {
                 continue;
             }
             let room = CLASSES[npcs[r].class].capacity;
@@ -920,7 +941,7 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
         }
     };
     // its model comes with `spawn_models`
-    fleet.live.push(Live { idx: i, pos, vel, rot, mode, thrust: 0.0, rcs: DVec3::ZERO, spin: DVec3::ZERO, torque: DVec3::ZERO, to, entity: Entity::PLACEHOLDER, shown: 0, evade: None, face: None });
+    fleet.live.push(Live { idx: i, pos, vel, rot, mode, thrust: 0.0, rcs: DVec3::ZERO, spin: DVec3::ZERO, torque: DVec3::ZERO, to, entity: Entity::PLACEHOLDER, shown: 0, evade: None, face: None, warm: None });
 }
 
 /// Bring the ships in the player's system to life (the player has just
@@ -1145,6 +1166,19 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
             }
             l.mode = Mode::Hunting;
         }
+        // a freighter (or miner) fired on, out in space: it runs for it,
+        // burning clear to jump out to the nearest system, its drive
+        // warming up as soon as it can
+        if !npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Waiting | Mode::Prospecting(_) | Mode::Mining { .. }) {
+            let to = if l.to != model.index { Some(l.to) } else { ports[model.index].near.iter().find(|n| n.1 <= npc.reach()).map(|n| n.0) };
+            if let Some(to) = to {
+                l.to = to;
+                let planet = model.bodies[station].orbit.unwrap().parent;
+                let out = (l.pos - model.state(planet, t).0).normalize_or(DVec3::X);
+                l.mode = Mode::Departing { to, out };
+                l.warm = None;
+            }
+        }
         // a missile coming: docking is off (it holds, and tries again)
         if let (true, Mode::Docking(d)) = (l.evade.is_some() || l.face.is_some(), l.mode) {
             model.dock_mut(hub(model)).occupied[d.port] = None;
@@ -1257,7 +1291,12 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     };
                     (model.state(i, tp).0 - l.pos).length() > limit
                 });
-                if clear {
+                // clear: its drive warms up, and then it jumps
+                if clear && l.warm.is_none() {
+                    l.warm = Some(t + npc.warmup());
+                }
+                if clear && l.warm.is_some_and(|w| t >= w) {
+                    l.warm = None;
                     npc.jumped(model.index, to, ports);
                     npc.leg = if npc.raider && to != npc.home {
                         // a raider off on its run: to lie in wait there
@@ -1616,7 +1655,8 @@ impl Fleet {
         let mut rng = Rng::new(self.npcs[i].rng.next_u64());
         l.pos = p + random_dir(&mut rng) * rng.range(15_000.0, 30_000.0);
         l.vel = v;
-        l.mode = Mode::Fleeing { until: t + FLEE_SECS };
+        // (its drive warming up at once: its way out)
+        l.mode = Mode::Fleeing { until: t + FLEE_REACT + self.npcs[i].warmup() };
         let raider_faction = self.npcs[self.live[pack[0]].idx].faction;
         for &k in &pack {
             if self.npcs[self.live[k].idx].faction == raider_faction {
@@ -2124,6 +2164,48 @@ mod tests {
         }
         assert!(lurked, "no raider went out");
         assert!(looted, "no raider took anything");
+    }
+
+    /// A ship caught by raiders by the star runs, its drive warming up,
+    /// and once warm jumps on to its station's planet (no missiles here:
+    /// nobody fires).
+    #[test]
+    fn caught_ships_jump_clear() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        model.dock_mut(h).occupied = vec![None; ports.len()];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let mut fleet = generate(&g);
+        let held: Held = [None, None];
+        fleet.run_timetable(0.0);
+        fleet.system = model.index;
+        let here: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].leg.sys() == model.index).collect();
+        for i in here {
+            go_live(&mut fleet, i, &mut model, held, 0.0);
+        }
+        fleet.dev_raiders(&mut model, 0.0);
+        fleet.dev_ambush(&model, crate::player::arrival_point(&model, 0.0).0, 0.0);
+        let Some(k) = fleet.live.iter().position(|l| matches!(l.mode, Mode::Fleeing { .. })) else { panic!("nobody caught") };
+        let id = fleet.npcs[fleet.live[k].idx].id;
+        let warm = fleet.npcs[fleet.live[k].idx].warmup();
+        let mut t = 0.0;
+        let mut clear = false;
+        while t < warm + 10.0 {
+            t += 0.5;
+            fleet.advance(&mut model, held, true, t);
+            if let Some(l) = fleet.live_ship(id) {
+                if matches!(l.mode, Mode::Arriving(_)) {
+                    clear = true;
+                    break;
+                }
+            }
+        }
+        assert!(clear, "it never jumped clear (its drive {warm} s)");
+        assert!(t >= warm, "it jumped before its drive was warm");
     }
 
     /// Miners: in systems with a station and rocks, flying for a mining

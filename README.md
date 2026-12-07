@@ -370,6 +370,15 @@ seconds left; J again calls it off. When it is warm the jump goes if it
 still can (clear of everything, drones aboard, not docked), or is called
 off with the reason why.
 
+The traffic's drives warm up too, and a jump is any ship's way out: a
+ship leaving burns clear of everything, its drive warming up, and jumps
+when warm; a freighter or miner you fire on runs for it the same way,
+burning clear to jump out to the nearest system; one caught by raiders
+by the star jumps on to its station's planet as soon as its drive is
+warm. Some of the merchant houses' freighters fly their quick drives,
+and get away from raiders more often (off-screen too: the quicker the
+drive, the less likely a ship jumping in is caught).
+
 The screens off the HUD (the station screen, the ship screen, the
 Factions screen, the star map's details, the saved-game lists) keep
 their boxes a fixed size whatever is in them: a list or text longer than
