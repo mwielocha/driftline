@@ -68,14 +68,15 @@ pub fn spec(mk: u8) -> &'static GunSpec {
 pub const SLOWING: f64 = 55.0;
 const HOT: f64 = 100.0;
 
-/// A turret's temperature for its heat, degrees C.
-pub fn temperature(heat: f64) -> f64 {
-    20.0 + heat * 3.6
+/// How fast a turret this hot fires, a share of its full rate.
+pub fn heat_rate(heat: f64) -> f64 {
+    if heat <= SLOWING { 1.0 } else { 1.0 - (heat - SLOWING) / (HOT - SLOWING) * 0.5 }
 }
 
-/// How fast a turret this hot fires, a share of its full rate.
-fn heat_rate(heat: f64) -> f64 {
-    if heat <= SLOWING { 1.0 } else { 1.0 - (heat - SLOWING) / (HOT - SLOWING) * 0.5 }
+/// How many rounds a second a turret of mark `mk` fires as hot as it is
+/// (none while it is shut down, overheated).
+pub fn rounds_per_sec(mk: u8, heat: f64, overheated: bool) -> f64 {
+    if overheated { 0.0 } else { spec(mk).rate * heat_rate(heat) }
 }
 /// how much a missile weaves on its way in, m, for its accuracy (the
 /// better ones are harder to hit)

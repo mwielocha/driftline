@@ -1828,10 +1828,11 @@ pub fn turret_icons(
         if marks.get(h.0).is_none() { continue }
         let g = state.get(h.0);
         let heat = g.map_or(0.0, |g| g.heat);
-        // (shut down, overheated: the seconds till it is back)
+        // its rate of fire as hot as it is (slowing as it heats); shut
+        // down, overheated: the seconds till it is back
         let s = match g {
             Some(g) if g.overheated => format!("off {:.1}s", g.shut),
-            _ => format!("{:.0} C", crate::pds::temperature(heat)),
+            _ => format!("{:.0}/s", crate::pds::rounds_per_sec(marks[h.0], heat, false)),
         };
         if t.0 != s {
             t.0 = s;
