@@ -1828,19 +1828,19 @@ pub fn turret_icons(
         if marks.get(h.0).is_none() { continue }
         let g = state.get(h.0);
         let heat = g.map_or(0.0, |g| g.heat);
-        // its rate of fire as hot as it is (slowing as it heats); shut
-        // down, overheated: the seconds till it is back
-        let s = match g {
-            Some(g) if g.overheated => format!("off {:.1}s", g.shut),
-            _ => format!("{:.0}/s", crate::pds::rounds_per_sec(marks[h.0], heat, false)),
-        };
+        // firing: its rate of fire as hot as it is (slowing as it heats,
+        // amber then); idle, 0; shut down, overheated, 0 in red
+        let firing = g.is_some_and(|g| g.firing && !g.overheated);
+        let s = if firing { format!("{:.0}/s", crate::pds::rounds_per_sec(marks[h.0], heat, false)) } else { "0/s".to_string() };
         if t.0 != s {
             t.0 = s;
         }
         let col = if g.is_some_and(|g| g.overheated) {
             Color::srgb(1.0, 0.3, 0.25)
-        } else if heat > crate::pds::SLOWING {
+        } else if firing && heat > crate::pds::SLOWING {
             Color::srgb(1.0, 0.85, 0.3)
+        } else if firing {
+            Color::srgb(0.55, 1.0, 0.65)
         } else {
             Color::srgb(0.5, 0.65, 0.58)
         };
