@@ -1,5 +1,6 @@
-//! Saved games: one file, binary, in the player's home folder
-//! (`~/.driftline/save.bin`).
+//! Saved games: five slots, a file each, binary, in the player's home
+//! folder (`~/.driftline/save1.bin` to `save5.bin`; an older single
+//! `save.bin` becomes slot 1).
 //!
 //! A file starts with a header: the magic `DRIFTSAV`, then the version of
 //! the game that wrote it, three little-endian u16s (x.y.z, the crate's
@@ -69,20 +70,77 @@ pub struct SaveGame {
 #[derive(Resource)]
 pub struct PendingLoad(pub SaveGame);
 
-/// where the game is saved
-pub fn path() -> PathBuf {
+/// how many slots there are
+pub const SLOTS: usize = 5;
+
+/// the folder the games are saved in (an older single save moved into
+/// slot 1)
+fn dir() -> PathBuf {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join(".driftline").join("save.bin")
+    let d = home.join(".driftline");
+    let (old, first) = (d.join("save.bin"), d.join("save1.bin"));
+    if old.exists() && !first.exists() {
+        let _ = std::fs::rename(&old, &first);
+    }
+    d
 }
 
-/// Is there a saved game, and can it be loaded: its version and a line
-/// about it, or why not.
-pub fn peek() -> Option<Result<String, String>> {
-    let bytes = std::fs::read(path()).ok()?;
-    Some(read_bytes(&bytes).map(|s| {
-        let days = s.t / 86_400.0;
-        format!("{} cr, day {:.0}", s.ship.credits, days.floor() + 1.0)
-    }))
+/// where slot `slot` (from 0) is saved
+pub fn path(slot: usize) -> PathBuf {
+    dir().join(format!("save{}.bin", slot + 1))
+}
+
+/// What is in a slot, for the slot lists.
+pub enum SlotState {
+    Empty,
+    /// there, but it can't be loaded: why
+    Bad(String),
+    /// a game: a line about it, and when it was saved
+    Game(String, std::time::SystemTime),
+}
+
+/// Every slot, as it is.
+pub fn slots() -> Vec<SlotState> {
+    let galaxy = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+    (0..SLOTS)
+        .map(|k| {
+            let p = path(k);
+            let Ok(bytes) = std::fs::read(&p) else { return SlotState::Empty };
+            match read_bytes(&bytes) {
+                Err(e) => SlotState::Bad(e),
+                Ok(g) => {
+                    let when = std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                    let class = crate::ships::CLASSES.get(g.ship.class).map_or("?", |c| c.name);
+                    let sys = galaxy.systems.get(g.system).map_or("?".to_string(), |s| s.name.clone());
+                    SlotState::Game(format!("{class}, {sys}, {} cr, day {:.0}", g.ship.credits, (g.t / 86_400.0).floor() + 1.0), when)
+                }
+            }
+        })
+        .collect()
+}
+
+/// The slot saved last, that can be loaded, and a line about it.
+pub fn latest() -> Option<(usize, String)> {
+    slots()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(k, s)| match s {
+            SlotState::Game(line, when) => Some((k, line, when)),
+            _ => None,
+        })
+        .max_by_key(|s| s.2)
+        .map(|(k, line, _)| (k, line))
+}
+
+/// how long ago `when` was, in words
+fn ago(when: std::time::SystemTime) -> String {
+    let s = std::time::SystemTime::now().duration_since(when).map_or(0, |d| d.as_secs());
+    match s {
+        s if s < 60 => "just now".into(),
+        s if s < 3600 => format!("{} min ago", s / 60),
+        s if s < 86_400 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
 }
 
 fn read_bytes(bytes: &[u8]) -> Result<SaveGame, String> {
@@ -98,21 +156,21 @@ fn read_bytes(bytes: &[u8]) -> Result<SaveGame, String> {
     bincode::deserialize(&bytes[14..]).map_err(|e| format!("the saved game is damaged ({e})"))
 }
 
-/// Read the saved game.
-pub fn read() -> Result<SaveGame, String> {
-    let bytes = std::fs::read(path()).map_err(|_| "no saved game".to_string())?;
+/// Read the game saved in `slot`.
+pub fn read(slot: usize) -> Result<SaveGame, String> {
+    let bytes = std::fs::read(path(slot)).map_err(|_| "no saved game".to_string())?;
     read_bytes(&bytes)
 }
 
-/// Write `save` (the header, then the game).
-pub fn write(save: &SaveGame) -> Result<(), String> {
+/// Write `save` into `slot` (the header, then the game).
+pub fn write(slot: usize, save: &SaveGame) -> Result<(), String> {
     let mut bytes = MAGIC.to_vec();
     let (x, y, z) = version();
     for n in [x, y, z] {
         bytes.extend(n.to_le_bytes());
     }
     bytes.extend(bincode::serialize(save).map_err(|e| e.to_string())?);
-    let p = path();
+    let p = path(slot);
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -150,17 +208,116 @@ pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate
     })
 }
 
-/// Save the game now (from the game menu): what to say.
-pub fn save_now(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, msg: &mut Message) -> bool {
-    match capture(ship, model, clock, fleet, stocks, deposits).and_then(|s| write(&s)) {
+/// Save the game now into `slot` (from the game menu): what to say.
+#[allow(clippy::too_many_arguments)]
+pub fn save_now(slot: usize, ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, msg: &mut Message) -> bool {
+    match capture(ship, model, clock, fleet, stocks, deposits).and_then(|s| write(slot, &s)) {
         Ok(()) => {
-            msg.show(format!("Game saved (version {}).", version_label()));
+            msg.show(format!("Game saved in slot {} (version {}).", slot + 1, version_label()));
             true
         }
         Err(e) => {
             msg.show(e);
             false
         }
+    }
+}
+
+/// A list of the slots, to save into (`save`) or load from: laid out
+/// (again) while not `built`.
+#[derive(Component)]
+pub struct SlotList {
+    pub save: bool,
+    pub built: bool,
+}
+
+/// a slot's row in a list
+#[derive(Component)]
+pub struct SlotRow;
+
+const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
+const ROW: Color = Color::srgba(0.05, 0.16, 0.1, 1.0);
+const ROW_LIT: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
+
+/// What saving reads.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct SaveInputs<'w> {
+    ship: Res<'w, Ship>,
+    model: Res<'w, SystemModel>,
+    fleet: Res<'w, crate::npc::Fleet>,
+    stocks: Res<'w, Stocks>,
+    deposits: Res<'w, Deposits>,
+}
+
+/// Lay out the slot lists not yet built: a row for each slot (what is
+/// in it, when it was saved); a click saves into it, or loads it.
+pub fn slot_lists(mut commands: Commands, mut lists: Query<(Entity, &mut SlotList)>) {
+    for (e, mut list) in lists.iter_mut() {
+        if list.built {
+            continue;
+        }
+        list.built = true;
+        let save = list.save;
+        let states = slots();
+        commands.entity(e).despawn_related::<Children>().with_children(|l| {
+            for (k, st) in states.into_iter().enumerate() {
+                // (loading: only a game that loads; saving: any slot)
+                let (line, when, usable) = match st {
+                    SlotState::Empty => ("empty".to_string(), String::new(), save),
+                    SlotState::Bad(why) => (why, String::new(), save),
+                    SlotState::Game(line, at) => (line, ago(at), true),
+                };
+                let colour = if usable { GREEN } else { DIM };
+                let mut row = l.spawn((
+                    Node { flex_direction: FlexDirection::Column, padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                    BorderColor::all(colour.with_alpha(if usable { 0.6 } else { 0.25 })),
+                    BackgroundColor(ROW),
+                    SlotRow,
+                ));
+                row.with_children(|r| {
+                    r.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|h| {
+                        h.spawn((Text::new(format!("SLOT {}", k + 1)), TextFont::from_font_size(13.0), TextColor(colour), bevy::picking::Pickable::IGNORE));
+                        h.spawn((Text::new(when), TextFont::from_font_size(11.0), TextColor(DIM), bevy::picking::Pickable::IGNORE));
+                    });
+                    r.spawn((Text::new(line), TextFont::from_font_size(12.0), TextColor(if usable { Color::srgb(0.6, 0.75, 0.66) } else { DIM }), bevy::picking::Pickable::IGNORE));
+                });
+                if !usable {
+                    continue;
+                }
+                row.observe(|ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut BackgroundColor, With<SlotRow>>| {
+                    if let Ok(mut bg) = q.get_mut(ev.entity) {
+                        bg.0 = ROW_LIT;
+                    }
+                })
+                .observe(|ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut BackgroundColor, With<SlotRow>>| {
+                    if let Ok(mut bg) = q.get_mut(ev.entity) {
+                        bg.0 = ROW;
+                    }
+                });
+                if save {
+                    row.observe(move |ev: On<bevy::picking::events::PointerClick>, game: SaveInputs, mut msg: ResMut<Message>, mut clock: ResMut<SimClock>, mut menu: ResMut<crate::gamemenu::GameMenu>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            save_now(k, &game.ship, &game.model, &clock, &game.fleet, &game.stocks, &game.deposits, &mut msg);
+                            // (back to the game, where the message says how it went)
+                            menu.close(&mut clock);
+                        }
+                    });
+                } else {
+                    row.observe(move |ev: On<bevy::picking::events::PointerClick>, mut commands: Commands, state: Res<State<crate::start::AppState>>, mut next: ResMut<NextState<crate::start::AppState>>| {
+                        if ev.button != bevy::picking::pointer::PointerButton::Primary {
+                            return;
+                        }
+                        if let Ok(save) = read(k) {
+                            commands.insert_resource(PendingLoad(save));
+                            // (from a game, through the title screen: it is
+                            // torn down and built again from the save)
+                            next.set(if *state.get() == crate::start::AppState::Game { crate::start::AppState::Start } else { crate::start::AppState::Game });
+                        }
+                    });
+                }
+            }
+        });
     }
 }
 

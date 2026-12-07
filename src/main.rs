@@ -82,6 +82,8 @@ fn main() {
         // run ends
         .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, gamemenu::spawn, start::begin_run).chain())
         .add_systems(OnExit(start::AppState::Game), start::teardown)
+        // the saved games' slot lists (the game menu's, the title screen's)
+        .add_systems(Update, savegame::slot_lists)
         .add_systems(
             Update,
             (
