@@ -528,10 +528,12 @@ cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
 on the big freighters and the warships.
 The drone takes one, and so does each missile bay (9,000 cr
 each, bought as many times as there are slots; one sells back for half
-once its tubes are empty): an open rack in a port on the cabin's side, a
-long narrow box frame one rocket wide, its rockets lying along the hull,
-noses forward, stacked three layers deep out from the hull, two end to
-end in each, each shown while it is aboard. A ship with more drone and bays than a new one has slots can't
+once its tubes are empty): an open launch rack of eight in a port on the
+cabin's side, a mounting beam along the hull, frames across its ends
+and middle like the rungs of a ladder, rails along its corners, and its
+rockets hung each on a launch rail of its own, noses forward: two side
+by side, two layers out from the hull, two end to end, each shown while
+it is aboard. A ship with more drone and bays than a new one has slots can't
 be part-exchanged for it. Missiles are bought in the Upgrades tab into
 the first empty tube (and sold back for half). They are all Wyverns, in
 three marks:
@@ -549,7 +551,7 @@ whatever else you target, until it goes out of range; K on it again lets
 go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
-bays two to a line, each a row of six tubes, a wireframe picture of the
+bays two to a line, each a row of eight tubes, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
 outline in an empty one: click a missile to fire it at the locked ship,
 and its tube shows empty. A missile is thrown out of its place in the rack sideways,
@@ -690,7 +692,9 @@ a hostile ship has you within its weapons' reach. Each hit flashes the
 screen's edge red, and the first shot after a quiet spell drops time
 to x1.
 
-Your hull can be hit now: a missile takes its warhead, a round 0.25,
+Your hull can be hit now: a missile takes its warhead, a point defence
+round 0.06 (the guns are for missiles; against ships they only
+scratch, so a fight is won with missiles),
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is

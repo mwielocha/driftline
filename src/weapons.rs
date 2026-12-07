@@ -26,7 +26,7 @@ use bevy::prelude::*;
 
 pub const N_MISSILES: usize = 3;
 /// tubes in a bay, and the most bays a ship carries
-pub const SLOTS: usize = 6;
+pub const SLOTS: usize = 8;
 pub const MAX_BAYS: usize = 6;
 /// real seconds a lock takes
 pub const LOCK_SECS: f32 = 2.0;

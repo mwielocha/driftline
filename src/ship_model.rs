@@ -252,7 +252,7 @@ pub struct Marks {
     /// point defence turrets, in the external slots after the bays
     pub pds: u8,
     /// the rockets in the bays' racks: their marks + 1 (0: empty)
-    pub loaded: [[u8; 6]; 6],
+    pub loaded: [[u8; crate::weapons::SLOTS]; 6],
     /// a railgun's mark (0: none), in the slot after the turrets
     pub railgun: u8,
     /// each point defence turret's mark (its barrels: more for better)
@@ -261,7 +261,7 @@ pub struct Marks {
 
 impl Marks {
     /// the standard fit, Mk1s
-    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drones: 0, pds: 0, loaded: [[0; 6]; 6], railgun: 0, pds_mk: [1; 6] };
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drones: 0, pds: 0, loaded: [[0; crate::weapons::SLOTS]; 6], railgun: 0, pds_mk: [1; 6] };
 
     /// the player's ship as it is: its modules, and the rockets in its racks
     pub fn of_ship(ship: &Ship) -> Marks {
@@ -280,7 +280,7 @@ impl Marks {
         for (k, &m) in fit.turrets().iter().enumerate().take(6) {
             pds_mk[k] = m.clamp(1, 3);
         }
-        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drones: fit.mk(Kind::Drone), pds: fit.mk(Kind::Pds), loaded: [[0; 6]; 6], railgun: fit.mk(Kind::Railgun), pds_mk }
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drones: fit.mk(Kind::Drone), pds: fit.mk(Kind::Pds), loaded: [[0; crate::weapons::SLOTS]; 6], railgun: fit.mk(Kind::Railgun), pds_mk }
     }
 }
 
@@ -1190,26 +1190,28 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
 }
 
 /// the rack's half sizes: out from the hull (X), across (Y), along it (Z)
-const RACK: (f32, f32, f32) = (0.47, 0.22, 1.6);
-/// how far apart its layers are, out from the hull, and where along the
-/// hull its two rockets end to end lie
+const RACK: (f32, f32, f32) = (0.36, 0.32, 1.6);
+/// its rockets: two layers out from the hull this far apart, two side by
+/// side this far apart, two end to end at these places along it
 const RACK_LAYER: f32 = 0.3;
+const RACK_COL: f32 = 0.3;
 const RACK_ENDS: [f32; 2] = [-0.78, 0.78];
 
 /// where a rack's tube `k` holds its rocket, in the rack's frame (out +X,
-/// along the hull Z): three layers stacked out from the hull, two rockets
-/// end to end in each, the inner layer first
+/// across Y, along the hull Z): eight, two side by side in two layers
+/// out from the hull at either end, the inner layer first
 pub fn rack_slot(k: usize) -> Vec3 {
-    let (layer, end) = ((k % 3) as f32, k / 3);
-    Vec3::new((layer - 1.0) * RACK_LAYER, 0.0, RACK_ENDS[end])
+    let (col, layer, end) = ((k % 2) as f32, ((k / 2) % 2) as f32, (k / 4).min(1));
+    Vec3::new((layer - 0.5) * RACK_LAYER, (col - 0.5) * RACK_COL, RACK_ENDS[end])
 }
 
-/// A missile bay's rack under `parent`: a long narrow box frame against
-/// the hull (its back at -X, open to the side at +X), one rocket wide,
-/// its rockets stacked in three layers out from the hull, two end to end
-/// in each, noses forward, those loaded (`loaded`: their marks + 1, 0 for
-/// an empty tube).
-pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; 6]) {
+/// A missile bay's rack under `parent`: an open launch rack against the
+/// hull (its back at -X): a mounting beam along the hull, frames across
+/// at its ends and middle like the rungs of a ladder, rails along its
+/// corners, and its rockets hung each on a launch rail of its own, two
+/// side by side, two layers out, two end to end, noses forward; those
+/// loaded (`loaded`: their marks + 1, 0 for an empty rail).
+pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; crate::weapons::SLOTS]) {
     let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
     let steel = mat(materials, [0.6, 0.61, 0.63], 0.9, 0.3);
     let band = mat(materials, [0.85, 0.6, 0.15], 0.3, 0.5);
@@ -1218,29 +1220,40 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
         commands.entity(parent).add_child(e);
     };
     let (hx, hy, hz) = RACK;
-    // the back plate against the hull, the side walls, the end plates
-    // with their bands, and rails along the open side
-    add(commands, Mesh::from(Cuboid::new(0.05, hy * 2.0, hz * 2.0)), &dark, Transform::from_xyz(-hx, 0.0, 0.0));
-    for y in [-hy, hy] {
-        add(commands, Mesh::from(Cuboid::new(hx * 2.0, 0.03, hz * 2.0)), &dark, Transform::from_xyz(0.0, y, 0.0));
-        add(commands, Mesh::from(Cuboid::new(0.05, 0.05, hz * 2.0)), &steel, Transform::from_xyz(hx, y, 0.0));
+    // the mounting beam against the hull
+    add(commands, Mesh::from(Cuboid::new(0.08, 0.16, hz * 2.0)), &dark, Transform::from_xyz(-hx, 0.0, 0.0));
+    // the frames across: at either end and the middle, open rectangles
+    for z in [-hz, 0.0, hz] {
+        for y in [-hy, hy] {
+            add(commands, Mesh::from(Cuboid::new(hx * 2.0, 0.04, 0.05)), &dark, Transform::from_xyz(0.0, y, z));
+        }
+        add(commands, Mesh::from(Cuboid::new(0.04, hy * 2.0, 0.05)), &dark, Transform::from_xyz(-hx, 0.0, z));
+        add(commands, Mesh::from(Cuboid::new(0.04, hy * 2.0 + 0.04, 0.05)), &dark, Transform::from_xyz(hx, 0.0, z));
+        // (a warning band on the end frames)
+        if z != 0.0 {
+            add(commands, Mesh::from(Cuboid::new(0.045, hy * 2.0 + 0.05, 0.03)), &band, Transform::from_xyz(hx, 0.0, z));
+        }
     }
-    for z in [-hz, hz] {
-        add(commands, Mesh::from(Cuboid::new(hx * 2.0, hy * 2.0, 0.06)), &dark, Transform::from_xyz(0.0, 0.0, z));
-        add(commands, Mesh::from(Cuboid::new(hx * 2.0 + 0.02, hy * 2.0 + 0.02, 0.05)), &band, Transform::from_xyz(0.0, 0.0, z * 0.985));
+    // rails along its four corners
+    for x in [-hx, hx] {
+        for y in [-hy, hy] {
+            add(commands, Mesh::from(Cuboid::new(0.035, 0.035, hz * 2.0)), &steel, Transform::from_xyz(x, y, 0.0));
+        }
     }
-    // a frame across the middle, between the two ends, and under each
-    // layer a pair of cradles for each rocket
-    add(commands, Mesh::from(Cuboid::new(hx * 2.0, hy * 2.0, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, 0.0));
-    for layer in 0..3 {
-        let x = (layer as f32 - 1.0) * RACK_LAYER - 0.13;
-        for z0 in RACK_ENDS {
-            for dz in [-0.35f32, 0.35] {
-                add(commands, Mesh::from(Cuboid::new(0.025, hy * 2.0 - 0.04, 0.05)), &steel, Transform::from_xyz(x, 0.0, z0 + dz));
+    // a launch rail for each rocket, struts from the frames
+    for k in 0..crate::weapons::SLOTS {
+        let at = rack_slot(k);
+        let rail = at + Vec3::new(-0.09, 0.0, 0.0);
+        add(commands, Mesh::from(Cuboid::new(0.03, 0.04, 1.3)), &steel, Transform::from_translation(rail));
+        for dz in [-0.5f32, 0.5] {
+            let foot = Vec3::new(-hx, rail.y, rail.z + dz);
+            let d = rail + Vec3::Z * dz - foot;
+            if d.length() > 0.02 {
+                add(commands, Mesh::from(Cuboid::new(d.length(), 0.025, 0.025)), &dark, Transform::from_translation(foot + d * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::X, d.normalize())));
             }
         }
     }
-    // the rockets: small Wyverns, lying in their cradles
+    // the rockets, hung on their rails
     for (k, &m) in loaded.iter().enumerate() {
         if m == 0 {
             continue;
