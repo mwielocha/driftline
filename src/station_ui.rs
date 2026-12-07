@@ -822,7 +822,9 @@ pub fn input(
     ship: Res<Ship>,
     mut screen: ResMut<StationScreen>,
     mut msg: ResMut<Message>,
+    mut clock: ResMut<SimClock>,
 ) {
+    let was_open = screen.open;
     if ship.docked != screen.was_docked {
         screen.was_docked = ship.docked;
         screen.open = ship.docked;
@@ -850,6 +852,11 @@ pub fn input(
     if keys.just_pressed(KeyCode::Escape) {
         screen.open = false;
         screen.ship_open = false;
+    }
+    // the screen coming up: time back to x1 (any rate may be picked
+    // again on it)
+    if screen.open && !was_open {
+        clock.wanted = 0;
     }
 }
 
