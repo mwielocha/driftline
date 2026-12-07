@@ -33,19 +33,23 @@ pub const PDS_RANGE: f64 = 3_000.0;
 /// What a turret of each mark does: rounds a second; the rounds' scatter
 /// (rad); how far off it leads a target crossing its sights (a share of
 /// how far the target crosses while the rounds fly); heat a round, and
-/// heat shed a second (it overheats at 100, and fires again below 30).
+/// heat shed a second (it overheats at 100); and how long, overheated, it
+/// shuts down, s (game time).
 pub struct GunSpec {
     pub rate: f64,
     pub scatter: f64,
     pub tracking: f64,
     pub heat: f64,
     pub cooling: f64,
+    pub shutdown: f64,
 }
 
+/// (held on a target, a Mk1 overheats in some three seconds and shuts
+/// down for four; a Mk3 lasts about four and is back in two)
 pub const SPECS: [GunSpec; 3] = [
-    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 1.6, cooling: 6.0 },
-    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 1.0, cooling: 10.0 },
-    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 0.7, cooling: 14.0 },
+    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 4.0, cooling: 6.0, shutdown: 4.0 },
+    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 2.6, cooling: 10.0, shutdown: 3.0 },
+    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 1.8, cooling: 14.0, shutdown: 2.0 },
 ];
 
 /// a turret's spec, by mark
@@ -54,12 +58,10 @@ fn spec(mk: u8) -> &'static GunSpec {
 }
 
 /// Heat: above SLOWING a turret fires slower, down to half its rate
-/// at HOT; there it pauses, until cooled to COOLED, when it fires again.
-/// It never stops for long, but held on a target it comes to fire in
-/// bursts.
+/// at HOT; there it shuts down for its mark's `shutdown`, cooling, then
+/// fires again. Held on a target it comes to fire in bursts.
 pub const SLOWING: f64 = 55.0;
 const HOT: f64 = 100.0;
-const COOLED: f64 = 75.0;
 
 /// A turret's temperature for its heat, degrees C.
 pub fn temperature(heat: f64) -> f64 {
@@ -107,9 +109,11 @@ pub struct Gun {
     /// rounds owed (fractions carry over)
     owed: f64,
     spin: f32,
-    /// its heat (0..100), and whether it has overheated (and is cooling)
+    /// its heat (0..100), whether it has overheated (and is shut down),
+    /// and for how much longer, s
     pub heat: f64,
     pub overheated: bool,
+    pub shut: f64,
     /// its mark
     pub mk: u8,
 }
@@ -452,7 +456,7 @@ pub fn guns(
         let n = s.mounts.len();
         let Guns { turrets, rng, .. } = &mut *guns;
         let turrets = turrets.entry(s.side).or_insert_with(Vec::new);
-        turrets.resize(n, Gun { aim: DVec3::NEG_Z, firing: false, owed: 0.0, spin: 0.0, heat: 0.0, overheated: false, mk: 1 });
+        turrets.resize(n, Gun { aim: DVec3::NEG_Z, firing: false, owed: 0.0, spin: 0.0, heat: 0.0, overheated: false, shut: 0.0, mk: 1 });
         for (k, (at, out)) in s.mounts.iter().enumerate() {
             let mk = s.marks.get(k).copied().unwrap_or(1);
             let sp = spec(mk);
@@ -519,6 +523,7 @@ pub fn guns(
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
                     gun.overheated = true;
+                    gun.shut = sp.shutdown;
                     gun.owed = 0.0;
                     break;
                 }
@@ -536,7 +541,8 @@ pub fn guns(
     for g in guns.turrets.values_mut() {
         for gun in g.iter_mut() {
             gun.heat = (gun.heat - spec(gun.mk).cooling * dt).max(0.0);
-            if gun.overheated && gun.heat < COOLED {
+            gun.shut = (gun.shut - dt).max(0.0);
+            if gun.overheated && gun.shut <= 0.0 {
                 gun.overheated = false;
             }
         }
