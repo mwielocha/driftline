@@ -645,3 +645,161 @@ pub fn status(
         }
     }
 }
+
+/// The railgun's lead marker: where to point the nose for a slug fired
+/// now to meet the target (a diamond), and its words under it.
+#[derive(Component)]
+pub struct RailLead;
+#[derive(Component)]
+pub struct RailLeadText;
+
+/// the lead marker's size, px
+const LEAD_PX: f32 = 20.0;
+
+pub fn spawn_lead(commands: &mut Commands) {
+    commands
+        .spawn((
+            Node { position_type: PositionType::Absolute, width: Val::Px(LEAD_PX), height: Val::Px(LEAD_PX), border: UiRect::all(Val::Px(2.0)), display: Display::None, ..default() },
+            UiTransform::from_rotation(Rot2::degrees(45.0)),
+            BorderColor::all(Color::srgb(1.0, 0.8, 0.3)),
+            bevy::picking::Pickable::IGNORE,
+            RailLead,
+        ))
+        .with_children(|d| {
+            // a dot in its middle
+            d.spawn((
+                Node { position_type: PositionType::Absolute, left: Val::Px(LEAD_PX * 0.5 - 3.0), top: Val::Px(LEAD_PX * 0.5 - 3.0), width: Val::Px(2.0), height: Val::Px(2.0), ..default() },
+                BackgroundColor(Color::srgb(1.0, 0.8, 0.3)),
+                bevy::picking::Pickable::IGNORE,
+            ));
+        });
+    commands.spawn((
+        Text::new(""),
+        TextFont::from_font_size(11.0),
+        TextColor(Color::srgb(1.0, 0.8, 0.3)),
+        Node { position_type: PositionType::Absolute, display: Display::None, ..default() },
+        bevy::picking::Pickable::IGNORE,
+        RailLeadText,
+    ));
+}
+
+/// When a slug fired now from `muzzle` (relative to the target `r`, the
+/// target moving at `v` against the ship) at `speed` meets it: the
+/// first time, s, if it can.
+pub fn intercept(r: DVec3, v: DVec3, speed: f64) -> Option<f64> {
+    // |r + v t| = speed t
+    let a = v.length_squared() - speed * speed;
+    let b = 2.0 * r.dot(v);
+    let c = r.length_squared();
+    if a.abs() < 1e-9 {
+        let t = -c / b;
+        return (t > 0.0).then_some(t);
+    }
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return None;
+    }
+    let s = disc.sqrt();
+    let (t1, t2) = ((-b - s) / (2.0 * a), (-b + s) / (2.0 * a));
+    [t1.min(t2), t1.max(t2)].into_iter().find(|t| *t > 0.0)
+}
+
+/// Targeting assistance: with the railgun on and a working targeting
+/// computer, a ship targeted, a diamond where to point the nose so a slug
+/// fired now meets it (the slug's speed, and how the target moves against
+/// the ship, allowed for), with the slug's flight time; green when the
+/// nose is on it (a slug would hit), amber otherwise.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn lead(
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    ship: Res<Ship>,
+    rail: Res<Rail>,
+    fleet: Res<crate::npc::Fleet>,
+    map: Res<crate::map::MapState>,
+    camera: Single<(&Camera, &GlobalTransform), With<crate::player::ShipCamera>>,
+    mut marker: Single<(&mut Node, &mut BorderColor, &Children), (With<RailLead>, Without<RailLeadText>)>,
+    mut dots: Query<&mut BackgroundColor>,
+    mut label: Single<(&mut Node, &mut Text, &mut TextColor), (With<RailLeadText>, Without<RailLead>)>,
+) {
+    let (ref mut node, ref mut border, kids) = *marker;
+    let (ref mut lnode, ref mut ltext, ref mut lcolour) = *label;
+    let hide = |node: &mut Node, lnode: &mut Node| {
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
+        if lnode.display != Display::None {
+            lnode.display = Display::None;
+        }
+    };
+    use crate::modules::Kind;
+    let working = ship.fit.has(Kind::Targeting) && ship.health.of(Kind::Targeting, 0) > 0.0;
+    let id = ship.target_ship.filter(|&id| fleet.npc(id).is_some());
+    let (Some(id), true, true, false, false) = (id, rail.on && ship.fit.has(Kind::Railgun), working, ship.docked, map.open) else {
+        hide(node, lnode);
+        return;
+    };
+    let Some((tp, tv)) = crate::player::target_state(&model, &fleet, &ship, clock.t) else {
+        hide(node, lnode);
+        return;
+    };
+    let (cam, cam_gt) = *camera;
+    let muzzle = ship.rot * muzzle(&ship).as_dvec3();
+    let r = tp - (ship.pos + muzzle);
+    let v = tv - ship.vel;
+    let Some(t) = intercept(r, v, SLUG_SPEED).filter(|t| *t <= SLUG_SECS) else {
+        // out of the slug's reach, or running from it faster
+        hide(node, lnode);
+        return;
+    };
+    // the way to point: to where the target will be, from the muzzle
+    let aim = r + v * t;
+    let at = muzzle + aim;
+    let local = cam_gt.rotation().inverse() * (at.as_vec3() - cam_gt.translation());
+    let Some(p) = (local.z < 0.0).then(|| cam.world_to_viewport(cam_gt, at.as_vec3()).ok()).flatten() else {
+        hide(node, lnode);
+        return;
+    };
+    // on it: the nose within the target's size of the lead
+    let fwd = ship.rot * DVec3::NEG_Z;
+    let radius = fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35);
+    let miss = (aim - fwd * aim.dot(fwd)).length();
+    let on = aim.dot(fwd) > 0.0 && miss < radius;
+    let colour = if on { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0, 0.8, 0.3) };
+    node.display = Display::Flex;
+    node.left = Val::Px(p.x - LEAD_PX * 0.5);
+    node.top = Val::Px(p.y - LEAD_PX * 0.5);
+    **border = BorderColor::all(colour);
+    for &k in kids {
+        if let Ok(mut bg) = dots.get_mut(k) {
+            bg.0 = colour;
+        }
+    }
+    lnode.display = Display::Flex;
+    lnode.left = Val::Px(p.x + LEAD_PX * 0.5 + 4.0);
+    lnode.top = Val::Px(p.y - 7.0);
+    let s = format!("{}{:.1} s", if on { "ON  " } else { "" }, t);
+    if ltext.0 != s {
+        ltext.0 = s;
+    }
+    lcolour.0 = colour;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leads_a_crossing_target() {
+        // 8 km ahead, crossing at 400 m/s: the slug meets it a little
+        // over a second later, aimed ahead of it
+        let r = DVec3::new(0.0, 0.0, -8_000.0);
+        let v = DVec3::new(400.0, 0.0, 0.0);
+        let t = intercept(r, v, SLUG_SPEED).unwrap();
+        assert!((t - 1.0).abs() < 0.01, "{t}");
+        let aim = r + v * t;
+        assert!((aim.length() - SLUG_SPEED * t).abs() < 1.0);
+        // running away faster than a slug: no shot
+        assert!(intercept(r, DVec3::new(0.0, 0.0, -9_000.0), SLUG_SPEED).is_none());
+    }
+}
