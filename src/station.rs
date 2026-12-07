@@ -1012,17 +1012,20 @@ pub fn build(
         children.push(e.id());
     }
     if shipyard {
-        add_shipyard(commands, &mut children, &mut shape, &ports, &mats, meshes, materials);
+        add_shipyard(commands, &mut children, &mut shape, &ports, &mats, meshes, materials, images, seed);
     }
     commands.entity(root).add_children(&children);
     (root, ports, shape)
 }
 
-/// A shipyard, for a big station: an open dock frame on a boom out of the
-/// station (on the side its docking ports face least), a half-built hull
-/// in it on its cradles, plated at one end and bare ribs at the other,
-/// two gantry cranes over it with their trolleys, floodlights at its
-/// corners. Solid, as the station is.
+/// A shipyard, for a big station: a dock out on a boom from the station
+/// (on the side its docking ports face least), built as a tunnel of big
+/// eight-sided ring frames, each a double band of armoured segments, tied
+/// together by spines along its top and bottom; a header block on the
+/// front ring with a red light strip across it, point defence turrets on
+/// the front ring's flanks, floodlights; and in it a ship under
+/// construction: one of the ship classes (by the station's seed), built
+/// as the ship models are. Solid, as the station is.
 #[allow(clippy::too_many_arguments)]
 fn add_shipyard(
     commands: &mut Commands,
@@ -1032,6 +1035,8 @@ fn add_shipyard(
     mats: &HashMap<Mat, Handle<StandardMaterial>>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    seed: u64,
 ) {
     let r = shape.radius;
     // the side the ports face least
@@ -1042,79 +1047,94 @@ fn add_shipyard(
             worst(a).partial_cmp(&worst(b)).unwrap()
         })
         .unwrap();
-    let len = (r * 0.8).clamp(45.0, 140.0);
-    let w = len * 0.42;
-    let centre = dir * (r + len * 0.5 + 10.0);
+    // the ship being built: one of the classes that fits a dock of this
+    // station's size
+    let mut rng = crate::rng::Rng::new(seed ^ 0x5419_7A2D);
+    let fits: Vec<usize> = (0..crate::ships::CLASSES.len()).filter(|&c| crate::ships::CLASSES[c].length <= (r * 1.1).max(30.0)).collect();
+    let class = if fits.is_empty() { 0 } else { fits[rng.int(0, fits.len() as i64 - 1) as usize] };
+    let c = &crate::ships::CLASSES[class];
+    let lay = c.spec().layout();
+    let len = c.length * 1.2 + 8.0;
+    let inner = lay.half_width * 1.25 + 3.0;
+    let band = (inner * 0.22).max(1.8);
+    let outer = inner + band;
+    let centre = dir * (r + len * 0.5 + 12.0);
     let q = Quat::from_rotation_arc(Vec3::Z, dir);
-    let hull = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.58, 0.6), metallic: 0.5, perceptual_roughness: 0.5, double_sided: true, cull_mode: None, ..default() });
-    let yellow = materials.add(StandardMaterial { base_color: Color::srgb(0.9, 0.7, 0.12), metallic: 0.2, perceptual_roughness: 0.6, ..default() });
+    let grey = materials.add(StandardMaterial { base_color: Color::srgb(0.6, 0.62, 0.63), metallic: 0.35, perceptual_roughness: 0.55, ..default() });
+    let dark = mats.get(&Mat::Dark).cloned().unwrap_or_else(|| grey.clone());
     let metal = mats[&Mat::Metal].clone();
-    let lamp = mats.get(&Mat::LitGlass).cloned().unwrap_or_else(|| materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.9, 0.7), emissive: LinearRgba::rgb(6.0, 5.0, 3.0), ..default() }));
+    let red = materials.add(StandardMaterial { base_color: Color::srgb(0.8, 0.1, 0.08), emissive: LinearRgba::rgb(6.0, 0.6, 0.4), ..default() });
+    let lamp = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.9, 0.7), emissive: LinearRgba::rgb(6.0, 5.0, 3.0), ..default() });
     let mut put = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, at: Vec3, rot: Quat| {
-        children.push(commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), Transform::from_translation(centre + q * at).with_rotation(q * rot), NotShadowCaster)).id());
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), Transform::from_translation(centre + q * at).with_rotation(q * rot), NotShadowCaster)).id();
+        children.push(e);
+        e
     };
-    let beam = |a: Vec3, b: Vec3, t: f32| {
-        let d = b - a;
-        (Mesh::from(Cuboid::new(t, t, d.length())), (a + b) * 0.5, Quat::from_rotation_arc(Vec3::Z, d.normalize()))
-    };
-    let hw = w * 0.5;
-    let hl = len * 0.5;
-    // the frame: four beams along it, square frames across every so often
-    for (x, y) in [(-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw)] {
-        let (m, at, rot) = beam(Vec3::new(x, y, -hl), Vec3::new(x, y, hl), 1.2);
-        put(commands, m, &yellow, at, rot);
-    }
-    let frames = 6;
-    for k in 0..=frames {
-        let z = -hl + len * k as f32 / frames as f32;
-        let c = [Vec3::new(-hw, -hw, z), Vec3::new(hw, -hw, z), Vec3::new(hw, hw, z), Vec3::new(-hw, hw, z)];
-        for i in 0..4 {
-            let (m, at, rot) = beam(c[i], c[(i + 1) % 4], 0.8);
-            put(commands, m, &metal, at, rot);
+    // an eight-sided ring at `z`, between radii `a` (inside) and `b`,
+    // `depth` deep: eight armoured segments
+    let ring = |commands: &mut Commands, put: &mut dyn FnMut(&mut Commands, Mesh, &Handle<StandardMaterial>, Vec3, Quat) -> Entity, z: f32, a: f32, b: f32, depth: f32, m: &Handle<StandardMaterial>| {
+        let mid = (a + b) * 0.5;
+        let side = 2.0 * b * (std::f32::consts::PI / 8.0).tan();
+        for k in 0..8 {
+            let ang = k as f32 / 8.0 * TAU;
+            let out = Vec3::new(ang.cos(), ang.sin(), 0.0);
+            let rot = Quat::from_rotation_z(ang);
+            put(commands, Mesh::from(Cuboid::new(b - a, side * 1.02, depth)), m, out * mid + Vec3::Z * z, rot);
         }
+    };
+    let n_rings = ((len / 4.5).round() as usize).clamp(7, 16);
+    for k in 0..n_rings {
+        let z = -len * 0.5 + len * k as f32 / (n_rings - 1) as f32;
+        // the outer band, and an inner lip a shade darker
+        ring(commands, &mut put, z, inner + band * 0.35, outer, band * 0.7, &grey);
+        ring(commands, &mut put, z, inner, inner + band * 0.35, band * 0.45, &dark);
+    }
+    // the spines along its top and bottom, and the flanks
+    for (y, w) in [(outer + band * 0.3, band * 0.8), (-outer - band * 0.3, band * 0.8)] {
+        put(commands, Mesh::from(Cuboid::new(w * 1.6, w, len)), &grey, Vec3::new(0.0, y, 0.0), Quat::IDENTITY);
+    }
+    for x in [-1.0f32, 1.0] {
+        put(commands, Mesh::from(Cuboid::new(band * 0.5, band * 0.5, len)), &metal, Vec3::new(x * (outer + band * 0.2), 0.0, 0.0), Quat::IDENTITY);
+    }
+    // the header on the front ring: a block across its top, a red light
+    // strip along it, its marks
+    let front = -len * 0.5;
+    put(commands, Mesh::from(Cuboid::new(inner * 1.1, band * 1.3, band * 1.4)), &grey, Vec3::new(0.0, outer + band * 0.9, front), Quat::IDENTITY);
+    put(commands, Mesh::from(Cuboid::new(inner * 0.95, band * 0.25, 0.1)), &red, Vec3::new(0.0, outer + band * 0.9, front - band * 0.71), Quat::IDENTITY);
+    for x in [-inner * 0.35, inner * 0.35] {
+        put(commands, Mesh::from(Cuboid::new(band * 0.15, band * 0.8, 0.1)), &red, Vec3::new(x, outer + band * 0.9, front - band * 0.72), Quat::IDENTITY);
+    }
+    // floodlights round the rear ring, looking in
+    for k in 0..8 {
+        let ang = (k as f32 + 0.5) / 8.0 * TAU;
+        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * (inner + band * 0.2) + Vec3::Z * (len * 0.5 - band);
+        put(commands, Mesh::from(Cuboid::new(1.0, 1.0, 0.8)), &lamp, at, Quat::IDENTITY);
     }
     // the boom back to the station
-    let (m, at, rot) = beam(Vec3::new(0.0, 0.0, -hl - 10.0 - r * 0.3), Vec3::new(0.0, 0.0, -hl), 2.0);
-    put(commands, m, &metal, at, rot);
-    // the hull being built: plated for its first half, bare ribs after,
-    // on cradles
-    let hr = w * 0.24;
-    let hull_len = len * 0.62;
-    let along = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    put(commands, Mesh::from(Cylinder::new(hr, hull_len * 0.5)), &hull, Vec3::new(0.0, -hw * 0.2, -hull_len * 0.25), along);
-    put(commands, Mesh::from(Sphere::new(hr).mesh().uv(20, 10)), &hull, Vec3::new(0.0, -hw * 0.2, -hull_len * 0.5), Quat::IDENTITY);
-    let ribs = 7;
-    for k in 0..ribs {
-        let z = hull_len * (k as f32 + 0.5) / ribs as f32 * 0.5;
-        put(commands, Mesh::from(Torus::new(hr * 0.95, hr)), &metal, Vec3::new(0.0, -hw * 0.2, z), along);
-    }
-    let (m, at, rot) = beam(Vec3::new(0.0, -hw * 0.2 + hr * 0.9, 0.0), Vec3::new(0.0, -hw * 0.2 + hr * 0.9, hull_len * 0.5), 0.5);
-    put(commands, m, &metal, at, rot);
-    for z in [-hull_len * 0.35, 0.0, hull_len * 0.35] {
-        let (m, at, rot) = beam(Vec3::new(0.0, -hw, z), Vec3::new(0.0, -hw * 0.2 - hr, z), 1.0);
-        put(commands, m, &metal, at, rot);
-    }
-    // the gantry cranes across the top, their trolleys
-    for (k, z) in [-hl * 0.45, hl * 0.35].into_iter().enumerate() {
-        let (m, at, rot) = beam(Vec3::new(-hw, hw + 1.5, z), Vec3::new(hw, hw + 1.5, z), 1.4);
-        put(commands, m, &yellow, at, rot);
-        let x = if k == 0 { -hw * 0.2 } else { hw * 0.3 };
-        put(commands, Mesh::from(Cuboid::new(3.0, 2.0, 3.0)), &metal, Vec3::new(x, hw + 0.2, z), Quat::IDENTITY);
-        let (m, at, rot) = beam(Vec3::new(x, hw - 0.8, z), Vec3::new(x, -hw * 0.2 + hr + 1.0, z), 0.2);
-        put(commands, m, &metal, at, rot);
-    }
-    // floodlights at the corners
-    for (x, y) in [(-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw)] {
-        for z in [-hl, hl] {
-            put(commands, Mesh::from(Cuboid::new(1.6, 1.6, 1.6)), &lamp, Vec3::new(x, y, z), Quat::IDENTITY);
+    put(commands, Mesh::from(Cuboid::new(3.0, 3.0, 12.0 + r * 0.35)), &metal, Vec3::new(0.0, -outer - band * 0.3, -len * 0.5 - (12.0 + r * 0.35) * 0.5), Quat::IDENTITY);
+    // turrets on the front ring's flanks, on their mounts
+    for x in [-1.0f32, 1.0] {
+        for y in [-0.3f32, 0.3] {
+            let at = Vec3::new(x * (outer + band * 0.6), y * outer, front);
+            let out = Vec3::new(x, 0.0, 0.0);
+            let mount = commands.spawn((Transform::from_translation(centre + q * (at - out * crate::ship_model::TURRET_RISE * 0.5)).with_rotation(q * Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
+            children.push(mount);
+            crate::ship_model::build_turret_mount(commands, mount, meshes, materials);
+            let head = commands.spawn((Transform::from_translation(centre + q * (at + out * (crate::ship_model::TURRET_RISE * 0.5))).with_rotation(q * Quat::from_rotation_arc(Vec3::NEG_Z, (out + Vec3::NEG_Z * 0.6).normalize())), Visibility::Inherited)).id();
+            children.push(head);
+            crate::ship_model::build_turret(commands, head, meshes, materials, 3);
         }
     }
-    // solid: the frame's box (the boom too)
-    let half = (q * Vec3::new(hw + 1.0, hw + 3.0, hl + 1.0)).abs();
+    // the ship under construction, nose toward the dock's mouth
+    let hull = commands.spawn((Transform::from_translation(centre).with_rotation(q), Visibility::Inherited)).id();
+    children.push(hull);
+    crate::ship_model::build_ship(commands, hull, meshes, materials, images, class, c.spec().containers() / 3, crate::ship_model::Marks::STANDARD);
+    // solid: the dock's frame (the ship inside it), the boom
+    let half = (q * Vec3::new(outer + band, outer + band * 2.0, len * 0.5 + band)).abs();
     shape.boxes.push((centre - half, centre + half));
     let boom_end = dir * (r * 0.7);
-    let bmin = boom_end.min(centre - dir * hl) - Vec3::splat(1.5);
-    let bmax = boom_end.max(centre - dir * hl) + Vec3::splat(1.5);
+    let bmin = boom_end.min(centre - dir * len * 0.5) - Vec3::splat(2.0);
+    let bmax = boom_end.max(centre - dir * len * 0.5) + Vec3::splat(2.0);
     shape.boxes.push((bmin, bmax));
     shape.radius = shape.radius.max(centre.length() + half.length());
 }
