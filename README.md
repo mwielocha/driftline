@@ -674,7 +674,14 @@ through amber to green, its border lit green when it is ready; click it
 to fire (it switches the gun on too), or switch it on with its On
 button. Switched on, a crosshair shows in the middle of the view, a ring with
 four ticks, red while the gun charges, turning through amber to green
-when it is ready, RAIL and the charge under it. Space (or the Fire
+when it is ready, RAIL and the charge under it. With a working
+targeting computer and a ship targeted, it also shows where to aim: a
+diamond on the point to put the nose on so that a slug fired now meets
+the target there, worked out afresh every frame from the slug's speed
+(8 km/s off the ship's own) and how the target moves against the ship,
+from the gun's muzzle; with the slug's flight time beside it, amber,
+turning green (ON) when the nose is on it closely enough to hit. Out of
+the slug's reach, or running from it faster, there is none. Space (or the Fire
 button) fires: a gun's blast at the muzzle (a white-hot flash, a tongue
 of flame out ahead, jets out of the muzzle brake's sides, and a puff of
 gas swelling and fading), held on the muzzle as the ship moves and

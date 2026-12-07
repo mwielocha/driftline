@@ -121,7 +121,12 @@ fn lathe_flat(profile: &[(f32, f32)], sides: usize) -> Mesh {
             if n.length_squared() < 1e-10 {
                 n = (q[2] - q[1]).cross(q[3] - q[1]);
             }
-            let mut n = n.normalize_or_zero();
+            // (a panel with no area: none; a zero normal would shade as
+            // NaN, and the bloom would spread it over the whole screen)
+            if n.length_squared() < 1e-12 {
+                continue;
+            }
+            let mut n = n.normalize();
             let out = Vec3::new(mid.cos(), mid.sin(), 0.0) + Vec3::Z * (if z1 > z0 { 0.0 } else { 1.0 });
             let flip = n.dot(out) < 0.0 && n.dot(Vec3::new(mid.cos(), mid.sin(), 0.0)).abs() > 1e-3
                 || (n.dot(Vec3::new(mid.cos(), mid.sin(), 0.0)).abs() <= 1e-3 && n.z.signum() != (if r1 < r0 { 1.0 } else { -1.0 }));

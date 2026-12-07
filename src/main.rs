@@ -116,7 +116,7 @@ fn main() {
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate).run_if(in_state(start::AppState::Game)))
         .add_systems(
             PostUpdate,
-            (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker).chain())
+            (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker, railgun::lead).chain())
                 .run_if(in_state(start::AppState::Game))
                 .after(TransformSystems::Propagate),
         )

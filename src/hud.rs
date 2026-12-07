@@ -556,6 +556,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
 
     // the railgun's crosshair
     crate::railgun::spawn_crosshair(&mut commands);
+    crate::railgun::spawn_lead(&mut commands);
 
     // the locked ship: a red square round it, whatever is targeted
     commands.spawn((
