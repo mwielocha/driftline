@@ -1569,7 +1569,11 @@ pub fn turret_icons(
         if marks.get(h.0).is_none() { continue }
         let g = state.get(h.0);
         let heat = g.map_or(0.0, |g| g.heat);
-        let s = format!("{:.0} C", crate::pds::temperature(heat));
+        // (shut down, overheated: the seconds till it is back)
+        let s = match g {
+            Some(g) if g.overheated => format!("off {:.1}s", g.shut),
+            _ => format!("{:.0} C", crate::pds::temperature(heat)),
+        };
         if t.0 != s {
             t.0 = s;
         }

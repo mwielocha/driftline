@@ -575,11 +575,11 @@ Mk2, eight on a Mk3, the cluster wider with more), turning to aim, firing rounds
 2.5 s (some 3.5 km), drawn as streaks of tracer. They come in three
 marks:
 
-| turret | cr | barrels | rounds a second | spread | tracking | overheats after (firing on) |
-|---|---|---|---|---|---|---|
-| Point defence Mk1 | 5,000 | 4 | 10 | 0.008 rad | loose | some 11 s, then in bursts |
-| Point defence Mk2 | 9,000 | 6 | 15 | 0.005 rad | better | slows, but keeps firing |
-| Point defence Mk3 | 16,000 | 8 | 22 | 0.003 rad | best | barely slows |
+| turret | cr | barrels | rounds a second | spread | tracking | overheats after (firing on) | then shuts down for |
+|---|---|---|---|---|---|---|---|
+| Point defence Mk1 | 5,000 | 4 | 10 | 0.008 rad | loose | some 3 s | 4 s |
+| Point defence Mk2 | 9,000 | 6 | 15 | 0.005 rad | better | some 3.5 s | 3 s |
+| Point defence Mk3 | 16,000 | 8 | 22 | 0.003 rad | best | some 4 s | 2 s |
 
 A turret leads what it shoots at, but not perfectly: each round goes a
 little off by its spread, and further off the faster the target crosses
@@ -587,10 +587,11 @@ its sights (a missile coming head on is easy, a ship crossing fast
 hard), the more so the looser its tracking; and a missile weaves, the
 better ones more, so a Mk3 missile is the hardest to bring down. Each
 round heats the turret, and it cools all the time: hot (over some
-220 C) it fires slower, down to half its rate; at about 380 C it pauses,
-and once it has cooled to some 290 C it fires again. So it never stops
-for long, but a Mk1 held on a target comes to fire in bursts, while a
-Mk2 or Mk3 settles at a rate its cooling keeps up with. The Weapon
+220 C) it fires slower, down to half its rate; at about 380 C it
+overheats and shuts down, cooling, for a few seconds by its mark (the
+window counts them down), then fires again. Held on a target, every
+turret fires in bursts: a Mk1 short ones with long pauses, a Mk3
+longer ones with short pauses. The Weapon
 control window draws each turret from above, in a box like a missile's
 tube, by its mark, flashing yellow while it fires and red while it
 pauses, its temperature under it, and sets their mode,
