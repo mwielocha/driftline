@@ -244,7 +244,7 @@ to any ship you change to.
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot | 8,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer) |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
-| Mining drone | 6,000 | mining asteroids (below) |
+| Drone | 6,000 | mining asteroids (below) |
 
 Every ship has engines and thrusters, so they can only be exchanged for
 another mark (the old one goes in part exchange at half price). A new
@@ -309,7 +309,7 @@ cleared.
 
 The Target window's picture (with a targeting computer fitted;
 without one it says so), shows whatever is targeted: a planet,
-moon, asteroid, the star, the station, a ship or the mining drone, drawn
+moon, asteroid, the star, the station, a ship or the drone, drawn
 by a camera of its own. Close by, the camera orbits the target, starting
 on its sunlit side toward the ship (a ship from behind and to one side):
 drag in the window to turn round it, scroll to zoom, so you can watch a
@@ -355,12 +355,12 @@ small capsules in the manner of the re-entry capsules of the late
 sixties, with no windows (they fly themselves): a white cone over a
 rounded brown heat shield, its shoulder banded, panel lines and
 thruster quads round the cone, a hatch and a little dish; on its top a
-thruster tower (an orange lattice of four struts up to a small white
-rocket with four jets angled out round its foot) and under the heat
-shield a small engine bell. Round its shoulder hang three long spider
-legs, each a thigh up and out to a knee and a long shin down to a foot,
-telescoped in tight while it rides aboard or flies. It flies tower
-first, its engine speeding it up and its tower's jets slowing it down,
+short thruster head (a drum with four orange jet blocks round it, their
+nozzles angled out and forward) and under the heat shield a small
+engine bell. Round its shoulder hang three spider legs, each a thigh up
+and out to a knee and a shin down to a foot, telescoped in tight while
+it rides aboard or flies. It flies head first, its engine speeding it
+up and its head's jets slowing it down,
 the flames and puffs showing. Each rides in its slot on the capsule,
 its engine to the hull.
 
@@ -374,9 +374,10 @@ when it can't be given now (clicking one then says why):
   out will bring) or the asteroid is mined out; then it stays aboard.
 - **Collect**, with a cargo container targeted (one tumbled from a
   wreck: they can be targeted like anything else, and show what they
-  hold): it flies out to it, turns engine down onto it as it arrives
-  (it stops tumbling), takes it in its legs and brings it in, held
-  under it, a tonne of what the wrecked ship carried. One container to
+  hold): it flies out to it (it stops tumbling as the drone nears),
+  turns engine down as it arrives and settles on the container's broad
+  face toward the ship, lined up along it, its legs gripping its long
+  sides, and brings it in, held under it, a tonne of what the wrecked ship carried. One container to
   an order, and one drone to a container.
 - **Recall**: it comes straight back from wherever it is.
 
@@ -431,7 +432,7 @@ the stars and their orbit show in the star map's details.
 Combat is with homing missiles. Every ship has external slots, its
 cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
 on the big freighters and the warships.
-The mining drone takes one, and so does each missile bay (9,000 cr
+The drone takes one, and so does each missile bay (9,000 cr
 each, bought as many times as there are slots; one sells back for half
 once its tubes are empty): an open rack in a port on the cabin's side, a
 long narrow box frame one rocket wide, its rockets lying along the hull,

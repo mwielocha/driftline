@@ -157,9 +157,9 @@ pub fn railgun(mk: u8) -> Image {
 /// size of a drone's picture, px on screen
 pub const POD: (u32, u32) = (30, 30);
 
-/// A mining drone, side on, standing: the capsule (a cone over a
+/// A drone, side on, standing: the capsule (a cone over a
 /// rounded heat shield, a little engine bell under it), the thruster
-/// tower on top with its rocket, and its spider legs, knees high, down
+/// thruster head on top, and its spider legs, knees high, down
 /// to their feet.
 pub fn pod() -> Image {
     let mut c = Canvas::new(POD.0, POD.1);

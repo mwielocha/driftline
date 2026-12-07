@@ -1,6 +1,6 @@
 //! 3D models of the ship modules, for the shipyard's Upgrades tab: engines
 //! and thrusters by mark, the targeting computer, the autopilot, the jump
-//! drive and the mining drone. Each is built round the origin, up +Y, a
+//! drive and the drone. Each is built round the origin, up +Y, a
 //! few metres across.
 
 use crate::modules::{Kind, MODULES};

@@ -1252,7 +1252,7 @@ pub fn click_select(
             best = Some((Ok(i), score));
         }
     }
-    // ships in sensor range, and the mining drone while it is out: on
+    // ships in sensor range, and the drone while it is out: on
     // them, or on their label
     let tracks: Vec<(u32, bevy::math::DVec3)> = ship
         .tracks

@@ -367,7 +367,7 @@ impl ShipClass {
         ((self.price() as f64 * TRADE_IN / 100.0).round() * 100.0) as i64
     }
 
-    /// External slots (its cabin's ports), for mining drones, missile bays,
+    /// External slots (its cabin's ports), for drones, missile bays,
     /// point defence and the railgun.
     pub fn external_slots(&self) -> usize {
         self.spec().ports.min(MAX_PORTS)

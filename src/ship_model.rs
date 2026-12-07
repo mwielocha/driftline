@@ -245,7 +245,7 @@ pub fn spawn(mut commands: Commands) {
 pub struct Marks {
     pub engines: u8,
     pub thrusters: u8,
-    /// mining drones, missile bays and point defence turrets round the
+    /// drones, missile bays and point defence turrets round the
     /// capsule, in its external slots in that order
     pub bays: u8,
     pub drones: u8,

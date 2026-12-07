@@ -71,6 +71,8 @@ pub struct CrateTrack {
     pub id: u32,
     pub pos: DVec3,
     pub vel: DVec3,
+    /// its attitude (long along its Z)
+    pub rot: DQuat,
     pub good: usize,
 }
 
@@ -108,7 +110,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
 
 /// Keep the ship's list of the containers adrift.
 pub fn track_crates(clock: Res<SimClock>, mut ship: ResMut<Ship>, crates: Query<(&Debris, &Crate)>) {
-    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, good: c.good }).collect();
+    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, rot: d.rot, good: c.good }).collect();
     if ship.target_ship.is_some_and(|id| is_crate(id) && !ship.crates.iter().any(|c| c.id == id)) {
         ship.target_ship = None;
     }

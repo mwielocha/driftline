@@ -1,5 +1,5 @@
 //! The target view: a HUD window showing whatever is targeted (a planet,
-//! moon, asteroid, the star, the station, a ship, the mining drone),
+//! moon, asteroid, the star, the station, a ship, the drone),
 //! rendered by a camera of its own into an image. It needs a targeting
 //! computer (modules.rs): without one the window says so.
 //!

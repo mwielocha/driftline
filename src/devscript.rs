@@ -10,7 +10,7 @@
 //! this frame), `scroll LINES`, `warp METRES` (put the ship that far from its target,
 //! on the line it is on, at rest relative to it), `tasteroid` (target the
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
-//! target, 1.6 radii out), `drone` (fit a mining drone), `fitall` (fit every optional
+//! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
 //! (jump to system N, however far), `missiles` (two of each type aboard), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
@@ -237,7 +237,7 @@ fn run(
                     ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -out);
                 }
             }
-            // fit a mining drone
+            // fit a drone
             "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
             // every optional module
             "fitall" => {
@@ -288,7 +288,7 @@ fn run(
                     ship.fit.set(crate::modules::Kind::MissileBay, bays);
                 }
             }
-            // N mining drones (in place of other things, if the slots run
+            // N drones (in place of other things, if the slots run
             // out), and all of them active
             "drones" => {
                 if let Ok(n) = arg.trim().parse::<u8>() {

@@ -183,7 +183,7 @@ pub fn drone_state(ship: &Ship, id: u32) -> Option<(DVec3, DVec3)> {
     ship.drones_out.iter().find(|d| d.0 == id).map(|d| (d.1, d.2))
 }
 
-/// the mining drones' ids among the things that can be targeted: the last
+/// the drones' ids among the things that can be targeted: the last
 /// few
 pub const DRONE_ID: u32 = u32::MAX;
 

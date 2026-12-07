@@ -5,7 +5,7 @@
 //! only be exchanged for another mark. The rest are optional: without a
 //! targeting computer the Target window draws nothing, without an autopilot
 //! the ship is flown by hand, without a jump drive it stays in its system,
-//! and without a mining drone it cannot mine. Modules move across to any
+//! and without a drone it cannot mine. Modules move across to any
 //! ship you change to.
 
 use crate::player::Ship;
@@ -53,7 +53,7 @@ impl Kind {
             Kind::Targeting => "targeting computer",
             Kind::Autopilot => "autopilot",
             Kind::JumpDrive => "jump drive",
-            Kind::Drone => "mining drone",
+            Kind::Drone => "drone",
             Kind::MissileBay => "missile bay",
             Kind::Pds => "point defence turret",
             Kind::Railgun => "railgun",
@@ -165,7 +165,7 @@ pub const MODULES: [Module; 19] = [
     Module {
         kind: Kind::Drone,
         mk: 1,
-        name: "Mining drone",
+        name: "Drone",
         price: 6_000,
         about: "A small lander that rides on the side of your cabin. In orbit\nround an asteroid, send it down (G): it lands, mines for a couple\nof minutes and flies back with a tonne of ice or iron ore.",
     },
