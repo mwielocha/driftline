@@ -136,13 +136,19 @@ pub struct StartCamera;
 #[derive(Component)]
 pub struct Circling(f32, f32, f32);
 
-/// Turn the worlds and the camera; 1 to 4 to pick. A game to load (from
-/// the game menu's Load game): on to it at once.
+/// Turn the worlds and the camera; 1 to 4 to pick, C to continue the
+/// latest game, L to the games to load (there 1 to 5 loads one, B or Esc
+/// backs out), Q to quit. A game to load (from the game menu's Load
+/// game): on to it at once.
+#[allow(clippy::too_many_arguments)]
 pub fn update(
     pending: Option<Res<crate::savegame::PendingLoad>>,
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut slots: Query<&mut Node, With<TitleSlots>>,
+    mut list: Query<&mut crate::savegame::SlotList>,
+    mut exit: MessageWriter<AppExit>,
     mut worlds: Query<(&Circling, &mut Transform), Without<StartCamera>>,
     mut camera: Query<&mut Transform, With<StartCamera>>,
     mut next: ResMut<NextState<AppState>>,
@@ -160,9 +166,41 @@ pub fn update(
         let a = 0.4 + t * 0.03;
         *tr = Transform::from_xyz(a.sin() * 120.0, 26.0 + 6.0 * (t * 0.05).sin(), a.cos() * 120.0).looking_at(Vec3::new(0.0, -14.0, 0.0), Vec3::Y);
     }
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    // the games to load, up: a digit loads one; B or Esc backs out
+    if let Ok(mut panel) = slots.single_mut() {
+        if panel.display != Display::None {
+            if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyB) {
+                panel.display = Display::None;
+            } else if let Some(k) = digits.iter().take(crate::savegame::SLOTS).position(|&d| keys.just_pressed(d)) {
+                if let Ok(save) = crate::savegame::read(k) {
+                    commands.insert_resource(crate::savegame::PendingLoad(save));
+                    next.set(AppState::Game);
+                }
+            }
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyL) && crate::savegame::slots().iter().any(|st| !matches!(st, crate::savegame::SlotState::Empty)) {
+            panel.display = Display::Flex;
+            for mut l in list.iter_mut() {
+                l.built = false;
+            }
+            return;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyC) {
+        if let Some(save) = crate::savegame::latest().and_then(|(k, _)| crate::savegame::read(k).ok()) {
+            commands.insert_resource(crate::savegame::PendingLoad(save));
+            next.set(AppState::Game);
+            return;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyQ) {
+        exit.write(AppExit::Success);
+        return;
+    }
     for (k, l) in Loadout::ALL.iter().enumerate() {
-        let key = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4][k];
-        if keys.just_pressed(key) {
+        if keys.just_pressed(digits[k]) {
             pick(&mut commands, &mut next, *l);
             return;
         }
@@ -343,10 +381,10 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                     BackgroundColor(Color::srgba(0.0, 0.06, 0.03, 0.95)),
                 ))
                 .with_children(|p| {
-                    p.spawn((Text::new("LOAD GAME: pick a slot"), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, bevy::picking::Pickable::IGNORE));
+                    p.spawn((Text::new("LOAD GAME: pick a slot (1-5)"), TextFont::from_font_size(16.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, bevy::picking::Pickable::IGNORE));
                     // (a box of its own size: a long reason a slot won't load scrolls)
                     crate::scroll::scroll_box(p, Node { height: Val::Px(300.0), flex_shrink: 0.0, ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, crate::savegame::SlotList { save: false, built: true }, |_| {});
-                    title_button(p, "Back").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>| {
+                    title_button(p, "Back (B)").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>| {
                         if ev.button == bevy::picking::pointer::PointerButton::Primary {
                             panel.display = Display::None;
                         }
@@ -401,7 +439,7 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                 let any = crate::savegame::slots().iter().any(|st| !matches!(st, crate::savegame::SlotState::Empty));
                 bottom.spawn((Node { column_gap: Val::Px(10.0), margin: UiRect::top(Val::Px(8.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
                     if let Some((k, about)) = latest {
-                        title_button(row, &format!("Continue  ({about})")).observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
+                        title_button(row, &format!("Continue (C)  {about}")).observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {
                                 if let Ok(save) = crate::savegame::read(k) {
                                     commands.insert_resource(crate::savegame::PendingLoad(save));
@@ -411,7 +449,7 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                         });
                     }
                     if any {
-                        title_button(row, "Load game").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>, mut list: Single<&mut crate::savegame::SlotList>| {
+                        title_button(row, "Load game (L)").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>, mut list: Single<&mut crate::savegame::SlotList>| {
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {
                                 panel.display = Display::Flex;
                                 list.built = false;
@@ -427,7 +465,7 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                         BackgroundColor(PANEL),
                     ))
                     .with_children(|b| {
-                        b.spawn((Text::new("Quit"), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
+                        b.spawn((Text::new("Quit (Q)"), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
                     })
                     .observe(|ev: On<PointerOver>, mut bg: Query<&mut BackgroundColor>| {
                         if let Ok(mut b) = bg.get_mut(ev.entity) {

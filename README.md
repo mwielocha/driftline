@@ -71,7 +71,7 @@ behind (no target picked, no camera turned).
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
-| (taskbar) Main menu | the game menu, the game paused: Resume (or Esc), Exit to title screen (the run ends), Quit game |
+| Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes a screen first, if one is up: the station screen, the ship screen, the map, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
@@ -1022,7 +1022,9 @@ station (so nothing is in flight), and loads one: each shows the five
 slots, what is in each (the ship, the system, the credits, the day, and
 how long ago it was saved; empty; or why it can't be loaded), and a
 click saves into one (over what was there) or loads it. The title
-screen has Continue (the game saved last) and Load game (the slots).
+screen has Continue (C: the game saved last) and Load game (L: the
+slots, 1 to 5 loads one, B or Esc backs out), 1 to 4 to start, and Quit
+(Q).
 Each slot is a file, `~/.driftline/save1.bin` to `save5.bin` (an older
 single `save.bin` becomes slot 1): binary, a header (the magic
 `DRIFTSAV` and the version of the game that wrote it, three

@@ -254,6 +254,23 @@ pub struct SaveInputs<'w> {
     deposits: Res<'w, Deposits>,
 }
 
+impl SaveInputs<'_> {
+    /// docked (a game can be saved)
+    pub fn docked(&self) -> bool {
+        self.ship.docked && self.ship.wrecked.is_none()
+    }
+
+    /// the ship lost (the death screen up)
+    pub fn wrecked(&self) -> bool {
+        self.ship.wrecked.is_some()
+    }
+
+    /// Save the game into `slot` (from 0): whether it was.
+    pub fn save(&self, slot: usize, clock: &SimClock, msg: &mut Message) -> bool {
+        save_now(slot, &self.ship, &self.model, clock, &self.fleet, &self.stocks, &self.deposits, msg)
+    }
+}
+
 /// Lay out the slot lists not yet built: a row for each slot (what is
 /// in it, when it was saved); a click saves into it, or loads it.
 pub fn slot_lists(mut commands: Commands, mut lists: Query<(Entity, &mut SlotList)>) {
