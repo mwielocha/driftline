@@ -1056,12 +1056,29 @@ fn add_shipyard(
     let lay = c.spec().layout();
     let len = c.length * 1.2 + 8.0;
     let inner = lay.half_width * 1.25 + 3.0;
-    let band = (inner * 0.22).max(1.8);
+    let band = (inner * 0.07).max(0.6);
     let outer = inner + band;
-    let centre = dir * (r + len * 0.5 + 12.0);
+    // how far the station reaches that way (its solid parts), so the boom
+    // only spans the gap
+    let reach = shape
+        .boxes
+        .iter()
+        .map(|(a, b)| {
+            let mut m = f32::MIN;
+            for x in [a.x, b.x] {
+                for y in [a.y, b.y] {
+                    for z in [a.z, b.z] {
+                        m = m.max(Vec3::new(x, y, z).dot(dir));
+                    }
+                }
+            }
+            m
+        })
+        .fold(10.0f32, f32::max);
+    const GAP: f32 = 10.0;
+    let centre = dir * (reach + GAP + len * 0.5);
     let q = Quat::from_rotation_arc(Vec3::Z, dir);
-    let grey = materials.add(StandardMaterial { base_color: Color::srgb(0.6, 0.62, 0.63), metallic: 0.35, perceptual_roughness: 0.55, ..default() });
-    let dark = mats.get(&Mat::Dark).cloned().unwrap_or_else(|| grey.clone());
+    let white = mats[&Mat::White].clone();
     let metal = mats[&Mat::Metal].clone();
     let red = materials.add(StandardMaterial { base_color: Color::srgb(0.8, 0.1, 0.08), emissive: LinearRgba::rgb(6.0, 0.6, 0.4), ..default() });
     let lamp = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.9, 0.7), emissive: LinearRgba::rgb(6.0, 5.0, 3.0), ..default() });
@@ -1070,72 +1087,105 @@ fn add_shipyard(
         children.push(e);
         e
     };
-    // an eight-sided ring at `z`, between radii `a` (inside) and `b`,
-    // `depth` deep: eight armoured segments
-    let ring = |commands: &mut Commands, put: &mut dyn FnMut(&mut Commands, Mesh, &Handle<StandardMaterial>, Vec3, Quat) -> Entity, z: f32, a: f32, b: f32, depth: f32, m: &Handle<StandardMaterial>| {
-        let mid = (a + b) * 0.5;
-        let side = 2.0 * b * (std::f32::consts::PI / 8.0).tan();
-        for k in 0..8 {
-            let ang = k as f32 / 8.0 * TAU;
-            let out = Vec3::new(ang.cos(), ang.sin(), 0.0);
-            let rot = Quat::from_rotation_z(ang);
-            put(commands, Mesh::from(Cuboid::new(b - a, side * 1.02, depth)), m, out * mid + Vec3::Z * z, rot);
-        }
+    let beam_to = |commands: &mut Commands, put: &mut dyn FnMut(&mut Commands, Mesh, &Handle<StandardMaterial>, Vec3, Quat) -> Entity, a: Vec3, b: Vec3, t: f32| {
+        let d = b - a;
+        put(commands, Mesh::from(Cuboid::new(t, d.length(), t)), &metal, (a + b) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize()));
     };
-    let n_rings = ((len / 4.5).round() as usize).clamp(7, 16);
+    // the frames: eight-sided rings, slim, open at the bottom (the
+    // segment under the ship left out), the station's white
+    let side = 2.0 * outer * (std::f32::consts::PI / 8.0).tan();
+    let n_rings = ((len / 10.0).round() as usize).clamp(4, 8);
+    let mid = (inner + outer) * 0.5;
     for k in 0..n_rings {
         let z = -len * 0.5 + len * k as f32 / (n_rings - 1) as f32;
-        // the outer band, and an inner lip a shade darker
-        ring(commands, &mut put, z, inner + band * 0.35, outer, band * 0.7, &grey);
-        ring(commands, &mut put, z, inner, inner + band * 0.35, band * 0.45, &dark);
-    }
-    // the spines along its top and bottom, and the flanks
-    for (y, w) in [(outer + band * 0.3, band * 0.8), (-outer - band * 0.3, band * 0.8)] {
-        put(commands, Mesh::from(Cuboid::new(w * 1.6, w, len)), &grey, Vec3::new(0.0, y, 0.0), Quat::IDENTITY);
-    }
-    for x in [-1.0f32, 1.0] {
-        put(commands, Mesh::from(Cuboid::new(band * 0.5, band * 0.5, len)), &metal, Vec3::new(x * (outer + band * 0.2), 0.0, 0.0), Quat::IDENTITY);
-    }
-    // the header on the front ring: a block across its top, a red light
-    // strip along it, its marks
-    let front = -len * 0.5;
-    put(commands, Mesh::from(Cuboid::new(inner * 1.1, band * 1.3, band * 1.4)), &grey, Vec3::new(0.0, outer + band * 0.9, front), Quat::IDENTITY);
-    put(commands, Mesh::from(Cuboid::new(inner * 0.95, band * 0.25, 0.1)), &red, Vec3::new(0.0, outer + band * 0.9, front - band * 0.71), Quat::IDENTITY);
-    for x in [-inner * 0.35, inner * 0.35] {
-        put(commands, Mesh::from(Cuboid::new(band * 0.15, band * 0.8, 0.1)), &red, Vec3::new(x, outer + band * 0.9, front - band * 0.72), Quat::IDENTITY);
-    }
-    // floodlights round the rear ring, looking in
-    for k in 0..8 {
-        let ang = (k as f32 + 0.5) / 8.0 * TAU;
-        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * (inner + band * 0.2) + Vec3::Z * (len * 0.5 - band);
-        put(commands, Mesh::from(Cuboid::new(1.0, 1.0, 0.8)), &lamp, at, Quat::IDENTITY);
-    }
-    // the boom back to the station
-    put(commands, Mesh::from(Cuboid::new(3.0, 3.0, 12.0 + r * 0.35)), &metal, Vec3::new(0.0, -outer - band * 0.3, -len * 0.5 - (12.0 + r * 0.35) * 0.5), Quat::IDENTITY);
-    // turrets on the front ring's flanks, on their mounts
-    for x in [-1.0f32, 1.0] {
-        for y in [-0.3f32, 0.3] {
-            let at = Vec3::new(x * (outer + band * 0.6), y * outer, front);
-            let out = Vec3::new(x, 0.0, 0.0);
-            let mount = commands.spawn((Transform::from_translation(centre + q * (at - out * crate::ship_model::TURRET_RISE * 0.5)).with_rotation(q * Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
-            children.push(mount);
-            crate::ship_model::build_turret_mount(commands, mount, meshes, materials);
-            let head = commands.spawn((Transform::from_translation(centre + q * (at + out * (crate::ship_model::TURRET_RISE * 0.5))).with_rotation(q * Quat::from_rotation_arc(Vec3::NEG_Z, (out + Vec3::NEG_Z * 0.6).normalize())), Visibility::Inherited)).id();
-            children.push(head);
-            crate::ship_model::build_turret(commands, head, meshes, materials, 3);
+        for s in 0..8 {
+            if s == 6 {
+                continue;
+            }
+            let ang = s as f32 / 8.0 * TAU;
+            let out = Vec3::new(ang.cos(), ang.sin(), 0.0);
+            put(commands, Mesh::from(Cuboid::new(band, side * 1.02, band * 1.4)), &white, out * mid + Vec3::Z * z, Quat::from_rotation_z(ang));
         }
     }
-    // the ship under construction, nose toward the dock's mouth
-    let hull = commands.spawn((Transform::from_translation(centre).with_rotation(q), Visibility::Inherited)).id();
+    // longerons tying the rings: along the top, and down each flank to
+    // the open bottom's edges
+    for s in [1usize, 2, 5, 6] {
+        // (the corners between segments: the top's two, and the open
+        // bottom's edges)
+        let ang = (s as f32 + 0.5) / 8.0 * TAU;
+        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * (outer / (std::f32::consts::PI / 8.0).cos());
+        put(commands, Mesh::from(Cuboid::new(band * 0.6, band * 0.6, len)), &metal, at, Quat::IDENTITY);
+    }
+    // the mouth, away from the station: a header block across its top, a
+    // red light strip along it, turrets on its flanks
+    let mouth = len * 0.5;
+    put(commands, Mesh::from(Cuboid::new(inner * 0.9, band * 2.4, band * 2.4)), &white, Vec3::new(0.0, outer + band * 1.2, mouth), Quat::IDENTITY);
+    put(commands, Mesh::from(Cuboid::new(inner * 0.8, band * 0.5, 0.1)), &red, Vec3::new(0.0, outer + band * 1.2, mouth + band * 1.21), Quat::IDENTITY);
+    // floodlights on the frames, looking in
+    for k in [1usize, 3, 4] {
+        let ang = (k as f32 + 0.5) / 8.0 * TAU;
+        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * (inner - 0.3);
+        for z in [-len * 0.25, len * 0.25] {
+            put(commands, Mesh::from(Cuboid::new(0.8, 0.8, 0.6)), &lamp, at + Vec3::Z * z, Quat::IDENTITY);
+        }
+    }
+    // the near end: a hub on the axis, braced to the first ring, and from
+    // it a truss as the station's own back to the station
+    let near = -len * 0.5;
+    let hub = Vec3::Z * (near - 2.0);
+    put(commands, Mesh::from(Cuboid::new(TRUSS_HZ * 2.6, TRUSS_HZ * 2.6, 3.0)), &white, hub, Quat::IDENTITY);
+    for s in [0usize, 2, 4] {
+        let ang = s as f32 / 8.0 * TAU;
+        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * mid + Vec3::Z * near;
+        beam_to(commands, &mut put, hub, at, 0.35);
+    }
+    for s in [5usize, 7] {
+        let ang = s as f32 / 8.0 * TAU;
+        let at = Vec3::new(ang.cos(), ang.sin(), 0.0) * mid + Vec3::Z * near;
+        beam_to(commands, &mut put, hub, at, 0.35);
+    }
+    let (t0, t1) = (-(GAP + len * 0.5) - 1.5, near - 3.5);
+    let corner = |z: f32, sy: f32, sx: f32| Vec3::new(sx * TRUSS_HZ, sy * TRUSS_HY, z);
+    for (sy, sx) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+        beam_to(commands, &mut put, corner(t0, sy, sx), corner(t1, sy, sx), 0.32);
+    }
+    let n = ((t1 - t0) / 5.0).round().max(1.0) as i32;
+    let step = (t1 - t0) / n as f32;
+    for i in 0..=n {
+        let z = t0 + i as f32 * step;
+        let c = [corner(z, -1.0, -1.0), corner(z, -1.0, 1.0), corner(z, 1.0, 1.0), corner(z, 1.0, -1.0)];
+        for k in 0..4 {
+            beam_to(commands, &mut put, c[k], c[(k + 1) % 4], 0.22);
+        }
+        if i < n {
+            let faces = [((1.0, -1.0), (1.0, 1.0)), ((-1.0, -1.0), (-1.0, 1.0)), ((-1.0, 1.0), (1.0, 1.0)), ((-1.0, -1.0), (1.0, -1.0))];
+            for (e0, e1) in faces {
+                let (e0, e1) = if i % 2 == 0 { (e0, e1) } else { (e1, e0) };
+                beam_to(commands, &mut put, corner(z, e0.0, e0.1), corner(z + step, e1.0, e1.1), 0.16);
+            }
+        }
+    }
+    // turrets on the mouth's flanks, on their mounts
+    for x in [-1.0f32, 1.0] {
+        let at = Vec3::new(x * (outer + 0.3), outer * 0.3, mouth);
+        let out = Vec3::new(x, 0.0, 0.0);
+        let mount = commands.spawn((Transform::from_translation(centre + q * (at + out * crate::ship_model::TURRET_RISE * 0.5)).with_rotation(q * Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
+        children.push(mount);
+        crate::ship_model::build_turret_mount(commands, mount, meshes, materials);
+        let head = commands.spawn((Transform::from_translation(centre + q * (at + out * (crate::ship_model::TURRET_RISE * 1.5))).with_rotation(q * Quat::from_rotation_arc(Vec3::NEG_Z, (out + Vec3::Z * 0.6).normalize())), Visibility::Inherited)).id();
+        children.push(head);
+        crate::ship_model::build_turret(commands, head, meshes, materials, 3);
+    }
+    // the ship under construction, its nose to the mouth
+    let hull = commands.spawn((Transform::from_translation(centre).with_rotation(q * Quat::from_rotation_y(std::f32::consts::PI)), Visibility::Inherited)).id();
     children.push(hull);
     crate::ship_model::build_ship(commands, hull, meshes, materials, images, class, c.spec().containers() / 3, crate::ship_model::Marks::STANDARD);
-    // solid: the dock's frame (the ship inside it), the boom
-    let half = (q * Vec3::new(outer + band, outer + band * 2.0, len * 0.5 + band)).abs();
+    // solid: the dock's frame (the ship inside it), the truss
+    let half = (q * Vec3::new(outer + 2.0, outer + band * 3.0, len * 0.5 + 4.0)).abs();
     shape.boxes.push((centre - half, centre + half));
-    let boom_end = dir * (r * 0.7);
-    let bmin = boom_end.min(centre - dir * len * 0.5) - Vec3::splat(2.0);
-    let bmax = boom_end.max(centre - dir * len * 0.5) + Vec3::splat(2.0);
-    shape.boxes.push((bmin, bmax));
+    let a = centre + q * Vec3::Z * t0;
+    let b = centre + q * Vec3::Z * t1;
+    shape.boxes.push((a.min(b) - Vec3::splat(TRUSS_HZ + 0.5), a.max(b) + Vec3::splat(TRUSS_HZ + 0.5)));
     shape.radius = shape.radius.max(centre.length() + half.length());
 }
 

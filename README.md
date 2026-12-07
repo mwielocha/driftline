@@ -375,13 +375,14 @@ Systems have their own number of stations, none in a few. The main one
 orbits the most habitable world (an ocean world always has one; a system
 without one, two times in three), its size and its market by the
 people below; only the biggest (orbital cities) have a shipyard, built
-on: a construction dock on a boom out of the station, on the side its
-docking ports face least, a tunnel of close-set eight-sided armoured
-ring frames tied by spines along its top and bottom, a header block on
-its mouth with a red light strip, point defence turrets on the front
-ring's flanks and floodlights round the rear one; inside it, a ship
-under construction, one of the ship classes (by the station's seed),
-built as the ship models are (solid, as the rest is). A station without
+on: a construction dock on the side its docking ports face least, a
+short lattice truss like the station's own spanning the gap to it from
+a hub at its near end; an open cage of a few slim eight-sided white
+frames, open at the bottom, tied by longerons along the top and the
+bottom's edges, a header with a red light strip over its mouth (away
+from the station), point defence turrets either side of the mouth and
+floodlights inside; in it, a ship under construction, nose to the
+mouth, one of the ship classes (by the station's seed), built as the ship models are (solid, as the rest is). A station without
 one has no Shipyard tab. Many systems also have a small mining station
 or two round a moon of ice or bare rock, or an ore-bearing rock of the
 belt: a mining economy, a crew of a few thousand, and plenty of what its
