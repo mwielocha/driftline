@@ -698,7 +698,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let Design::Modular(f) = &CLASSES[class].design;
         let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
         let (at, out) = crate::ship_model::bay_pod(f, b, 0);
-        let at = at + Quat::from_rotation_arc(Vec3::X, out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
+        let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
         let size = CLASSES[ship.class].length as f64;
         let name = n.name.clone();
         crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t);

@@ -628,7 +628,7 @@ fn launch_point(class: usize, bay: usize, drones: usize, tube: usize) -> (DVec3,
     let Design::Modular(f) = &CLASSES[class].design;
     let (centre, out) = crate::ship_model::bay_pod(f, bay, drones);
     // its place in the rack, thrown out of its open side
-    let rack = Quat::from_rotation_arc(Vec3::X, out);
+    let rack = crate::ship_model::rack_turn(out);
     ((centre + rack * crate::ship_model::rack_slot(tube) + out * 0.2).as_dvec3(), out.as_dvec3())
 }
 
