@@ -172,8 +172,6 @@ pub struct Ship {
     /// the jump drive warming up: for where, and when it will be ready
     /// (game time); and when it began
     pub jump_warm: Option<(usize, f64, f64)>,
-    /// warm, but held: what holds it (not clear yet)
-    pub jump_hold: Option<String>,
     pub credits: i64,
     pub cargo: [u32; crate::market::N_GOODS],
     /// what the goods in the hold cost, cr, all told for each (what was
@@ -469,7 +467,6 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         target_ship: None,
         jump_dest: dest,
         jump_warm: None,
-        jump_hold: None,
         credits: START_CREDITS,
         cargo: [0; crate::market::N_GOODS],
         paid: [0; crate::market::N_GOODS],
@@ -1517,29 +1514,19 @@ pub fn hyperspace(
     if let Some((dest, ready, _)) = ship.jump_warm {
         if keys.just_pressed(KeyCode::KeyJ) {
             ship.jump_warm = None;
-            ship.jump_hold = None;
             msg.show("Jump called off: the drive winds down.");
             return;
         }
         if t < ready {
             return;
         }
-        if let Err(why) = can_reach(&galaxy, &model, &ship, dest) {
-            ship.jump_warm = None;
-            ship.jump_hold = None;
+        // warm: the jump goes if the ship still can (no longer clear, it is
+        // called off: a drive can't be held warm)
+        ship.jump_warm = None;
+        if let Err(why) = can_reach(&galaxy, &model, &ship, dest).and_then(|_| clear_to_jump(&model, &ship, &drones, t)) {
             msg.show(format!("Jump called off: {why}"));
             return;
         }
-        // warm, but not clear: it holds, and jumps the moment it is
-        if let Err(why) = clear_to_jump(&model, &ship, &drones, t) {
-            if ship.jump_hold.as_ref() != Some(&why) {
-                msg.show(format!("Jump drive warm, waiting: {why}"));
-                ship.jump_hold = Some(why);
-            }
-            return;
-        }
-        ship.jump_warm = None;
-        ship.jump_hold = None;
         ship.autopilot = None;
         ship.docking = None;
         clock.wanted = 0;
@@ -1555,9 +1542,9 @@ pub fn hyperspace(
         msg.show("No destination in range.");
         return;
     };
-    // (anywhere: docked, by the station, with drones out; the jump waits
-    // for the ship to be clear)
-    if let Err(why) = can_reach(&galaxy, &model, &ship, dest) {
+    // (only clear: out of port, its drones aboard, clear of everything, so
+    // a ship can't warm up in safety and slip away)
+    if let Err(why) = jump_ready(&galaxy, &model, &ship, &drones, dest, t) {
         msg.show(why);
         return;
     }
@@ -1570,15 +1557,16 @@ pub fn hyperspace(
     // the drive warms up; the jump comes when it is ready
     let warm = crate::modules::drive_warmup(ship.fit.mk(Kind::JumpDrive));
     ship.jump_warm = Some((dest, t + warm, t));
-    ship.jump_hold = None;
-    let clear = match clear_to_jump(&model, &ship, &drones, t) {
-        Ok(()) => String::new(),
-        Err(why) => format!(" It will wait until it can: {}", why.to_lowercase()),
-    };
-    msg.show(format!("Jump drive warming up: {} in {warm:.0} s (J again to call it off).{clear}", galaxy.systems[dest].name));
+    msg.show(format!("Jump drive warming up: {} in {warm:.0} s (J again to call it off).", galaxy.systems[dest].name));
 }
 
 /// Whether the ship can jump to `dest` now, or why not.
+/// Whether the ship can start its drive warming up for `dest` now: the
+/// drive can take it there, and it is clear to jump.
+pub fn jump_ready(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, drones: &crate::drone::Drones, dest: usize, t: f64) -> Result<(), String> {
+    can_reach(galaxy, model, ship, dest).and_then(|_| clear_to_jump(model, ship, drones, t))
+}
+
 /// Whether the drive can take the ship to `dest` at all (fitted, in
 /// range, the fuel for it), or why not.
 fn can_reach(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, dest: usize) -> Result<(), String> {

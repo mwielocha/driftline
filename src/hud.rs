@@ -91,19 +91,6 @@ pub fn drive_status(
         return;
     }
     let (share, s, colour) = match ship.jump_warm {
-        Some((_, ready, _)) if clock.t >= ready => {
-            let why = ship.jump_hold.clone().unwrap_or_default();
-            // (what holds it, in a word or two)
-            // (the whole of it in the messages)
-            let short = if why.starts_with("Launch") {
-                "launch first"
-            } else if why.starts_with("Wait for the drones") {
-                "drones out"
-            } else {
-                "get clear"
-            };
-            (1.0, format!("warm: {short}"), AMBER)
-        }
         Some((_, ready, from)) => {
             let left = (ready - clock.t).max(0.0);
             let share = ((clock.t - from) / (ready - from).max(1e-6)).clamp(0.0, 1.0);
@@ -123,6 +110,70 @@ pub fn drive_status(
         }
         if c.0 != colour {
             c.0 = colour;
+        }
+    }
+}
+
+/// What a HUD button needs to do anything: without it, it is dimmed.
+#[derive(Component, Clone, Copy)]
+pub enum Avail {
+    /// docked
+    Station,
+    /// a system in jump range
+    NextDest,
+    /// a jump can start now (or the drive is warming: to call it off)
+    Jump,
+    /// something the autopilot can fly to (or it is on: to turn it off)
+    Autopilot,
+    /// the autopilot, out of port
+    Turn,
+    /// that, and a target (or the order on: to turn it off)
+    Face,
+    FaceAway,
+    Hold,
+    /// a ship locked
+    LockedShip,
+}
+
+/// Dim the HUD's buttons that can do nothing now.
+#[allow(clippy::too_many_arguments)]
+pub fn gate_avail(
+    mut commands: Commands,
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    galaxy: Res<crate::galaxy::Galaxy>,
+    clock: Res<crate::player::SimClock>,
+    fleet: Res<crate::npc::Fleet>,
+    drones: Res<crate::drone::Drones>,
+    buttons: Query<(Entity, &Avail, Has<win::Disabled>)>,
+) {
+    let t = clock.t;
+    let pilot = ship.fit.has(Kind::Autopilot) && !ship.docked;
+    let target = crate::player::target_state(&model, &fleet, &ship, t).is_some();
+    for (e, avail, off) in buttons.iter() {
+        let on = match avail {
+            Avail::Station => ship.docked,
+            Avail::NextDest => !crate::galaxy::neighbours(&galaxy.systems, model.index, ship.jump_range()).is_empty(),
+            Avail::Jump => ship.jump_warm.is_some() || ship.jump_dest.is_some_and(|d| crate::player::jump_ready(&galaxy, &model, &ship, &drones, d, t).is_ok()),
+            Avail::Autopilot => {
+                ship.autopilot.is_some()
+                    || ship.intercept.is_some()
+                    || (pilot
+                        && match ship.target_ship {
+                            Some(id) => !crate::weapons::is_missile(id) && !crate::player::is_drone(id) && ship.fit.mk(Kind::Autopilot) >= 2,
+                            None => ship.target.is_some(),
+                        })
+            }
+            Avail::Turn => pilot,
+            Avail::Face => pilot && (target || ship.face),
+            Avail::FaceAway => pilot && (target || ship.face_away),
+            Avail::Hold => pilot && (target || ship.hold.is_some()),
+            Avail::LockedShip => ship.lock.is_some_and(|id| fleet.state(id).is_some()),
+        };
+        if on && off {
+            commands.entity(e).remove::<win::Disabled>();
+        } else if !on && !off {
+            commands.entity(e).insert(win::Disabled);
         }
     }
 }
@@ -467,7 +518,7 @@ UPGRADES  bought at a station: shipyard, Upgrades tab
 WINDOWS   the taskbar opens and closes them; the x closes one   F1: this help";
 
 use crate::hud_window::text;
-use crate::modules::{Kind, Needs};
+use crate::modules::Kind;
 
 /// the windows' widths, px
 const LEFT_W: f32 = 370.0;
@@ -565,12 +616,12 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             win::button_row(b, |r| {
                 // (docking is L, or the autopilot; undocking, from here)
                 win::key_button_with(r, "Undock (L)", &[K::KeyL], false, UndockButton);
-                key_button(r, "Station (O)", &[K::KeyO]);
+                win::key_button_with(r, "Station (O)", &[K::KeyO], false, Avail::Station);
             });
             win::button_row(b, |r| {
                 key_button(r, "Star map (M)", &[K::KeyM]);
-                key_button(r, "Next dest. (N)", &[K::KeyN]);
-                win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Needs(Kind::JumpDrive));
+                win::key_button_with(r, "Next dest. (N)", &[K::KeyN], false, Avail::NextDest);
+                win::key_button_with(r, "Jump (J)", &[K::KeyJ], false, Avail::Jump);
             });
         });
         // the autopilot's orders (shown with an autopilot fitted)
@@ -578,13 +629,13 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             b.spawn((Text::new(""), text(14.0, GREEN), AutopilotText));
             b.spawn((Text::new(""), text(13.0, AMBER), Node { display: Display::None, ..default() }, AutopilotWarning));
             win::button_row(b, |r| {
-                key_button(r, "Fly to target (P)", &[K::KeyP]);
-                key_button(r, "Reverse (R)", &[K::KeyR]);
+                win::key_button_with(r, "Fly to target (P)", &[K::KeyP], false, Avail::Autopilot);
+                win::key_button_with(r, "Reverse (R)", &[K::KeyR], false, Avail::Turn);
             });
             win::button_row(b, |r| {
-                key_button(r, "Face (T)", &[K::KeyT]);
-                key_button(r, "Face away (F)", &[K::KeyF]);
-                key_button(r, "Match & hold (V)", &[K::KeyV]);
+                win::key_button_with(r, "Face (T)", &[K::KeyT], false, Avail::Face);
+                win::key_button_with(r, "Face away (F)", &[K::KeyF], false, Avail::FaceAway);
+                win::key_button_with(r, "Match & hold (V)", &[K::KeyV], false, Avail::Hold);
             });
         });
         // the targeting computer: what is targeted, drawn (with a targeting
@@ -657,7 +708,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             });
             win::button_row(b, |r| {
                 key_button(r, "Nearest hostile (H)", &[K::KeyH]);
-                key_button(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK]);
+                win::key_button_with(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK], false, Avail::LockedShip);
             });
         });
     });

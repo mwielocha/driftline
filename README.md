@@ -364,21 +364,27 @@ sphere on each.
 
 A jump takes the drive time to warm up: from the order (J) to the jump,
 20 s for a Mk1 drive, 12 for a Mk2, 7 for a Mk3, and a few seconds for
-the merchants' own drives. It can start warming up anywhere, docked or
-by the station: the jump goes the moment the drive is warm and the ship
-clear (undocked, its drones aboard, clear of everything), the drive
-holding warm until then; a jump out of range or without the fuel is
-called off. The Navigation window's DRIVE line (one line) shows it
-ready and how long it takes to warm, warming up (a bar filling, the
-seconds left), or warm and what it waits for ("get clear", "launch
-first", "drones out"); J again calls it off.
+the merchants' own drives. It can only start warming up when the ship
+could jump: out of port, its drones aboard, clear of everything (a
+ship can't warm up in safety and slip away); when it is warm, the jump
+goes if the ship still can, and is called off if not. The Navigation
+window's DRIVE line (one line) shows it ready and how long it takes to
+warm, or warming up (a bar filling, the seconds left); J again calls it
+off.
+
+The HUD's buttons dim when they can do nothing now: Station unless
+docked, Undock unless docked, Next destination with no system in range,
+Jump unless a jump could start (or the drive is warming, to call it
+off), the autopilot's orders without an autopilot, docked, or with
+nothing targeted (unless the order is on, to turn it off), Locked ship
+with no lock.
 
 The traffic's drives warm up too, and a jump is any ship's way out: a
 ship leaving burns clear of everything, its drive warming up, and jumps
 when warm; a freighter or miner you fire on runs for it the same way,
 burning clear to jump out to the nearest system; one caught by raiders
 by the star jumps on to its station's planet as soon as its drive is
-warm. Some of the merchant houses' freighters fly their quick drives,
+warm (it is clear there). Some of the merchant houses' freighters fly their quick drives,
 and get away from raiders more often (off-screen too: the quicker the
 drive, the less likely a ship jumping in is caught).
 
@@ -965,8 +971,8 @@ ports or more): arriving, a raider may instead go to the station and
 wait a safe way off it (300 to 500 km), moving with it. A ship leaving
 the station (a freighter or a miner, or you), once it is 150 km out and
 within 3,000 km of them, has the pack on it ("DISTRESS: ... attacked by
-raiders off ..."); its drive starts warming up at once, but it can only
-jump once it is clear of the planet, so it has to live through the run.
+raiders off ..."); its drive can't start warming up until it is clear
+of the planet, so it has to live through the run.
 Off-screen these raiders catch ships leaving, as those by the star catch
 ships jumping in. After a run, good or bad, a raider goes home, refuels,
 and sets off again, for a system and a kind of raid picked anew. The Target window says whose
