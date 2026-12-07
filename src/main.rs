@@ -16,6 +16,7 @@ mod modules;
 mod npc;
 mod pds;
 mod player;
+mod flight_panel;
 mod navcomp;
 mod railgun;
 mod timebar;
@@ -96,7 +97,7 @@ fn main() {
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().after(map::draw))
-        .add_systems(Update, (navcomp::guide.after(player::physics).before(hud::update), timebar::update))
+        .add_systems(Update, (navcomp::guide.after(player::physics).before(hud::update), timebar::update, flight_panel::update.after(player::physics)))
         .add_systems(Update, (world::finish_surfaces, world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate))
         .add_systems(
             PostUpdate,

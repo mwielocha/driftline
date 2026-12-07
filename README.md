@@ -43,7 +43,8 @@ behind (no target picked, no camera turned).
 | B | rear view: look back past the engine, to line up a braking burn |
 | P | autopilot: fly to the target (P again, or any flying by hand, to stop) |
 | T | autopilot: keep the nose on the target (again: stop; turning by hand stops it) |
-| V | autopilot: match the target's speed and hold station on it, wherever it goes (again, or the engine by hand: stop) |
+| F | autopilot: keep the tail on the target, the nose away from it (again: stop) |
+| V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit / outside view |
@@ -70,8 +71,8 @@ holds the ship). Time drops back to x1 when the autopilot arrives (in
 orbit, or at a station to dock) and when the navigation computer says to
 brake.
 
-The navigation computer (an upgrade, no slot) has a window of its own:
-Enable it and, with a target, a cyan diamond on the HUD (an arrow at the
+The navigation computer (an upgrade, no slot) has its section in the
+Navigation window: Enable it and, with a target, a cyan diamond on the HUD (an arrow at the
 screen's edge when it is off screen) marks the way to point the nose and
 burn to meet the target and stop by it (300 m off a ship, 2 km off a
 station, out of a body's air), with what to do (TURN, BURN) and about
@@ -148,6 +149,16 @@ outside view you can watch the main engine burn and the attitude
 thrusters puff as the ship turns. The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
 still selects a target.
+
+The Flight window is an instrument panel that keeps its size: the system
+and the clock, speed and altitude read-outs against the nearest world,
+bars for the engine's thrust (green for the main engine, amber for the
+retros) and the fuel, the time rate, and one status line (docking, the
+autopilot, matching speed or holding station, facing, the engine, or
+coasting). The velocity markers, the target's and the locked ship's
+squares and the navigation computer's marker show in the outside view
+too, seen from the camera (the crosshair, and lining the nose up, are
+the cockpit's).
 
 On screen, the crosshair in the middle is where the nose points. The green
 ring with a dot shows where the ship is travelling, relative to the target

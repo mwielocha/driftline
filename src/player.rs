@@ -103,6 +103,8 @@ const START_CREDITS: i64 = 100_000;
 const ARRIVAL_STAR_RADII: f64 = 15.0;
 /// tonnes of fuel per light year
 pub const FUEL_PER_LY: f64 = 0.45;
+/// matching a target's speed, holding station takes over below this, m/s
+const HOLD_RCS: f64 = 3.0;
 pub const TIME_STEPS: &[f64] = &[1.0, 10.0, 100.0, 1_000.0, 10_000.0];
 
 #[derive(Resource)]
@@ -150,7 +152,12 @@ pub struct Ship {
     /// matched, the offset from it kept), keeping the nose on it (T), and
     /// turning round (R: the way to face)
     pub hold: Option<DVec3>,
+    /// holding station: the target's speed matched yet (until it is, the
+    /// ship turns its tail into its relative motion and burns it off)
+    pub hold_matched: bool,
     pub face: bool,
+    /// F: keeping the tail on the target (the nose away from it)
+    pub face_away: bool,
     pub reverse: Option<DVec3>,
     /// P: flying itself to a target
     pub autopilot: Option<Autopilot>,
@@ -327,6 +334,8 @@ pub fn setup(
         thrust: 0.0,
         match_velocity: false,
         hold: None,
+        hold_matched: false,
+        face_away: false,
         face: false,
         reverse: None,
         autopilot: None,
@@ -424,7 +433,7 @@ pub fn controls(
             _ => msg.show("No lock to target."),
         }
     }
-    for (key, order) in [(KeyCode::KeyT, 0), (KeyCode::KeyV, 1), (KeyCode::KeyR, 2)] {
+    for (key, order) in [(KeyCode::KeyT, 0), (KeyCode::KeyV, 1), (KeyCode::KeyR, 2), (KeyCode::KeyF, 3)] {
         if !keys.just_pressed(key) {
             continue;
         }
@@ -440,6 +449,7 @@ pub fn controls(
         match order {
             0 => {
                 ship.face = !ship.face && tgt.is_some();
+                ship.face_away = false;
                 ship.reverse = None;
                 msg.show(if ship.face { "Autopilot: facing the target." } else if tgt.is_none() { "Select a target first." } else { "Autopilot: facing off." });
             }
@@ -448,16 +458,24 @@ pub fn controls(
                     msg.show("Autopilot: holding off.");
                 } else if let Some((tp, _)) = tgt {
                     ship.hold = Some(ship.pos - tp);
+                    ship.hold_matched = false;
                     ship.autopilot = None;
-                    msg.show("Autopilot: matching the target's speed, holding station on it.");
+                    msg.show("Autopilot: matching the target's speed, then holding station on it.");
                 } else {
                     msg.show("Select a target first.");
                 }
             }
-            _ => {
+            2 => {
                 ship.reverse = Some(ship.rot * DVec3::Z);
                 ship.face = false;
+                ship.face_away = false;
                 msg.show("Autopilot: turning round.");
+            }
+            _ => {
+                ship.face_away = !ship.face_away && tgt.is_some();
+                ship.face = false;
+                ship.reverse = None;
+                msg.show(if ship.face_away { "Autopilot: facing away from the target." } else if tgt.is_none() { "Select a target first." } else { "Autopilot: facing off." });
             }
         }
     }
@@ -467,6 +485,7 @@ pub fn controls(
         ship.match_velocity = false;
         ship.hold = None;
         ship.face = false;
+        ship.face_away = false;
         ship.reverse = None;
         ship.spin = DVec3::ZERO;
         ship.torque = DVec3::ZERO;
@@ -506,8 +525,9 @@ pub fn controls(
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
     }
-    if manual && (ship.face || ship.reverse.is_some()) {
+    if manual && (ship.face || ship.face_away || ship.reverse.is_some()) {
         ship.face = false;
+        ship.face_away = false;
         ship.reverse = None;
         msg.show("Autopilot: facing off.");
     }
@@ -534,16 +554,30 @@ pub fn controls(
         }
     }
 
-    // facing the target: the nose kept on it
-    if ship.face {
+    // matching the target's speed: the tail turned into the relative
+    // motion, to burn it off (the physics steps burn once lined up)
+    if let (Some(_), false) = (ship.hold, ship.hold_matched) {
+        if let Some((_, tv)) = target_state(&model, &fleet, &ship, clock.t) {
+            let dv = ship.vel - tv;
+            if dv.length() > HOLD_RCS && clock.accel <= 1.0 {
+                want = aim(&ship, -dv.normalize());
+            }
+        }
+    }
+    // facing the target (or away from it): the nose (or the tail) kept on
+    // it
+    if ship.face || ship.face_away {
         match target_state(&model, &fleet, &ship, clock.t) {
             Some((tp, _)) => {
                 let to = (tp - ship.pos).normalize_or_zero();
                 if to != DVec3::ZERO {
-                    want = aim(&ship, to);
+                    want = aim(&ship, if ship.face_away { -to } else { to });
                 }
             }
-            None => ship.face = false,
+            None => {
+                ship.face = false;
+                ship.face_away = false;
+            }
         }
     }
     // turning round: until the nose is on the way it faced from
@@ -890,7 +924,7 @@ pub fn physics(
         }
         if steered {
             // the autopilot has thrust already
-        } else if ship.thrust > 0.0 {
+        } else if ship.thrust > 0.0 && ship.hold.is_none() {
             a += forward * perf.main * ship.thrust;
         } else if ship.thrust < 0.0 {
             a += forward * perf.retro * ship.thrust;
@@ -898,7 +932,38 @@ pub fn physics(
         // holding station on the target: its speed matched, and the
         // offset from it kept (a critically damped pull, the thrusters and
         // engine together pushing any way, as hard as the engine can)
-        if let Some(off) = ship.hold {
+        if let (Some(_), false) = (ship.hold, ship.hold_matched) {
+            // matching its speed first: the main engine, the nose turned
+            // into it (the tail into the relative motion), burning once
+            // lined up; the thrusters the last few m/s. Matched, the
+            // station to hold is where the ship is then.
+            match target_state(&model, &fleet, &ship, t) {
+                Some((tp, tv)) => {
+                    let dv = ship.vel - tv;
+                    let need = -dv;
+                    // (near enough: holding station follows the rest, even
+                    // of a target manoeuvring harder than the ship can)
+                    if dv.length() < HOLD_RCS {
+                        ship.hold_matched = true;
+                        ship.hold = Some(ship.pos - tp);
+                        ship.thrust = 0.0;
+                        msg.show("Autopilot: speed matched, holding station.");
+                    } else {
+                        if clock.accel > 1.0 {
+                            slew(&mut ship, need.normalize(), h);
+                        }
+                        let fwd = ship.rot * DVec3::NEG_Z;
+                        if fwd.dot(need.normalize()) > 0.985 {
+                            a += fwd * perf.main.min(dv.length() / h);
+                            ship.thrust = 1.0;
+                        } else {
+                            ship.thrust = 0.0;
+                        }
+                    }
+                }
+                None => ship.hold = None,
+            }
+        } else if let Some(off) = ship.hold {
             match target_state(&model, &fleet, &ship, t) {
                 Some((tp, tv)) => {
                     const TAU: f64 = 4.0;

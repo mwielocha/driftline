@@ -175,8 +175,20 @@ pub struct NavLabel;
 #[derive(Component)]
 pub struct NavArrow;
 
+/// the navigation computer's section of the Navigation window (shown with
+/// one fitted)
+#[derive(Component)]
+pub struct NavSection;
+
 pub fn window_body(b: &mut ChildSpawnerCommands) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
+    b.spawn((
+        Node { flex_direction: FlexDirection::Column, margin: UiRect::top(Val::Px(6.0)), padding: UiRect::top(Val::Px(4.0)), border: UiRect::top(Val::Px(1.0)), ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
+        NavSection,
+    ))
+    .with_children(|b| {
+    b.spawn((Text::new("NAV COMPUTER"), text(11.0, Color::srgba(0.55, 1.0, 0.65, 0.55))));
     b.spawn((Text::new(""), text(14.0, GREEN), NavText));
     b.spawn(Node { column_gap: Val::Px(6.0), margin: UiRect::top(Val::Px(4.0)), ..default() }).with_children(|r| {
         r.spawn((
@@ -194,6 +206,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands) {
                 msg.show(if nav.on { "Navigation computer on: the cyan marker shows the way to burn." } else { "Navigation computer off." });
             }
         });
+    });
     });
 }
 
@@ -260,13 +273,12 @@ pub fn show(
     mut window_text: Single<&mut Text, (With<NavText>, Without<NavLabel>)>,
     toggle: Single<(&mut BackgroundColor, &Children), With<NavToggle>>,
     mut words: Query<&mut Text, (Without<NavText>, Without<NavLabel>)>,
-    mut windows: Query<&mut crate::hud_window::HudWindow>,
+    mut section: Single<&mut Node, (With<NavSection>, Without<NavMark>, Without<NavLabel>, Without<NavArrow>)>,
 ) {
     let fitted = ship.fit.has(Kind::NavComputer);
-    for mut w in windows.iter_mut() {
-        if w.id == crate::hud_window::Win::NavComputer && w.available != fitted {
-            w.available = fitted;
-        }
+    let want = if fitted { Display::Flex } else { Display::None };
+    if section.display != want {
+        section.display = want;
     }
     let (ref mut m_node, ref mut m_border, m_children) = *mark;
     let (ref mut l_node, ref mut l_text, ref mut l_colour) = *label;
@@ -307,7 +319,9 @@ pub fn show(
         }
     }
     // the marker: cockpit view, flying, something to do
-    if !nav.on || ship.docked || view.external || matches!(nav.step, Step::Idle | Step::OnTarget) {
+    // (in the outside view too: a direction, seen from the camera)
+    let _ = &view;
+    if !nav.on || ship.docked || matches!(nav.step, Step::Idle | Step::OnTarget) {
         return;
     }
     let (cam, cam_gt) = *camera;
@@ -330,9 +344,10 @@ pub fn show(
         _ => "BRAKE",
     };
     let label_text = format!("{short}  {}", fmt_time(nav.eta));
-    let on_screen = (inv * dir).z < 0.0 && cam.world_to_viewport(cam_gt, dir * 1000.0).ok().filter(|p| p.x >= MARK && p.y >= MARK && p.x <= size.x - MARK && p.y <= size.y - MARK).is_some();
+    let far = cam_gt.translation() + dir * 100_000.0;
+    let on_screen = (inv * dir).z < 0.0 && cam.world_to_viewport(cam_gt, far).ok().filter(|p| p.x >= MARK && p.y >= MARK && p.x <= size.x - MARK && p.y <= size.y - MARK).is_some();
     let at = if on_screen {
-        let p = cam.world_to_viewport(cam_gt, dir * 1000.0).unwrap();
+        let p = cam.world_to_viewport(cam_gt, far).unwrap();
         m_node.display = Display::Flex;
         m_node.left = Val::Px(p.x - MARK * 0.5);
         m_node.top = Val::Px(p.y - MARK * 0.5);
