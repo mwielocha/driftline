@@ -200,6 +200,31 @@ impl Unit {
             (Phase::Returning, _) => format!("flying back{load}, {left}"),
         }
     }
+
+    /// What it is doing, for its card: a word, what to (or with), and
+    /// the time left on this leg.
+    pub fn state(&self, model: &SystemModel, t: f64) -> (&'static str, String, String) {
+        let left = fmt_secs((self.t1 - t).max(0.0));
+        let name = match self.job {
+            Job::Mine(i) => model.bodies.get(i).map_or(String::new(), |b| b.name.clone()),
+            Job::Salvage(_) => "a container".into(),
+        };
+        match (self.phase, self.job) {
+            (Phase::Stowed, _) => (
+                "ABOARD",
+                match self.order {
+                    Order::Idle => "ready".into(),
+                    _ if !self.idle.is_empty() => self.idle.clone(),
+                    _ => "setting off".into(),
+                },
+                String::new(),
+            ),
+            (Phase::Outbound, _) => ("OUTBOUND", format!("to {name}"), left),
+            (Phase::Working, Job::Mine(_)) => ("MINING", name, left),
+            (Phase::Working, Job::Salvage(_)) => ("LATCHING ON", name, left),
+            (Phase::Returning, _) => ("RETURNING", self.carrying.map_or("empty".into(), |g| format!("{} t of {}", LOAD_T, market::GOODS[g].to_lowercase())), left),
+        }
+    }
 }
 
 /// The ship's drones.
@@ -884,9 +909,11 @@ pub fn status(
     mut rows: Query<(&DroneRow, &mut Node)>,
     mut words: Query<(&DroneText, &mut Text), Without<MiningText>>,
     mut buttons: Query<(&OrderButton, &mut BackgroundColor, &Children)>,
-    mut labels: Query<(&mut Text, &mut TextColor), (Without<MiningText>, Without<DroneText>)>,
+    mut labels: Query<(&mut Text, &mut TextColor), (Without<MiningText>, Without<DroneText>, Without<DroneState>, Without<DroneTime>)>,
     mut frames: Query<(Option<&DroneRow>, Option<&DroneFrame>, &mut BorderColor)>,
     mut bars: Query<(&DroneProgress, &mut Node, &mut BackgroundColor), (Without<DroneRow>, Without<OrderButton>)>,
+    mut states: Query<(&DroneState, &mut Text, &mut TextColor), (Without<MiningText>, Without<DroneText>, Without<OrderButton>)>,
+    mut times: Query<(&DroneTime, &mut Text), (Without<MiningText>, Without<DroneText>, Without<DroneState>)>,
 ) {
     let n = drones.units.len();
     for mut w in windows.iter_mut() {
@@ -928,7 +955,29 @@ pub fn status(
     }
     for (w, mut tx) in words.iter_mut() {
         let Some(u) = drones.units.get(w.0) else { continue };
-        let s = u.doing(&model, t);
+        let s = u.state(&model, t).1;
+        if tx.0 != s {
+            tx.0 = s;
+        }
+    }
+    for (w, mut tx, mut c) in states.iter_mut() {
+        let Some(u) = drones.units.get(w.0) else { continue };
+        let s = u.state(&model, t).0;
+        if tx.0 != s {
+            tx.0 = s.into();
+        }
+        let want = match u.phase {
+            Phase::Stowed => Color::srgb(0.5, 0.65, 0.58),
+            Phase::Working => CARD_WORK,
+            _ => CARD_OUT,
+        };
+        if c.0 != want {
+            c.0 = want;
+        }
+    }
+    for (w, mut tx) in times.iter_mut() {
+        let Some(u) = drones.units.get(w.0) else { continue };
+        let s = u.state(&model, t).2;
         if tx.0 != s {
             tx.0 = s;
         }
@@ -976,64 +1025,77 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
         h.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), MiningText));
     });
     for i in 0..MAX_DRONES {
-        // a card for each: its picture in a frame, what it is doing (two
-        // lines, clipped), how far along its leg, its orders
+        // a card for each: its picture in a frame (click it: targeted),
+        // what it is doing in a word and a line, how far along its leg,
+        // its orders
         b.spawn((
-            Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(4.0)), ..default() },
+            Node { column_gap: Val::Px(10.0), align_items: AlignItems::Stretch, padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
             BorderColor::all(CARD_IDLE),
-            BackgroundColor(Color::srgba(0.0, 0.08, 0.04, 0.6)),
+            BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
             DroneRow(i),
         ))
         .with_children(|r| {
-            // (click it, while it is out at work: it is targeted)
             r.spawn((
-                Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::all(Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
+                Node { width: Val::Px(52.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, row_gap: Val::Px(2.0), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
                 BorderColor::all(CARD_IDLE),
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.4)),
                 DroneFrame(i),
             ))
             .with_children(|f| {
-                f.spawn((ImageNode::new(pod.clone()), Node { width: Val::Px(crate::wire::POD.0 as f32), height: Val::Px(crate::wire::POD.1 as f32), ..default() }, bevy::picking::Pickable::IGNORE));
+                f.spawn((ImageNode::new(pod.clone()), Node { width: Val::Px(40.0), height: Val::Px(40.0), ..default() }, bevy::picking::Pickable::IGNORE));
                 f.spawn((Text::new(format!("D{}", i + 1)), text(11.0, Color::srgb(0.5, 0.65, 0.58)), bevy::picking::Pickable::IGNORE));
             })
-                .observe(move |ev: On<bevy::picking::events::PointerClick>, drones: Res<Drones>, mut ship: ResMut<Ship>, fleet: Res<crate::npc::Fleet>, mut msg: ResMut<Message>| {
-                    if ev.button != bevy::picking::pointer::PointerButton::Primary {
-                        return;
-                    }
-                    match drones.units.get(i) {
-                        Some(u) if u.out() => crate::player::select_ship(&mut ship, &fleet, crate::player::drone_id(i), &mut msg),
-                        Some(_) => msg.show(format!("Drone {} is aboard.", i + 1)),
-                        None => {}
-                    }
-                });
+            .observe(move |ev: On<bevy::picking::events::PointerClick>, drones: Res<Drones>, mut ship: ResMut<Ship>, fleet: Res<crate::npc::Fleet>, mut msg: ResMut<Message>| {
+                if ev.button != bevy::picking::pointer::PointerButton::Primary {
+                    return;
+                }
+                match drones.units.get(i) {
+                    Some(u) if u.out() => crate::player::select_ship(&mut ship, &fleet, crate::player::drone_id(i), &mut msg),
+                    Some(_) => msg.show(format!("Drone {} is aboard.", i + 1)),
+                    None => {}
+                }
+            });
             r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_grow: 1.0, ..default() }).with_children(|c| {
-            c.spawn(Node { height: Val::Px(32.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
-                t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), DroneText(i)));
-            });
-            c.spawn((Node { height: Val::Px(4.0), width: Val::Percent(100.0), ..default() }, BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.12)))).with_children(|t| {
-                t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(CARD_OUT), DroneProgress(i)));
-            });
-            c.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|r| {
-            for (k, name) in ORDER_NAMES.iter().enumerate() {
-                r.spawn((
-                    Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
-                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
-                    BackgroundColor(ORDER_OFF),
-                    OrderButton(i, k as u8),
-                ))
-                .with_children(|b| {
-                    b.spawn((Text::new(*name), text(13.0, LABEL_ON), bevy::picking::Pickable::IGNORE));
-                })
-                .observe(move |ev: On<bevy::picking::events::PointerClick>, mut drones: ResMut<Drones>, model: Res<SystemModel>, ship: Res<Ship>, clock: Res<SimClock>, deposits: Res<Deposits>, mut msg: ResMut<Message>| {
-                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                        give_order(&mut drones, i, k as u8, &model, &ship, &deposits, clock.t, &mut msg);
+                // the word, and the time left on the right
+                c.spawn(Node { justify_content: JustifyContent::SpaceBetween, height: Val::Px(16.0), ..default() }).with_children(|t| {
+                    t.spawn((Text::new(""), text(13.0, CARD_WORK), DroneState(i)));
+                    t.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), DroneTime(i)));
+                });
+                // what to, or with: one line, clipped
+                c.spawn(Node { height: Val::Px(15.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+                    t.spawn((Text::new(""), text(12.0, Color::srgb(0.6, 0.75, 0.66)), DroneText(i)));
+                });
+                c.spawn((Node { height: Val::Px(5.0), width: Val::Percent(100.0), ..default() }, BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.12)))).with_children(|t| {
+                    t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(CARD_OUT), DroneProgress(i)));
+                });
+                c.spawn(Node { column_gap: Val::Px(4.0), margin: UiRect::top(Val::Px(2.0)), ..default() }).with_children(|r| {
+                    for (k, name) in ORDER_NAMES.iter().enumerate() {
+                        r.spawn((
+                            Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, flex_basis: Val::Px(0.0), justify_content: JustifyContent::Center, ..default() },
+                            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                            BackgroundColor(ORDER_OFF),
+                            OrderButton(i, k as u8),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((Text::new(*name), text(13.0, LABEL_ON), bevy::picking::Pickable::IGNORE));
+                        })
+                        .observe(move |ev: On<bevy::picking::events::PointerClick>, mut drones: ResMut<Drones>, model: Res<SystemModel>, ship: Res<Ship>, clock: Res<SimClock>, deposits: Res<Deposits>, mut msg: ResMut<Message>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                give_order(&mut drones, i, k as u8, &model, &ship, &deposits, clock.t, &mut msg);
+                            }
+                        });
                     }
                 });
-            }
-            });
             });
         });
     }
 }
+
+/// a drone card's state word, and its leg's time left
+#[derive(Component)]
+pub struct DroneState(usize);
+#[derive(Component)]
+pub struct DroneTime(usize);
 
 /// a drone card's frame round its picture, and its leg's progress bar
 #[derive(Component)]
