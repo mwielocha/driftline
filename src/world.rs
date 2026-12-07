@@ -385,6 +385,25 @@ pub struct BodyVisual(pub usize);
 #[derive(Component)]
 pub struct Spin(pub f32);
 
+/// An asteroid's visual (body `.0`): turned as `rock_rotation` has it at
+/// the game's time (which the miners working it, and their drones, follow).
+#[derive(Component)]
+pub struct RockSpin(pub usize);
+
+/// how fast an asteroid turns, rad/s (game)
+pub const ROCK_SPIN: f64 = 0.01;
+
+/// Which way asteroid `i` is turned at game time `t`: about its own pole,
+/// steadily.
+pub fn rock_rotation(model: &SystemModel, i: usize, t: f64) -> Quat {
+    model.bodies[i].equator.as_quat() * Quat::from_rotation_y((ROCK_SPIN * t).rem_euclid(std::f64::consts::TAU) as f32)
+}
+
+/// the way asteroid `i` turns: its pole, times its rate, rad/s
+pub fn rock_omega(model: &SystemModel, i: usize) -> DVec3 {
+    model.bodies[i].equator * DVec3::Y * ROCK_SPIN
+}
+
 #[derive(Component)]
 pub struct Sky;
 
@@ -633,9 +652,13 @@ pub fn spawn_system_visuals(
                     Transform::from_scale(Vec3::splat(b.radius as f32)).with_rotation(b.equator.as_quat()),
                     NotShadowCaster,
                     BodyVisual(i),
-                    Spin(if rock { 0.01 } else { 0.002 }),
                     SystemEntity,
                 ));
+                if rock {
+                    e.insert(RockSpin(i));
+                } else {
+                    e.insert(Spin(0.002));
+                }
                 if let Some(p) = pending {
                     e.insert(p);
                 }
@@ -727,9 +750,6 @@ fn ring_mesh(inner: f32, outer: f32) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-/// A lumpy rock about a unit across: a sphere pushed in and out by noise,
-/// and squashed a little along two axes. It stays within about 1.15 of its
-/// radius, so the round collision shape is near enough.
 /// An asteroid's surface in its own frame, for radius 1: where the
 /// direction `v` (a unit vector) meets it. Its mesh is a sphere moved out
 /// to this.
@@ -741,6 +761,23 @@ pub fn asteroid_surface(seed: u64, v: Vec3) -> Vec3 {
     let small = crate::textures::fractal(seed ^ 0x55, x * 5.0, y * 5.0, z * 5.0, 3);
     let r = 0.85 + (big - 0.5) as f32 * 0.5 + (small - 0.5) as f32 * 0.12;
     v * r * squash
+}
+
+/// Whether `p` is inside body `i` at game time `t`: under a world's
+/// surface, or an asteroid's own lumpy one (as it is turned then).
+pub fn inside(model: &SystemModel, i: usize, p: DVec3, t: f64) -> bool {
+    let b = &model.bodies[i];
+    let rel = p - model.state(i, t).0;
+    let d = rel.length();
+    if b.kind != BodyKind::Asteroid {
+        return d < b.radius;
+    }
+    // (its lumps reach no further than this)
+    if d > b.radius * 1.35 {
+        return false;
+    }
+    let local = rock_rotation(model, i, t).inverse() * rel.as_vec3();
+    d < asteroid_surface(b.seed, local.normalize_or(Vec3::Y)).length() as f64 * b.radius
 }
 
 /// Where the line out from an asteroid's centre along `dir` meets its
@@ -1021,10 +1058,15 @@ pub fn star_glow(model: Res<SystemModel>, clock: Res<crate::player::SimClock>, s
     }
 }
 
-pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, mut q: Query<(&mut Transform, &Spin)>) {
+pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, model: Res<SystemModel>, mut q: Query<(&mut Transform, &Spin), Without<RockSpin>>, mut rocks: Query<(&mut Transform, &RockSpin), Without<Spin>>) {
     let dt = time.delta_secs() * sim.accel as f32;
     for (mut t, s) in q.iter_mut() {
         t.rotate_local_y(s.0 * dt.min(10.0));
+    }
+    for (mut t, r) in rocks.iter_mut() {
+        if r.0 < model.bodies.len() {
+            t.rotation = rock_rotation(&model, r.0, sim.t);
+        }
     }
 }
 

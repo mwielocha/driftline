@@ -294,9 +294,10 @@ enum Mode {
     /// a miner flying out to its rock (the body), the autopilot into orbit
     /// round it
     Prospecting(Autopilot),
-    /// a miner at work: holding `off` from its rock's middle (the rock's
-    /// frame moving), until `until`
-    Mining { rock: usize, off: DVec3, until: f64 },
+    /// a miner at work, turning with its rock: `off` from the rock's
+    /// middle in the rock's own frame, easing down to `want` (hovering
+    /// over a spot on the surface), its drones at work, until `until`
+    Mining { rock: usize, off: DVec3, want: DVec3, until: f64 },
 }
 
 struct Live {
@@ -421,6 +422,22 @@ fn arrived(l: &mut Live, npc: &mut Npc, model: &SystemModel, ports: &[Port], t: 
     }
     Mode::Waiting
 }
+
+/// A miner `rel` from its rock's middle at game time `t` (system frame),
+/// setting to work: where it is in the rock's own frame, and where it is
+/// to hover, straight down from there: over the surface under it, by a
+/// twentieth of the rock's radius (clear of the lumps round the spot) and
+/// some.
+fn hover_over(model: &SystemModel, rock: usize, rel: DVec3, t: f64) -> (DVec3, DVec3) {
+    let b = &model.bodies[rock];
+    let local = crate::world::rock_rotation(model, rock, t).inverse().as_dquat() * rel;
+    let dir = local.normalize_or(DVec3::Y);
+    let (spot, _) = crate::world::asteroid_ground(b.seed, dir.as_vec3());
+    (local, dir * (spot.length() as f64 * b.radius * 1.05 + 400.0))
+}
+
+/// how fast a miner closes in to its hover, m/s
+const MINER_EASE: f64 = 60.0;
 
 /// A rock for a miner to work at game time `t`: one of the two of the
 /// system's asteroids with ore nearest its station (a miner works the
@@ -1141,17 +1158,24 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let off = l.pos - rp;
                 if cmd.done || ap.phase == autopilot::Phase::Orbit || (off.length() < rr * 4.0 + 20_000.0 && (l.vel - rv).length() < 2_000.0) {
                     l.vel = rv;
-                    l.mode = Mode::Mining { rock: ap.target, off: off.normalize_or(DVec3::Y) * rr * 1.6, until: t + npc.rng.range(MINE_MIN, MINE_MAX) };
+                    let (off, want) = hover_over(model, ap.target, off, tp);
+                    l.mode = Mode::Mining { rock: ap.target, off, want, until: t + npc.rng.range(MINE_MIN, MINE_MAX) };
                 }
             }
-            Mode::Mining { rock, off, until } => {
-                // held off the rock, facing it, the drones at work (where
-                // it was at the step's start: the step carries it on)
+            Mode::Mining { rock, mut off, want, until } => {
+                // easing straight down to hover over its spot, then held
+                // there, turning with the rock, facing it, its drones at
+                // work (where it was at the step's start: the step carries
+                // it on)
                 let (rp, rv) = model.state(rock, tp);
-                l.pos = rp + off;
-                l.vel = rv;
+                let gap = (want - off).length();
+                off += (want - off).clamp_length_max((MINER_EASE + 0.02 * gap) * h);
+                l.mode = Mode::Mining { rock, off, want, until };
+                let rel = crate::world::rock_rotation(model, rock, tp).as_dquat() * off;
+                l.pos = rp + rel;
+                l.vel = rv + crate::world::rock_omega(model, rock).cross(rel);
                 l.spin = DVec3::ZERO;
-                turn(l, (-off).normalize_or(DVec3::NEG_Z), p, h);
+                turn(l, (-rel).normalize_or(DVec3::NEG_Z), p, h);
                 a = DVec3::ZERO;
                 if t >= until {
                     // a hold full of what the rock is made of, and home
@@ -1312,6 +1336,18 @@ impl Fleet {
         self.npcs.get(id as usize).filter(|n| n.id == id)
     }
 
+    /// The miners in the player's system hovering at their rocks, ready to
+    /// work: id, where it is, the rock, when it will be done.
+    pub fn miners_at_work(&self, model: &SystemModel) -> Vec<(u32, DVec3, usize, f64)> {
+        self.live
+            .iter()
+            .filter_map(|l| match l.mode {
+                Mode::Mining { rock, off, want, until } if rock < model.bodies.len() && (off - want).length() < 50.0 => Some((self.npcs[l.idx].id, l.pos, rock, until)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn is_docked(&self, id: u32) -> bool {
         self.live_ship(id).is_some_and(|l| matches!(l.mode, Mode::Docked { .. }))
     }
@@ -1339,7 +1375,7 @@ impl Fleet {
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
             Mode::Hunting => ("HUNTING YOU".into(), None),
             Mode::Prospecting(_) => ("flying out to its rock, to mine".into(), None),
-            Mode::Mining { .. } => ("mining".into(), None),
+            Mode::Mining { .. } => ("mining, its drones at work".into(), None),
         })
     }
 
@@ -1422,8 +1458,26 @@ impl Fleet {
         Some((l.entity, l.pos, l.vel, l.rot, n.class, cargo))
     }
 
+    /// (dev) The nearest miner to `at` set to work at once, hovering at
+    /// the rock nearest its station; where it is, and the rock.
+    pub fn dev_mine(&mut self, model: &mut SystemModel, at: DVec3, t: f64) -> Option<(DVec3, usize)> {
+        let k = (0..self.live.len()).filter(|&k| self.npcs[self.live[k].idx].miner).min_by(|&a, &b| (self.live[a].pos - at).length().partial_cmp(&(self.live[b].pos - at).length()).unwrap())?;
+        let rock = pick_rock(model, t, &mut Rng::new(1))?;
+        let (rp, _) = model.state(rock, t);
+        let sp = model.station_frame(hub(model), t).0;
+        let (_, want) = hover_over(model, rock, sp - rp, t);
+        let l = &mut self.live[k];
+        if let Mode::Docked { port, .. } | Mode::Undocking { port, .. } = l.mode {
+            model.dock_mut(hub(model)).occupied[port] = None;
+        }
+        l.pos = rp + crate::world::rock_rotation(model, rock, t).as_dquat() * want;
+        l.mode = Mode::Mining { rock, off: want, want, until: t + 3600.0 };
+        Some((l.pos, rock))
+    }
+
     /// for testing: ship `id` holds `dist` m off the station, out of its
     /// port
+
     pub fn dev_hold_off(&mut self, id: u32, model: &mut SystemModel, t: f64, dist: f64) {
         let (sp, sv, _) = model.station_frame(hub(model), t);
         for o in model.dock_mut(hub(model)).occupied.iter_mut() {

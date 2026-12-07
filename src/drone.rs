@@ -34,14 +34,14 @@ const LOAD_T: u32 = 2;
 pub const MAX_DRONES: usize = 6;
 /// the capsule: from its middle, the heat shield's bottom (toward +Z) and
 /// the engine bell's rim below it, and its widest radius, m
-const SHIELD_Z: f32 = 0.41;
+pub(crate) const SHIELD_Z: f32 = 0.41;
 const BELL_Z: f32 = 0.62;
 const POD_R: f32 = 0.76;
 /// a mining drone hovers this high over its spot (the heat shield's
 /// bottom over the ground), m
-const HOVER: f64 = 4.0;
+pub(crate) const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
-const MINE_SECS: f64 = 90.0;
+pub(crate) const MINE_SECS: f64 = 90.0;
 const GRAB_SECS: f64 = 4.0;
 /// a flight takes this long, plus a second for every this many metres,
 /// within these bounds, s
@@ -262,7 +262,7 @@ pub struct DroneText(usize);
 #[derive(Component)]
 pub struct OrderButton(usize, u8);
 
-fn flight_secs(dist: f64) -> f64 {
+pub(crate) fn flight_secs(dist: f64) -> f64 {
     (FLIGHT_BASE + dist / FLIGHT_SPEED).min(FLIGHT_MAX)
 }
 
@@ -1396,7 +1396,7 @@ pub fn dust(
 /// The drone keeps this many radii from an asteroid's centre while it
 /// flies round it (its lumps reach some 1.3), and comes down vertically
 /// from there.
-const CLEAR_RADII: f64 = 1.45;
+pub(crate) const CLEAR_RADII: f64 = 1.45;
 /// the share of a flight spent coming down to the ground (or going up
 /// from it), on the descent engine
 const VERTICAL: f64 = 0.25;
@@ -1417,7 +1417,7 @@ fn turn_toward(a: DVec3, b: DVec3, k: f64) -> DVec3 {
 /// way from `far` (going down) or, `up`, from `low` (going up): round the
 /// asteroid at `clear` from its centre, never through it, and vertically
 /// between there and the ground.
-fn route(far: DVec3, low: DVec3, clear: f64, k: f64, up: bool) -> DVec3 {
+pub(crate) fn route(far: DVec3, low: DVec3, clear: f64, k: f64, up: bool) -> DVec3 {
     let above = low.normalize_or(DVec3::Y) * clear.max(low.length());
     // the way round: from far (out at its own height) to above the spot
     let round = |u: f64| {
@@ -1436,7 +1436,7 @@ fn route(far: DVec3, low: DVec3, clear: f64, k: f64, up: bool) -> DVec3 {
 }
 
 /// how long a route is, roughly, m
-fn route_len(far: DVec3, low: DVec3, clear: f64) -> f64 {
+pub(crate) fn route_len(far: DVec3, low: DVec3, clear: f64) -> f64 {
     let r = clear.max(low.length());
     far.angle_between(low) * r + (far.length() - r).abs() + (r - low.length())
 }
