@@ -242,6 +242,16 @@ fn run(
                     motion.delta = Vec2::new(v[0], v[1]);
                 }
             }
+            // the cursor moved to X Y (no click)
+            "hover" => {
+                let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (it.next(), it.next()) {
+                    for (e, mut w) in windows.iter_mut() {
+                        w.set_cursor_position(Some(Vec2::new(x, y)));
+                        window_events.write(bevy::window::WindowEvent::CursorMoved(bevy::window::CursorMoved { window: e, position: Vec2::new(x, y), delta: None }));
+                    }
+                }
+            }
             "scroll" => {
                 if let Ok(n) = arg.trim().parse::<f32>() {
                     scroll.unit = MouseScrollUnit::Line;
@@ -478,6 +488,13 @@ fn run(
             "yard" => {
                 if let Ok(k) = arg.trim().parse::<usize>() {
                     extra.3.dev_upgrades(k);
+                }
+            }
+            // the station screen on page N (0 station, 1 market, 2 ships,
+            // 3 upgrades)
+            "page" => {
+                if let Ok(k) = arg.trim().parse::<usize>() {
+                    extra.3.dev_page(k);
                 }
             }
             // every station sells everything

@@ -48,7 +48,7 @@ const IDLE_SECS: f32 = 4.0;
 const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
 const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
-const PANEL: Color = Color::srgba(0.02, 0.06, 0.04, 0.9);
+pub(crate) const PANEL: Color = Color::srgba(0.02, 0.06, 0.04, 0.9);
 const BUTTON: Color = Color::srgba(0.05, 0.16, 0.1, 1.0);
 const BUTTON_HOVER: Color = Color::srgba(0.1, 0.3, 0.18, 1.0);
 const SELECTED: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
@@ -101,6 +101,14 @@ pub struct StationScreen {
 }
 
 impl StationScreen {
+    /// (dev) open on page `k`: the station, the market, the shipyard's
+    /// ships, its upgrades
+    pub fn dev_page(&mut self, k: usize) {
+        self.open = true;
+        self.tab = [Tab::Station, Tab::Market, Tab::Shipyard, Tab::Shipyard][k.min(3)];
+        self.yard = if k == 3 { Yard::Upgrades } else { Yard::Ships };
+    }
+
     /// (dev) open on the shipyard's upgrades, item `k` picked
     pub fn dev_upgrades(&mut self, k: usize) {
         self.open = true;
@@ -431,7 +439,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         });
 
         // the pages
-        r.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
+        r.spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
             station_page(pages, station_image);
             market_page(pages);
             shipyard_page(pages, ship_image, module_image);
@@ -513,20 +521,19 @@ pub(crate) fn heading(s: &str) -> impl Bundle {
 fn station_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
     pages
         .spawn((
-            Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), flex_grow: 1.0, ..default() },
+            Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), flex_grow: 1.0, min_height: Val::Px(0.0), ..default() },
             Page(Tab::Station),
         ))
         .with_children(|p| {
-            p.spawn(Node { column_gap: Val::Px(14.0), ..default() }).with_children(|row| {
+            // (as tall as the view, whatever is said beside it)
+            p.spawn(Node { column_gap: Val::Px(14.0), height: Val::Px(STATION_VIEW.y + 2.0), flex_shrink: 0.0, ..default() }).with_children(|row| {
                 spawn_view_node(row, Preview::Station, image, STATION_VIEW);
-                row.spawn(panel(Node { flex_grow: 1.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, ..default() }))
-                    .with_children(|i| {
-                        i.spawn((Text::new(""), text(15.0, GREEN), StationInfoText));
-                    });
+                crate::scroll::scroll_box(row, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, ..default() }, (), |i| {
+                    i.spawn((Text::new(""), text(15.0, GREEN), StationInfoText));
+                });
                 // who runs it: its faction's logo, name, line, and where
                 // the player stands with it
-                row.spawn(panel(Node { width: Val::Px(300.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }))
-                    .with_children(|o| {
+                crate::scroll::scroll_box(row, Node { width: Val::Px(300.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }, (), |o| {
                         o.spawn(heading("OWNER"));
                         o.spawn(Node { column_gap: Val::Px(10.0), align_items: AlignItems::Center, ..default() }).with_children(|h| {
                             h.spawn((
@@ -538,24 +545,25 @@ fn station_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
                         });
                         o.spawn((Text::new(""), text(13.0, DIM), OwnerAbout));
                         o.spawn((Text::new(""), text(14.0, GREEN), OwnerStanding));
-                    });
+                });
             });
             p.spawn(panel(Node {
                 flex_grow: 1.0,
+                flex_basis: Val::Px(0.0),
+                min_height: Val::Px(0.0),
                 padding: UiRect::all(Val::Px(12.0)),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(3.0),
-                overflow: Overflow::clip_y(),
                 ..default()
             }))
             .with_children(|d| {
                 d.spawn(heading("DOCKED SHIPS"));
-                d.spawn(Node { column_gap: Val::Px(8.0), ..default() }).with_children(|h| {
+                d.spawn(Node { column_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|h| {
                     for (w, s) in DOCKED_COLUMNS {
                         h.spawn(cell(w, s, 13.0, DIM));
                     }
                 });
-                d.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, DockedList));
+                crate::scroll::scroll_box(d, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, DockedList, |_| {});
             });
         });
 }
@@ -564,13 +572,14 @@ const DOCKED_COLUMNS: [(f32, &str); 5] = [(190.0, "ship"), (190.0, "class"), (60
 
 fn market_page(pages: &mut ChildSpawnerCommands) {
     pages
-        .spawn((panel(Node { display: Display::None, flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(16.0)), ..default() }), Page(Tab::Market)))
+        .spawn((panel(Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(16.0)), ..default() }), Page(Tab::Market)))
         .with_children(|p| {
-            p.spawn(Node { column_gap: Val::Px(8.0), ..default() }).with_children(|h| {
+            p.spawn(Node { column_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|h| {
                 for (w, s) in MARKET_COLUMNS {
                     h.spawn(cell(w, s, 13.0, DIM));
                 }
             });
+            crate::scroll::scroll_box(p, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |p| {
             for g in 0..market::GOODS.len() {
                 p.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                     for (c, (w, _)) in MARKET_COLUMNS.iter().enumerate() {
@@ -600,6 +609,7 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                     });
                 });
             }
+            });
             p.spawn((Text::new("shift-click: 10 t at a time.  Fuel bought goes into the hold: pump it into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
         });
 }
@@ -618,7 +628,7 @@ const SHIP_COLUMNS: [(f32, &str); 7] = [
 
 fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_image: Handle<Image>) {
     pages
-        .spawn((Node { display: Display::None, flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
+        .spawn((Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
         .with_children(|p| {
             p.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|t| {
                 for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Upgrades, "Upgrades")] {
@@ -636,14 +646,15 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                 });
             });
             // ships: the list, and the one picked in 3D
-            p.spawn((Node { column_gap: Val::Px(14.0), ..default() }, YardPage(Yard::Ships))).with_children(|row| {
-                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }))
+            p.spawn((Node { column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, YardPage(Yard::Ships))).with_children(|row| {
+                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..default() }))
                     .with_children(|list| {
-                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), ..default() }).with_children(|h| {
+                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
                             for (w, s) in SHIP_COLUMNS {
                                 h.spawn(cell(w, s, 13.0, DIM));
                             }
                         });
+                        crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
                         for (k, c) in CLASSES.iter().enumerate() {
                             let p0 = c.perf(0);
                             let p1 = c.perf(c.capacity);
@@ -672,29 +683,37 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 }
                             });
                         }
+                        });
                     });
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }).with_children(|side| {
+                // the ship picked: its view, the button, what it is (a
+                // box of its own size, scrolling)
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(SHIP_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|side| {
                     spawn_view_node(side, Preview::Ship, image, SHIP_VIEW);
-                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }))
+                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }))
                         .with_children(|i| {
-                            i.spawn((Text::new(""), text(14.0, GREEN), ShipInfoText));
-                            button(i, "", DynLabel::Ship).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                                if left(&ev) && ship.docked {
-                                    buy_ship(screen.pick, &mut ship, &mut msg);
-                                }
+                            i.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|b| {
+                                button(b, "", DynLabel::Ship).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                    if left(&ev) && ship.docked {
+                                        buy_ship(screen.pick, &mut ship, &mut msg);
+                                    }
+                                });
+                            });
+                            crate::scroll::scroll_box(i, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, ..default() }, (), |t| {
+                                t.spawn((Text::new(""), text(14.0, GREEN), ShipInfoText));
                             });
                         });
                 });
             });
             // upgrades: the modules, and the one picked in 3D
-            p.spawn((Node { display: Display::None, column_gap: Val::Px(14.0), ..default() }, YardPage(Yard::Upgrades))).with_children(|row| {
-                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }))
+            p.spawn((Node { display: Display::None, column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, YardPage(Yard::Upgrades))).with_children(|row| {
+                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..default() }))
                     .with_children(|list| {
-                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), ..default() }).with_children(|h| {
+                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
                             for (w, s) in MODULE_COLUMNS {
                                 h.spawn(cell(w, s, 13.0, DIM));
                             }
                         });
+                        crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
                         // the modules, then the missiles
                         let items = MODULES.iter().map(|m| (m.name, m.price)).chain(crate::weapons::MISSILES.iter().map(|m| (m.name, m.price)));
                         for (k, (name, price)) in items.enumerate() {
@@ -720,17 +739,18 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 }
                             });
                         }
+                        });
                         list.spawn((
                             Text::new("Engines and thrusters can only be exchanged for\nanother mark. The yard buys modules back for half,\nand they move to any ship you change to."),
                             text(13.0, DIM),
                             Node { margin: UiRect::top(Val::Px(10.0)), ..default() },
                         ));
                     });
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }).with_children(|side| {
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(MODULE_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|side| {
                     spawn_view_node(side, Preview::Module, module_image, MODULE_VIEW);
-                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }))
+                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }))
                         .with_children(|i| {
-                            i.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|r| {
+                            i.spawn(Node { column_gap: Val::Px(10.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
                                 button(r, "", DynLabel::ModuleBuy).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
@@ -786,11 +806,13 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 });
                             });
                             // (under the buttons, so they stay put from one module to the next)
-                            i.spawn((Text::new(""), text(14.0, GREEN), ModuleInfoText));
+                            crate::scroll::scroll_box(i, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, ..default() }, (), |t| {
+                                t.spawn((Text::new(""), text(14.0, GREEN), ModuleInfoText));
+                            });
                         });
                 });
                 // the systems' repairs, in a column of their own
-                row.spawn(panel(Node { width: Val::Px(330.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() })).with_children(crate::status::spawn_repairs);
+                crate::scroll::scroll_box(row, Node { flex_grow: 1.0, min_width: Val::Px(260.0), padding: UiRect::all(Val::Px(10.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, (), crate::status::spawn_repairs);
             });
         });
 }

@@ -360,6 +360,12 @@ wider nozzle bells with cooling bands and a stripe of the mark's colour
 with their nozzles in pairs and the mark's stripe, and Mk3 a propellant
 sphere on each.
 
+The screens off the HUD (the station screen, the ship screen, the
+Factions screen, the star map's details, the saved-game lists) keep
+their boxes a fixed size whatever is in them: a list or text longer than
+its box scrolls with the mouse wheel over it, a thin bar down the box's
+right side showing how much of it is seen and where.
+
 The ship screen (I, or the Ship window's button, or Your ship on the
 station screen) shows your ship in 3D in the middle, as fitted and
 loaded, drone and all (drag to turn it, scroll to zoom); its figures down
