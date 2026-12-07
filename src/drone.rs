@@ -252,13 +252,19 @@ fn fmt_secs(s: f64) -> String {
 }
 
 /// Where drone `i` sits on ship class `class`: in external slot `i` on the
-/// capsule's side, its engine to the hull, its tower out (ship frame: the
+/// capsule's side, docked by its flat top, its engine out (ship frame: the
 /// drone's middle, and its attitude).
 pub fn mount(class: usize, i: usize) -> (Vec3, Quat) {
     let Design::Modular(f) = &CLASSES[class].design;
     let (at, out) = crate::ship_model::hardpoint(f, i);
-    (at + out * (BELL_Z + 0.08), Quat::from_rotation_arc(Vec3::NEG_Z, out))
+    (at + out * (TOP_Z + 0.04), Quat::from_rotation_arc(Vec3::NEG_Z, -out))
 }
+
+/// how far out of the hull's spheres a drone keeps on the way out and
+/// back, m; and how much of a leg it takes to get clear of the slot (or
+/// back into it)
+const HULL_CLEAR: f64 = 6.0;
+const SLOT_SHARE: f64 = 0.12;
 
 /// The asteroid the ship is in orbit round, to mine: the targeted one, or
 /// else the nearest one it is bound to. Or why there is none.
@@ -706,6 +712,29 @@ pub fn fly(
             }
             continue;
         }
+        // never through the ship: on the way out and back it keeps out of
+        // the hull's spheres (but at its slot), backing straight out of
+        // its slot top first, turning round once clear (and the other way
+        // round coming in)
+        let (pos, face) = if matches!(was, Phase::Outbound | Phase::Returning) {
+            let q = ship.rot;
+            let hull = q * (mount(ship.class, i).1 * Vec3::NEG_Z).as_dvec3();
+            let (w, turn) = if was == Phase::Outbound { (smooth(k / SLOT_SHARE), smooth(k / SLOT_SHARE)) } else { (smooth((1.0 - k) / SLOT_SHARE), smooth((1.0 - k) / SLOT_SHARE)) };
+            let mut p = pos;
+            for _ in 0..2 {
+                for &(z, r) in &CLASSES[ship.class].spheres {
+                    let c = ship.pos + q * DVec3::new(0.0, 0.0, z);
+                    let d = p - c;
+                    let want = (r as f64 + HULL_CLEAR) * w;
+                    if d.length() < want {
+                        p = c + d.try_normalize().unwrap_or(-hull) * want;
+                    }
+                }
+            }
+            (p, turn_toward(hull, face, turn))
+        } else {
+            (pos, face)
+        };
         let dt = t - u.last_t;
         if dt > 0.0 {
             u.vel = (pos - u.pos) / dt;
@@ -962,7 +991,8 @@ pub fn flames(
         let u = drones.units.get(p.0);
         let on = u.is_some_and(|u| u.out() && u.main > 0.0);
         *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
-        tr.scale = Vec3::splat(0.14 * (0.6 + 0.4 * u.map_or(0.0, |u| u.main)) * flicker);
+        let f = (0.6 + 0.4 * u.map_or(0.0, |u| u.main)) * flicker;
+        tr.scale = Vec3::new(0.32 * f, 0.32 * f, 0.22 * f);
     }
     for (p, mut tr, mut vis) in puffs.iter_mut() {
         let u = drones.units.get(p.0);
@@ -1075,8 +1105,9 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     }
 
     // ---- the engine under the heat shield: a mount, and a small bell
-    add_to(commands, root, Mesh::from(Cylinder::new(0.1, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.02).with_rotation(along));
-    add_to(commands, root, crate::ship_model::lathe(&[(0.04, SHIELD_Z + 0.03), (0.06, SHIELD_Z + 0.07), (0.12, BELL_Z)], 20), &steel, Transform::default());
+    add_to(commands, root, Mesh::from(Cylinder::new(0.2, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.02).with_rotation(along));
+    add_to(commands, root, crate::ship_model::lathe(&[(0.09, SHIELD_Z + 0.03), (0.12, SHIELD_Z + 0.07), (0.27, BELL_Z)], 24), &steel, Transform::default());
+    add_to(commands, root, Mesh::from(Torus::new(0.26, 0.29)), &band, Transform::from_xyz(0.0, 0.0, BELL_Z - 0.01).with_rotation(along));
 
     let PodUse::Live(drone) = use_ else { return };
     let flame_mesh = meshes.add(crate::ship_model::flame(true));
@@ -1100,75 +1131,118 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     }
 }
 
-/// A puff of dust kicked up from under a mining drone: which drone, where
-/// it started (in the drone's steady frame, its Y up from the ground),
-/// how it drifts, and when it was kicked up (real s).
+/// A puff of dust (or a bit of grit) kicked up from under a mining
+/// drone: which drone, where it started (in the drone's steady frame, its
+/// Y up from the ground), how it drifts, when it was kicked up (real s),
+/// how long it lasts and how big it grows, its colour and opacity.
 #[derive(Component)]
 pub struct DustPuff {
     drone: usize,
     from: Vec3,
     drift: Vec3,
     born: f32,
+    life: f32,
+    size: (f32, f32),
+    colour: [f32; 3],
+    alpha: f32,
     material: Handle<StandardMaterial>,
 }
 
-/// how long a puff of dust lasts, real s, and how often one is kicked up
-const DUST_SECS: f32 = 2.6;
-const DUST_EVERY: f32 = 0.12;
+/// how often a burst of dust is kicked up, real s
+const DUST_EVERY: f32 = 0.05;
 
-/// Dust kicked up from the rock under each mining drone, spreading out
-/// and fading.
+/// Dust blasted up from the rock under each mining drone: a thick cloud
+/// billowing out and up round it, churning, dark with the rock's dust (or
+/// bright with ice), and grit thrown out fast; each puff spreading and
+/// fading.
 #[allow(clippy::too_many_arguments)]
 pub fn dust(
     mut commands: Commands,
     time: Res<Time>,
     ship: Res<Ship>,
+    model: Res<SystemModel>,
     drones: Res<Drones>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut puffs: Query<(Entity, &DustPuff, &mut Transform)>,
     mut next: Local<f32>,
     mut seed: Local<u64>,
+    mut shapes: Local<Option<(Handle<Mesh>, Handle<Mesh>)>>,
 ) {
     let now = time.elapsed_secs();
     let ground = -(SHIELD_Z + HOVER as f32);
+    let (ball, grit) = shapes.get_or_insert_with(|| (meshes.add(Sphere::new(1.0).mesh().uv(24, 14)), meshes.add(Cuboid::new(1.0, 1.0, 1.0)))).clone();
     if now >= *next {
         *next = now + DUST_EVERY;
         for (i, u) in drones.units.iter().enumerate() {
-            if !(matches!(u.job, Job::Mine(_)) && u.phase == Phase::Working) {
+            let Job::Mine(b) = u.job else { continue };
+            if u.phase != Phase::Working || b >= model.bodies.len() {
                 continue;
             }
+            let ice = model.bodies[b].look == Some(crate::galaxy::Look::Ice);
             *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
             let mut rng = crate::rng::Rng::new(*seed);
-            let a = rng.range(0.0, std::f64::consts::TAU) as f32;
+            let mut r = |a: f64, b: f64| rng.range(a, b) as f32;
+            // the cloud: three puffs a burst
+            for _ in 0..3 {
+                let a = r(0.0, std::f64::consts::TAU);
+                let out = Vec3::new(a.cos(), 0.0, a.sin());
+                let shade = r(0.75, 1.1);
+                let base = if ice { [0.82, 0.86, 0.9] } else { [0.36, 0.32, 0.28] };
+                let colour = [base[0] * shade, base[1] * shade, base[2] * shade];
+                let material = materials.add(StandardMaterial { base_color: Color::srgba(colour[0], colour[1], colour[2], 0.0), alpha_mode: AlphaMode::Blend, perceptual_roughness: 1.0, ..default() });
+                commands.spawn((
+                    Mesh3d(ball.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_scale(Vec3::ZERO),
+                    NotShadowCaster,
+                    DustPuff {
+                        drone: i,
+                        from: out * r(0.0, 0.9) + Vec3::Y * (ground + 0.3),
+                        drift: out * r(1.2, 3.5) + Vec3::Y * r(0.2, 1.4),
+                        born: now,
+                        life: r(3.0, 5.0),
+                        size: (r(0.5, 0.9), r(3.0, 5.0)),
+                        colour,
+                        alpha: r(0.4, 0.6),
+                        material,
+                    },
+                    crate::world::SystemEntity,
+                ));
+            }
+            // grit, thrown out fast and low
+            let a = r(0.0, std::f64::consts::TAU);
             let out = Vec3::new(a.cos(), 0.0, a.sin());
-            let material = materials.add(StandardMaterial {
-                base_color: Color::srgba(0.72, 0.66, 0.58, 0.5),
-                alpha_mode: AlphaMode::Blend,
-                unlit: true,
-                ..default()
-            });
+            let colour = if ice { [0.9, 0.93, 0.97] } else { [0.18, 0.16, 0.14] };
+            let material = materials.add(StandardMaterial { base_color: Color::srgb(colour[0], colour[1], colour[2]), alpha_mode: AlphaMode::Blend, ..default() });
+            let s = r(0.06, 0.16);
             commands.spawn((
-                Mesh3d(meshes.add(Sphere::new(1.0).mesh().uv(12, 8))),
+                Mesh3d(grit.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::ZERO),
                 NotShadowCaster,
-                DustPuff { drone: i, from: out * rng.range(0.2, 0.8) as f32 + Vec3::Y * (ground + 0.2), drift: out * rng.range(0.8, 2.2) as f32 + Vec3::Y * rng.range(0.1, 0.5) as f32, born: now, material },
+                DustPuff { drone: i, from: out * 0.4 + Vec3::Y * (ground + 0.1), drift: out * r(5.0, 9.0) + Vec3::Y * r(0.5, 3.0), born: now, life: r(1.2, 2.0), size: (s, s), colour, alpha: 1.0, material },
                 crate::world::SystemEntity,
             ));
         }
     }
     for (e, p, mut tr) in puffs.iter_mut() {
         let age = now - p.born;
-        let Some(u) = drones.units.get(p.drone).filter(|u| u.out() && age < DUST_SECS) else {
+        let Some(u) = drones.units.get(p.drone).filter(|u| u.out() && age < p.life) else {
             commands.entity(e).despawn();
             continue;
         };
-        let k = age / DUST_SECS;
-        tr.translation = (u.pos - ship.pos).as_vec3() + u.view * (p.from + p.drift * age);
-        tr.scale = Vec3::splat(0.4 + 1.8 * k.sqrt());
+        let k = age / p.life;
+        // billowing out, slowing as it spreads, churning
+        let spread = 1.0 - (1.0 - k).powi(2);
+        let churn = Quat::from_rotation_y(age * 0.6 * if p.drone % 2 == 0 { 1.0 } else { -1.0 });
+        tr.translation = (u.pos - ship.pos).as_vec3() + u.view * (p.from + churn * p.drift * spread * p.life * 0.6);
+        tr.scale = Vec3::splat(p.size.0 + (p.size.1 - p.size.0) * k.sqrt());
+        tr.rotation = Quat::from_rotation_x(age * 3.0) * Quat::from_rotation_z(age * 2.0);
+        // in fast, out slowly
+        let a = p.alpha * (k / 0.08).min(1.0) * (1.0 - k).powf(1.5);
         if let Some(mut m) = materials.get_mut(&p.material) {
-            m.base_color = Color::srgba(0.72, 0.66, 0.58, 0.5 * (1.0 - k) * (1.0 - k));
+            m.base_color = Color::srgba(p.colour[0], p.colour[1], p.colour[2], a);
         }
     }
 }

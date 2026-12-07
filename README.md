@@ -436,10 +436,13 @@ cone and a hatch; on its top the docking tunnel, ending in a flat
 docking plate with orange latches; four thruster pods on its sides,
 each with jets out, forward and aft; two long straight antennas
 sticking out sideways and a short one up; and under the heat shield a
-small engine bell. It flies top first, its engine speeding it up and
+wide engine bell. It flies top first, its engine speeding it up and
 its pods' forward jets slowing it down,
 the flames and puffs showing. Each rides in its slot on the capsule,
-its engine to the hull.
+docked by its flat top, its engine out. Going out it backs straight
+out of its slot and turns round once clear, and it never flies through
+the ship: out and back it keeps clear of the hull, going round it if
+its way lies on the far side (coming in, the other way round).
 
 The Drone control window draws each one, says what it is doing and
 gives it orders, each a button, lit while it is in force and dimmed
@@ -471,7 +474,9 @@ surface below the ship, turning engine down as it comes, and hovers
 over the ground as drawn (the rock's facets, not the smooth shape they
 approximate), its heat shield four metres up, locked to the rock and
 riding round with it as the asteroid tumbles, turning slowly about its
-own axis, dust kicked up from the rock under it spreading and fading; the Target window shows it from the side, the
+own axis, a thick cloud of dust blasted up from the rock under it
+(dark with rock dust, or bright with ice) billowing out and up round
+it, churning, with grit thrown out fast and low; the Target window shows it from the side, the
 ground at the foot of the view. It never flies through the rock: it
 keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
