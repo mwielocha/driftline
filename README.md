@@ -29,7 +29,7 @@ the title and a choice of how to start (click one, or 1, 2, 3):
   drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters.
 
-Game time stands still until you pick. (A dev script skips the screen,
+The title screen also has a Quit button. Game time stands still until you pick. (A dev script skips the screen,
 starting as before, unless DRIFTLINE_START is set.)
 
 You start docked at the start system's station with 100,000 credits
@@ -69,6 +69,7 @@ behind (no target picked, no camera turned).
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
+| (taskbar) Main menu | back to the title screen, ending the run (click twice to be sure) |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |

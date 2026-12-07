@@ -297,7 +297,24 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
             Taskbar,
         ))
         .with_children(|t| {
-            t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
+            // back to the title screen (the run ends): a second click to
+            // be sure
+            button(t, "Main menu", MenuButton(f32::NEG_INFINITY)).observe(|ev: On<PointerClick>, time: Res<Time>, mut q: Query<(&mut MenuButton, &Children)>, mut texts: Query<&mut Text>, mut next: ResMut<NextState<crate::start::AppState>>| {
+                if !left(ev.button) {
+                    return;
+                }
+                let Ok((mut m, kids)) = q.get_mut(ev.entity) else { return };
+                let now = time.elapsed_secs();
+                if now - m.0 < 3.0 {
+                    next.set(crate::start::AppState::Start);
+                } else {
+                    m.0 = now;
+                    if let Some(mut t) = kids.first().and_then(|&c| texts.get_mut(c).ok()) {
+                        t.0 = "Leave the run? Click again".into();
+                    }
+                }
+            });
+            t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
             for id in Win::ALL {
                 button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
                     if left(ev.button) {
@@ -307,6 +324,24 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
             }
         })
         .id()
+}
+
+/// The taskbar's Main menu button: when it was last clicked (real s), for
+/// the second click that confirms it.
+#[derive(Component)]
+pub struct MenuButton(f32);
+
+/// The Main menu button's label back, its moment to confirm gone.
+pub fn menu_button(time: Res<Time>, q: Query<(&MenuButton, &Children)>, mut texts: Query<&mut Text>) {
+    for (m, kids) in q.iter() {
+        if time.elapsed_secs() - m.0 >= 3.0 {
+            if let Some(mut t) = kids.first().and_then(|&c| texts.get_mut(c).ok()) {
+                if t.0 != "Main menu" {
+                    t.0 = "Main menu".into();
+                }
+            }
+        }
+    }
 }
 
 /// Open window `id` if closed, close it if open.

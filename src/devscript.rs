@@ -96,11 +96,23 @@ fn key(name: &str) -> Option<KeyCode> {
 }
 
 /// On the start screen (no game yet): keys, screenshots and quitting.
-fn run_start(mut script: ResMut<Script>, mut keys: ResMut<ButtonInput<KeyCode>>, mut commands: Commands, mut exit: MessageWriter<AppExit>) {
+fn run_start(
+    mut script: ResMut<Script>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut windows: Query<(Entity, &mut Window)>,
+    mut window_events: MessageWriter<bevy::window::WindowEvent>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+) {
     script.frame += 1;
     let frame = script.frame;
     for k in std::mem::take(&mut script.release_next) {
         keys.release(k);
+    }
+    if std::mem::take(&mut script.release_mouse) {
+        for (e, _) in windows.iter() {
+            window_events.write(bevy::window::WindowEvent::MouseButtonInput(bevy::input::mouse::MouseButtonInput { button: MouseButton::Left, state: bevy::input::ButtonState::Released, window: e }));
+        }
     }
     let due: Vec<String> = script.steps.iter().filter(|(f, _)| *f == frame).map(|(_, a)| a.clone()).collect();
     for a in due {
@@ -117,6 +129,18 @@ fn run_start(mut script: ResMut<Script>, mut keys: ResMut<ButtonInput<KeyCode>>,
             }
             "quit" => {
                 exit.write(AppExit::Success);
+            }
+            // a left click at window position "X Y", as window events
+            "click" => {
+                let mut it = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (it.next(), it.next()) {
+                    for (e, mut w) in windows.iter_mut() {
+                        w.set_cursor_position(Some(Vec2::new(x, y)));
+                        window_events.write(bevy::window::WindowEvent::CursorMoved(bevy::window::CursorMoved { window: e, position: Vec2::new(x, y), delta: None }));
+                        window_events.write(bevy::window::WindowEvent::MouseButtonInput(bevy::input::mouse::MouseButtonInput { button: MouseButton::Left, state: bevy::input::ButtonState::Pressed, window: e }));
+                    }
+                    script.release_mouse = true;
+                }
             }
             _ => warn!("devscript: {a} needs a game (pick on the start screen first)"),
         }

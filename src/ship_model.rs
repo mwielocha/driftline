@@ -1039,7 +1039,7 @@ fn build_modular(
     // the hull (thrown out sideways when they fire)
     for b in 0..marks.bays as usize {
         let (centre, out) = bay_pod(f, b, marks.drones as usize);
-        let rack = commands.spawn((Transform::from_translation(centre).with_rotation(Quat::from_rotation_arc(Vec3::X, out)), Visibility::Inherited)).id();
+        let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
         build_rack(commands, rack, meshes, materials, marks.loaded[b]);
     }
@@ -1410,6 +1410,13 @@ pub fn build_container(commands: &mut Commands, root: Entity, meshes: &mut Asset
 
 /// The external slots round the capsule, as angles from the drone's:
 /// its own, then the far side, then the four between.
+
+/// How a rack in a port facing `out` (across the ship) is turned: round
+/// the ship's long axis only, so its rockets always point forward,
+/// whichever side it is on.
+pub fn rack_turn(out: Vec3) -> Quat {
+    Quat::from_rotation_z(out.y.atan2(out.x))
+}
 
 /// Missile bay pod `b` on ship design `f` with `drones` drones: its
 /// middle, and the way its tubes face (out from the capsule). The bays
