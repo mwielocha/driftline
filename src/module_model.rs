@@ -90,7 +90,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         let gun = commands.spawn((Transform::from_xyz(0.0, 0.0, 0.5).with_rotation(Quat::from_rotation_y(0.9)), Visibility::Inherited)).id();
         commands.entity(root).add_child(gun);
         crate::ship_model::build_railgun(commands, gun, meshes, materials, m.mk);
-        return 1.9;
+        return 2.3 * crate::ship_model::rail_scale(m.mk);
     }
     if m.kind == Kind::MissileBay {
         // the rack, full, its open side to the viewer

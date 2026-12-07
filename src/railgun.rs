@@ -127,8 +127,9 @@ pub struct RailImage;
 /// where the ship's railgun's muzzle is, in its own frame
 fn muzzle(ship: &Ship) -> Vec3 {
     let Design::Freighter(f) = &CLASSES[ship.class].design;
-    let (at, _) = crate::ship_model::railgun_mount(f);
-    at + Vec3::NEG_Z * crate::ship_model::RAIL_MUZZLE
+    let mk = ship.fit.mk(crate::modules::Kind::Railgun);
+    let (at, _) = crate::ship_model::railgun_mount(f, mk);
+    at + Vec3::NEG_Z * crate::ship_model::rail_muzzle(mk)
 }
 
 /// The crosshair in the middle of the view: a ring, red to green as the

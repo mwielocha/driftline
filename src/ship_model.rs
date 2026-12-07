@@ -1056,7 +1056,7 @@ fn build_freighter(
 
     // ---- a railgun, in the slot after the turrets, along the hull
     if marks.railgun > 0 {
-        let (at, out) = railgun_mount(f);
+        let (at, out) = railgun_mount(f, marks.railgun);
         // (its up out from the hull, its barrel forward along -Z: out is
         // across the hull's axis, so turning Y onto it leaves Z alone)
         let gun = commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
@@ -1077,71 +1077,119 @@ fn build_freighter(
     }
 }
 
-/// A railgun's mount on ship design `f`: on a pylon on top of the
-/// capsule, right over the ship's axis (so from the cockpit its shot runs
-/// straight out ahead, under the crosshair), clear of the hardpoints round
-/// the sides; its middle and the way up.
-pub fn railgun_mount(f: &Freighter) -> (Vec3, Vec3) {
+/// A railgun's mount on ship design `f`, for a gun of mark `mk`: on top
+/// of the capsule, right over the ship's axis (so from the cockpit its
+/// shot runs straight out ahead, under the crosshair), clear of the
+/// hardpoints round the sides; its trunnions' middle and the way up.
+pub fn railgun_mount(f: &Freighter, mk: u8) -> (Vec3, Vec3) {
     let bay = f.drone_bay();
-    (Vec3::Y * (bay.radius + RAIL_PYLON) + Vec3::Z * bay.z, Vec3::Y)
+    (Vec3::Y * (bay.radius + RAIL_PYLON * rail_scale(mk)) + Vec3::Z * bay.z, Vec3::Y)
 }
 
-/// how high a railgun's mount holds its middle over the hull, m (its
-/// cradle's foot on the mount's bearing ring)
-pub const RAIL_PYLON: f32 = 0.68;
+/// how high a railgun's mount holds its trunnions over the hull, m, for
+/// a Mk1 (bigger marks are bigger all over: `rail_scale`)
+pub const RAIL_PYLON: f32 = 0.7;
 
-/// how far forward of its mount a railgun's muzzle is, m
+/// how far forward of its trunnions a Mk1 railgun's muzzle is, m
 pub const RAIL_MUZZLE: f32 = 3.0;
 
-/// A railgun under `parent`, its up +Y (out from the hull), its barrel
-/// forward along -Z, built as a plain naval cannon: on the point defence
-/// turrets' mount, a cradle with its trunnions, the breech and receiver behind,
-/// two recoil cylinders under the barrel, the barrel itself (a thick
-/// jacket at the cradle, tapering, a fume extractor halfway), and a
-/// slotted muzzle brake; its mark as bands round the jacket.
+/// how big a railgun of mark `mk` is, against a Mk1
+pub fn rail_scale(mk: u8) -> f32 {
+    match mk {
+        0 | 1 => 1.0,
+        2 => 1.18,
+        _ => 1.36,
+    }
+}
+
+/// where a railgun of mark `mk`'s muzzle is, forward of its trunnions, m
+pub fn rail_muzzle(mk: u8) -> f32 {
+    RAIL_MUZZLE * rail_scale(mk)
+}
+
+/// A railgun under `parent`, its up +Y (out from the hull), its barrels
+/// forward along -Z, its trunnions at the origin: a heavy naval gun, on
+/// the point defence turrets' mount set under its forward third. An
+/// armoured housing with a sloped glacis and flared side plates, cooling
+/// fins along its back, a rangefinder on top; behind it the breech and an
+/// ammunition box feeding it; out of its front the barrels (one for a
+/// Mk1, two for a Mk2, three for a Mk3, the whole gun bigger with each
+/// mark), each a thick jacket, a tapering tube with a fume extractor and
+/// a baffled muzzle brake, clamped together; its mark as bands on the
+/// housing's sides.
 pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8) {
-    // its mount, the point defence turrets', the cradle sitting on its
-    // bearing ring
-    let mount = commands.spawn((Transform::from_xyz(0.0, -RAIL_PYLON, 0.15), Visibility::Inherited)).id();
-    commands.entity(parent).add_child(mount);
+    let mk = mk.clamp(1, 3);
+    let s = rail_scale(mk);
+    let g = commands.spawn((Transform::from_scale(Vec3::splat(s)), Visibility::Inherited)).id();
+    commands.entity(parent).add_child(g);
+    // its mount, the point defence turrets', under the housing a third of
+    // the gun's length from its back (the breech's end at 1.22, the
+    // muzzle at -3)
+    let mount = commands.spawn((Transform::from_xyz(0.0, -RAIL_PYLON, -0.19), Visibility::Inherited)).id();
+    commands.entity(g).add_child(mount);
     build_turret_mount(commands, mount, meshes, materials);
-    let paint = mat(materials, [0.34, 0.36, 0.35], 0.35, 0.65);
-    let dark = mat(materials, [0.12, 0.12, 0.13], 0.6, 0.45);
-    let barrel_m = mat(materials, [0.26, 0.27, 0.28], 0.75, 0.4);
+    let armour = mat(materials, [0.3, 0.32, 0.31], 0.4, 0.6);
+    let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.45);
+    let barrel_m = mat(materials, [0.22, 0.23, 0.24], 0.8, 0.38);
+    let glass = mat(materials, [0.02, 0.03, 0.05], 0.9, 0.05);
     let stripe = mark_material(materials, mk);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
-        commands.entity(parent).add_child(e);
+        commands.entity(g).add_child(e);
     };
     let along = Quat::from_rotation_x(FRAC_PI_2);
-    // the cradle, its trunnion caps either side
-    add(commands, Mesh::from(Cuboid::new(0.5, 0.36, 0.8)), &paint, Transform::from_xyz(0.0, 0.0, 0.15));
-    for x in [-0.27f32, 0.27] {
-        add(commands, Mesh::from(Cylinder::new(0.11, 0.06)), &dark, Transform::from_xyz(x, 0.0, 0.15).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-    }
-    // the receiver and breech behind it
-    add(commands, Mesh::from(Cuboid::new(0.36, 0.3, 0.55)), &paint, Transform::from_xyz(0.0, 0.02, 0.8));
-    add(commands, Mesh::from(Cuboid::new(0.3, 0.26, 0.06)), &dark, Transform::from_xyz(0.0, 0.02, 1.1));
-    // the barrel: a jacket out of the cradle, then the tube tapering to
-    // the muzzle, a fume extractor round it halfway
-    let muzzle = RAIL_MUZZLE;
-    let barrel = lathe(&[(0.0, -muzzle + 0.2), (0.075, -muzzle + 0.2), (0.085, -1.0), (0.1, -0.45), (0.1, 0.0)], 24);
-    add(commands, barrel, &barrel_m, Transform::default());
-    add(commands, Mesh::from(Cylinder::new(0.14, 0.4)), &barrel_m, Transform::from_xyz(0.0, 0.0, -0.45).with_rotation(along));
-    add(commands, lathe(&[(0.09, -1.75), (0.125, -1.65), (0.125, -1.4), (0.09, -1.3)], 24), &barrel_m, Transform::default());
-    for k in 0..mk {
-        add(commands, Mesh::from(Cylinder::new(0.145, 0.04)), &stripe, Transform::from_xyz(0.0, 0.0, -0.3 - k as f32 * 0.07).with_rotation(along));
-    }
-    // the recoil cylinders under the barrel
-    for x in [-0.09f32, 0.09] {
-        add(commands, Mesh::from(Cylinder::new(0.04, 0.6)), &dark, Transform::from_xyz(x, -0.13, -0.2).with_rotation(along));
-    }
-    // the muzzle brake: a block with slots out of its sides
-    add(commands, Mesh::from(Cuboid::new(0.24, 0.2, 0.3)), &dark, Transform::from_xyz(0.0, 0.0, -muzzle + 0.15));
-    for x in [-0.121f32, 0.121] {
-        for z in [-muzzle + 0.08, -muzzle + 0.2] {
-            add(commands, Mesh::from(Cuboid::new(0.01, 0.13, 0.06)), &barrel_m, Transform::from_xyz(x, 0.0, z));
+    let n = mk as usize;
+    let gap = 0.24f32;
+    let w = 0.5 + gap * (n - 1) as f32;
+    // the housing: its body, from a little ahead of the trunnions back
+    // past the mount; a sloped glacis over its front; side plates flared
+    // out; the trunnion caps
+    let (front, back) = (-0.55f32, 0.75f32);
+    let mid = (front + back) * 0.5;
+    add(commands, Mesh::from(Cuboid::new(w, 0.42, back - front)), &armour, Transform::from_xyz(0.0, 0.0, mid));
+    add(commands, Mesh::from(Cuboid::new(w - 0.04, 0.06, 0.5)), &armour, Transform::from_xyz(0.0, 0.18, front + 0.12).with_rotation(Quat::from_rotation_x(-0.45)));
+    for side in [-1.0f32, 1.0] {
+        add(commands, Mesh::from(Cuboid::new(0.04, 0.48, back - front + 0.1)), &armour, Transform::from_xyz(side * (w * 0.5 + 0.03), -0.01, mid).with_rotation(Quat::from_rotation_z(side * 0.12)));
+        add(commands, Mesh::from(Cylinder::new(0.12, 0.07)), &dark, Transform::from_xyz(side * (w * 0.5 + 0.08), 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+        for k in 0..mk {
+            add(commands, Mesh::from(Cuboid::new(0.012, 0.3, 0.05)), &stripe, Transform::from_xyz(side * (w * 0.5 + 0.06), 0.0, 0.35 + k as f32 * 0.08).with_rotation(Quat::from_rotation_z(side * 0.12)));
         }
+    }
+    // cooling fins across its back half
+    for k in 0..6 {
+        add(commands, Mesh::from(Cuboid::new(w - 0.1, 0.07, 0.025)), &dark, Transform::from_xyz(0.0, 0.245, 0.1 + k as f32 * 0.1));
+    }
+    // the rangefinder on top, to one side
+    add(commands, Mesh::from(Cuboid::new(0.12, 0.1, 0.22)), &dark, Transform::from_xyz(-w * 0.3, 0.28, -0.1));
+    add(commands, Mesh::from(Cylinder::new(0.03, 0.01)), &glass, Transform::from_xyz(-w * 0.3, 0.28, -0.215).with_rotation(along));
+    // the breech behind, and the ammunition box beside it, feeding it
+    add(commands, Mesh::from(Cuboid::new(w - 0.1, 0.34, 0.45)), &armour, Transform::from_xyz(0.0, 0.0, back + 0.22));
+    add(commands, Mesh::from(Cuboid::new(w - 0.16, 0.28, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, back + 0.47));
+    add(commands, Mesh::from(Cuboid::new(0.26, 0.34, 0.55)), &armour, Transform::from_xyz(w * 0.5 + 0.2, -0.04, back + 0.1));
+    add(commands, Mesh::from(Cuboid::new(0.14, 0.1, 0.2)), &dark, Transform::from_xyz(w * 0.5 + 0.04, 0.05, back + 0.1));
+    // the recoil cylinders under the housing's front
+    for x in [-0.12f32, 0.12] {
+        add(commands, Mesh::from(Cylinder::new(0.045, 0.6)), &dark, Transform::from_xyz(x, -0.24, front + 0.1).with_rotation(along));
+    }
+    // the barrels
+    let muzzle = RAIL_MUZZLE;
+    for b in 0..n {
+        let x = (b as f32 - (n - 1) as f32 * 0.5) * gap;
+        let at = Transform::from_xyz(x, 0.0, 0.0);
+        let tube = lathe(&[(0.0, -muzzle + 0.32), (0.07, -muzzle + 0.32), (0.08, -1.2), (0.095, front - 0.3), (0.095, front + 0.05)], 24);
+        add(commands, tube, &barrel_m, at);
+        add(commands, Mesh::from(Cylinder::new(0.125, 0.35)), &barrel_m, Transform::from_xyz(x, 0.0, front - 0.17).with_rotation(along));
+        // the fume extractor
+        add(commands, lathe(&[(0.083, -1.95), (0.115, -1.85), (0.115, -1.55), (0.085, -1.45)], 24), &barrel_m, at);
+        // the muzzle brake: three baffles, the gas let out between them
+        for k in 0..3 {
+            add(commands, Mesh::from(Cuboid::new(0.2, 0.17, 0.07)), &dark, Transform::from_xyz(x, 0.0, -muzzle + 0.04 + k as f32 * 0.12));
+        }
+        add(commands, Mesh::from(Cuboid::new(0.08, 0.17, 0.32)), &dark, Transform::from_xyz(x, 0.0, -muzzle + 0.16));
+    }
+    // a clamp holding the barrels together
+    if n > 1 {
+        add(commands, Mesh::from(Cuboid::new(gap * (n - 1) as f32 + 0.22, 0.08, 0.1)), &dark, Transform::from_xyz(0.0, 0.0, -1.2));
     }
 }
 

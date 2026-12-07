@@ -123,23 +123,27 @@ pub fn railgun(mk: u8) -> Image {
     c.arc((cx, ry), 15.0, 0.0, std::f32::consts::TAU, FAINT);
     rect(&mut c, cx - 11.0, ry - 14.0, cx + 11.0, ry + 10.0, GREEN);
     rect(&mut c, cx - 8.0, ry + 10.0, cx + 8.0, h - 4.0, GREEN);
-    // the jacket out of the cradle, then the tube, tapering
+    // the barrels (one for a Mk1, two for a Mk2, three for a Mk3): each
+    // a jacket out of the housing, then the tube, tapering, its fume
+    // extractor, and its muzzle brake with slots
+    let n = mk.clamp(1, 3) as usize;
+    let gap = 9.0f32;
     let jt = ry - 34.0;
-    c.line((cx - 6.0, ry - 14.0), (cx - 6.0, jt), GREEN);
-    c.line((cx + 6.0, ry - 14.0), (cx + 6.0, jt), GREEN);
-    c.line((cx - 6.0, jt), (cx - 4.0, jt - 2.0), GREEN);
-    c.line((cx + 6.0, jt), (cx + 4.0, jt - 2.0), GREEN);
     let top = 18.0;
-    c.line((cx - 4.0, jt - 2.0), (cx - 3.0, top), GREEN);
-    c.line((cx + 4.0, jt - 2.0), (cx + 3.0, top), GREEN);
-    // the fume extractor
-    let fy = (jt + top) * 0.5 + 6.0;
-    rect(&mut c, cx - 6.0, fy - 7.0, cx + 6.0, fy + 7.0, GREEN);
-    // the muzzle brake and its slots
-    rect(&mut c, cx - 7.0, 6.0, cx + 7.0, top, GREEN);
-    for y in [10.0f32, 14.0] {
-        c.line((cx - 9.0, y), (cx - 7.0, y), FAINT);
-        c.line((cx + 7.0, y), (cx + 9.0, y), FAINT);
+    for b in 0..n {
+        let x = cx + (b as f32 - (n - 1) as f32 * 0.5) * gap;
+        c.line((x - 3.5, ry - 14.0), (x - 3.5, jt), GREEN);
+        c.line((x + 3.5, ry - 14.0), (x + 3.5, jt), GREEN);
+        c.line((x - 2.5, jt), (x - 2.0, top), GREEN);
+        c.line((x + 2.5, jt), (x + 2.0, top), GREEN);
+        let fy = (jt + top) * 0.5 + 6.0;
+        rect(&mut c, x - 3.5, fy - 6.0, x + 3.5, fy + 6.0, FAINT);
+        rect(&mut c, x - 4.0, 6.0, x + 4.0, top, GREEN);
+        c.line((x - 4.0, 12.0), (x + 4.0, 12.0), FAINT);
+    }
+    if n > 1 {
+        let y = (jt + top) * 0.5 - 8.0;
+        c.line((cx - gap * (n - 1) as f32 * 0.5 - 4.0, y), (cx + gap * (n - 1) as f32 * 0.5 + 4.0, y), FAINT);
     }
     // its mark
     let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);

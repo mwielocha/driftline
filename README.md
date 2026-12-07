@@ -481,13 +481,17 @@ time at most, while you are within 100 km. You see them come ("MISSILE:
 ... fires a Wyvern Mk2 at you!"); they show in the Target window as
 HOSTILE, and turrets in defence or auto go for them first.
 
-The railgun (an external slot too, one to a ship) is built as a plain
-cannon on top of the capsule, right over the ship's axis, on the same
-mount as the point defence turrets':
-a cradle with its trunnions, the breech and receiver behind, recoil
-cylinders under a long tapering barrel with a fume extractor halfway
-and a slotted muzzle brake, its mark as bands round the barrel's
-jacket. From the cockpit its shot runs straight out ahead, into the
+The railgun (an external slot too, one to a ship) is a heavy naval gun
+on top of the capsule, right over the ship's axis, on the same mount as
+the point defence turrets', set under the gun a third of its length
+from the back: an armoured housing with a sloped glacis and flared side
+plates, cooling fins along its back and a rangefinder on top, the
+breech behind with an ammunition box feeding it, recoil cylinders
+under its front, and out of it the barrels, each a thick jacket and a
+long tapering tube with a fume extractor and a baffled muzzle brake.
+Each mark is bigger all over, and has more barrels: one on a Mk1, two
+side by side on a Mk2, three clamped together on a Mk3; its mark shows
+as bands on the housing's sides. From the cockpit its shot runs straight out ahead, into the
 crosshair. It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the autopilot's Face
