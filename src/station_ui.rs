@@ -282,6 +282,137 @@ pub(crate) fn cell(width: f32, s: &str, size: f32, color: Color) -> impl Bundle 
     )
 }
 
+/// What a button of the market or the shipyard does, to tell whether it
+/// can be done now (else the button is dimmed, and can't be clicked).
+#[derive(Component, Clone, Copy)]
+pub enum Gate {
+    MarketBuy(usize),
+    MarketSell(usize),
+    /// the ship picked in the shipyard, bought
+    Ship,
+    /// the module (or missile) picked in the upgrades list, bought or sold
+    ModuleBuy,
+    ModuleSell,
+    Repair,
+}
+
+const DIMMED_TEXT: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
+const DIMMED_BORDER: Color = Color::srgba(0.55, 1.0, 0.65, 0.15);
+
+/// Whether the ship can buy a tonne of good `g` here: some in stock, room
+/// in the hold, credits for it.
+fn can_buy_good(ship: &Ship, model: &SystemModel, stocks: &mut Stocks, t: f64, g: usize) -> bool {
+    if !ship.docked {
+        return false;
+    }
+    let here = ship.station;
+    let price = market::station_prices(model.station_info(here))[g];
+    let usual = market::usual_stock_at(model, here);
+    let stock = stocks.get(market::stock_key(model.index, model.station_no(here)), usual, t)[g];
+    stock > 0 && ship.capacity() > ship.cargo_used() && ship.credits >= price
+}
+
+/// Whether the ship can change to ship class `class` (as `buy_ship`).
+fn can_buy_ship(ship: &Ship, class: usize) -> bool {
+    let c = &CLASSES[class];
+    ship.docked && class != ship.class && ship.cargo_used() <= c.capacity && ship.fit.externals() <= c.external_slots() && ship.credits >= exchange_cost(ship, class)
+}
+
+/// Whether item `k` of the upgrades list (a module, or past them a
+/// missile) can be bought now (as the Buy button's click has it).
+fn can_buy_module(ship: &Ship, k: usize) -> bool {
+    if !ship.docked {
+        return false;
+    }
+    let Some(m) = MODULES.get(k) else {
+        let ty = &crate::weapons::MISSILES[k - MODULES.len()];
+        let n = crate::weapons::bays(ship);
+        let free = (0..n).any(|b| ship.bays[b].iter().any(|t| t.is_none()));
+        return n > 0 && free && ship.credits >= ty.price;
+    };
+    if m.kind.external() && (m.kind.counted() || !ship.fit.has(m.kind)) && ship.fit.externals() >= CLASSES[ship.class].external_slots() {
+        return false;
+    }
+    if m.faction.is_some_and(|f| ship.standing[f as usize] < modules::SPECIAL_STANDING) {
+        return false;
+    }
+    if m.kind.counted() {
+        return !(modules::Fit::marked(m.kind) && ship.fit.mk(m.kind) >= 6) && ship.credits >= m.price;
+    }
+    !ship.fit.fitted(m) && ship.credits >= modules::exchange_cost(&ship.fit, m)
+}
+
+/// Whether item `k` of the upgrades list can be sold back now: fitted (a
+/// missile: aboard), not one the ship can't do without, a bay emptied.
+fn can_sell_module(ship: &Ship, k: usize) -> bool {
+    if !ship.docked {
+        return false;
+    }
+    let Some(m) = MODULES.get(k) else {
+        return crate::weapons::count(ship, k - MODULES.len()) > 0;
+    };
+    if !ship.fit.fitted(m) || m.kind.required() {
+        return false;
+    }
+    match (m.kind, ship.fit.last_marked(m.kind, m.mk)) {
+        (modules::Kind::MissileBay, Some(i)) => ship.bays[i].iter().all(|t| t.is_none()),
+        _ => true,
+    }
+}
+
+/// Dim the market's and the shipyard's buttons for what can't be done
+/// now (no credits for it, no stock, no room, no slot, standing too low,
+/// nothing to sell...): dimmed, they take no clicks.
+#[allow(clippy::too_many_arguments)]
+pub fn gate_buttons(
+    mut commands: Commands,
+    screen: Res<StationScreen>,
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    mut stocks: ResMut<Stocks>,
+    mut buttons: Query<(Entity, &Gate, &Children, &mut BackgroundColor, &mut BorderColor, &ButtonColour, Option<&Pickable>)>,
+    mut labels: Query<&mut TextColor>,
+) {
+    if !screen.open || !ship.docked {
+        return;
+    }
+    for (e, gate, kids, mut bg, mut border, colour, pick) in buttons.iter_mut() {
+        let on = match *gate {
+            Gate::MarketBuy(g) => can_buy_good(&ship, &model, &mut stocks, clock.t, g),
+            Gate::MarketSell(g) => ship.cargo[g] > 0,
+            Gate::Ship => can_buy_ship(&ship, screen.pick),
+            Gate::ModuleBuy => can_buy_module(&ship, screen.module),
+            Gate::ModuleSell => can_sell_module(&ship, screen.module),
+            Gate::Repair => {
+                let cost = repair_cost(&ship);
+                cost > 0 && ship.credits >= cost
+            }
+        };
+        let was_on = pick.is_none_or(|p| p.is_hoverable);
+        if on != was_on {
+            if on {
+                commands.entity(e).remove::<Pickable>();
+            } else {
+                commands.entity(e).insert(Pickable { should_block_lower: true, is_hoverable: false });
+                bg.0 = colour.0;
+            }
+        }
+        let want = if on { Color::srgba(0.55, 1.0, 0.65, 0.6) } else { DIMMED_BORDER };
+        if *border != BorderColor::all(want) {
+            *border = BorderColor::all(want);
+        }
+        for &k in kids {
+            if let Ok(mut c) = labels.get_mut(k) {
+                let want = if on { GREEN } else { DIMMED_TEXT };
+                if c.0 != want {
+                    c.0 = want;
+                }
+            }
+        }
+    }
+}
+
 /// A button's frame; its label goes inside.
 fn button_node(colour: Color) -> impl Bundle {
     (
@@ -408,7 +539,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                     crate::player::undock(&model, clock.t, &mut ship, &mut msg);
                 }
             });
-            button(h, "", DynLabel::Repair).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+            button(h, "", (DynLabel::Repair, Gate::Repair)).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                 if left(&ev) && ship.docked {
                     repair(&mut ship, &mut msg);
                 }
@@ -585,24 +716,24 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                     for (c, (w, _)) in MARKET_COLUMNS.iter().enumerate() {
                         row.spawn((cell(*w, "", 15.0, GREEN), MarketCell(g, c)));
                     }
-                    button(row, "Buy", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
+                    button(row, "Buy", Gate::MarketBuy(g)).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
                         if left(&ev) {
                             t.buy(g, if shift(&keys) { 10 } else { 1 });
                         }
                     });
                     // as much as there is, as the hold takes, as the
                     // credits run to
-                    button(row, "Buy all", ()).observe(move |ev: On<PointerClick>, mut t: Trade| {
+                    button(row, "Buy all", Gate::MarketBuy(g)).observe(move |ev: On<PointerClick>, mut t: Trade| {
                         if left(&ev) {
                             t.buy(g, u32::MAX);
                         }
                     });
-                    button(row, "Sell", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
+                    button(row, "Sell", Gate::MarketSell(g)).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
                         if left(&ev) {
                             t.sell(g, if shift(&keys) { 10 } else { 1 });
                         }
                     });
-                    button(row, "Sell all", ()).observe(move |ev: On<PointerClick>, mut t: Trade| {
+                    button(row, "Sell all", Gate::MarketSell(g)).observe(move |ev: On<PointerClick>, mut t: Trade| {
                         if left(&ev) {
                             t.sell(g, u32::MAX);
                         }
@@ -639,7 +770,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                     });
                 }
                 // the hull mended here too
-                button(t, "", DynLabel::Repair).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                button(t, "", (DynLabel::Repair, Gate::Repair)).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                     if left(&ev) && ship.docked {
                         repair(&mut ship, &mut msg);
                     }
@@ -692,7 +823,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                     side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }))
                         .with_children(|i| {
                             i.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|b| {
-                                button(b, "", DynLabel::Ship).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                button(b, "", (DynLabel::Ship, Gate::Ship)).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         buy_ship(screen.pick, &mut ship, &mut msg);
                                     }
@@ -751,7 +882,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                     side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }))
                         .with_children(|i| {
                             i.spawn(Node { column_gap: Val::Px(10.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
-                                button(r, "", DynLabel::ModuleBuy).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                button(r, "", (DynLabel::ModuleBuy, Gate::ModuleBuy)).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
                                         match MODULES.get(screen.module) {
@@ -782,7 +913,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                         }
                                     }
                                 });
-                                button(r, "", DynLabel::ModuleSell).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                                button(r, "", (DynLabel::ModuleSell, Gate::ModuleSell)).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
                                         match MODULES.get(screen.module) {
