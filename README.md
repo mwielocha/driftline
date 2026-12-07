@@ -119,12 +119,15 @@ its figures are built from, to be tinkered with:
   a docking probe at the nose. Hulls come in colours that look right
   in space: whites, ivory, greys, olive and sage greens, sand, a pale
   blue-grey, a warship's navy grey or field green.
-- **The rod** behind the cabin: a round spar of segments, each a
-  container long, collared at its joints, each carrying its containers
-  (1.25 x 1.25 x 3 m) on cradles round it: a pair, a cross, a ring of
-  eight, a 4 x 4 or 5 x 5 or 6 x 6 grid with its middle left for the
-  rod. The hold takes 1 t a container and 4 t more in the cabin, and
-  the containers aboard follow the load, a container for every tonne:
+- **The rod** behind the cabin: a spar of segments, each a container
+  long, necked at its joints, carrying its containers (1.25 x 1.25 x
+  3 m) on cradles round it: a pair, a cross, a ring of eight, a 4 x 4
+  or 5 x 5 or 6 x 6 grid with its middle left for the rod. Every
+  container carries the same, 2 t, and the cabin 4 t more: a class's
+  most load sets how many containers it carries, and those how many
+  segments its rod has (the last perhaps part full), so a long rod
+  always means a big hold (a warship's bare rod is only structure).
+  The containers aboard follow the load, one for every 2 t:
   front segment first, close to the rod first, each one balanced by one
   on the opposite side; sell it and the rod empties.
 - **The engine section** at the stern: a foil-wrapped core with
@@ -464,7 +467,7 @@ when it can't be given now (clicking one then says why):
   hold): it flies out and round it, bowing out to the side, to its
   broad face away from the ship (it stops tumbling as the drone nears),
   turns its flat top on it, lined up along it, latches on, and pushes it
-  home ahead of it, its engine burning behind, two tonnes of what the wrecked ship carried. One container to
+  home ahead of it, its engine burning behind, a container's load (2 t) of what the wrecked ship carried. One container to
   an order, and one drone to a container.
 - **Recall**: it comes straight back from wherever it is.
 

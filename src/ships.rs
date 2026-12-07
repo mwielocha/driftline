@@ -6,9 +6,10 @@
 //!   enough for its upgrade ports: rows of three round its port section
 //!   (starboard, port and keel; the top is left for the railgun and the
 //!   antennas), as many as the class has external slots.
-//! - The **rod** is a round spar of `segments` segments, each a container
-//!   long, collared at its joints; each carries `racks` containers round
-//!   it (a pair, a cross, a ring or a grid).
+//! - The **rod** is a spar of segments, each a container long; each
+//!   carries `racks` containers round it (a pair, a cross, a ring or a
+//!   grid). Every container carries `CONTAINER_T`; the class's `load`
+//!   sets how many containers, and they how many segments.
 //! - The **engine section** holds the propellant tanks round its core and
 //!   the thrust frame, and its engines are what the ship has fitted
 //!   (ship_model.rs): each of its `clusters` one bell for Mk1 engines, two
@@ -28,8 +29,9 @@ pub const CONTAINER_L: f32 = 3.0;
 const CONTAINER_GAP: f32 = 0.05;
 /// one rod segment, m: a container long, with room for its collar
 pub const SEGMENT: f32 = CONTAINER_L + 0.6;
-/// tonnes a container carries, and the cabin's own hold
-const CONTAINER_T: u32 = 1;
+/// tonnes a container carries (every one the same), and the cabin's own
+/// hold
+pub const CONTAINER_T: u32 = 2;
 const CABIN_T: u32 = 4;
 /// the share of its price the shipyard gives for a ship in part exchange
 const TRADE_IN: f64 = 0.8;
@@ -140,8 +142,11 @@ pub struct ShipSpec {
     /// its upgrade ports: external slots for drones, missile bays, point
     /// defence and the railgun (at most `MAX_PORTS`)
     pub ports: usize,
-    /// the rod: its segments (0: a short neck, cargo in the cabin only),
-    /// the containers round each, and its radius, m
+    /// the most it carries, t: the cabin's hold, and the rest in
+    /// containers of `CONTAINER_T` each, as many as that takes; the rod
+    /// as long as it takes to carry them (`segments()`)
+    pub load: u32,
+    /// a rod with no containers (a warship's): its bare segments
     pub segments: usize,
     pub racks: Racks,
     pub rod_r: f32,
@@ -195,8 +200,21 @@ impl ShipSpec {
         self.racks.places(self.rod_r).len()
     }
 
+    /// containers it carries: as many as its load takes
     pub fn containers(&self) -> usize {
-        self.segments * self.per_segment()
+        if self.per_segment() == 0 {
+            return 0;
+        }
+        self.load.saturating_sub(CABIN_T).div_ceil(CONTAINER_T) as usize
+    }
+
+    /// the rod's segments: as many as its containers fill (the last
+    /// perhaps part full); a warship's, bare, as built
+    pub fn segments(&self) -> usize {
+        match self.per_segment() {
+            0 => self.segments,
+            n => self.containers().div_ceil(n),
+        }
     }
 
     /// rows of ports along the port section
@@ -220,7 +238,7 @@ impl ShipSpec {
             places.iter().position(|p| (p.0 + x).abs() < 1e-3 && (p.1 + y).abs() < 1e-3).unwrap()
         };
         let row: Vec<usize> = half.iter().flat_map(|&i| [i, opposite(i)]).collect();
-        (0..self.segments).flat_map(|s| row.iter().map(move |&k| (s, k))).collect()
+        (0..self.segments()).flat_map(|s| row.iter().map(move |&k| (s, k))).take(self.containers()).collect()
     }
 
     /// half the racks' width, m (the rod's, with none)
@@ -239,7 +257,7 @@ impl ShipSpec {
         let sr = self.cabin.section_r(r);
         let ports_len = self.port_rows() as f32 * PORT_PITCH + 2.0 * PORT_MARGIN;
         let aft_len = 0.55 * sr;
-        let rod = if self.segments > 0 { self.segments as f32 * SEGMENT + 0.4 } else { 0.8 };
+        let rod = if self.segments() > 0 { self.segments() as f32 * SEGMENT + 0.4 } else { 0.8 };
         let tank_r = if self.spherical { r * 0.5 } else { r * 0.38 };
         let core_r = if self.tanks == 0 { r * 0.85 } else { r * 0.45 };
         let prop = if self.tanks == 0 {
@@ -389,7 +407,7 @@ impl ShipClass {
     }
 
     /// How many containers ride on the rod with `tonnes` aboard: one for
-    /// every tonne, so any cargo shows; the cabin's 4 t is the last to
+    /// every `CONTAINER_T` (part full counts), so any cargo shows; the cabin's 4 t is the last to
     /// fill, once the racks are full.
     pub fn containers_loaded(&self, tonnes: u32) -> usize {
         (tonnes.div_ceil(CONTAINER_T) as usize).min(self.spec().containers())
@@ -460,6 +478,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         cabin: Cabin::Pill,
         cabin_r: 1.8,
         ports: 3,
+        load: CABIN_T,
         segments: 0,
         racks: Racks::None,
         rod_r: 0.35,
@@ -479,17 +498,17 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         // ---- cargo
         class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.6, ..base.clone() }),
         class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.6, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
-        class("Mule", "small freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.8, ports: 4, segments: 2, racks: Racks::Cross, tanks: 2, accent: [0.85, 0.45, 0.12], ..base.clone() }),
-        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, segments: 3, racks: Racks::Grid(3, 1), tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
-        class("Dart", "fast courier", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.7, ports: 4, segments: 1, racks: Racks::Grid(3, 1), rod_r: 0.4, tanks: 4, clusters: 2, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, ..base.clone() }),
-        class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.0, ports: 5, segments: 4, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 2, paint: sage, ..base.clone() }),
-        class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.1, ports: 4, segments: 2, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 6, spherical: true, clusters: 2, accent: [0.8, 0.55, 0.1], ..base.clone() }),
-        class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Sphere, cabin_r: 3.2, ports: 5, segments: 6, racks: Racks::Grid(3, 1), rod_r: 0.5, clusters: 3, radiators: true, antennas: 4, accent: [0.2, 0.2, 0.22], ..base.clone() }),
-        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.2, ports: 5, segments: 5, racks: Racks::Grid(4, 2), rod_r: 0.55, tanks: 4, clusters: 2, radiators: true, paint: ivory, stock_engines: 2, ..base.clone() }),
-        class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.4, ports: 5, segments: 4, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, spherical: true, clusters: 3, paint: sand, accent: [0.3, 0.28, 0.24], ..base.clone() }),
-        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.5, ports: 6, segments: 6, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, clusters: 3, radiators: true, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..base.clone() }),
-        class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.7, ports: 6, segments: 7, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, spherical: true, clusters: 4, radiators: true, antennas: 4, paint: grey, stock_engines: 2, ..base.clone() }),
-        class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 3.0, ports: 6, segments: 10, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, clusters: 6, radiators: true, antennas: 4, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..base.clone() }),
+        class("Mule", "small freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.8, ports: 4, load: 12, racks: Racks::Cross, tanks: 2, accent: [0.85, 0.45, 0.12], ..base.clone() }),
+        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, load: 28, racks: Racks::Grid(3, 1), tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
+        class("Dart", "fast courier", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.7, ports: 4, load: 12, racks: Racks::Grid(3, 1), rod_r: 0.4, tanks: 4, clusters: 2, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, ..base.clone() }),
+        class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.0, ports: 5, load: 36, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 2, paint: sage, ..base.clone() }),
+        class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.1, ports: 4, load: 20, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 6, spherical: true, clusters: 2, accent: [0.8, 0.55, 0.1], ..base.clone() }),
+        class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Sphere, cabin_r: 3.2, ports: 5, load: 52, racks: Racks::Grid(3, 1), rod_r: 0.5, clusters: 3, radiators: true, antennas: 4, accent: [0.2, 0.2, 0.22], ..base.clone() }),
+        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.2, ports: 5, load: 64, racks: Racks::Grid(4, 2), rod_r: 0.55, tanks: 4, clusters: 2, radiators: true, paint: ivory, stock_engines: 2, ..base.clone() }),
+        class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.4, ports: 5, load: 100, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, spherical: true, clusters: 3, paint: sand, accent: [0.3, 0.28, 0.24], ..base.clone() }),
+        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.5, ports: 6, load: 148, racks: Racks::Grid(5, 1), rod_r: 0.55, tanks: 4, clusters: 3, radiators: true, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..base.clone() }),
+        class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 2.7, ports: 6, load: 228, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, spherical: true, clusters: 4, radiators: true, antennas: 4, paint: grey, stock_engines: 2, ..base.clone() }),
+        class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 3.0, ports: 6, load: 324, racks: Racks::Grid(6, 2), rod_r: 0.6, tanks: 6, clusters: 6, radiators: true, antennas: 4, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..base.clone() }),
         // ---- warships
         class("Kestrel", "patrol boat", ShipSpec { cabin_r: 1.5, tanks: 2, clusters: 2, armour: 1.6, ..military.clone() }),
         class("Lancer", "gunboat", ShipSpec { cabin_r: 1.9, ports: 6, segments: 1, racks: Racks::None, tanks: 4, clusters: 2, armour: 2.0, paint: field, ..military.clone() }),
