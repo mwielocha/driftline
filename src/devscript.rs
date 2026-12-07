@@ -512,9 +512,10 @@ fn run(
             // where jumps end (among them)
             "raiders" => {
                 if let Some(f) = fleet.as_mut() {
-                    f.dev_raiders(&mut model, clock.t);
-                    // ("raiders away": the ship left where it is)
-                    if arg.trim() == "away" {
+                    // ("raiders station": off the station, the ship left where
+                    // it is; "raiders away": by the star, the same)
+                    f.dev_raiders(&mut model, clock.t, arg.trim() == "station");
+                    if arg.trim() == "away" || arg.trim() == "station" {
                         continue;
                     }
                     let (p, v) = crate::player::arrival_point(&model, clock.t);

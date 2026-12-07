@@ -946,7 +946,18 @@ planet. When a ship goes down near them (theirs, or one you shot down),
 each raider sends out its drone, with a blinking light: out to the
 nearest container, latched on, back with it in tow, into the raider's
 hold, one after another until none is left within 20 km; then, laden,
-the raiders head home. The Target window says whose
+the raiders head home.
+
+Raiders run a second kind of raid at the big stations (three docking
+ports or more): arriving, a raider may instead go to the station and
+wait a safe way off it (300 to 500 km), moving with it. A ship leaving
+the station (a freighter or a miner, or you), once it is 150 km out and
+within 3,000 km of them, has the pack on it ("DISTRESS: ... attacked by
+raiders off ..."); its drive starts warming up at once, but it can only
+jump once it is clear of the planet, so it has to live through the run.
+Off-screen these raiders catch ships leaving, as those by the star catch
+ships jumping in. After a run, good or bad, a raider goes home, refuels,
+and sets off again, for a system and a kind of raid picked anew. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on
