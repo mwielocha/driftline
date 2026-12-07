@@ -42,6 +42,34 @@ const POD_R: f32 = 0.76;
 pub(crate) const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
 pub(crate) const MINE_SECS: f64 = 90.0;
+
+/// how far a drone of this model reaches, from the ship: a rock's surface,
+/// a container, m
+pub fn drone_range(mk: u8) -> f64 {
+    match mk {
+        2 => 10_000.0,
+        3 => 20_000.0,
+        4 => 10_000.0,
+        5 => 40_000.0,
+        _ => 5_000.0,
+    }
+}
+
+/// how long a drone of this model takes to mine its load, s (game)
+pub fn drone_mine_secs(mk: u8) -> f64 {
+    match mk {
+        2 => 80.0,
+        3 => 50.0,
+        4 => 30.0,
+        5 => 60.0,
+        _ => 120.0,
+    }
+}
+
+/// drone `i`'s model
+fn drone_mk(ship: &Ship, i: usize) -> u8 {
+    ship.fit.drone_marks().get(i).copied().unwrap_or(1)
+}
 const GRAB_SECS: f64 = 4.0;
 /// a flight takes this long, plus a second for every this many metres,
 /// within these bounds, s
@@ -143,6 +171,8 @@ pub struct Unit {
     pub idle: String,
     entity: Entity,
     label: Entity,
+    /// the model its pod was built as
+    built_mk: u8,
 }
 
 impl Unit {
@@ -171,6 +201,7 @@ impl Unit {
             idle: String::new(),
             entity: Entity::PLACEHOLDER,
             label: Entity::PLACEHOLDER,
+            built_mk: 0,
         }
     }
 
@@ -291,15 +322,17 @@ pub fn mount(class: usize, i: usize) -> (Vec3, Quat) {
 const HULL_CLEAR: f64 = 6.0;
 const SLOT_SHARE: f64 = 0.12;
 
-/// The asteroid the ship is in orbit round, to mine: the targeted one, or
-/// else the nearest one it is bound to. Or why there is none.
-fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64) -> Result<usize, String> {
+/// The asteroid for drone `i` to mine: the targeted one, or else the
+/// nearest the ship is near enough (within the drone's reach of its
+/// surface) and slow enough by. Or why there is none.
+fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, i: usize) -> Result<usize, String> {
+    let reach = drone_range(drone_mk(ship, i));
     let bound_to = |i: usize| {
         let b = &model.bodies[i];
         let (ap, av) = model.state(i, t);
         let d = (ship.pos - ap).length();
         let v = (ship.vel - av).length();
-        d < b.radius * 2.2 + 5_000.0 && v < (2.0 * b.mu / d.max(1.0)).sqrt() + 15.0
+        d < b.radius + reach && v < (2.0 * b.mu / d.max(1.0)).sqrt() + 15.0
     };
     let minable = |i: usize| model.bodies[i].kind == BodyKind::Asteroid && model.bodies[i].ore.is_some();
     let pick = ship.target.filter(|&i| ship.target_ship.is_none() && minable(i)).or_else(|| {
@@ -310,11 +343,11 @@ fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64) -> Re
         })
     });
     let Some(i) = pick else {
-        return Err("not in orbit round an asteroid".into());
+        return Err("no asteroid in reach".into());
     };
     let b = &model.bodies[i];
     if !bound_to(i) {
-        return Err(format!("get into orbit round {} (within {}, slow)", b.name, crate::hud::fmt_dist(b.radius * 1.2 + 5_000.0)));
+        return Err(format!("get near {} (within {} of its surface, slow)", b.name, crate::hud::fmt_dist(reach)));
     }
     if deposits.left(model.index, i, b.radius) == 0 {
         return Err(format!("{} is mined out", b.name));
@@ -328,6 +361,10 @@ fn container_for(ship: &Ship, drones: &Drones, i: usize) -> Result<u32, String> 
     let Some(id) = ship.target_ship.filter(|&id| crate::weapons::is_crate(id)).filter(|id| ship.crates.iter().any(|c| c.id == *id)) else {
         return Err("no container targeted".into());
     };
+    let reach = drone_range(drone_mk(ship, i));
+    if ship.crates.iter().find(|c| c.id == id).is_some_and(|c| (c.pos - ship.pos).length() > reach) {
+        return Err(format!("the container is out of its reach ({})", crate::hud::fmt_dist(reach)));
+    }
     let taken = drones.units.iter().enumerate().any(|(k, o)| k != i && (o.order == Order::Collect(id) || (o.out() && o.job == Job::Salvage(id))));
     if taken {
         return Err("another drone is collecting it".into());
@@ -346,6 +383,16 @@ pub fn keep(
     hud: Single<Entity, With<crate::hud::HudRoot>>,
 ) {
     let want = (ship.fit.mk(crate::modules::Kind::Drone) as usize).min(MAX_DRONES);
+    // (one aboard whose model changed, its slot's drone sold and another
+    // bought: built again)
+    for (i, u) in drones.units.iter_mut().enumerate() {
+        let mk = drone_mk(&ship, i);
+        if u.built_mk != mk && !u.out() {
+            commands.entity(u.entity).despawn_related::<Children>();
+            build_pod(&mut commands, u.entity, &mut meshes, &mut materials, PodUse::Live(i), mk);
+            u.built_mk = mk;
+        }
+    }
     while drones.units.len() > want {
         let u = drones.units.pop().unwrap();
         commands.entity(u.entity).despawn();
@@ -357,7 +404,8 @@ pub fn keep(
         u.entity = commands
             .spawn((Transform::default(), Visibility::Hidden, DroneModel(i), Propagate(RenderLayers::layer(crate::camera::OWN_SHIP_LAYER))))
             .id();
-        build_pod(&mut commands, u.entity, &mut meshes, &mut materials, PodUse::Live(i));
+        u.built_mk = drone_mk(&ship, i);
+        build_pod(&mut commands, u.entity, &mut meshes, &mut materials, PodUse::Live(i), u.built_mk);
         u.label = commands
             .spawn((
                 Text::new(""),
@@ -392,7 +440,7 @@ fn recall(u: &mut Unit, model: &SystemModel, ship: &Ship, t: f64) {
 #[allow(clippy::too_many_arguments)]
 pub fn give_order(drones: &mut Drones, i: usize, which: u8, model: &SystemModel, ship: &Ship, deposits: &Deposits, t: f64, msg: &mut Message) {
     let order = match which {
-        0 => match asteroid(ship, model, deposits, t) {
+        0 => match asteroid(ship, model, deposits, t, i) {
             Ok(_) => Order::Mine,
             Err(why) => {
                 msg.show(format!("Drone {}: can't mine: {why}.", i + 1));
@@ -505,7 +553,7 @@ pub fn fly(
                 msg.show(format!("Drone {} away to the container.", i + 1));
             }
             Order::Mine => {
-                let b = match asteroid(&ship, &model, &deposits, t) {
+                let b = match asteroid(&ship, &model, &deposits, t, i) {
                     Err(why) => {
                         drones.units[i].order = Order::Idle;
                         msg.show(format!("Drone {}: {why}; mining stopped.", i + 1));
@@ -602,7 +650,7 @@ pub fn fly(
                     Phase::Outbound if k >= 1.0 => {
                         u.phase = Phase::Working;
                         u.t0 = t;
-                        u.t1 = t + MINE_SECS;
+                        u.t1 = t + drone_mine_secs(drone_mk(&ship, i));
                         msg.show(format!("Drone {} hovering over {}: mining.", i + 1, body.name));
                     }
                     Phase::Working if k >= 1.0 => {
@@ -982,11 +1030,10 @@ pub fn status(
             tx.0 = s;
         }
     }
-    let mine = asteroid(&ship, &model, &deposits, t);
     for (b, mut bg, children) in buttons.iter_mut() {
         let Some(u) = drones.units.get(b.0) else { continue };
         let (on, can) = match b.1 {
-            0 => (u.order == Order::Mine, mine.is_ok()),
+            0 => (u.order == Order::Mine, asteroid(&ship, &model, &deposits, t, b.0).is_ok()),
             1 => (matches!(u.order, Order::Collect(_)), container_for(&ship, &drones, b.0).is_ok()),
             _ => (u.order == Order::Idle && u.out(), u.out() || u.order != Order::Idle),
         };
@@ -1001,7 +1048,9 @@ pub fn status(
             }
         }
     }
-    // what there is to work
+    // what there is to work (for the drone that reaches furthest)
+    let far = (0..ship.fit.drone_marks().len()).max_by(|&a, &b| drone_range(drone_mk(&ship, a)).total_cmp(&drone_range(drone_mk(&ship, b)))).unwrap_or(0);
+    let mine = asteroid(&ship, &model, &deposits, t, far);
     let s = match &mine {
         Ok(i) => {
             let b = &model.bodies[*i];
@@ -1164,13 +1213,24 @@ const TOP_Z: f32 = 0.9;
 /// its sides, each with jets out, forward and aft; two straight antennas
 /// sticking out sideways and a short one up; and under the heat shield a
 /// small engine bell.
-pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, use_: PodUse) {
+pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, use_: PodUse, mk: u8) {
+    let mk = mk.clamp(1, 5);
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
-    let white = mat(materials, [0.9, 0.9, 0.88], 0.05, 0.6);
+    // (a faction's own make in its colours: Deepcore's orange, Halvorsen's
+    // yellow; the band round the shoulder the model's trim)
+    let body = match mk {
+        4 => [0.95, 0.62, 0.38],
+        5 => [0.95, 0.88, 0.55],
+        _ => [0.9, 0.9, 0.88],
+    };
+    let white = mat(materials, body, 0.05, 0.6);
     let shield = mat(materials, [0.42, 0.3, 0.2], 0.2, 0.8);
-    let band = mat(materials, [0.55, 0.56, 0.58], 0.8, 0.35);
+    let band = {
+        let c = crate::modules::trim(crate::modules::Kind::Drone, mk);
+        materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), emissive: LinearRgba::rgb(c[0] * 0.8, c[1] * 0.8, c[2] * 0.8), metallic: 0.5, perceptual_roughness: 0.4, ..default() })
+    };
     let dark = mat(materials, [0.08, 0.08, 0.09], 0.4, 0.5);
     let steel = mat(materials, [0.62, 0.63, 0.66], 0.85, 0.35);
     let orange = mat(materials, [0.9, 0.42, 0.1], 0.1, 0.6);
@@ -1233,13 +1293,58 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
 
     // ---- antennas: two long ones straight out to the sides, a short one
     // up, each with a ball at its tip
-    for (dir, len) in [(Vec3::X, 1.3f32), (Vec3::NEG_X, 1.3), (Vec3::Y, 0.5)] {
+    let side = match mk {
+        2 => 1.5f32,
+        3 | 5 => 1.7,
+        _ => 1.3,
+    };
+    for (dir, len) in [(Vec3::X, side), (Vec3::NEG_X, side), (Vec3::Y, if mk == 5 { 2.2 } else { 0.5 })] {
         let foot = dir * (cone_r(-0.45) - 0.02) + Vec3::Z * -0.45;
         let tip = foot + dir * len;
         let (m, tr) = strut(foot, tip, 0.008);
         add_to(commands, root, m, &steel, tr);
         add_to(commands, root, Sphere::new(0.025).mesh().uv(8, 6), &orange, Transform::from_translation(tip));
         add_to(commands, root, Mesh::from(Cylinder::new(0.03, 0.05)), &dark, Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)));
+    }
+
+    // ---- by model: a Mk2 on, a dish on its side; a Mk3 twin drills under
+    // the heat shield; Deepcore's Excavator a cutting head ringed with
+    // teeth; Halvorsen's Longreach two drop tanks, and a dish up its mast
+    if mk >= 2 {
+        let foot = Vec3::Y * (cone_r(-0.3) + 0.02) + Vec3::Z * -0.3;
+        let (dish_at, dish_dir) = if mk == 5 { (Vec3::Y * 2.0 + Vec3::Z * -0.45, Vec3::Y) } else { (foot + Vec3::Y * 0.12, Vec3::new(0.0, 0.7, -0.7).normalize()) };
+        add_to(commands, root, crate::ship_model::lathe(&[(0.02, 0.0), (0.16, 0.05), (0.22, 0.1)], 20), &steel, Transform::from_translation(dish_at).with_rotation(Quat::from_rotation_arc(Vec3::Z, dish_dir)));
+        if mk != 5 {
+            let (m, tr) = strut(foot, dish_at, 0.02);
+            add_to(commands, root, m, &steel, tr);
+        }
+    }
+    if mk == 3 {
+        for x in [-0.36f32, 0.36] {
+            add_to(commands, root, Mesh::from(Cylinder::new(0.06, 0.12)), &dark, Transform::from_xyz(x, 0.0, SHIELD_Z - 0.02).with_rotation(along));
+            add_to(commands, root, crate::ship_model::lathe(&[(0.06, 0.0), (0.05, 0.18), (0.0, 0.3)], 12), &steel, Transform::from_xyz(x, 0.0, SHIELD_Z + 0.02));
+        }
+    }
+    if mk == 4 {
+        add_to(commands, root, Mesh::from(Torus::new(0.42, 0.5)), &band, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.04).with_rotation(along));
+        for k in 0..10 {
+            let a = k as f32 / 10.0 * TAU;
+            let at = Vec3::new(a.cos() * 0.46, a.sin() * 0.46, SHIELD_Z + 0.08);
+            add_to(commands, root, crate::ship_model::lathe(&[(0.04, 0.0), (0.0, 0.14)], 8), &steel, Transform::from_translation(at));
+        }
+        for q in 0..4 {
+            let a = q as f32 * FRAC_PI_2;
+            let out = Vec3::new(a.cos(), a.sin(), 0.0);
+            let (m, tr) = strut(out * (r - 0.05) + Vec3::Z * 0.15, out * 0.46 + Vec3::Z * (SHIELD_Z + 0.04), 0.03);
+            add_to(commands, root, m, &dark, tr);
+        }
+    }
+    if mk == 5 {
+        for x in [-1.0f32, 1.0] {
+            let at = Vec3::new(x * (r + 0.12), -0.15, 0.0);
+            add_to(commands, root, Mesh::from(Capsule3d::new(0.11, 0.5)), &white, Transform::from_translation(at).with_rotation(along));
+            add_to(commands, root, Mesh::from(Torus::new(0.105, 0.125)), &band, Transform::from_translation(at).with_rotation(along));
+        }
     }
 
     // ---- the engine under the heat shield: a mount, and a small bell

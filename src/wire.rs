@@ -86,7 +86,7 @@ pub fn turret(mk: u8) -> Image {
     // the barrels: the cluster's outline (wider for more barrels), and
     // inside it the half seen from above: two for a Mk1's four, three for
     // a Mk2's six, four for a Mk3's eight
-    let seen = 1 + mk.clamp(1, 3) as usize;
+    let seen = 1 + mk.clamp(1, 4) as usize;
     let (bw, muzzle) = (3.0 + seen as f32 * 1.2, 8.0);
     c.line((cx - bw, top), (cx - bw, muzzle), GREEN);
     c.line((cx + bw, top), (cx + bw, muzzle), GREEN);
@@ -101,8 +101,8 @@ pub fn turret(mk: u8) -> Image {
     c.line((cx - bw - 2.0, muzzle), (cx + bw + 2.0, muzzle), GREEN);
     c.line((cx - bw - 2.0, muzzle - 3.0), (cx + bw + 2.0, muzzle - 3.0), GREEN);
     // its mark
-    let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);
-    for k in 0..mk {
+    let col = crate::modules::trim(crate::modules::Kind::Pds, mk).map(|v| (v * 255.0) as u8);
+    for k in 0..mk.min(3) {
         let y = ry + 5.0 + k as f32 * 4.0;
         c.line((cx - 8.0, y), (cx + 8.0, y), [col[0], col[1], col[2], 255]);
     }
@@ -151,8 +151,8 @@ pub fn railgun(mk: u8) -> Image {
         c.line((cx - gap * (n - 1) as f32 * 0.5 - 4.0, y), (cx + gap * (n - 1) as f32 * 0.5 + 4.0, y), FAINT);
     }
     // its mark
-    let col = crate::module_model::mark_colour(mk).map(|v| (v * 255.0) as u8);
-    for k in 0..mk {
+    let col = crate::modules::trim(crate::modules::Kind::Railgun, mk).map(|v| (v * 255.0) as u8);
+    for k in 0..mk.min(3) {
         let y = ry - 20.0 - k as f32 * 4.0;
         c.line((cx - 5.0, y), (cx + 5.0, y), [col[0], col[1], col[2], 255]);
     }

@@ -1,8 +1,9 @@
 //! The railgun: a module in an external slot, a cannon on a pedestal on
 //! top of the capsule driving a slug forward at 8 km/s, straight where
 //! the nose points. It
-//! hits hard (110 warhead points), but its capacitors take a while to
-//! charge again: 24 s for a Mk1, 15 s for a Mk2, 9 s for a Mk3.
+//! hits hard (95, 115 and 135 warhead points by mark; Vanguard's Lance
+//! 190), but its capacitors take a while to charge again: 24 s for a Mk1,
+//! 15 s for a Mk2, 9 s for a Mk3, 12 s for the Lance.
 //!
 //! Switched on (the Weapon control window), a crosshair shows in the
 //! middle of the view, red while the gun charges and green when it is
@@ -20,12 +21,26 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 
 /// seconds to charge again, by mark
-pub const RECYCLE: [f64; 3] = [24.0, 15.0, 9.0];
+pub fn recycle(mk: u8) -> f64 {
+    match mk {
+        2 => 15.0,
+        3 => 9.0,
+        4 => 12.0,
+        _ => 24.0,
+    }
+}
 /// the slug's speed off the rails, m/s, and how long it flies, s
 pub const SLUG_SPEED: f64 = 8_000.0;
 const SLUG_SECS: f64 = 8.0;
-/// what a hit does, warhead points
-const SLUG_POINTS: f64 = 110.0;
+/// what a hit does, warhead points, by model (4: Vanguard's Lance)
+pub fn slug_points(mk: u8) -> f64 {
+    match mk {
+        2 => 115.0,
+        3 => 135.0,
+        4 => 190.0,
+        _ => 95.0,
+    }
+}
 /// a slug within this of a missile brings it down, m
 const MISSILE_R: f64 = 3.0;
 /// the kick back to the ship, m/s
@@ -44,6 +59,8 @@ struct Slug {
     t0: f64,
     /// fired this frame: where it is is where it starts
     fresh: bool,
+    /// what it does to what it hits, warhead points
+    points: f64,
     /// who fired it: the player's hit the traffic and its missiles, a
     /// warship's the player
     owner: Side,
@@ -249,7 +266,7 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         rail.on = false;
         return;
     }
-    rail.charge = (rail.charge + dt / RECYCLE[(mk.clamp(1, 3) - 1) as usize]).min(1.0);
+    rail.charge = (rail.charge + dt / recycle(mk)).min(1.0);
     if !keys.just_pressed(KeyCode::Space) {
         return;
     }
@@ -278,7 +295,7 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     // the slug
     rail.next_slug += 1;
     let id = rail.next_slug;
-    rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player });
+    rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player, points: slug_points(mk) });
     // the flash, a ring of light thrown out round the muzzle, a softer
     // glow; the kick
     let now = fx.time.elapsed_secs();
@@ -377,7 +394,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             let name = n.name.clone();
             let h = n.health.of(crate::modules::Kind::Railgun, 0);
             if let Some(n) = fleet.npc_mut(id) {
-                n.next_rail = t1 + RECYCLE[(mk.clamp(1, 3) - 1) as usize] * 1.4;
+                n.next_rail = t1 + recycle(mk) * 1.4;
             }
             // damaged, it may misfire
             if crate::systems::fails(h, crate::systems::roll()) {
@@ -385,7 +402,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             }
             rail.next_slug += 1;
             let sid = rail.next_slug;
-            rail.slugs.push(Slug { pos: at, vel: v + fwd * SLUG_SPEED, until: t1 + SLUG_SECS, id: sid, t0: t1, fresh: true, owner: Side::Npc(id) });
+            rail.slugs.push(Slug { pos: at, vel: v + fwd * SLUG_SPEED, until: t1 + SLUG_SECS, id: sid, t0: t1, fresh: true, owner: Side::Npc(id), points: slug_points(mk) });
             let Fx { commands, meshes, materials, .. } = &mut fx;
             spawn_slug_fx(commands, meshes, materials, sid);
             crate::weapons::blast_coloured(commands, meshes, materials, now, at, v, t1, 1.2, 0.25, [16.0, 13.0, 9.0], None);
@@ -400,7 +417,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
         .map(|(id, p, v, ..)| (id, p - v * dt, p, fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35)))
         .collect();
     let in_flight: Vec<(u32, DVec3, DVec3, Side)> = missiles.states().map(|m| (m.0, m.1, m.2, m.4)).collect();
-    let mut hits: Vec<(Option<u32>, Option<u32>, DVec3, DVec3)> = Vec::new();
+    let mut hits: Vec<(Option<u32>, Option<u32>, DVec3, DVec3, f64)> = Vec::new();
     let mut k = 0;
     while k < rail.slugs.len() {
         let s = &mut rail.slugs[k];
@@ -421,9 +438,9 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             // a warship's slug: at the player
             let (d, at) = near(my0, my1);
             if d < me {
-                hits.push((None, None, at, ship.vel));
+                hits.push((None, None, at, ship.vel, 0.0));
                 let name = fleet.npc(by).map_or("a warship".to_string(), |n| n.name.clone());
-                crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, SLUG_POINTS, at, t1, &format!("a railgun slug from {name}"), false);
+                crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, s.points, at, t1, &format!("a railgun slug from {name}"), false);
                 rail.slugs.remove(k);
                 continue;
             }
@@ -440,7 +457,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             }
             let (d, at) = near(m.1 - m.2 * h, m.1);
             if d < MISSILE_R {
-                hit = Some((None, Some(m.0), at, m.2));
+                hit = Some((None, Some(m.0), at, m.2, s.points));
                 break;
             }
         }
@@ -448,7 +465,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             for (id, q0, q1, r) in &ships {
                 let (d, at) = near(*q0, *q1);
                 if d < *r {
-                    hit = Some((Some(*id), None, at, (*q1 - *q0) / dt.max(1e-6)));
+                    hit = Some((Some(*id), None, at, (*q1 - *q0) / dt.max(1e-6), s.points));
                     break;
                 }
             }
@@ -464,7 +481,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             k += 1;
         }
     }
-    for (npc, missile, at, vel) in hits {
+    for (npc, missile, at, vel, points) in hits {
         let Fx { commands, meshes, materials, .. } = &mut fx;
         crate::weapons::blast_coloured(commands, meshes, materials, now, at, vel, t1, 7.0, 0.45, [14.0, 10.0, 6.0], None);
         if let Some(id) = missile {
@@ -473,7 +490,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
         }
         if let Some(id) = npc {
             let mut rng = Rng::new(rail.rng.next_u64());
-            crate::weapons::hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, SLUG_POINTS, at, t1, Side::Player, false);
+            crate::weapons::hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, points, at, t1, Side::Player, false);
         }
     }
     // tracks that have faded go
@@ -629,7 +646,8 @@ pub fn status(
         Color::srgb(1.0, 0.8, 0.3)
     };
     let s = format!(
-        "RAILGUN Mk{mk}   {}",
+        "RAILGUN {}   {}",
+        crate::modules::mark_label(crate::modules::Kind::Railgun, mk),
         if !rail.on {
             "OFF"
         } else if ready {
@@ -664,7 +682,7 @@ pub fn status(
         pt.0 = p;
     }
     pc.0 = bbg.0;
-    let pic = &icons.rails[(mk.clamp(1, 3) - 1) as usize];
+    let pic = &icons.rails[(mk.clamp(1, 4) - 1) as usize];
     if image.image != *pic {
         image.image = pic.clone();
     }
