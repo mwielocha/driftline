@@ -748,7 +748,8 @@ a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed and the run is over: it blows up and breaks apart as any
-ship does, its pieces tumbling off, while the camera (the HUD gone)
+ship does, its pieces tumbling off (whoever was after you breaks off
+and goes about its business), while the camera (the HUD gone)
 circles where it was, time at x1; over it, low on the screen, a small
 see-through red window says what destroyed the ship and
 where, and sums the run up: ships shot down, money made (credits
