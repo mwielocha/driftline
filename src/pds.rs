@@ -462,9 +462,11 @@ pub fn guns(
                 let off = (side_a * ex + side_b * ey).normalize_or_zero() * track_err * eu;
                 let d0 = (point + off - muzzle).normalize();
                 let d = (d0 + (side_a * x + side_b * y) * sp.scatter * u.sqrt()).normalize();
-                // spread through the frame, so a burst isn't one clump
+                // spread through the frame, so a burst isn't one clump;
+                // out of the barrels' ends, where the turret points
                 let back = gun.owed / rate;
-                fired.push(Round { pos: muzzle + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
+                let tip = s.pos + s.rot * (*at + gun.aim * crate::ship_model::TURRET_MUZZLE as f64);
+                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
                     gun.overheated = true;
@@ -655,6 +657,7 @@ pub fn show(
     mut spins: Query<&mut Transform, (With<TurretSpin>, Without<TurretHead>)>,
     owners: Query<(Has<ShipModel>, Option<&crate::npc::NpcModel>)>,
     mut gizmos: Gizmos,
+    clock: Res<crate::player::SimClock>,
 ) {
     let dt = time.delta_secs();
     for g in guns.turrets.values_mut() {
@@ -681,10 +684,12 @@ pub fn show(
             }
         }
     }
-    // tracer: a short bright streak behind each round
+    // tracer: a short bright streak behind each round, no longer than it
+    // has flown (so none reaches back behind the barrels)
     for r in &guns.rounds {
         let rel = (r.pos - ship.pos).as_vec3();
-        let back = ((r.vel - ship.vel).normalize_or(DVec3::Z) * 14.0).as_vec3();
+        let flown = ((clock.t - (r.until - ROUND_SECS)) * MUZZLE).clamp(0.0, 14.0);
+        let back = ((r.vel - ship.vel).normalize_or(DVec3::Z) * flown).as_vec3();
         gizmos.line(rel - back, rel, Color::linear_rgb(6.0, 3.5, 1.0));
     }
 }

@@ -1266,6 +1266,9 @@ pub fn turret_mount(f: &Freighter, p: usize, bays: usize, drones: usize) -> (Vec
     (at + out * TURRET_RISE, out)
 }
 
+/// how far out from a point defence turret's pivot its barrels end, m
+pub const TURRET_MUZZLE: f32 = 1.42;
+
 /// how high a point defence turret's mount holds its ball's middle over
 /// the hull, m
 pub const TURRET_RISE: f32 = 0.8;
