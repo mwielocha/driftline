@@ -202,6 +202,8 @@ pub struct Npc {
     pub miner: bool,
     /// a raider: it flies scavenger runs from its haven (its faction raids)
     pub raider: bool,
+    /// the bounty on it, paid to whoever brings it down, cr (0: none)
+    pub bounty: i64,
     rng: Rng,
 }
 
@@ -610,6 +612,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 home: i,
                 miner: false,
                 raider: false,
+                bounty: 0,
                 rng: Rng::new(rng.next_u64()),
             });
             // a merchant house's freighters fly its own quick drives, some
@@ -650,6 +653,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     home: i,
                     miner: true,
                     raider: false,
+                    bounty: 0,
                     rng: Rng::new(rng.next_u64()),
                 });
             }
@@ -680,6 +684,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     home: i,
                     miner: false,
                     raider: true,
+                    // (some wanted: a bounty on them, 2,000 to 15,000 cr)
+                    bounty: if rng.f64() < 0.4 { rng.int(4, 30) * 500 } else { 0 },
                     rng: Rng::new(rng.next_u64()),
                 });
             }

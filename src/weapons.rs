@@ -90,6 +90,27 @@ pub fn hold_still(d: &mut Debris) {
 #[derive(Resource, Default)]
 pub struct DevCrate(pub Option<f64>);
 
+/// For testing: a ship to bring down, as if the player had (a raider
+/// after another ship, when set to u32::MAX).
+#[derive(Resource, Default)]
+pub struct DevKill(pub Option<u32>);
+
+#[allow(clippy::too_many_arguments)]
+pub fn dev_kill(mut fx: Fx, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut fleet: ResMut<crate::npc::Fleet>, mut model: ResMut<SystemModel>, mut msg: ResMut<Message>, mut req: ResMut<DevKill>) {
+    let Some(id) = req.0.take() else { return };
+    let id = if id == u32::MAX {
+        match fleet.positions().map(|p| p.0).find(|&i| fleet.prey_of(i).is_some()) {
+            Some(i) => i,
+            None => return,
+        }
+    } else {
+        id
+    };
+    let mut rng = Rng::new(7);
+    let at = fleet.state(id).map_or(DVec3::ZERO, |s| s.0);
+    hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, 1e6, at, clock.t, Side::Player, false);
+}
+
 /// For testing: put a container ahead of the ship, drifting with it.
 pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: ResMut<DevCrate>) {
     let Some(d) = req.0.take() else { return };
@@ -1003,6 +1024,10 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
         }
         return false;
     }
+    // (a raider after a ship of the traffic, and the bounty on it: for the
+    // player who brings it down)
+    let prey = fleet.prey_of(id).filter(|&p| fleet.state(p).is_some());
+    let bounty = fleet.npc(id).map_or(0, |n| n.bounty);
     let Some((e, pos, vel, rot, class, cargo)) = fleet.destroy(id, model) else { return false };
     if e != Entity::PLACEHOLDER {
         fx.commands.entity(e).despawn();
@@ -1015,6 +1040,25 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     if by == Side::Player {
         ship.run.kills += 1;
         crate::factions::on_kill(&mut ship.standing, faction);
+        if bounty > 0 {
+            ship.credits += bounty;
+            msg.show(format!("Bounty on {name}: {bounty} cr paid."));
+        }
+        // a raider shot down off its prey: the prey's owners pay a share of
+        // what it carries (at the prices here), and think the better of you
+        if let Some(p) = prey.and_then(|p| fleet.npc(p)) {
+            let prices = model.hub.map(|h| crate::market::station_prices(model.station_info(h)));
+            let value: i64 = (0..crate::market::N_GOODS).map(|g| p.cargo[g] as i64 * prices.map_or(50, |pr| pr[g])).sum();
+            let reward = (value as f64 * RESCUE_SHARE).round() as i64;
+            let (pname, pf) = (p.name.clone(), p.faction);
+            crate::factions::on_rescue(&mut ship.standing, pf);
+            if reward > 0 {
+                ship.credits += reward;
+                msg.show(format!("{pname} is grateful: {reward} cr for driving off {name}."));
+            } else {
+                msg.show(format!("{pname} is grateful for driving off {name}."));
+            }
+        }
     }
     if ship.target_ship == Some(id) {
         ship.target_ship = None;
@@ -1024,6 +1068,10 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     }
     true
 }
+
+/// what a ship's owners pay for raiders shot down off it: this share of
+/// what it carries
+const RESCUE_SHARE: f64 = 0.15;
 
 /// `points` of damage to the player's ship, at `at`: a blast; at no hull
 /// left it is lost (and the player starts again, docked).

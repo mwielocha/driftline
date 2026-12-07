@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -515,6 +515,8 @@ fn run(
                     extra.3.dev_page(k);
                 }
             }
+            // a raider after another ship brought down, as if by the player
+            "killraider" => extra.5.0 = Some(u32::MAX),
             // every station sells everything
             "yardall" => crate::station_ui::DEV_ALL.store(true, std::sync::atomic::Ordering::Relaxed),
             // a faction's standing set: "F S"

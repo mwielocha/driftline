@@ -218,8 +218,9 @@ pub fn on_attack(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
 /// it, and the police frown on it (but thank you for a pirate).
 pub fn on_kill(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
     match f {
-        Some(PIRATES) => {
-            bump(standing, PIRATES, -15.0);
+        // a raiding faction's: it the colder, the police the warmer
+        Some(f) if FACTIONS[f as usize].raids => {
+            bump(standing, f, -15.0);
             bump(standing, 4, 6.0);
             bump(standing, 5, 6.0);
         }
@@ -235,6 +236,14 @@ pub fn on_kill(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
             bump(standing, 4, -5.0);
             bump(standing, 5, -5.0);
         }
+    }
+}
+
+/// The player has driven raiders off a ship of faction `f` (shot one down
+/// while it was after it): its faction the warmer for it.
+pub fn on_rescue(standing: &mut [f32; N_FACTIONS], f: Option<u8>) {
+    if let Some(f) = f {
+        bump(standing, f, 6.0);
     }
 }
 

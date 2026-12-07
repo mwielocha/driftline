@@ -976,6 +976,15 @@ nearest container, latched on, back with it in tow, into the raider's
 hold, one after another until none is left within 20 km; then, laden,
 the raiders head home.
 
+Shoot a raider down while it is after another ship, before that ship
+goes down, and its owners pay you 15% of what it carries (at the local
+station's prices: "MV ... is grateful: ... cr for driving off ...") and
+think the better of you (+6 with its faction); your standing with the
+raider's faction drops, as for any kill, and the police like you the
+better for it. About two raiders in five are wanted: the Target window
+shows the BOUNTY on them (2,000 to 15,000 cr), paid when you bring one
+down.
+
 Raiders run a second kind of raid at the big stations (three docking
 ports or more): arriving, a raider may instead go to the station and
 wait a safe way off it (300 to 500 km), moving with it. A ship leaving

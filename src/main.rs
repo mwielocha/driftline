@@ -75,6 +75,7 @@ fn main() {
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<weapons::DevCrate>()
+        .init_resource::<weapons::DevKill>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
         .init_gizmo_group::<map::MapGizmos>()
         .init_state::<start::AppState>()
@@ -130,7 +131,7 @@ fn main() {
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, station_ui::owner_panel, station_ui::gate_buttons, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
         .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
-        .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
         .add_systems(
             PostUpdate,
             (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker, railgun::lead).chain())

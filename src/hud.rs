@@ -1102,6 +1102,9 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
             s += &format!("DAMAGED {}\n", hurt.join(", "));
         }
         s += &format!("ARMS {}\n", arms(&n.arms, n.alert_until > t));
+        if n.bounty > 0 {
+            s += &format!("BOUNTY {} cr\n", n.bounty);
+        }
         s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
         if let Some((what, bound)) = fleet.activity(id) {
             s += &format!("{what}\n");
