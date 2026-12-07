@@ -480,7 +480,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.6, ..base.clone() }),
         class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.6, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
         class("Mule", "small freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.8, ports: 4, segments: 2, racks: Racks::Cross, tanks: 2, accent: [0.85, 0.45, 0.12], ..base.clone() }),
-        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, segments: 3, racks: Racks::Cross, tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
+        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, segments: 3, racks: Racks::Grid(3, 1), tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
         class("Dart", "fast courier", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.7, ports: 4, segments: 1, racks: Racks::Grid(3, 1), rod_r: 0.4, tanks: 4, clusters: 2, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, ..base.clone() }),
         class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 2.0, ports: 5, segments: 4, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 2, paint: sage, ..base.clone() }),
         class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 2.1, ports: 4, segments: 2, racks: Racks::Grid(3, 1), rod_r: 0.45, tanks: 6, spherical: true, clusters: 2, accent: [0.8, 0.55, 0.1], ..base.clone() }),

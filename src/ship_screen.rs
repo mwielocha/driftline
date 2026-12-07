@@ -26,8 +26,7 @@ pub struct Title;
 pub struct Figures;
 #[derive(Component)]
 pub struct Under;
-/// the Refuel from hold button: shown with fuel in the hold and room in
-/// the tank
+/// the Refuel from hold button: shown whenever there is fuel in the hold
 #[derive(Component)]
 pub struct RefuelButton;
 /// a module's line: module, column (0 name, 1 state)
@@ -152,7 +151,8 @@ pub fn update(
     if !shown {
         return;
     }
-    let can = ship.cargo[crate::market::FUEL] > 0 && ship.fuel < FUEL_CAPACITY - 0.05;
+    // (whenever there is fuel in the hold: a full tank says so)
+    let can = ship.cargo[crate::market::FUEL] > 0;
     let want = if can { Display::Flex } else { Display::None };
     if refuel.display != want {
         refuel.display = want;

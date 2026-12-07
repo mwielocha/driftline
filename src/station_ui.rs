@@ -478,32 +478,36 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                     h.spawn(cell(w, s, 13.0, DIM));
                 }
             });
-            for g in 0..=market::GOODS.len() {
+            for g in 0..market::GOODS.len() {
                 p.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                     for (c, (w, _)) in MARKET_COLUMNS.iter().enumerate() {
                         row.spawn((cell(*w, "", 15.0, GREEN), MarketCell(g, c)));
                     }
-                    if g < market::GOODS.len() {
-                        button(row, "Buy", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
-                            if left(&ev) {
-                                t.buy(g, if shift(&keys) { 10 } else { 1 });
-                            }
-                        });
-                        button(row, "Sell", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
-                            if left(&ev) {
-                                t.sell(g, if shift(&keys) { 10 } else { 1 });
-                            }
-                        });
-                    } else {
-                        button(row, "Refuel", ()).observe(|ev: On<PointerClick>, mut t: Trade| {
-                            if left(&ev) {
-                                t.refuel();
-                            }
-                        });
-                    }
+                    button(row, "Buy", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
+                        if left(&ev) {
+                            t.buy(g, if shift(&keys) { 10 } else { 1 });
+                        }
+                    });
+                    // as much as there is, as the hold takes, as the
+                    // credits run to
+                    button(row, "Buy all", ()).observe(move |ev: On<PointerClick>, mut t: Trade| {
+                        if left(&ev) {
+                            t.buy(g, u32::MAX);
+                        }
+                    });
+                    button(row, "Sell", ()).observe(move |ev: On<PointerClick>, keys: Res<ButtonInput<KeyCode>>, mut t: Trade| {
+                        if left(&ev) {
+                            t.sell(g, if shift(&keys) { 10 } else { 1 });
+                        }
+                    });
+                    button(row, "Sell all", ()).observe(move |ev: On<PointerClick>, mut t: Trade| {
+                        if left(&ev) {
+                            t.sell(g, u32::MAX);
+                        }
+                    });
                 });
             }
-            p.spawn((Text::new("shift-click: 10 t at a time.  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
+            p.spawn((Text::new("shift-click: 10 t at a time.  Fuel bought goes into the hold: pump it into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
         });
 }
 
@@ -747,23 +751,6 @@ impl Trade<'_> {
         let usual = market::usual_stock_at(&self.model, here);
         self.stocks.change(market::stock_key(self.model.index, self.model.station_no(here)), usual, self.clock.t, delta);
         self.msg.show(format!("Sold {n} t of {good} for {} cr.", price * n as i64));
-    }
-
-    fn refuel(&mut self) {
-        if !self.ship.docked {
-            return;
-        }
-        let need = FUEL_CAPACITY - self.ship.fuel;
-        let cost = (need as f64 * market::FUEL_PRICE as f64).ceil() as i64;
-        if need <= 0.01 {
-            self.msg.show("Fuel tank already full.");
-        } else if self.ship.credits < cost {
-            self.msg.show("Not enough credits for fuel.");
-        } else {
-            self.ship.credits -= cost;
-            self.ship.fuel = FUEL_CAPACITY;
-            self.msg.show(format!("Refuelled for {cost} cr."));
-        }
     }
 }
 
@@ -1225,21 +1212,12 @@ fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
 
 /// A cell of the market: good `g` (fuel past the goods), column `col`.
 fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i64; market::N_GOODS], ship: &Ship) -> String {
-    if g < market::GOODS.len() {
-        match col {
-            0 => market::GOODS[g].to_string(),
-            1 => prices[g].to_string(),
-            2 => market::sell_price(prices[g]).to_string(),
-            3 => stock[g].to_string(),
-            _ => ship.cargo[g].to_string(),
-        }
-    } else {
-        match col {
-            0 => "Tank (fill)".to_string(),
-            1 => market::FUEL_PRICE.to_string(),
-            4 => format!("{:.1} / {:.0}", ship.fuel, FUEL_CAPACITY),
-            _ => String::new(),
-        }
+    match col {
+        0 => market::GOODS[g].to_string(),
+        1 => prices[g].to_string(),
+        2 => market::sell_price(prices[g]).to_string(),
+        3 => stock[g].to_string(),
+        _ => ship.cargo[g].to_string(),
     }
 }
 

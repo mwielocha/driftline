@@ -14,9 +14,8 @@ pub const IRON_ORE: usize = 5;
 /// jump fuel, by the tonne: bought into the hold, to be pumped into the
 /// tank (the ship screen) on a long journey
 pub const FUEL: usize = 6;
-const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 30.0, 50.0, 40.0];
+const BASE_PRICE: [f64; N_GOODS] = [20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0];
 
-pub const FUEL_PRICE: i64 = 40;
 pub const SELL_FACTOR: f64 = 0.92;
 
 /// what each economy pays for each good, relative to its base price: under
