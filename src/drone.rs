@@ -52,7 +52,7 @@ const FLIGHT_MAX: f64 = 300.0;
 const LAUNCH_GAP: f64 = 3.0;
 
 /// What has been mined from each asteroid, by (system, body).
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Deposits {
     mined: std::collections::HashMap<(usize, usize), u32>,
 }

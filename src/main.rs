@@ -27,6 +27,7 @@ mod ship_model;
 mod ship_screen;
 mod ships;
 mod station;
+mod savegame;
 mod start;
 mod systems;
 mod status;

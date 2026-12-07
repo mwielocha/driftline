@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", features = ["serialize"] }
+bincode = "1"
+serde = { version = "1.0.229", features = ["derive"] }
 
 # Bevy is slow unoptimised: optimise dependencies even in dev builds,
 # and our own code too (the planet textures are generated at run time).

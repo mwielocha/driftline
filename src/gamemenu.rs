@@ -1,7 +1,7 @@
 //! The game menu (the taskbar's Main menu button, again or Esc to close):
 //! a panel in the middle of the screen over a dimmed view, the game
-//! paused while it is up: Resume, Exit to title screen (the run ends),
-//! Quit game.
+//! paused while it is up: Resume, Save game (docked), Load game, Exit to
+//! title screen (the run ends), Quit game.
 
 use crate::player::SimClock;
 use bevy::picking::Pickable;
@@ -43,12 +43,27 @@ impl GameMenu {
 #[derive(Component)]
 pub struct MenuRoot;
 
-/// What a menu button does.
-#[derive(Clone, Copy)]
-enum Choice {
-    Resume,
-    Title,
-    Quit,
+/// A button on the menu, lit under the pointer.
+fn menu_button<'a>(p: &'a mut ChildSpawnerCommands, label: &str) -> EntityCommands<'a> {
+    let mut e = p.spawn((
+        Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        BorderColor::all(GREEN.with_alpha(0.6)),
+        BackgroundColor(BUTTON),
+    ));
+    e.with_children(|b| {
+        b.spawn((Text::new(label), TextFont::from_font_size(15.0), TextColor(GREEN), Pickable::IGNORE));
+    })
+    .observe(|ev: On<PointerOver>, mut q: Query<&mut BackgroundColor>| {
+        if let Ok(mut bg) = q.get_mut(ev.entity) {
+            bg.0 = LIT;
+        }
+    })
+    .observe(|ev: On<PointerOut>, mut q: Query<&mut BackgroundColor>| {
+        if let Ok(mut bg) = q.get_mut(ev.entity) {
+            bg.0 = BUTTON;
+        }
+    });
+    e
 }
 
 /// The menu (hidden), over everything but the death screen.
@@ -70,38 +85,51 @@ pub fn spawn(mut commands: Commands) {
             .with_children(|p| {
                 p.spawn((Text::new("D R I F T L I N E"), TextFont::from_font_size(20.0), TextColor(GREEN), Node { align_self: AlignSelf::Center, ..default() }, Pickable::IGNORE));
                 p.spawn((Text::new("paused"), TextFont::from_font_size(12.0), TextColor(DIM), Node { align_self: AlignSelf::Center, margin: UiRect::bottom(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
-                for (label, choice) in [("Resume", Choice::Resume), ("Exit to title screen", Choice::Title), ("Quit game", Choice::Quit)] {
-                    p.spawn((
-                        Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
-                        BorderColor::all(GREEN.with_alpha(0.6)),
-                        BackgroundColor(BUTTON),
-                    ))
-                    .with_children(|b| {
-                        b.spawn((Text::new(label), TextFont::from_font_size(15.0), TextColor(GREEN), Pickable::IGNORE));
-                    })
-                    .observe(|ev: On<PointerOver>, mut q: Query<&mut BackgroundColor>| {
-                        if let Ok(mut bg) = q.get_mut(ev.entity) {
-                            bg.0 = LIT;
+                let left = |ev: &PointerClick| ev.button == bevy::picking::pointer::PointerButton::Primary;
+                menu_button(p, "Resume").observe(move |ev: On<PointerClick>, mut menu: ResMut<GameMenu>, mut clock: ResMut<SimClock>| {
+                    if left(&ev) {
+                        menu.close(&mut clock);
+                    }
+                });
+                // saved docked only (nothing then in flight)
+                menu_button(p, "Save game").observe(
+                    move |ev: On<PointerClick>,
+                          ship: Res<crate::player::Ship>,
+                          model: Res<crate::world::SystemModel>,
+                          clock: Res<SimClock>,
+                          fleet: Res<crate::npc::Fleet>,
+                          stocks: Res<crate::market::Stocks>,
+                          deposits: Res<crate::drone::Deposits>,
+                          mut msg: ResMut<crate::player::Message>| {
+                        if left(&ev) {
+                            crate::savegame::save_now(&ship, &model, &clock, &fleet, &stocks, &deposits, &mut msg);
                         }
-                    })
-                    .observe(|ev: On<PointerOut>, mut q: Query<&mut BackgroundColor>| {
-                        if let Ok(mut bg) = q.get_mut(ev.entity) {
-                            bg.0 = BUTTON;
-                        }
-                    })
-                    .observe(move |ev: On<PointerClick>, mut menu: ResMut<GameMenu>, mut clock: ResMut<SimClock>, mut next: ResMut<NextState<crate::start::AppState>>, mut exit: MessageWriter<AppExit>| {
-                        if ev.button != bevy::picking::pointer::PointerButton::Primary {
-                            return;
-                        }
-                        match choice {
-                            Choice::Resume => menu.close(&mut clock),
-                            Choice::Title => next.set(crate::start::AppState::Start),
-                            Choice::Quit => {
-                                exit.write(AppExit::Success);
+                    },
+                );
+                // (the game is built again from the save, through the
+                // title screen)
+                menu_button(p, "Load game").observe(move |ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<crate::start::AppState>>, mut msg: ResMut<crate::player::Message>| {
+                    if left(&ev) {
+                        match crate::savegame::read() {
+                            Ok(save) => {
+                                commands.insert_resource(crate::savegame::PendingLoad(save));
+                                next.set(crate::start::AppState::Start);
                             }
+                            Err(e) => msg.show(format!("Can't load: {e}.")),
                         }
-                    });
-                }
+                    }
+                });
+                menu_button(p, "Exit to title screen").observe(move |ev: On<PointerClick>, mut next: ResMut<NextState<crate::start::AppState>>| {
+                    if left(&ev) {
+                        next.set(crate::start::AppState::Start);
+                    }
+                });
+                menu_button(p, "Quit game").observe(move |ev: On<PointerClick>, mut exit: MessageWriter<AppExit>| {
+                    if left(&ev) {
+                        exit.write(AppExit::Success);
+                    }
+                });
+                p.spawn((Text::new(format!("version {}", crate::savegame::version_label())), TextFont::from_font_size(11.0), TextColor(DIM), Node { align_self: AlignSelf::Center, margin: UiRect::top(Val::Px(4.0)), ..default() }, Pickable::IGNORE));
             });
         });
 }

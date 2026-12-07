@@ -136,8 +136,10 @@ pub struct StartCamera;
 #[derive(Component)]
 pub struct Circling(f32, f32, f32);
 
-/// Turn the worlds and the camera; 1, 2, 3 to pick.
+/// Turn the worlds and the camera; 1 to 4 to pick. A game to load (from
+/// the game menu's Load game): on to it at once.
 pub fn update(
+    pending: Option<Res<crate::savegame::PendingLoad>>,
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -145,6 +147,10 @@ pub fn update(
     mut camera: Query<&mut Transform, With<StartCamera>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
+    if pending.is_some() {
+        next.set(AppState::Game);
+        return;
+    }
     let t = time.elapsed_secs();
     for (c, mut tr) in worlds.iter_mut() {
         let a = c.2 + c.1 * t;
@@ -172,7 +178,16 @@ fn pick(commands: &mut Commands, next: &mut NextState<AppState>, l: Loadout) {
 
 /// The game has just been built: fit the ship as picked (a dev script's
 /// run, with none picked, keeps the Sokol it always had).
-pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>) {
+pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: Option<Res<crate::savegame::PendingLoad>>, mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>) {
+    // a saved game: the markets and the asteroids as they were
+    if let Some(p) = pending {
+        commands.insert_resource(p.0.stocks.clone());
+        commands.insert_resource(p.0.deposits.clone());
+        commands.remove_resource::<crate::savegame::PendingLoad>();
+        msg.log.clear();
+        msg.show(format!("Game loaded: docked at {}.", model.bodies[ship.station].name));
+        return;
+    }
     let Some(c) = chosen else { return };
     apply(&mut ship, c.0);
     commands.remove_resource::<Chosen>();
@@ -314,6 +329,13 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
             StartPart,
         ))
         .with_children(|s| {
+            s.spawn((
+                Text::new(format!("version {}", crate::savegame::version_label())),
+                TextFont::from_font_size(11.0),
+                TextColor(DIM),
+                Node { position_type: PositionType::Absolute, right: Val::Px(10.0), bottom: Val::Px(8.0), ..default() },
+                bevy::picking::Pickable::IGNORE,
+            ));
             s.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(6.0), margin: UiRect::top(Val::Px(48.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|top| {
                 top.spawn((Text::new("D R I F T L I N E"), TextFont::from_font_size(48.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
                 top.spawn((Text::new(format!("{}  -  {}", sys.name, info.star_label())), TextFont::from_font_size(13.0), TextColor(DIM), bevy::picking::Pickable::IGNORE));
@@ -349,6 +371,42 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                         });
                     }
                 });
+                // the saved game, if there is one: Continue (or why it can't)
+                match crate::savegame::peek() {
+                    Some(Ok(about)) => {
+                        bottom
+                            .spawn((
+                                Node { padding: UiRect::axes(Val::Px(28.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(8.0)), ..default() },
+                                BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.8)),
+                                BackgroundColor(PANEL),
+                            ))
+                            .with_children(|b| {
+                                b.spawn((Text::new(format!("Continue  ({about})")), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
+                            })
+                            .observe(|ev: On<PointerOver>, mut bg: Query<&mut BackgroundColor>| {
+                                if let Ok(mut b) = bg.get_mut(ev.entity) {
+                                    b.0 = LIT;
+                                }
+                            })
+                            .observe(|ev: On<PointerOut>, mut bg: Query<&mut BackgroundColor>| {
+                                if let Ok(mut b) = bg.get_mut(ev.entity) {
+                                    b.0 = PANEL;
+                                }
+                            })
+                            .observe(|ev: On<PointerClick>, mut commands: Commands, mut next: ResMut<NextState<AppState>>| {
+                                if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                    if let Ok(save) = crate::savegame::read() {
+                                        commands.insert_resource(crate::savegame::PendingLoad(save));
+                                        next.set(AppState::Game);
+                                    }
+                                }
+                            });
+                    }
+                    Some(Err(why)) => {
+                        bottom.spawn((Text::new(format!("Saved game: {why}.")), TextFont::from_font_size(12.0), TextColor(Color::srgb(1.0, 0.6, 0.5)), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }, bevy::picking::Pickable::IGNORE));
+                    }
+                    None => {}
+                }
                 // quit the game
                 bottom
                     .spawn((

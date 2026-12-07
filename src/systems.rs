@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 /// One system: its kind, and which of them (drones, bays and turrets
 /// count from 0; the rest are always 0).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sys {
     pub kind: Kind,
     pub i: u8,
@@ -80,7 +80,7 @@ const EXT_REACH: f64 = 1.8;
 const EXT_SHARE: f64 = 0.65;
 
 /// Each system's durability, 0 to 1 (one not listed is whole).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Health(BTreeMap<Sys, f32>);
 
 impl Health {

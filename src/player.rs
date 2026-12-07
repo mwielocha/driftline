@@ -390,7 +390,7 @@ impl Ship {
 
 /// How a run has gone, for the summary when it ends: ships shot down,
 /// light years jumped, and the credits and game time it began with.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RunStats {
     pub kills: u32,
     pub ly: f64,
@@ -406,7 +406,8 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
     // jump drive
     let class = crate::ships::start_class();
     // (the start system has a station)
-    let home = model.hub.expect("the start system has a station");
+    // (the start system has a station; a saved game is saved docked)
+    let home = model.hub.or(model.stations.first().copied()).expect("a station to start at");
     let port = free_port(model, home);
     let (pos, vel, rot) = model.docked_pose(home, port, t, CLASSES[class].nose);
     let mut fit = crate::modules::Fit::default();
@@ -475,16 +476,22 @@ pub fn setup(
     mut world_mats: ResMut<Assets<world::WorldMaterial>>,
     mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    pending: Option<Res<crate::savegame::PendingLoad>>,
 ) {
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
-    let mut model = SystemModel::new(&galaxy, galaxy.start);
+    // a saved game: its system, its time, its ship (docked where it was)
+    let (index, t) = pending.as_ref().map_or((galaxy.start, 0.0), |p| (p.0.system, p.0.t));
+    let mut model = SystemModel::new(&galaxy, index);
     world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
-    let ship = new_ship(&galaxy, &model, 0.0);
+    let mut ship = new_ship(&galaxy, &model, t);
+    if let Some(p) = &pending {
+        crate::savegame::restore_ship(&mut ship, &p.0.ship);
+    }
     commands.insert_resource(ship);
     commands.insert_resource(model);
     commands.insert_resource(galaxy);
     commands.insert_resource(SimClock {
-        t: 0.0,
+        t,
         accel: 1.0,
         wanted: 0,
         autopilot_cap: false,
