@@ -861,7 +861,11 @@ and belongs to its home system's station. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
 ship's on top of its cabin, a little to one side; a station's small, on
-the bare hull of one of its modules, facing out.
+the bare hull of one of its modules, facing out. The station screen's Station page
+has an Owner panel beside the station's facts: the faction's logo, name
+and kind, a line about it, and your standing with it (and a warning if
+it is low enough for them to refuse you docking); an independent
+station says so.
 
 Miners (named MX ...) work the asteroids of their home system: a few
 small haulers per system with a station and rocks, flying for Deepcore

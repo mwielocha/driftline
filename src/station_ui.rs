@@ -138,6 +138,73 @@ pub struct TitleText;
 pub struct StatusText;
 #[derive(Component)]
 pub struct StationInfoText;
+/// the station page's owner panel: logo, name, its line, the standing
+#[derive(Component)]
+pub struct OwnerLogo;
+#[derive(Component)]
+pub struct OwnerName;
+#[derive(Component)]
+pub struct OwnerAbout;
+#[derive(Component)]
+pub struct OwnerStanding;
+
+/// Fill the station page's owner panel: whose the station the ship is at
+/// is (or nobody's), and where the player stands with them.
+#[allow(clippy::type_complexity)]
+pub fn owner_panel(
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    logos: Res<crate::factions::Logos>,
+    mut logo: Query<(&mut ImageNode, &mut Visibility), With<OwnerLogo>>,
+    mut texts: ParamSet<(
+        Query<(&mut Text, &mut TextColor), With<OwnerName>>,
+        Query<&mut Text, With<OwnerAbout>>,
+        Query<(&mut Text, &mut TextColor), With<OwnerStanding>>,
+    )>,
+) {
+    if model.bodies.get(ship.station).is_none_or(|b| b.kind != BodyKind::Station) {
+        return;
+    }
+    let owner = crate::factions::station_owner(model.station_info(ship.station));
+    let fac = owner.map(|f| &crate::factions::FACTIONS[f as usize]);
+    for (mut img, mut vis) in logo.iter_mut() {
+        match owner {
+            Some(f) => {
+                let c = crate::factions::FACTIONS[f as usize].colour;
+                img.image = logos.0[f as usize].clone();
+                img.color = Color::srgb(c[0], c[1], c[2]);
+                *vis = Visibility::Inherited;
+            }
+            None => *vis = Visibility::Hidden,
+        }
+    }
+    for (mut t, mut col) in texts.p0().iter_mut() {
+        t.0 = match fac {
+            Some(f) => format!("{}\n{} - {}", f.name, f.tag, f.kind.label()),
+            None => "Independent\nno corporation".into(),
+        };
+        col.0 = fac.map_or(GREEN, |f| Color::srgb(f.colour[0], f.colour[1], f.colour[2]));
+    }
+    for mut t in texts.p1().iter_mut() {
+        t.0 = match fac {
+            Some(f) => f.about.to_string(),
+            None => "Run by its own people, answering to no corporation: anyone may dock here.".into(),
+        };
+    }
+    for (mut t, mut col) in texts.p2().iter_mut() {
+        match owner {
+            Some(f) => {
+                let s = ship.standing[f as usize];
+                let refuse = if s <= crate::factions::REFUSE { "\nthey will refuse you docking" } else { "" };
+                t.0 = format!("your standing: {:+.0} ({}){refuse}", s, crate::factions::word(s));
+                col.0 = crate::factions::colour(s);
+            }
+            None => {
+                t.0 = String::new();
+            }
+        }
+    }
+}
 #[derive(Component)]
 pub struct DockedList;
 /// a cell of the docked ships list: row, column
@@ -445,6 +512,22 @@ fn station_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
                 row.spawn(panel(Node { flex_grow: 1.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, ..default() }))
                     .with_children(|i| {
                         i.spawn((Text::new(""), text(15.0, GREEN), StationInfoText));
+                    });
+                // who runs it: its faction's logo, name, line, and where
+                // the player stands with it
+                row.spawn(panel(Node { width: Val::Px(300.0), flex_shrink: 0.0, padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }))
+                    .with_children(|o| {
+                        o.spawn(heading("OWNER"));
+                        o.spawn(Node { column_gap: Val::Px(10.0), align_items: AlignItems::Center, ..default() }).with_children(|h| {
+                            h.spawn((
+                                ImageNode::default(),
+                                Node { width: Val::Px(crate::factions::LOGO as f32), height: Val::Px(crate::factions::LOGO as f32), flex_shrink: 0.0, ..default() },
+                                OwnerLogo,
+                            ));
+                            h.spawn((Text::new(""), text(15.0, GREEN), OwnerName));
+                        });
+                        o.spawn((Text::new(""), text(13.0, DIM), OwnerAbout));
+                        o.spawn((Text::new(""), text(14.0, GREEN), OwnerStanding));
                     });
             });
             p.spawn(panel(Node {
