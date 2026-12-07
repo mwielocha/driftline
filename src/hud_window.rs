@@ -303,6 +303,11 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
                     menu.toggle(&mut clock);
                 }
             });
+            button(t, "Factions (U)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<crate::factions::FactionScreen>| {
+                if left(ev.button) {
+                    screen.open = !screen.open;
+                }
+            });
             t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
             for id in Win::ALL {
                 button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {

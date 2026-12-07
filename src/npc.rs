@@ -40,6 +40,10 @@ use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
 /// how long a ship stays docked, s
+/// a miner's time on its rock, and its whole trip off-screen, s (game)
+const MINE_MIN: f64 = 20.0 * 60.0;
+const MINE_MAX: f64 = 40.0 * 60.0;
+const MINE_TRIP: f64 = 90.0 * 60.0;
 const STAY_MIN: f64 = 3.0 * 60.0;
 const STAY_MAX: f64 = 10.0 * 60.0;
 /// a ship fired on fights back (and warships hunt) this long, s
@@ -174,6 +178,13 @@ pub struct Npc {
     pub fuel: f32,
     /// a warship's round
     pub patrol: Option<Patrol>,
+    /// the faction it flies for (None: its own), and its home system (whose
+    /// station it belongs to)
+    pub faction: Option<u8>,
+    pub home: usize,
+    /// a miner: it works the asteroids of its home system, and brings the
+    /// ore to its station
+    pub miner: bool,
     rng: Rng,
 }
 
@@ -280,6 +291,12 @@ enum Mode {
     /// a warship hunting the player: closing in, then its nose on the
     /// player, firing
     Hunting,
+    /// a miner flying out to its rock (the body), the autopilot into orbit
+    /// round it
+    Prospecting(Autopilot),
+    /// a miner at work: holding `off` from its rock's middle (the rock's
+    /// frame moving), until `until`
+    Mining { rock: usize, off: DVec3, until: f64 },
 }
 
 struct Live {
@@ -405,6 +422,23 @@ fn arrived(l: &mut Live, npc: &mut Npc, model: &SystemModel, ports: &[Port], t: 
     Mode::Waiting
 }
 
+/// A rock for a miner to work at game time `t`: one of the two of the
+/// system's asteroids with ore nearest its station (a miner works the
+/// rocks near home, not those an AU off).
+fn pick_rock(model: &SystemModel, t: f64, rng: &mut Rng) -> Option<usize> {
+    let sp = model.station_frame(hub(model), t).0;
+    let mut rocks: Vec<(usize, f64)> = (0..model.bodies.len())
+        .filter(|&i| model.bodies[i].kind == BodyKind::Asteroid && model.bodies[i].ore.is_some())
+        .map(|i| (i, (model.state(i, t).0 - sp).length()))
+        .collect();
+    rocks.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+    // (no further than three times the nearest is)
+    let near = rocks.first().map_or(0.0, |r| r.1 * 3.0);
+    rocks.retain(|r| r.1 <= near);
+    rocks.truncate(2);
+    (!rocks.is_empty()).then(|| rocks[rng.int(0, rocks.len() as i64 - 1) as usize].0)
+}
+
 /// Where `npc` goes next from `sys`: a patrol, the next system of its
 /// round (refuelled, docked); a freighter, where its load pays (`plan`).
 fn next_stop(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
@@ -451,7 +485,12 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 class = navy[rng.int(0, navy.len() as i64 - 1) as usize];
             }
             let id = npcs.len() as u32;
-            let prefix = if warship { "CNS" } else { rng.pick(&["MV", "SS", "CV", "MS"]) };
+            let faction = crate::factions::ship_owner(warship, false, rng.f64());
+            let prefix = match (warship, faction) {
+                (true, Some(crate::factions::PIRATES)) => "Raider",
+                (true, _) => "CNS",
+                _ => rng.pick(&["MV", "SS", "CV", "MS"]),
+            };
             let name = format!("{prefix} {}", galaxy::make_name(&mut rng));
             npcs.push(Npc {
                 id,
@@ -467,8 +506,40 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 next_rail: 0.0,
                 fuel: NPC_TANK,
                 patrol: None,
+                faction,
+                home: i,
+                miner: false,
                 rng: Rng::new(rng.next_u64()),
             });
+        }
+        // the miners: a few in a system with a station and rocks worth
+        // working, small haulers flying for a mining corporation
+        let rocks = info.asteroids.iter().chain(info.planets.iter().flat_map(|p| p.moons.iter())).filter(|s| s.asteroid && s.ore.is_some()).count();
+        if hub.is_some() && rocks > 0 {
+            let haulers: Vec<usize> = ["Mule", "Dart", "Tanker", "Mayak"].iter().filter_map(|n| CLASSES.iter().position(|c| c.name == *n)).collect();
+            for _ in 0..rng.int(1, 3) {
+                let id = npcs.len() as u32;
+                let class = haulers[rng.int(0, haulers.len() as i64 - 1) as usize];
+                npcs.push(Npc {
+                    id,
+                    name: format!("MX {}", galaxy::make_name(&mut rng)),
+                    class,
+                    cargo: [0; market::N_GOODS],
+                    leg: Leg::Docked { sys: i, until: rng.range(0.0, STAY_MAX) },
+                    hull: 1.0,
+                    arms: Arms::for_ship(id, class),
+                    alert_until: 0.0,
+                    health: crate::systems::Health::default(),
+                    next_fire: 0.0,
+                    next_rail: 0.0,
+                    fuel: NPC_TANK,
+                    patrol: None,
+                    faction: crate::factions::ship_owner(false, true, rng.f64()),
+                    home: i,
+                    miner: true,
+                    rng: Rng::new(rng.next_u64()),
+                });
+            }
         }
     }
     // the warships' rounds: from home, a few jumps on, each to a system
@@ -495,7 +566,12 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     for npc in npcs.iter_mut() {
         let sys = npc.leg.sys();
         let r = npc.rng.f64();
-        if r < 0.3 {
+        if npc.miner {
+            // (some out at their rocks, on their way back)
+            if r < 0.5 {
+                npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, MINE_TRIP) };
+            }
+        } else if r < 0.3 {
             if let Some(to) = next_stop(npc, sys, &ports) {
                 let jump_at = npc.rng.range(0.0, LEAVE_TIME);
                 npc.leg = Leg::Leaving { sys, to, jump_at };
@@ -529,6 +605,12 @@ impl Fleet {
                     break;
                 }
                 match npc.leg {
+                    // a miner: out to its rocks, and back with a load
+                    Leg::Docked { sys, until } if t >= until && npc.miner => {
+                        docked[sys] -= 1;
+                        npc.cargo = [0; market::N_GOODS];
+                        npc.leg = Leg::Approaching { sys, dock_at: until + MINE_TRIP * npc.rng.range(0.8, 1.2) };
+                    }
                     Leg::Docked { sys, until } if t >= until => match next_stop(npc, sys, ports) {
                         Some(to) => {
                             docked[sys] -= 1;
@@ -603,6 +685,9 @@ fn spawn_model(
         .spawn((Transform::default(), Visibility::default(), NpcModel(npc.id), Drives::default(), SystemEntity))
         .id();
     ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
+    if let Some(f) = npc.faction {
+        crate::factions::ship_decal(commands, root, meshes, materials, images, npc.class, f);
+    }
     (root, shown)
 }
 
@@ -747,6 +832,9 @@ fn spawn_models(
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
             ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
+            if let Some(f) = npc.faction {
+                crate::factions::ship_decal(commands, l.entity, meshes, materials, images, npc.class, f);
+            }
         }
     }
 }
@@ -811,7 +899,7 @@ pub fn setup(
 /// works to the metre
 fn step_for(mode: &Mode) -> f64 {
     match mode {
-        Mode::Docked { .. } => 30.0,
+        Mode::Docked { .. } | Mode::Mining { .. } => 30.0,
         Mode::Docking(_) | Mode::Undocking { .. } | Mode::Waiting => 0.1,
         Mode::Hunting => 0.25,
         _ => 1.0,
@@ -857,7 +945,13 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.vel = sv + dir * 3.0;
                     l.spin = DVec3::ZERO;
                     model.dock_mut(hub(model)).occupied[port] = None;
-                    l.mode = if npc.is_warship() && npc.alert_until > t { Mode::Hunting } else { Mode::Departing { to: l.to, out: dir } };
+                    l.mode = if npc.is_warship() && npc.alert_until > t {
+                        Mode::Hunting
+                    } else if let Some(rock) = npc.miner.then(|| pick_rock(model, t, &mut npc.rng)).flatten() {
+                        Mode::Prospecting(Autopilot::new(rock))
+                    } else {
+                        Mode::Departing { to: l.to, out: dir }
+                    };
                     continue;
                 }
                 Mode::Arriving(_) if (l.pos - model.station_frame(hub(model), t).0).length() < 20_000.0 => {
@@ -901,12 +995,14 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
         let h = if dodging {
             // dodging a missile: short steps
             0.1
-        } else if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. }) {
+        } else if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Prospecting(_)) {
             // unwatched, out in open space: steps in which it moves a
             // twentieth of its distance from the station (within a second
             // and five minutes), shrinking as it closes in; at x10000
             // dozens of ships can be flying in
-            let (sp, sv) = model.state(station, t);
+            // (a miner: from its rock)
+            let toward = if let Mode::Prospecting(ap) = l.mode { ap.target } else { station };
+            let (sp, sv) = model.state(toward, t);
             let d = (l.pos - sp).length();
             let v = (l.vel - sv).length().max(100.0);
             (0.05 * d / v).clamp(1.0, 300.0)
@@ -940,8 +1036,9 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     npc.cargo = [0; market::N_GOODS];
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at, until };
                 } else if load_at >= 0.0 && t >= load_at {
-                    // load for the next run
-                    l.to = next_stop(npc, model.index, ports).unwrap_or(model.index);
+                    // load for the next run (a miner: none; it is off to
+                    // its rocks)
+                    l.to = if npc.miner { model.index } else { next_stop(npc, model.index, ports).unwrap_or(model.index) };
                     for g in 0..market::N_GOODS {
                         traded[g] -= npc.cargo[g] as i64;
                     }
@@ -964,7 +1061,13 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.rcs = l.rot.inverse() * push / p.rcs;
                 if t >= until {
                     model.dock_mut(hub(model)).occupied[port] = None;
-                    l.mode = if npc.is_warship() && npc.alert_until > t { Mode::Hunting } else { Mode::Departing { to: l.to, out: dir } };
+                    l.mode = if npc.is_warship() && npc.alert_until > t {
+                        Mode::Hunting
+                    } else if let Some(rock) = npc.miner.then(|| pick_rock(model, t, &mut npc.rng)).flatten() {
+                        Mode::Prospecting(Autopilot::new(rock))
+                    } else {
+                        Mode::Departing { to: l.to, out: dir }
+                    };
                 }
             }
             Mode::Departing { to, out } => {
@@ -1016,6 +1119,47 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.mode = Mode::Arriving(ap);
                 if cmd.done {
                     l.mode = arrived(l, npc, model, ports, t);
+                }
+            }
+            Mode::Prospecting(mut ap) => {
+                // out to its rock, as the autopilot flies (into orbit)
+                let cmd = autopilot::command(model, &ap, l.pos, l.vel, tp, crate::player::flip_secs(p), p.main);
+                ap.braking = cmd.braking;
+                let want = cmd.accel.length();
+                let to = if want > 0.05 && cmd.aim != DVec3::ZERO { cmd.aim } else { l.rot * DVec3::NEG_Z };
+                turn(l, to, p, h);
+                let fwd = l.rot * DVec3::NEG_Z;
+                if want > 1e-6 && cmd.accel.dot(fwd) > 0.14f64.cos() * want {
+                    a += cmd.accel.clamp_length_max(p.main);
+                    l.thrust = (want / p.main).min(1.0);
+                }
+                l.mode = Mode::Prospecting(ap);
+                // there (a rock's pull is too slight to settle into orbit
+                // by): on station off it, to work
+                let (rp, rv) = model.state(ap.target, tp);
+                let rr = model.bodies[ap.target].radius;
+                let off = l.pos - rp;
+                if cmd.done || ap.phase == autopilot::Phase::Orbit || (off.length() < rr * 4.0 + 20_000.0 && (l.vel - rv).length() < 2_000.0) {
+                    l.vel = rv;
+                    l.mode = Mode::Mining { rock: ap.target, off: off.normalize_or(DVec3::Y) * rr * 1.6, until: t + npc.rng.range(MINE_MIN, MINE_MAX) };
+                }
+            }
+            Mode::Mining { rock, off, until } => {
+                // held off the rock, facing it, the drones at work (where
+                // it was at the step's start: the step carries it on)
+                let (rp, rv) = model.state(rock, tp);
+                l.pos = rp + off;
+                l.vel = rv;
+                l.spin = DVec3::ZERO;
+                turn(l, (-off).normalize_or(DVec3::NEG_Z), p, h);
+                a = DVec3::ZERO;
+                if t >= until {
+                    // a hold full of what the rock is made of, and home
+                    if let Some(g) = model.bodies[rock].ore {
+                        npc.cargo = [0; market::N_GOODS];
+                        npc.cargo[g] = CLASSES[npc.class].capacity;
+                    }
+                    l.mode = Mode::Arriving(Autopilot::new(station));
                 }
             }
             Mode::Hunting => {
@@ -1194,6 +1338,8 @@ impl Fleet {
             Mode::Waiting => ("holding: no free docking port".into(), None),
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
             Mode::Hunting => ("HUNTING YOU".into(), None),
+            Mode::Prospecting(_) => ("flying out to its rock, to mine".into(), None),
+            Mode::Mining { .. } => ("mining".into(), None),
         })
     }
 
@@ -1511,6 +1657,50 @@ mod tests {
         }
         let moved = warships.iter().filter(|&&i| fleet.npcs[i].patrol.as_ref().unwrap().at != 0).count();
         assert!(moved * 2 > warships.len(), "{moved} of {} moved on", warships.len());
+    }
+
+    /// Miners: in systems with a station and rocks, flying for a mining
+    /// corporation (or for themselves); in the starting system, one gets
+    /// out to a rock and works it, and one comes home with ore.
+    #[test]
+    fn miners_mine() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let fleet = generate(&g);
+        let miners: Vec<&Npc> = fleet.npcs.iter().filter(|n| n.miner).collect();
+        assert!(miners.len() > 20, "{} miners", miners.len());
+        assert!(miners.iter().all(|n| matches!(n.faction, None | Some(0) | Some(1))));
+        // live, in the starting system
+        let mut model = SystemModel::new(&g, g.start);
+        if pick_rock(&model, 0.0, &mut Rng::new(1)).is_none() {
+            return;
+        }
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        model.dock_mut(h).occupied = vec![None; ports.len()];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let mut fleet = generate(&g);
+        let held: Held = [None, None];
+        fleet.run_timetable(0.0);
+        fleet.system = model.index;
+        let here: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].leg.sys() == model.index).collect();
+        for i in here {
+            go_live(&mut fleet, i, &mut model, held, 0.0);
+        }
+        let (mut mined, mut laden) = (false, false);
+        let mut t = 0.0;
+        while t < 10.0 * 3600.0 && !(mined && laden) {
+            t += 30.0;
+            fleet.advance(&mut model, held, false, t);
+            for l in &fleet.live {
+                let n = &fleet.npcs[l.idx];
+                mined |= n.miner && matches!(l.mode, Mode::Mining { .. });
+                laden |= n.miner && matches!(l.mode, Mode::Arriving(_)) && n.cargo.iter().sum::<u32>() > 0;
+            }
+        }
+        assert!(mined, "no miner got to work");
+        assert!(laden, "no miner came home with ore");
     }
 
     #[test]

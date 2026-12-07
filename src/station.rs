@@ -875,19 +875,29 @@ pub fn layout(seed: u64, size: f32) -> (Vec<DockPort>, StationShape) {
 }
 
 /// Spawn station `index` of the system, built from `seed`.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn(
     commands: &mut Commands,
     index: usize,
     seed: u64,
     size: f32,
     shipyard: bool,
+    owner: Option<u8>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) -> (Vec<DockPort>, StationShape) {
     let (root, ports, shape) = build(commands, seed, size, shipyard, meshes, materials, images);
+    decal(commands, root, owner, meshes, materials, images);
     commands.entity(root).insert((crate::world::BodyVisual(index), crate::world::SystemEntity, StationRoot));
     (ports, shape)
+}
+
+/// Its owner's logo on the station `root`'s truss's centre block.
+pub fn decal(commands: &mut Commands, root: Entity, owner: Option<u8>, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+    if let Some(f) = owner {
+        crate::factions::station_decal(commands, root, meshes, materials, images, f, -TRUSS_Y - TRUSS_HY, 4.0, 12.0);
+    }
 }
 
 /// Build the station from `seed` under a new root entity (at the origin,

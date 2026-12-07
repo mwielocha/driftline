@@ -837,6 +837,55 @@ see where the bodies will be: the buttons at the top (or , . / and
 backspace) set the rate from an hour to a year a second, play or pause,
 and go back to now; each body trails a tenth of its orbit behind it.
 
+## Factions
+
+Six corporations run the galaxy, two each mining, trading and policing
+it, and a pirate syndicate preys on them all:
+
+| faction | tag | does |
+|---|---|---|
+| Deepcore Extraction | DCX | mining: rigs and ore haulers in every belt worth working |
+| Halvorsen Minerals | HMC | mining: ice and metal from far moons |
+| Meridian Trade Combine | MTC | trading: most of the orbital cities and the freighters between them |
+| Lantern Freight Lines | LFL | trading: haulers of everything to everywhere |
+| Aegis Security Directorate | ASD | policing: patrols keeping the lanes open |
+| Vanguard Compact | VGC | policing: a navy for hire, quick on the trigger |
+| Black Comet Syndicate | BCS | piracy |
+
+Each has its own logo (drawn in its colour). Every station belongs to
+one (a mining station to a mining corporation, a world's station mostly
+to a trading house, sometimes a navy) or to none; every ship of the
+traffic flies for one (warships for a navy or the pirates, whose ships
+go by "Raider"; freighters mostly for a trading house) or for itself,
+and belongs to its home system's station. The Target window says whose
+a ship or a station is, and their logos are on them: a ship's painted
+on top of its cabin (wrapped round the hull, faintly lit), a station's
+on a sign board hung under its truss on a short mast, dark with a rim
+in the faction's colour, the logo big on both faces.
+
+Miners (named MX ...) work the asteroids of their home system: a few
+small haulers per system with a station and rocks, flying for Deepcore
+Extraction, Halvorsen Minerals or for themselves. A miner undocks,
+flies out to one of the rocks nearest its station, holds off it working
+for twenty to forty minutes, and comes home with a hold full of what the
+rock is made of, unloaded into the station's market. Off-screen, the
+round trip takes about an hour and a half. You stand with each from -100 (hated) to 100
+(trusted), starting neutral (a little in favour with Meridian and
+Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
+lists them all, with a line about each, its logo and your standing as
+a bar.
+
+Your standing moves with what you do. Selling at a faction's station
+raises it a little (a point for every 2,000 cr sold); firing on one of
+its ships lowers it (5), and destroying one drops it hard (25), the
+police frowning on it too (10 each), unless it was a pirate (the police
+thank you for that, 6 each). Every half minute or so each armed ship of
+the traffic within 40 km may take against you, the likelier the lower
+your standing with its faction: a warship below -20 (surely at -100), a
+freighter only when hated (below -60); one that does comes for you as
+if fired on ("... is coming for you!"). At -40 or below, a faction's
+stations turn you away: no docking, by hand, with L or the autopilot.
+
 ## Saved games and versions
 
 The game menu (the taskbar's Main menu) saves the game, docked at a
@@ -907,6 +956,7 @@ title screen says which version wrote it.
 - `station_ui.rs`: the station screen; its 3D views are cameras
   rendering their own models (on their own render layers) into images.
 - `market.rs`: goods, prices and each station's stock.
+- `factions.rs`: the factions, their logos, who owns what, the player's standing, the Factions screen.
 - `savegame.rs`: the saved games: the slots, the header and version, what is in a save, saving and loading, the slot lists.
 - `gamemenu.rs`: the game menu (Resume, Exit to title screen, Quit game).
 - `alarm.rs`: the warning bar on the Systems window's profile.

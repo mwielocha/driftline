@@ -943,8 +943,12 @@ impl Fx<'_, '_> {
 #[allow(clippy::too_many_arguments)]
 pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemModel, ship: &mut Ship, msg: &mut Message, rng: &mut Rng, id: u32, points: f64, at: DVec3, t: f64, by: Side, quiet: bool) -> bool {
     let Some(n) = fleet.npc(id) else { return false };
-    let (name, class) = (n.name.clone(), n.class);
+    let (name, class, faction, calm) = (n.name.clone(), n.class, n.faction, n.alert_until < t);
     if by == Side::Player {
+        // (fired on afresh: its faction the colder for it)
+        if calm {
+            crate::factions::on_attack(&mut ship.standing, faction);
+        }
         alert(fleet, id, t);
     }
     let (vel, local) = fleet.state(id).map_or((DVec3::ZERO, DVec3::ZERO), |s| (s.1, s.2.inverse() * (at - s.0)));
@@ -985,6 +989,7 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     msg.show(format!("{name} destroyed."));
     if by == Side::Player {
         ship.run.kills += 1;
+        crate::factions::on_kill(&mut ship.standing, faction);
     }
     if ship.target_ship == Some(id) {
         ship.target_ship = None;

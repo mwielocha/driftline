@@ -48,6 +48,7 @@ pub struct SavedShip {
     pub fit: crate::modules::Fit,
     pub bays: [[Option<u8>; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS],
     pub health: crate::systems::Health,
+    pub standing: [f32; crate::factions::N_FACTIONS],
     pub run: RunStats,
     pub station: usize,
     pub port: Option<usize>,
@@ -197,6 +198,7 @@ pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate
             fit: ship.fit,
             bays: ship.bays,
             health: ship.health.clone(),
+            standing: ship.standing,
             run: ship.run,
             station: ship.station,
             port: ship.port,
@@ -331,6 +333,7 @@ pub fn restore_ship(ship: &mut Ship, s: &SavedShip) {
     ship.fit = s.fit;
     ship.bays = s.bays;
     ship.health = s.health.clone();
+    ship.standing = s.standing;
     ship.run = s.run;
     ship.docked = true;
     ship.station = s.station;

@@ -414,6 +414,12 @@ fn run(
                 ship.target = Some(0);
                 ship.target_ship = None;
             }
+            // the standing with every faction at S: `standing -50`
+            "standing" => {
+                if let Ok(v) = arg.trim().parse::<f32>() {
+                    ship.standing = [v; crate::factions::N_FACTIONS];
+                }
+            }
             // the hull at F (0 to 1)
             "hull" => {
                 if let Ok(h) = arg.trim().parse::<f32>() {
@@ -452,6 +458,33 @@ fn run(
             "twarship" => {
                 if let Some(f) = fleet.as_ref() {
                     let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.is_warship())).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
+            // undocked, D m off the station's truss centre, facing it
+            "nearstation" => {
+                if let Ok(d) = arg.trim().parse::<f64>() {
+                    let (sp, sv, sq) = model.station_frame(ship.station, clock.t);
+                    let at = sp + sq * bevy::math::DVec3::new(0.0, -9.0, d);
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = at;
+                    ship.vel = sv;
+                    ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, (sp + sq * bevy::math::DVec3::new(0.0, -9.0, 0.0) - at).normalize());
+                    ship.spin = bevy::math::DVec3::ZERO;
+                }
+            }
+            // the nearest miner targeted
+            "tminer" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.miner)).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
+            // the nearest ship of the traffic targeted, whatever it is
+            "tship" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
                     ship.target_ship = near;
                 }
             }

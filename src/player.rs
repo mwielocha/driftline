@@ -228,6 +228,8 @@ pub struct Ship {
     pub alarm: Alarm,
     /// each system's durability
     pub health: crate::systems::Health,
+    /// where the player stands with each faction, -100 to 100
+    pub standing: [f32; crate::factions::N_FACTIONS],
     /// a damaged main engine or thrusters cut out: real seconds till they
     /// come back
     pub engine_cut: f32,
@@ -464,6 +466,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         run: RunStats { start_credits: START_CREDITS, start_t: t, ..default() },
         alarm: Alarm::default(),
         health: crate::systems::Health::default(),
+        standing: crate::factions::start_standing(),
         engine_cut: 0.0,
         rcs_cut: 0.0,
     }
@@ -1158,6 +1161,9 @@ pub fn physics(
                         ship.thrust = 0.0;
                         clock.wanted = 0;
                         match choose_port(&model, ap.target, &ship, t) {
+                            _ if crate::factions::refuses(&ship, &model, ap.target).is_some() => {
+                                msg.show(crate::factions::refuses(&ship, &model, ap.target).unwrap_or_default());
+                            }
                             Some(port) => {
                                 ship.docking = Some(Docking::new(ap.target, port));
                                 msg.show(format!("Autopilot: at {name}, docking at port {}.", port + 1));
@@ -1315,7 +1321,9 @@ pub fn physics(
                     let into = -rel.dot(n);
                     // at a free port's mouth, coming in: a slow one docks
                     let dock = model.dock(st);
-                    let port = (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).find(|&i| (model.port_frame(st, i, t).0 - at).length() < PORT_REACH);
+                    // (a station that refuses the player: its ports shut)
+                    let open = crate::factions::refuses(&ship, &model, st).is_none();
+                    let port = (0..dock.ports.len()).filter(|&i| open && dock.occupied.get(i).is_none_or(|o| o.is_none())).find(|&i| (model.port_frame(st, i, t).0 - at).length() < PORT_REACH);
                     let name = model.bodies[st].name.clone();
                     if let (Some(i), true) = (port, into > 0.05 && into <= PORT_SPEED) {
                         ship.docked = true;
@@ -1407,6 +1415,8 @@ pub fn docking(
         msg.show(format!("Too fast to dock ({s:.0} m/s). Hold V to match speed."));
     } else if model.dock(st).ports.is_empty() {
         msg.show(format!("{name} has no free docking port."));
+    } else if let Some(why) = crate::factions::refuses(&ship, &model, st) {
+        msg.show(why);
     } else if let Some(port) = choose_port(&model, st, &ship, t) {
         ship.autopilot = None;
         ship.docking = Some(Docking::new(st, port));

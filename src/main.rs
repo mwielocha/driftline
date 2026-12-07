@@ -5,6 +5,7 @@ mod autopilot;
 mod camera;
 mod devscript;
 mod drone;
+mod factions;
 mod death;
 mod gamemenu;
 mod docking;
@@ -74,13 +75,13 @@ fn main() {
         .init_state::<start::AppState>()
         // the start screen first (a dev script goes straight into the game,
         // unless DRIFTLINE_START is set)
-        .add_systems(Startup, start::initial_state)
+        .add_systems(Startup, (start::initial_state, factions::make_logos))
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
         // the game, built once a loadout is picked, and torn down when the
         // run ends
-        .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, gamemenu::spawn, start::begin_run).chain())
+        .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, gamemenu::spawn, factions::spawn_screen, start::begin_run).chain())
         .add_systems(OnExit(start::AppState::Game), start::teardown)
         // the saved games' slot lists (the game menu's, the title screen's)
         .add_systems(Update, savegame::slot_lists)
@@ -116,7 +117,7 @@ fn main() {
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::cards, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (station_ui::input, station_ui::update, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
-        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate).run_if(in_state(start::AppState::Game)))
         .add_systems(
             PostUpdate,

@@ -765,6 +765,8 @@ impl Trade<'_> {
         }
         self.ship.cargo[g] -= n;
         self.ship.credits += price * n as i64;
+        // (the station's faction the better for it)
+        crate::factions::on_sale(&mut self.ship.standing, crate::factions::station_owner(st), price * n as i64);
         let mut delta = [0; market::N_GOODS];
         delta[g] = n as i64;
         let usual = market::usual_stock_at(&self.model, here);
@@ -1342,6 +1344,7 @@ impl Previews<'_, '_> {
         if want_station && !have.0 {
             let st = model.station_info(ship_station);
             let (root, _, shape) = crate::station::build(commands, st.seed, st.size(), st.shipyard, &mut self.meshes, &mut self.materials, &mut self.images);
+            crate::station::decal(commands, root, crate::factions::station_owner(st), &mut self.meshes, &mut self.materials, &mut self.images);
             commands.entity(root).insert((
                 Visibility::Hidden,
                 Propagate(RenderLayers::layer(STATION_LAYER)),
