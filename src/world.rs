@@ -549,6 +549,24 @@ pub fn spawn_system_visuals(
                     BodyVisual(i),
                     SystemEntity,
                 ));
+                // its glow round it, fading out, as on the title screen:
+                // many faint shells (a neutron star's is its beams)
+                if st.pulsar.is_none() {
+                    let shell = meshes.add(Sphere::new(1.0).mesh().uv(48, 24));
+                    // (under one node, grown with the distance: `star_glow`)
+                    e.with_children(|g| {
+                        g.spawn((Transform::default(), Visibility::Inherited, StarGlow(i))).with_children(|g| {
+                        for n in 0..24 {
+                            let f = n as f32 / 24.0;
+                            let (k, a) = (1.02 + 2.2 * f * f, 0.07 * (1.0 - f).powi(2));
+                            let m = materials.add(StandardMaterial { base_color: Color::srgba(c[0], c[1], c[2], a), unlit: true, alpha_mode: AlphaMode::Add, ..default() });
+                            // (the main view's only: the target view, zoomed
+                            // in, would see it grown huge)
+                            g.spawn((Mesh3d(shell.clone()), MeshMaterial3d(m), Transform::from_scale(Vec3::splat(k)), NotShadowCaster, bevy::camera::visibility::RenderLayers::layer(crate::camera::ATMOSPHERE_LAYER)));
+                        }
+                        });
+                    });
+                }
                 if let Some(p) = st.pulsar {
                     e.insert(PointStar);
                     // the beams: a bright narrow core in a wider, fainter
@@ -975,6 +993,28 @@ pub fn load_system(
     let mut model = SystemModel::new(galaxy, index);
     spawn_system_visuals(commands, &mut model, meshes, materials, world_mats, atmo_mats, images);
     model
+}
+
+/// A star's glow (its shells under it), and which body the star is.
+#[derive(Component)]
+pub struct StarGlow(usize);
+
+/// the least a star's glow spans, as a share of its distance (some ten
+/// degrees across): far off, it still glows as on the title screen
+const GLOW_MIN: f32 = 0.05;
+
+/// Grow each star's glow with its distance, so far off it still shows (a
+/// soft halo some degrees across); close in, as it is (a few radii).
+pub fn star_glow(model: Res<SystemModel>, clock: Res<crate::player::SimClock>, ship: Res<crate::player::Ship>, mut glows: Query<(&StarGlow, &mut Transform)>) {
+    for (g, mut tr) in glows.iter_mut() {
+        if g.0 >= model.bodies.len() {
+            continue;
+        }
+        let d = (model.state(g.0, clock.t).0 - ship.pos).length() as f32;
+        let r = model.bodies[g.0].radius as f32;
+        let k = (d * GLOW_MIN / r).max(1.0);
+        tr.scale = Vec3::splat(k);
+    }
 }
 
 pub fn spin(time: Res<Time>, sim: Res<crate::player::SimClock>, mut q: Query<(&mut Transform, &Spin)>) {

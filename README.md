@@ -519,7 +519,10 @@ across to any ship you change to.
 Stars come in five ordinary kinds, from red dwarfs to blue-white stars,
 and their light takes their colour: a red dwarf's worlds and stations lie
 in a dim red light, a blue-white star's in a bright cold one (the shadows
-are tinted a little too). About one system in ten is a pulsar: a neutron
+are tinted a little too). A star glows as on the title screen: a soft
+halo in its colour fading out round it (many faint shells), close in a
+few times its size, far off still some ten degrees across, so even from
+the outer worlds it shines. About one system in ten is a pulsar: a neutron
 star 12 km across, too small to see from afar but for a bright point, its
 light faint and blue, sweeping two narrow beams of light round the sky
 as it spins (once a second or two). Its worlds are barren, their oceans

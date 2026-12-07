@@ -409,6 +409,11 @@ fn run(
                     ship.spin = bevy::math::DVec3::ZERO;
                 }
             }
+            // the star targeted
+            "tstar" => {
+                ship.target = Some(0);
+                ship.target_ship = None;
+            }
             // the hull at F (0 to 1)
             "hull" => {
                 if let Ok(h) = arg.trim().parse::<f32>() {
