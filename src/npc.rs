@@ -1693,7 +1693,8 @@ impl Fleet {
 
     /// Raiders off the station: a ship leaving it (a freighter or miner, or
     /// the player), once a safe way from the station and within their
-    /// sight, and the pack falls on it; the prey's drive starts warming up.
+    /// sight, and the pack falls on it (its drive can't warm up till it is
+    /// clear of the planet: it has to run for it).
     fn watchers_watch(&mut self, model: &SystemModel, t: f64) {
         let Some(st) = model.hub else { return };
         let (sp, _, _) = model.station_frame(st, t);
@@ -1735,10 +1736,6 @@ impl Fleet {
                 .min_by(|&a, &b| (self.live[a].pos - wp).length().total_cmp(&(self.live[b].pos - wp).length()));
             let Some(k) = prey else { continue };
             let id = self.npcs[self.live[k].idx].id;
-            let warm = self.npcs[self.live[k].idx].warmup();
-            if self.live[k].warm.is_none() {
-                self.live[k].warm = Some(t + FLEE_REACT + warm);
-            }
             for w in 0..self.live.len() {
                 if let Mode::Watching { off, until } = self.live[w].mode {
                     if self.npcs[self.live[w].idx].faction == f {
@@ -2328,7 +2325,7 @@ mod tests {
     }
 
     /// Raiders off the station fall on a ship leaving it, once it is a
-    /// safe way off, and its drive starts warming up.
+    /// safe way off.
     #[test]
     fn watchers_fall_on_leavers() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
@@ -2365,7 +2362,6 @@ mod tests {
         let l = fleet.live_ship(prey).expect("the prey flying");
         let sp = model.station_frame(h, t).0;
         assert!((l.pos - sp).length() > WATCH_SAFE * 0.9, "attacked too near the station");
-        assert!(l.warm.is_some(), "its drive not warming");
     }
 
     /// Miners: in systems with a station and rocks, flying for a mining
