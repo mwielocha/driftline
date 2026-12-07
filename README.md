@@ -529,7 +529,7 @@ Combat is with homing missiles. Every ship has external slots, its
 cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
 on the big freighters and the warships.
 The drone takes one, and so does each missile bay (Mk1 9,000, Mk2
-15,000, Mk3 24,000 cr; a missile leaves 1.5, 0.9 or 0.4 s after the
+15,000, Mk3 24,000 cr; a missile leaves 0.6, 0.35 or 0.15 s after the
 order to fire, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
 once its tubes are empty): an open launch rack of eight in a port on the
 cabin's side, a mounting beam along the hull, frames across its ends
@@ -747,8 +747,10 @@ scratch, so a fight is won with missiles),
 a railgun slug 110, over your hull's strength off it. A station mends
 it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
-destroyed and the run is over: game time stops and the screen goes
-black, a red window in its middle saying what destroyed the ship and
+destroyed and the run is over: it blows up and breaks apart as any
+ship does, its pieces tumbling off, while the camera (the HUD gone)
+circles where it was for a few seconds; then game time stops and the
+screen goes black, a red window in its middle saying what destroyed the ship and
 where, and summing the run up: ships shot down, money made (credits
 now against those you started with), light years jumped and the time
 out. Continue (or Enter) goes back to the start screen, and the next

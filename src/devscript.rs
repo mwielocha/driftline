@@ -389,6 +389,12 @@ fn run(
                     ship.fit.add_turret(m);
                 }
             }
+            // the hull at F (0 to 1)
+            "hull" => {
+                if let Ok(h) = arg.trim().parse::<f32>() {
+                    ship.hull = h;
+                }
+            }
             // every system down to F (0 to 1): `sysdmg 0.4`
             "sysdmg" => {
                 if let Ok(h) = arg.trim().parse::<f64>() {

@@ -1433,8 +1433,13 @@ pub fn bay_pod(f: &ShipSpec, b: usize, drones: usize) -> (Vec3, Vec3) {
 }
 
 /// The player's model follows the ship's attitude and engines.
-pub fn sync_player(ship: Res<Ship>, mut root: Single<(&mut Transform, &mut Drives), With<ShipModel>>) {
-    let (ref mut t, ref mut drives) = *root;
+pub fn sync_player(ship: Res<Ship>, mut root: Single<(&mut Transform, &mut Drives, &mut Visibility), With<ShipModel>>) {
+    let (ref mut t, ref mut drives, ref mut vis) = *root;
+    // destroyed: gone (its wreck tumbles off in pieces)
+    let want = if ship.wrecked.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    if **vis != want {
+        **vis = want;
+    }
     t.translation = Vec3::ZERO;
     t.rotation = ship.rot.as_quat();
     **drives = Drives {

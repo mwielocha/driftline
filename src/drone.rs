@@ -823,7 +823,8 @@ pub fn place(
         if layers.0 != want {
             layers.0 = want;
         }
-        *vis = Visibility::Inherited;
+        // (aboard a ship destroyed: gone with it)
+        *vis = if !u.out() && ship.wrecked.is_some() { Visibility::Hidden } else { Visibility::Inherited };
         if u.out() {
             tr.translation = (u.pos - ship.pos).as_vec3();
             tr.rotation = u.rot;

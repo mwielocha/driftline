@@ -790,7 +790,8 @@ pub fn draw(
     // over the scene, which would otherwise keep showing the last map
     camera.clear_color = ClearColorConfig::Custom(if map.open { BG } else { Color::NONE });
     **root = if map.open { Visibility::Inherited } else { Visibility::Hidden };
-    **hud = if map.open { Visibility::Hidden } else { Visibility::Inherited };
+    // (hidden too while the wreck of the ship is watched)
+    **hud = if map.open || ship.wrecked.is_some() { Visibility::Hidden } else { Visibility::Inherited };
     if !map.open {
         return;
     }
