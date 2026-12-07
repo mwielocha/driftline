@@ -233,6 +233,71 @@ pub fn plan(r: DVec3, u: DVec3, a: f64, standoff: f64) -> Plan {
     }
 }
 
+/// how far ahead the intercept looks along the ship's course for a body
+/// it would hit, s
+const AVOID_HORIZON: f64 = 900.0;
+
+/// How close to body `i`'s centre the intercept lets the ship come, m.
+fn keep_off(model: &SystemModel, i: usize) -> f64 {
+    let b = &model.bodies[i];
+    match b.kind {
+        BodyKind::Star => model.standoff(i) * 3.0,
+        BodyKind::Station => b.radius + 500.0,
+        _ => b.radius * 1.2 + 3_000.0,
+    }
+}
+
+/// A body in the intercept's way, and where to steer round it: one the
+/// straight way from the ship (`pos`) to the target (`to`) passes too
+/// close to, or one the ship's course (`vel`, against the body) would take
+/// it too close to in the next few minutes. The nearest such, with the
+/// waypoint off its edge on the ship's side of the way, and the body's
+/// velocity. None if the way is clear.
+pub fn avoid(model: &SystemModel, t: f64, pos: DVec3, vel: DVec3, to: DVec3) -> Option<(usize, DVec3, DVec3)> {
+    let way = to - pos;
+    let len = way.length();
+    let d = way.normalize_or(DVec3::NEG_Z);
+    let mut best: Option<(f64, usize, DVec3, DVec3)> = None;
+    for i in 0..model.bodies.len() {
+        let (c, cv) = model.state(i, t);
+        let b = &model.bodies[i];
+        let rel = pos - c;
+        // the ship (or the target) close in by it, in a low orbit say: the
+        // surface itself (and a little) is what to keep off; inside even
+        // that, no detour
+        let mut r = keep_off(model, i);
+        let close = rel.length() < r || (to - c).length() < r;
+        if close {
+            r = if b.kind == BodyKind::Star { model.standoff(i) * 1.5 } else { b.radius * 1.03 + 300.0 };
+            if rel.length() < r || (to - c).length() < r {
+                continue;
+            }
+        }
+        // the straight way passes too close
+        let s = (-rel.dot(d)).clamp(0.0, len);
+        let on_way = (rel + d * s).length() < r && s > 0.0 && s < len;
+        // the course does
+        let w = vel - cv;
+        let tc = if w.length_squared() > 1e-6 { -rel.dot(w) / w.length_squared() } else { -1.0 };
+        let on_course = tc > 0.0 && tc < AVOID_HORIZON && (rel + w * tc).length() < r;
+        if !(on_way || on_course) {
+            continue;
+        }
+        // off its edge, on the side the ship is (across the way, or across
+        // the course if that is what is wrong)
+        let along = if on_way { d } else { w.normalize_or(d) };
+        let side = rel - along * rel.dot(along);
+        let side = side.try_normalize().unwrap_or_else(|| along.any_orthonormal_vector());
+        // (close in, round it at the height it is at, a little higher)
+        let waypoint = c + side * if close { (r * 1.1).max(rel.length() * 1.05) } else { r * 1.3 };
+        let near = rel.length();
+        if best.is_none_or(|b| near < b.0) {
+            best = Some((near, i, waypoint, cv));
+        }
+    }
+    best.map(|(_, i, w, cv)| (i, w, cv))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +453,33 @@ mod tests {
         let p = plan(DVec3::new(0.0, 0.0, -100_000.0), DVec3::new(300.0, 0.0, 0.0), a, 1_000.0);
         assert!(!p.braking);
         assert!(p.aim.x < -0.1 && p.aim.z < -0.5, "{:?}", p.aim);
+    }
+
+    /// A planet between the ship and its target: the intercept steers for
+    /// a point off the planet's edge; with nothing in the way, it doesn't.
+    #[test]
+    fn steers_round_bodies() {
+        let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&galaxy, galaxy.start);
+        let p = (0..model.bodies.len()).find(|&i| model.bodies[i].kind == BodyKind::Planet).unwrap();
+        let (c, cv) = model.state(p, 0.0);
+        let r = model.bodies[p].radius;
+        let from = c + DVec3::new(-r * 4.0, r * 0.1, 0.0);
+        let to = c + DVec3::new(r * 4.0, 0.0, 0.0);
+        let (b, w, _) = avoid(&model, 0.0, from, cv, to).expect("the planet is in the way");
+        assert_eq!(b, p);
+        assert!((w - c).length() > r * 1.2, "the waypoint clears it");
+        // (the waypoint is on the ship's side: +y)
+        assert!((w - c).y > 0.0);
+        // beside it, going past: clear
+        let from = c + DVec3::new(-r * 4.0, r * 3.0, 0.0);
+        let to = c + DVec3::new(r * 4.0, r * 3.0, 0.0);
+        assert!(avoid(&model, 0.0, from, cv, to).filter(|x| x.0 == p).is_none());
+        // in a low orbit, the target on the far side: round, not through
+        let from = c + DVec3::new(-r * 1.15, 0.0, 0.0);
+        let to = c + DVec3::new(r * 1.15, 0.0, 1.0);
+        let (b, w, _) = avoid(&model, 0.0, from, cv, to).expect("the planet is in the way");
+        assert_eq!(b, p);
+        assert!((w - c).length() > r * 1.15);
     }
 }

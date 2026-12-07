@@ -161,7 +161,13 @@ may close on it and still stop by it on its engine (with a margin), and
 burns for the difference, the nose turned to it (the main engine once
 lined up, the thrusters for the last few m/s); when it has to brake it
 turns round and burns, and it comes alongside 400 m off, matches speed
-and holds station there (time back to x1). The Autopilot window says
+and holds station there (time back to x1). It never flies into a world:
+when a planet, moon, rock, station or the star lies on the straight way
+to the target, or the ship's course would take it in too close within
+the next quarter of an hour, it steers for a point off the body's edge
+on its side of the way (keeping its speed, not braking there), going
+round it point by point until the way is clear ("steering round");
+from a low orbit it goes round at the height it is at. The Autopilot window says
 what it is doing, how far there is to go and about how long, and warns
 in amber when it can't catch the target (it accelerates harder than the
 ship can) or is about to lose it from sensor range.
