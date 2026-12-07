@@ -388,3 +388,4 @@ mod tests {
         assert!(!fails(1.0, 0.0));
     }
 }
+

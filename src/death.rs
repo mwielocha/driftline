@@ -22,9 +22,16 @@ pub struct DeathPart;
 pub struct DeathScreen {
     since: Option<f32>,
     done: bool,
+    /// the screen up (the wreck watched)
+    shown: bool,
 }
 
-/// Bring the death screen up when the ship is lost; Enter to continue.
+/// real seconds the camera circles the wreck before the screen comes up
+const WRECK_SECS: f32 = 4.5;
+
+/// Bring the death screen up when the ship is lost (after watching its
+/// wreck tumble off for a few seconds, the camera circling it); Enter to
+/// continue.
 #[allow(clippy::too_many_arguments)]
 pub fn update(
     mut commands: Commands,
@@ -33,6 +40,7 @@ pub fn update(
     mut screen: ResMut<DeathScreen>,
     ship: Res<Ship>,
     model: Res<SystemModel>,
+    mut view: ResMut<crate::camera::View>,
     mut clock: ResMut<SimClock>,
     mut next: ResMut<NextState<crate::start::AppState>>,
     parts: Query<Entity, With<DeathPart>>,
@@ -41,6 +49,7 @@ pub fn update(
     let Some(by) = ship.wrecked.clone() else {
         screen.since = None;
         screen.done = false;
+        screen.shown = false;
         return;
     };
     if screen.done {
@@ -48,6 +57,16 @@ pub fn update(
     }
     let Some(since) = screen.since else {
         screen.since = Some(now);
+        return;
+    };
+    // the wreck first, the camera circling it
+    if !screen.shown {
+        if now - since < WRECK_SECS {
+            view.circle_wreck(time.delta_secs(), crate::ships::CLASSES[ship.class].length);
+            clock.wanted = 0;
+            return;
+        }
+        screen.shown = true;
         clock.paused = true;
         let dist = |i: usize| (model.state(i, clock.t).0 - ship.pos).length() / model.bodies[i].radius;
         let near = (0..model.bodies.len())
@@ -68,8 +87,8 @@ pub fn update(
         ];
         spawn(&mut commands, &text, &summary);
         return;
-    };
-    let age = now - since;
+    }
+    let age = now - since - WRECK_SECS;
     if age > 0.5 && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
         carry_on(&mut commands, &mut screen, &mut next, &parts);
     }

@@ -399,7 +399,7 @@ pub struct Missiles {
 
 /// how long a missile takes to arm and release after the order to fire,
 /// s (game time), by its bay's mark
-pub const BAY_DELAY: [f64; 3] = [1.5, 0.9, 0.4];
+pub const BAY_DELAY: [f64; 3] = [0.6, 0.35, 0.15];
 
 impl Default for Missiles {
     fn default() -> Self {
@@ -1007,6 +1007,11 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
         return;
     }
     fx.blast(ship.pos, ship.vel, t, CLASSES[ship.class].length * 0.7, 0.6);
+    // it breaks up as any ship does, its pieces tumbling off
+    let mut wrng = Rng::new((t * 1000.0) as u64 ^ 0xDEAD_5417);
+    let (class, cargo, pos, vel, rot) = (ship.class, ship.cargo, ship.pos, ship.vel, ship.rot);
+    let Fx { commands, meshes, materials, images, .. } = fx;
+    wreck(commands, meshes, materials, images, &mut wrng, class, cargo, pos, vel, rot, t);
     crate::player::lost(ship, by);
 }
 

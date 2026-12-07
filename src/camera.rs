@@ -65,6 +65,18 @@ impl View {
         self.dist = (length * 1.5).max(26.0);
     }
 
+    /// The ship destroyed: outside, circling where it was, far enough out
+    /// to see its pieces go (`length`, m), turning `dt` s further round.
+    pub fn circle_wreck(&mut self, dt: f32, length: f32) {
+        self.external = true;
+        self.auto = false;
+        self.rear = false;
+        self.yaw += dt * 0.45;
+        self.pitch += (-0.35 - self.pitch) * (dt * 2.0).min(1.0);
+        let want = (length * 3.5).max(60.0);
+        self.dist += (want - self.dist) * (dt * 1.5).min(1.0);
+    }
+
     /// how far the camera is from the ship it orbits
     pub fn orbit_dist(&self) -> f32 {
         self.dist
