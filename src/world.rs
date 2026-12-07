@@ -302,8 +302,12 @@ impl SystemModel {
         (pos, v, rot)
     }
 
-    /// position and velocity of body `i` at time `t` (relative to the star)
+    /// position and velocity of body `i` at time `t` (relative to the
+    /// system's centre; `CENTRE` itself is there, still)
     pub fn state(&self, i: usize, t: f64) -> (DVec3, DVec3) {
+        if i == CENTRE {
+            return (DVec3::ZERO, DVec3::ZERO);
+        }
         match self.bodies[i].orbit {
             None => (DVec3::ZERO, DVec3::ZERO),
             Some(o) => {
