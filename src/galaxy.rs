@@ -165,8 +165,12 @@ pub enum Look {
     Saturnian,
     /// blue-green haze with faint bands
     IceGiant,
-    /// a lump of rock: asteroids
+    /// a lump of rock: asteroids (the stony S-types)
     Rock,
+    /// a near-black lump: a carbonaceous C-type asteroid
+    Carbonaceous,
+    /// a lump of metal: a metallic M-type asteroid
+    Metallic,
 }
 
 impl Look {
@@ -180,7 +184,9 @@ impl Look {
             Look::Ice => "ice world",
             Look::Jovian | Look::Saturnian => "gas giant",
             Look::IceGiant => "ice giant",
-            Look::Rock => "asteroid",
+            Look::Rock => "stony asteroid (S-type)",
+            Look::Carbonaceous => "carbonaceous asteroid (C-type)",
+            Look::Metallic => "metallic asteroid (M-type)",
         }
     }
 
@@ -218,22 +224,48 @@ pub struct Satellite {
     pub seed: u64,
     /// a small irregular body rather than a round moon
     pub asteroid: bool,
-    /// what an asteroid can be mined for (a good: market::ICE or IRON_ORE)
+    /// what an asteroid can be mined for (a good: market::ICE,
+    /// NICKEL_IRON, SILICATES, CARBONACEOUS, VOLATILES or PLATINUM)
     pub ore: Option<usize>,
 }
 
-/// What an asteroid is made of, from its seed: ice or iron ore, ice more
-/// often out where it is cold. (A hash of the seed, so the generators'
+/// What an asteroid is made of, from its seed and where it is, after the
+/// astronomers' kinds: in the warm inner system (a belt between the rocky
+/// worlds and the giants) mostly stony S-types (silicates) and dark
+/// C-types (carbonaceous), some metallic M-types (nickel-iron, the
+/// richest platinum) and a few icy ones; out past the frost line (round
+/// the giants, far out) mostly icy (water ice, the coldest volatiles) and
+/// C-types, few stony or metal. (A hash of the seed, so the generators'
 /// sequences, and everything else in the galaxy, stay as they were.)
 fn asteroid_ore(seed: u64, cold: bool) -> usize {
-    let h = (seed ^ 0x0E5_1CE).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40;
-    let ice_share = if cold { 0.6 } else { 0.35 };
-    if (h as f64) / ((1u64 << 24) as f64) < ice_share { crate::market::ICE } else { crate::market::IRON_ORE }
+    use crate::market::{CARBONACEOUS, ICE, NICKEL_IRON, PLATINUM, SILICATES, VOLATILES};
+    let h = |salt: u64| ((seed ^ salt).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64;
+    let (u, v) = (h(0x0E5_1CE), h(0x7A1_0E5));
+    // (shares: icy, carbonaceous, stony; the rest metallic)
+    let (icy, c, s) = if cold { (0.55, 0.32, 0.08) } else { (0.08, 0.35, 0.45) };
+    if u < icy {
+        if cold && v < 0.3 { VOLATILES } else { ICE }
+    } else if u < icy + c {
+        CARBONACEOUS
+    } else if u < icy + c + s {
+        SILICATES
+    } else if v < 0.15 {
+        PLATINUM
+    } else {
+        NICKEL_IRON
+    }
 }
 
-/// how an asteroid made of `ore` looks: ice shows as ice
+/// how an asteroid made of `ore` looks: icy bodies as ice, C-types
+/// near black, M-types metal grey, S-types stony
 fn ore_look(ore: usize) -> Look {
-    if ore == crate::market::ICE { Look::Ice } else { Look::Rock }
+    use crate::market::{CARBONACEOUS, ICE, NICKEL_IRON, PLATINUM, VOLATILES};
+    match ore {
+        ICE | VOLATILES => Look::Ice,
+        CARBONACEOUS => Look::Carbonaceous,
+        NICKEL_IRON | PLATINUM => Look::Metallic,
+        _ => Look::Rock,
+    }
 }
 
 pub struct PlanetInfo {
@@ -612,7 +644,7 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         for (m, s) in p.moons.iter().enumerate() {
             let good = s.ore.or(match s.look {
                 Look::Ice => Some(crate::market::ICE),
-                Look::Barren => Some(crate::market::IRON_ORE),
+                Look::Barren => Some(crate::market::NICKEL_IRON),
                 _ => None,
             });
             if good.is_some() {
@@ -652,6 +684,19 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         planets,
         stations,
         asteroids,
+    }
+}
+
+/// how dense a small body of this look is, kg/m^3: icy bodies light,
+/// carbonaceous ones lighter still (porous), stony ones middling, metal
+/// ones heavy
+fn density(look: Look) -> f64 {
+    match look {
+        Look::Ice => 1800.0,
+        Look::Rock => 2700.0,
+        Look::Carbonaceous => 1700.0,
+        Look::Metallic => 5300.0,
+        _ => 3200.0,
     }
 }
 
@@ -750,21 +795,17 @@ fn dress_planet(p: &mut PlanetInfo, has_station: bool, station_orbit: f64, star_
             };
             (radius.max(1.5e5), look)
         };
-        let density = match look {
-            Look::Ice => 1800.0,
-            Look::Rock => 2200.0,
-            _ => 3200.0,
-        };
         let name = if asteroid { format!("{} {}", make_name(&mut rng), rng.int(100, 9999)) } else { make_name(&mut rng) };
         // (drawn in the order the fields used to be)
         let phase = rng.range(0.0, std::f64::consts::TAU);
         let seed = rng.next_u64();
         let ore = asteroid.then(|| asteroid_ore(seed, rel > 1.6 || p.kind == PlanetKind::Gas));
+        let look = ore.map_or(look, ore_look);
         p.moons.push(Satellite {
             name,
-            look: ore.map_or(look, ore_look),
+            look,
             radius,
-            mu: body(radius, density),
+            mu: body(radius, density(look)),
             orbit_radius: r,
             phase,
             seed,
@@ -800,7 +841,7 @@ fn belt(seed: u64, planets: &[PlanetInfo]) -> Vec<Satellite> {
                 name,
                 look: ore_look(ore),
                 radius,
-                mu: body(radius, 2200.0),
+                mu: body(radius, density(ore_look(ore))),
                 orbit_radius,
                 phase,
                 seed,

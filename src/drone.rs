@@ -1317,7 +1317,15 @@ pub fn dust(
             if u.phase != Phase::Working || b >= model.bodies.len() {
                 continue;
             }
-            let ice = model.bodies[b].look == Some(crate::galaxy::Look::Ice);
+            // (the dust the rock's own: bright ice, black carbonaceous,
+            // grey metal, brown stone)
+            use crate::galaxy::Look;
+            let (dust, grit_c) = match model.bodies[b].look {
+                Some(Look::Ice) => ([0.82, 0.86, 0.9], [0.9, 0.93, 0.97]),
+                Some(Look::Carbonaceous) => ([0.13, 0.12, 0.11], [0.05, 0.05, 0.05]),
+                Some(Look::Metallic) => ([0.48, 0.48, 0.5], [0.7, 0.7, 0.74]),
+                _ => ([0.36, 0.32, 0.28], [0.18, 0.16, 0.14]),
+            };
             *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 + i as u64);
             let mut rng = crate::rng::Rng::new(*seed);
             let mut r = |a: f64, b: f64| rng.range(a, b) as f32;
@@ -1326,7 +1334,7 @@ pub fn dust(
                 let a = r(0.0, std::f64::consts::TAU);
                 let out = Vec3::new(a.cos(), 0.0, a.sin());
                 let shade = r(0.75, 1.1);
-                let base = if ice { [0.82, 0.86, 0.9] } else { [0.36, 0.32, 0.28] };
+                let base = dust;
                 let colour = [base[0] * shade, base[1] * shade, base[2] * shade];
                 let material = materials.add(StandardMaterial { base_color: Color::srgba(colour[0], colour[1], colour[2], 0.0), alpha_mode: AlphaMode::Blend, perceptual_roughness: 1.0, ..default() });
                 commands.spawn((
@@ -1351,7 +1359,7 @@ pub fn dust(
             // grit, thrown out fast and low
             let a = r(0.0, std::f64::consts::TAU);
             let out = Vec3::new(a.cos(), 0.0, a.sin());
-            let colour = if ice { [0.9, 0.93, 0.97] } else { [0.18, 0.16, 0.14] };
+            let colour = grit_c;
             let material = materials.add(StandardMaterial { base_color: Color::srgb(colour[0], colour[1], colour[2]), alpha_mode: AlphaMode::Blend, ..default() });
             let s = r(0.06, 0.16);
             commands.spawn((

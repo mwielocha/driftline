@@ -426,7 +426,8 @@ the ship classes (by the station's seed), built as the ship models are
 one has no Shipyard tab. Many systems also have a small mining station
 or two round a moon of ice or bare rock, or an ore-bearing rock of the
 belt: a mining economy, a crew of a few thousand, and plenty of what its
-rock is (ice or iron ore), cheaper still than at other mining stations.
+rock is (one of the goods below), cheaper still than at other mining
+stations.
 Each station has its own docking ports, market and stock: dock at the
 one targeted (or else the nearest, L), and its screen shows it. The
 traffic comes to each system's main station; systems without a station
@@ -436,10 +437,15 @@ rounds pass them by. The Target window says what a station is
 lists each system's stations.
 
 Prices depend on a station's economy (agricultural, industrial, mining,
-high-tech). There are seven goods: grain, machinery, medicine and
-alloys, ice and iron ore, which mining stations sell cheaply and
-industry (ore) and farms (ice) pay well for, and fuel, cheapest where
-it is refined (mining and industrial stations). Burning costs fuel too, a little: the engine and the thrusters use it
+high-tech). There are eleven goods: grain, machinery, medicine and
+alloys; what the asteroids are mined for (below), which mining stations
+sell cheaply: ice (farms pay well for water), nickel-iron (industry),
+silicates (industry for glass and ceramics, high tech for
+semiconductors), carbonaceous material (farms, for soil), volatiles
+(ammonia for farms' fertiliser) and platinum (industry's catalysts,
+high tech's electronics: dear, some 700 cr a tonne, and scarce in every
+market); and fuel, cheapest where it is refined (mining and industrial
+stations). Burning costs fuel too, a little: the engine and the thrusters use it
 for all they push (and turn), a tonne for some 4,000 km/s of change of
 speed, so manoeuvring round a station costs next to nothing and a
 crossing of an AU at full thrust about a tonne; with the tank dry, the
@@ -488,25 +494,38 @@ off a few seconds apart; no more go to an asteroid than it has tonnes
 left. Wreckage and containers fall as everything else does, so they
 keep their orbit beside the ship.
 
-Asteroids can be mined. Each is made of ice or iron ore (ice more often
-out where it is cold, round the giants; ice asteroids look icy), and the
-target window says which. Get into orbit round one (the autopilot parks
+Asteroids can be mined, and they come in the kinds the astronomers
+sort them into, each with its own look and its own yield:
+
+| kind | what it is | looks | yields |
+|---|---|---|---|
+| S-type (stony) | silicate rock, the commonest in an inner belt | grey-brown stone | silicates (some 30 cr/t) |
+| C-type (carbonaceous) | primitive, carbon-rich, water-bearing clays; common everywhere | near black (it reflects some 5% of the light), pale clay streaks | carbonaceous material (60) |
+| M-type (metallic) | the iron cores of shattered bodies; rare | grey metal, with a metal's sheen | nickel-iron (95); the richest, platinum-group metals (700) |
+| icy | water ice and frozen gases, past the frost line | cracked ice | ice (55); the coldest, volatiles: ammonia and methane ices (85) |
+
+Where they are matters: a belt between the rocky worlds and the giants
+holds mostly S- and C-types, a few M-types and icy ones; the small
+moons out round the giants and beyond are mostly icy, or C-types. The
+denser kinds weigh more for their size (metal some 5.3 t a cubic metre,
+stone 2.7, ice 1.8, the porous C-types 1.7). The Target window says
+which kind a rock is and what it holds. Get into orbit round one (the autopilot parks
 there) and order drones to Mine: each flies down to a spot on the
 surface below the ship, turning engine down as it comes, and hovers
 over the ground as drawn (the rock's facets, not the smooth shape they
 approximate), its heat shield four metres up, locked to the rock and
 riding round with it as the asteroid tumbles, turning slowly about its
 own axis, a thick cloud of dust blasted up from the rock under it
-(dark with rock dust, or bright with ice) billowing out and up round
+(the rock's own: brown stone, black carbonaceous dust, grey metal,
+bright ice) billowing out and up round
 it, churning, with grit thrown out fast and low; the Target window shows it from the side, the
 ground at the foot of the view. It never flies through the rock: it
 keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
 straight down from there, and going back rises straight up and goes
 round to the ship, wherever the ship has got to. It
-mines for a minute and a half and flies back with two tonnes of ice or
-ore to sell (ice some 55 cr a tonne at base, iron ore some 95; farms
-pay well for ice and industry for ore). Each asteroid holds a deposit by its size (some 14 t in a
+mines for a minute and a half and flies back with two tonnes of what the
+rock yields. Each asteroid holds a deposit by its size (some 14 t in a
 2 km rock, several hundred in the biggest), which the target window
 shows and each trip runs down, until it is mined out. It all runs in
 game time, so time acceleration hurries it. A label marks each drone on
