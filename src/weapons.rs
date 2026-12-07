@@ -19,7 +19,7 @@ use crate::player::{Message, ShipCamera, SimClock, Ship};
 use crate::rng::Rng;
 use crate::ship_model::{Glow, MainPlume, RcsPuff};
 use crate::ships::{CLASSES, Design};
-use crate::world::{SystemEntity, SystemModel};
+use crate::world::{BodyKind, SystemEntity, SystemModel};
 use bevy::light::NotShadowCaster;
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -99,7 +99,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
         .spawn((
             Transform::default(),
             Visibility::Inherited,
-            Debris { pos, t: clock.t, vel: ship.vel, rot: ship.rot, spin: DVec3::new(0.05, 0.1, 0.02) },
+            Debris { pos, t: clock.t, vel: ship.vel, rot: ship.rot, spin: DVec3::new(0.05, 0.1, 0.02), radius: 2.0 },
             SystemEntity,
             Crate { id: CRATE_IDS + 1, good: 1 },
         ))
@@ -535,6 +535,24 @@ pub struct Debris {
     rot: DQuat,
     /// angular velocity, rad/s (system frame)
     spin: DVec3,
+    /// about how far it reaches from its middle, m (what it bumps with)
+    radius: f64,
+}
+
+/// of a piece's speed into what it hits, the share it bounces back with
+const BOUNCE: f64 = 0.4;
+
+/// Bounce a piece of wreckage (at `pos`, moving at `vel`) off something
+/// moving at `other` whose surface faces `n` (out, towards the piece),
+/// the piece `depth` m into it: out of it, its speed into it turned back
+/// (some lost), and a kick to its tumble.
+fn bounce(pos: &mut DVec3, vel: &mut DVec3, spin: &mut DVec3, other: DVec3, n: DVec3, depth: f64) {
+    *pos += n * depth;
+    let into = (*vel - other).dot(n);
+    if into < 0.0 {
+        *vel -= n * into * (1.0 + BOUNCE);
+        *spin += n.any_orthonormal_vector() * (-into * 0.05).min(0.5);
+    }
 }
 
 /// A wrecked ship's whole model, built this frame and broken up into
@@ -890,6 +908,8 @@ pub(crate) fn wreck(
                     vel: vel + rot * (out * rng.range(3.0, 14.0) + DVec3::new(rng.range(-2.0, 2.0), rng.range(-2.0, 2.0), rng.range(-2.0, 2.0))),
                     rot: rot * DQuat::from_euler(EulerRot::XYZ, rng.range(0.0, 6.3), rng.range(0.0, 6.3), rng.range(0.0, 6.3)),
                     spin: DVec3::new(rng.range(-0.6, 0.6), rng.range(-0.6, 0.6), rng.range(-0.6, 0.6)),
+                    // (a container, 3 m long)
+                    radius: 1.6,
                 },
                 SystemEntity,
                 Crate { id: CRATE_IDS + (rng.next_u64() % 0x0FFF_FFFF) as u32, good },
@@ -1200,6 +1220,7 @@ pub fn split_wrecks(
         let mut rng = Rng::new(w.seed);
         for parts in sections.iter().filter(|p| !p.is_empty()) {
             let centre = parts.iter().map(|p| p.2).sum::<Vec3>() / parts.len() as f32;
+            let radius = parts.iter().map(|p| (p.2 - centre).length()).fold(0.0f32, f32::max) as f64 + 1.0;
             let away = (centre.as_dvec3() * DVec3::new(1.0, 1.0, 0.3)).normalize_or(DVec3::Z);
             let piece = commands
                 .spawn((
@@ -1211,6 +1232,7 @@ pub fn split_wrecks(
                         vel: w.vel + w.rot * (away * rng.range(2.0, 8.0)) + DVec3::new(rng.range(-1.5, 1.5), rng.range(-1.5, 1.5), rng.range(-1.5, 1.5)),
                         rot: w.rot,
                         spin: DVec3::new(rng.range(-0.25, 0.25), rng.range(-0.25, 0.25), rng.range(-0.25, 0.25)),
+                        radius,
                     },
                     SystemEntity,
                 ))
@@ -1242,6 +1264,7 @@ pub fn place(
     mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     camera: Single<&GlobalTransform, With<ShipCamera>>,
+    fleet: Res<crate::npc::Fleet>,
 ) {
     let now = time.elapsed_secs();
     let flicker = 1.0 + 0.1 * (now * 61.0).sin() * (now * 37.0).cos();
@@ -1279,10 +1302,48 @@ pub fn place(
         let steps = dt.ceil().clamp(1.0, 600.0) as usize;
         let h = dt / steps as f64;
         for k in 0..steps {
-            let g = model.gravity(d.pos, clock.t - dt + h * k as f64);
+            let tk = clock.t - dt + h * (k + 1) as f64;
+            let g = model.gravity(d.pos, tk);
             d.vel += g * h;
             let v = d.vel;
             d.pos += v * h;
+            // it bounces off whatever it meets: a station, a world, a ship
+            let Debris { pos, vel, spin, radius, .. } = &mut *d;
+            let r = *radius;
+            if let Some(st) = model.nearest_station(*pos, tk) {
+                let (sp, sv, sq) = model.station_frame(st, tk);
+                let local = (sq.inverse() * (*pos - sp)).as_vec3();
+                if let Some((n, depth)) = model.dock(st).shape.contact(local, r as f32, model.sun_at_station(st, tk)) {
+                    bounce(pos, vel, spin, sv, sq * n.as_dvec3(), depth as f64);
+                }
+            }
+            for (i, b) in model.bodies.iter().enumerate() {
+                if b.kind == BodyKind::Station {
+                    continue;
+                }
+                let (bp, bv) = model.state(i, tk);
+                let off = *pos - bp;
+                let reach = b.radius + r;
+                if off.length_squared() < reach * reach {
+                    bounce(pos, vel, spin, bv, off.normalize_or(DVec3::Y), reach - off.length());
+                }
+            }
+            // the ships: the player's (whole), and the traffic's, by their
+            // hulls' spheres
+            let ships = std::iter::once((ship.pos, ship.vel, ship.rot, ship.class)).filter(|_| ship.wrecked.is_none()).chain(fleet.live_states().filter_map(|(id, p, v, q, _)| fleet.npc(id).map(|n| (p, v, q, n.class))));
+            for (p, v, q, class) in ships {
+                if (p - *pos).length() > CLASSES[class].length as f64 + r {
+                    continue;
+                }
+                for &(z, sr) in &CLASSES[class].spheres {
+                    let c = p + q * DVec3::new(0.0, 0.0, z);
+                    let off = *pos - c;
+                    let reach = sr as f64 + r;
+                    if off.length_squared() < reach * reach {
+                        bounce(pos, vel, spin, v, off.normalize_or(DVec3::Y), reach - off.length());
+                    }
+                }
+            }
         }
         let w = d.spin;
         if w.length() > 0.0 {
@@ -1290,6 +1351,26 @@ pub fn place(
         }
         tr.translation = (d.pos - ship.pos).as_vec3();
         tr.rotation = d.rot.as_quat();
+    }
+    // and off each other
+    let mut pairs = debris.iter_combinations_mut();
+    while let Some([(mut a, _), (mut b, _)]) = pairs.fetch_next() {
+        let off = a.pos - b.pos;
+        let reach = a.radius + b.radius;
+        if off.length_squared() >= reach * reach {
+            continue;
+        }
+        // (only coming together: pieces of one wreck start out touching,
+        // flying apart)
+        let n = off.normalize_or(DVec3::Y);
+        let closing = (a.vel - b.vel).dot(n);
+        if closing >= 0.0 {
+            continue;
+        }
+        let k = closing * 0.5 * (1.0 + BOUNCE);
+        a.vel -= n * k;
+        b.vel += n * k;
+        a.spin += n.any_orthonormal_vector() * (-closing * 0.03).min(0.3);
     }
     // the blasts: a white ball swelling fast and fading
     for (e, b, mut tr) in blasts.iter_mut() {
