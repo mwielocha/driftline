@@ -1344,6 +1344,7 @@ impl Previews<'_, '_> {
         if want_station && !have.0 {
             let st = model.station_info(ship_station);
             let (root, _, shape) = crate::station::build(commands, st.seed, st.size(), st.shipyard, &mut self.meshes, &mut self.materials, &mut self.images);
+            crate::station::decal(commands, root, crate::factions::station_owner(st), &mut self.meshes, &mut self.materials, &mut self.images);
             commands.entity(root).insert((
                 Visibility::Hidden,
                 Propagate(RenderLayers::layer(STATION_LAYER)),

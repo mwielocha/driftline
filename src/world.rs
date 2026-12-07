@@ -689,7 +689,7 @@ pub fn spawn_system_visuals(
             BodyKind::Station => {
                 let k = model.station_no(i);
                 let st = &model.info.stations[k];
-                let (ports, shape) = crate::station::spawn(commands, i, st.seed, st.size(), st.shipyard, meshes, materials, images);
+                let (ports, shape) = crate::station::spawn(commands, i, st.seed, st.size(), st.shipyard, crate::factions::station_owner(st), meshes, materials, images);
                 docks[k] = Dock { occupied: vec![None; ports.len()], ports, shape };
             }
         }

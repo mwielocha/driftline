@@ -614,6 +614,9 @@ fn spawn_model(
         .spawn((Transform::default(), Visibility::default(), NpcModel(npc.id), Drives::default(), SystemEntity))
         .id();
     ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
+    if let Some(f) = npc.faction {
+        crate::factions::ship_decal(commands, root, meshes, materials, images, npc.class, f);
+    }
     (root, shown)
 }
 
@@ -758,6 +761,9 @@ fn spawn_models(
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
             ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
+            if let Some(f) = npc.faction {
+                crate::factions::ship_decal(commands, l.entity, meshes, materials, images, npc.class, f);
+            }
         }
     }
 }
