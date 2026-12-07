@@ -404,6 +404,15 @@ acceleration and the turn rates now, empty and full, the side push, and
 what the yard would give for it); and down the right every kind of
 module, what is fitted and what it does, or what it would.
 
+The hold keeps what its goods cost you: each good's tonnes and what was
+paid for them all told (what your drones mined or salvaged cost
+nothing). The market's paid column shows what a tonne of each good aboard
+cost you on average, and in brackets what a tonne sold here would make
+or lose on it; selling says what it made: "Sold 1 t of Grain for 10 cr,
+you paid 11: a loss of 1 cr." (or a profit, or all profit for what cost
+nothing). Fuel pumped from the hold into the tank takes its share of
+the cost with it.
+
 Stations keep stock: plenty of what their economy makes, little of what
 it needs, more at bigger stations. Buying and selling moves it, as do
 the freighters unloading and loading there, and over some hours it

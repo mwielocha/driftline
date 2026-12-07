@@ -43,6 +43,7 @@ pub struct SavedShip {
     pub class: usize,
     pub credits: i64,
     pub cargo: [u32; crate::market::N_GOODS],
+    pub paid: [i64; crate::market::N_GOODS],
     pub fuel: f32,
     pub hull: f32,
     pub fit: crate::modules::Fit,
@@ -193,6 +194,7 @@ pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate
             class: ship.class,
             credits: ship.credits,
             cargo: ship.cargo,
+            paid: ship.paid,
             fuel: ship.fuel,
             hull: ship.hull,
             fit: ship.fit,
@@ -328,6 +330,7 @@ pub fn restore_ship(ship: &mut Ship, s: &SavedShip) {
     ship.class = s.class;
     ship.credits = s.credits;
     ship.cargo = s.cargo;
+    ship.paid = s.paid;
     ship.fuel = s.fuel;
     ship.hull = s.hull;
     ship.fit = s.fit;
