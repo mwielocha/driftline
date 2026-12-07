@@ -86,9 +86,14 @@ const SLEW: f64 = 3.0;
 const ON_TARGET: f64 = 0.03;
 /// a round within this of a missile brings it down, m
 const MISSILE_R: f64 = 2.5;
-/// the share of rounds that close that bring it down (the rest glance
-/// off its casing, or miss what matters)
-const MISSILE_KILL: f64 = 0.45;
+/// The share of a turret's rounds passing that close to a missile that
+/// bring it down (the rest glance off its casing, or miss what matters),
+/// by how well it tracks (its `tracking`, the share of a crossing target's
+/// way it aims off by: the less, the better): a Mk1 one in four, a Mk2
+/// near half, a Mk3 three in five, Aegis's Bulwark two in three.
+pub fn kill_chance(tracking: f64) -> f64 {
+    (0.25 + (0.5 - tracking)).clamp(0.2, 0.7)
+}
 /// a ship fired on fires a missile back this often, s, with no more than
 /// this many in flight at a time
 const NPC_FIRE_EVERY: f64 = 12.0;
@@ -106,6 +111,9 @@ struct Round {
     owner: Side,
     /// what it does to a ship it hits, warhead points
     points: f64,
+    /// the chance it brings down a missile it passes close to (its
+    /// turret's tracking)
+    kill: f64,
 }
 
 /// A turret's state: where it points (in its ship's frame), whether it is
@@ -527,7 +535,7 @@ pub fn guns(
                 // out of the barrels' ends, where the turret points
                 let back = gun.owed / rate;
                 let tip = s.pos + s.rot * (*at + gun.aim * crate::ship_model::TURRET_MUZZLE as f64);
-                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side, points: sp.points });
+                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side, points: sp.points, kill: kill_chance(sp.tracking) });
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
                     gun.overheated = true;
@@ -591,7 +599,7 @@ pub fn guns(
             // (a round that close: a hit, which may glance off; the roll
             // by where the round is and which missile)
             let roll = ((p1.x.to_bits() ^ p1.y.to_bits().rotate_left(21) ^ p1.z.to_bits().rotate_left(42) ^ m.0 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64;
-            if near(m.1 - m.2 * dt, m.1).0 < MISSILE_R && roll < MISSILE_KILL {
+            if near(m.1 - m.2 * dt, m.1).0 < MISSILE_R && roll < r.kill {
                 downed.push(m.0);
                 downed_by.push(r.owner);
                 return false;

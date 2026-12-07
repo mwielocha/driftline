@@ -1515,7 +1515,7 @@ fn module_figures(m: &modules::Module) -> String {
         Kind::Drone => format!("\nreach {}, mines a load in {:.0} s\n", crate::hud::fmt_dist(crate::drone::drone_range(m.mk)), crate::drone::drone_mine_secs(m.mk)),
         Kind::Pds => {
             let g = crate::pds::spec(m.mk);
-            format!("\n{:.0} rounds/s, {:.2} warhead points a round\n", g.rate, g.points)
+            format!("\n{:.0} rounds/s, {:.2} warhead points a round, a close round downs a missile {:.0}% of the time\n", g.rate, g.points, crate::pds::kill_chance(g.tracking) * 100.0)
         }
         Kind::MissileBay => format!("\nreleases in {:.2} s, warheads x{:.2}\n", crate::weapons::bay_delay(m.mk), crate::weapons::bay_punch(m.mk)),
         Kind::Railgun => format!("\n{:.0} warhead points a hit, charges in {:.0} s\n", crate::railgun::slug_points(m.mk), crate::railgun::recycle(m.mk)),
