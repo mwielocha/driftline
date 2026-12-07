@@ -1293,7 +1293,7 @@ pub fn physics(
         // (Ship::perf)
         let pushed = (a - gravity).length() + ship.torque.length().min(perf.ang) / perf.ang.max(1e-6) * perf.rcs;
         if pushed > 0.0 && ship.fuel > 0.0 {
-            ship.fuel = (ship.fuel - (pushed * h / FUEL_DV) as f32).max(0.0);
+            ship.fuel = (ship.fuel - (pushed * h * ship.fit.fuel_k() / FUEL_DV) as f32).max(0.0);
             if ship.fuel <= 0.0 {
                 msg.show("Out of fuel: the engine and thrusters are dead. Pump fuel from the hold (Ship screen, I).");
             }

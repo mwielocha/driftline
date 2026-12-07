@@ -314,7 +314,37 @@ to any ship you change to.
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
-| Drone | 6,000 | mining asteroids (below) |
+| Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids and fetching containers (below): reaches 5 / 10 / 20 km, mines a load in 120 / 80 / 50 s |
+| Missile bay Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a rack of eight missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
+| Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
+| Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
+
+Each model looks a little different: stripes and bands in its mark's
+colour (green Mk1, amber Mk2, red Mk3); turrets with four, six or eight
+barrels; railguns bigger with each mark; racks open at Mk1, covered on
+top at Mk2 and top and bottom at Mk3; drones with a dish from Mk2 on,
+longer antennas, and at Mk3 twin drills under the heat shield.
+
+The corporations sell their own makes, better than any mark and dearer,
+each only at that faction's stations and only to a pilot standing +30
+or better with it (they show in the list in its colour; the mining
+corporations' stations have no shipyard, but sell drones, their own
+among them). They are trimmed in the faction's colour:
+
+| make | faction | price, cr | what it does |
+|---|---|---|---|
+| Tradewind engines | Meridian | 46,000 | thrust x1.5 at little over half the fuel (two long bells) |
+| Sprint engines | Lantern | 58,000 | thrust x1.95 at a third more fuel (four bells) |
+| Steadfast thrusters | Meridian | 22,000 | turning x2.2, side push x3.4, for docking (quads on long arms) |
+| Kestrel thrusters | Lantern | 26,000 | turning x3.2, side push x2.2 (eight quads, paired and canted) |
+| Excavator drone | Deepcore | 34,000 | mines a load in 30 s, reaches 10 km (orange, a toothed cutting head) |
+| Longreach drone | Halvorsen | 32,000 | reaches 40 km, mines a load in 60 s (yellow, drop tanks, a survey mast) |
+| Bulwark turret | Aegis | 30,000 | 26 rounds a second of heavier rounds (0.11), the best tracking, cools fast (ten barrels, armoured cheeks) |
+| Warden bay | Aegis | 38,000 | releases in 0.1 s, warheads x1.3 (white plating, nose fairings) |
+| Hammer bay | Vanguard | 42,000 | warheads x1.5, releases in 0.3 s (armoured skirts) |
+| Lance railgun | Vanguard | 150,000 | 190 warhead points, charging in 12 s (bigger, ringed with field coils) |
+
+The traffic's miners fly their corporation's drones.
 
 Every ship has engines and thrusters, so they can only be exchanged for
 another mark (the old one goes in part exchange at half price). A new
@@ -456,7 +486,8 @@ and carried like any cargo; the ship screen (I) has a Refuel from hold
 button whenever there is fuel in the hold, docked or not, pumping in
 what the tank takes (with the tank full, it says so).
 
-Drones (6,000 cr each) take external slots, as many as a ship has free:
+Drones take external slots, as many as a ship has free, each its own
+mark:
 small capsules in the manner of the re-entry capsules of the late
 sixties, with no windows (they fly themselves): a white cone over a
 rounded brown heat shield, its shoulder banded, panel lines round the
@@ -476,11 +507,13 @@ The Drone control window draws each one, says what it is doing and
 gives it orders, each a button, lit while it is in force and dimmed
 when it can't be given now (clicking one then says why):
 
-- **Mine**, while the ship is in orbit round an asteroid (the targeted
-  one, or else the nearest the ship is bound to): it mines as below,
+- **Mine**, while the ship is near an asteroid, within the drone's
+  reach of its surface and slow (the targeted one, or else the nearest
+  in reach): it mines as below,
   trip after trip, until the hold is full (allowing for what the drones
   out will bring) or the asteroid is mined out; then it stays aboard.
-- **Collect**, with a cargo container targeted (one tumbled from a
+- **Collect**, with a cargo container targeted within the drone's
+  reach (one tumbled from a
   wreck: they can be targeted like anything else, and show what they
   hold): it flies out and round it, bowing out to the side, to its
   broad face away from the ship (it stops tumbling as the drone nears),
@@ -524,7 +557,8 @@ keeps some 1.45 radii from its middle (the lumps reach about 1.3) as it
 goes round to its spot, which the turning asteroid carries along, comes
 straight down from there, and going back rises straight up and goes
 round to the ship, wherever the ship has got to. It
-mines for a minute and a half and flies back with two tonnes of what the
+mines for its model's time (two minutes for a Mk1, half a minute for the
+Excavator) and flies back with two tonnes of what the
 rock yields. Each asteroid holds a deposit by its size (some 14 t in a
 2 km rock, several hundred in the biggest), which the target window
 shows and each trip runs down, until it is mined out. It all runs in
@@ -559,9 +593,9 @@ the stars and their orbit show in the star map's details.
 Combat is with homing missiles. Every ship has external slots, its
 cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
 on the big freighters and the warships.
-The drone takes one, and so does each missile bay (Mk1 9,000, Mk2
+Each drone takes one, and so does each missile bay (Mk1 9,000, Mk2
 15,000, Mk3 24,000 cr; a missile leaves 0.6, 0.35 or 0.15 s after the
-order to fire, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
+order to fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
 once its tubes are empty): an open launch rack of eight in a port on the
 cabin's side, a mounting beam along the hull, frames across its ends
 and middle like the rungs of a ladder, rails along its corners, and its
@@ -876,11 +910,11 @@ or three drones down to work it, as yours do: round and down to the
 ground, a spell hovering there throwing up dust, back up, and again,
 each with a blinking marker light so they can be followed from afar.
 After twenty to forty minutes it comes home with a hold full of what the
-rock is made of, unloaded into the station's market.
+rock is made of, unloaded into the station's market. Off-screen, the
+round trip takes about an hour and a half.
 
 Asteroids turn steadily with the game's clock, and a crash into one is
-judged against its real, lumpy surface (not a sphere round it). Off-screen, the
-round trip takes about an hour and a half. You stand with each from -100 (hated) to 100
+judged against its real, lumpy surface (not a sphere round it). You stand with each from -100 (hated) to 100
 (trusted), starting neutral (a little in favour with Meridian and
 Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
 lists them all, with a line about each, its logo and your standing as

@@ -139,9 +139,15 @@ pub fn fly(
                 )
             })
             .clone();
+        // (a mining corporation's miners fly its own make)
+        let mk = match fleet.npc(id).and_then(|n| n.faction) {
+            Some(0) => 4,
+            Some(1) => 5,
+            _ => 2,
+        };
         for k in 0..drones_of(id) {
             let entity = commands.spawn((Transform::default(), Visibility::Hidden, MinerDrone, SystemEntity)).id();
-            crate::drone::build_pod(&mut commands, entity, &mut meshes, &mut materials, crate::drone::PodUse::Still);
+            crate::drone::build_pod(&mut commands, entity, &mut meshes, &mut materials, crate::drone::PodUse::Still, mk);
             // (on its tower's top)
             let beacon = commands.spawn((Mesh3d(bulb.clone()), MeshMaterial3d(glow.clone()), Transform::from_xyz(0.0, 0.0, -1.2), NotShadowCaster, MinerBeacon)).id();
             commands.entity(entity).add_child(beacon);

@@ -100,6 +100,16 @@ pub struct StationScreen {
     was_docked: bool,
 }
 
+impl StationScreen {
+    /// (dev) open on the shipyard's upgrades, item `k` picked
+    pub fn dev_upgrades(&mut self, k: usize) {
+        self.open = true;
+        self.tab = Tab::Shipyard;
+        self.yard = Yard::Upgrades;
+        self.module = k;
+    }
+}
+
 impl Default for StationScreen {
     fn default() -> Self {
         StationScreen {
@@ -689,15 +699,20 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                         let items = MODULES.iter().map(|m| (m.name, m.price)).chain(crate::weapons::MISSILES.iter().map(|m| (m.name, m.price)));
                         for (k, (name, price)) in items.enumerate() {
                             list.spawn((
-                                Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)), ..default() },
+                                Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(1.5)), ..default() },
                                 BackgroundColor(Color::NONE),
                                 ModuleRow(k),
                             ))
                             .with_children(|r| {
                                 let name = if k >= MODULES.len() { format!("{name} missile") } else { name.to_string() };
-                                r.spawn(cell(MODULE_COLUMNS[0].0, &name, 14.0, GREEN));
-                                r.spawn(cell(MODULE_COLUMNS[1].0, &price.to_string(), 14.0, GREEN));
-                                r.spawn((cell(MODULE_COLUMNS[2].0, "", 14.0, AMBER), ModuleFitted(k)));
+                                // (a faction's own make: in its colour)
+                                let colour = MODULES.get(k).and_then(|m| m.faction).map_or(GREEN, |f| {
+                                    let c = crate::factions::FACTIONS[f as usize].colour;
+                                    Color::srgb(c[0], c[1], c[2])
+                                });
+                                r.spawn(cell(MODULE_COLUMNS[0].0, &name, 13.0, colour));
+                                r.spawn(cell(MODULE_COLUMNS[1].0, &price.to_string(), 13.0, GREEN));
+                                r.spawn((cell(MODULE_COLUMNS[2].0, "", 13.0, AMBER), ModuleFitted(k)));
                             })
                             .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                                 if left(&ev) {
@@ -724,6 +739,16 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                             // (a new mark of one fitted takes its slot)
                                             Some(m) if m.kind.external() && (m.kind.counted() || !ship.fit.has(m.kind)) && ship.fit.externals() >= CLASSES[ship.class].external_slots() => {
                                                 msg.show(format!("No external slot free: the {} has {}.", CLASSES[ship.class].name, CLASSES[ship.class].external_slots()))
+                                            }
+                                            Some(m) if m.faction.is_some_and(|f| ship.standing[f as usize] < modules::SPECIAL_STANDING) => {
+                                                let f = m.faction.unwrap() as usize;
+                                                msg.show(format!(
+                                                    "{} sell their {} only to pilots they stand well with: {:+.0} needed, yours {:+.0}.",
+                                                    crate::factions::FACTIONS[f].name,
+                                                    m.name,
+                                                    modules::SPECIAL_STANDING,
+                                                    ship.standing[f]
+                                                ))
                                             }
                                             Some(m) => {
                                                 let before = ship.fit.mk(m.kind);
@@ -770,7 +795,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
         });
 }
 
-const MODULE_COLUMNS: [(f32, &str); 3] = [(170.0, "module"), (80.0, "price, cr"), (70.0, "")];
+const MODULE_COLUMNS: [(f32, &str); 3] = [(220.0, "module"), (90.0, "price, cr"), (50.0, "")];
 
 /// a row of the upgrades list: module
 #[derive(Component)]
@@ -972,9 +997,9 @@ pub struct ScreenUi<'w, 's> {
     pages: Query<'w, 's, (&'static Page, &'static mut Node), Without<ScreenRoot>>,
     yard_pages: Query<'w, 's, (&'static YardPage, &'static mut Node), (Without<ScreenRoot>, Without<Page>)>,
     tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<YardButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
-    yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour), Without<TabButton>>,
+    yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<TabButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
-    module_rows: Query<'w, 's, (&'static ModuleRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>, Without<ShipRow>)>,
+    module_rows: Query<'w, 's, (&'static ModuleRow, &'static mut BackgroundColor, &'static mut Node), (Without<TabButton>, Without<YardButton>, Without<ShipRow>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     texts: Query<
         'w,
         's,
@@ -1029,8 +1054,21 @@ pub fn update(
     if shown || ship_shown {
         **ui.hud = Visibility::Hidden;
     }
-    // only the big stations have shipyards
-    let yard = ship.docked && model.station_info(ship.station).shipyard;
+    // only the big stations have shipyards; a mining corporation's
+    // stations an outfitter (its drones)
+    let here = ship.docked.then(|| model.station_info(ship.station));
+    let yard = here.is_some_and(|st| st.shipyard || outfitter(st));
+    let full_yard = here.is_some_and(|st| st.shipyard);
+    if !full_yard && screen.yard == Yard::Ships {
+        screen.yard = Yard::Upgrades;
+    }
+    // (what is on sale here: the module picked one of them)
+    let sells = |k: usize| here.is_some_and(|st| on_sale(k, st));
+    if yard && !sells(screen.module) {
+        if let Some(k) = (0..MODULES.len() + crate::weapons::MISSILES.len()).find(|&k| sells(k)) {
+            screen.module = k;
+        }
+    }
     if !yard && screen.tab == Tab::Shipyard {
         screen.tab = Tab::Station;
     }
@@ -1058,14 +1096,22 @@ pub fn update(
             bg.0 = want;
         }
     }
-    for (b, mut bg, mut c) in ui.yard_tabs.iter_mut() {
+    for (b, mut bg, mut c, mut node) in ui.yard_tabs.iter_mut() {
+        let show = if b.0 == Yard::Ships && !full_yard { Display::None } else { Display::Flex };
+        if node.display != show {
+            node.display = show;
+        }
         let want = if b.0 == screen.yard { SELECTED } else { BUTTON };
         if c.0 != want {
             c.0 = want;
             bg.0 = want;
         }
     }
-    for (r, mut bg) in ui.module_rows.iter_mut() {
+    for (r, mut bg, mut node) in ui.module_rows.iter_mut() {
+        let show = if sells(r.0) { Display::Flex } else { Display::None };
+        if node.display != show {
+            node.display = show;
+        }
         bg.0 = if r.0 == screen.module {
             SELECTED
         } else if MODULES.get(r.0).map_or_else(|| crate::weapons::count(&ship, r.0 - MODULES.len()) > 0, |m| ship.fit.fitted(m)) {
@@ -1272,11 +1318,71 @@ pub fn update(
     }
 }
 
+/// (dev) every station sells everything
+pub static DEV_ALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this station sells item `k` of the upgrades list (the
+/// modules, then the missiles): a shipyard all the standard ones, and its
+/// owner's own makes; a mining corporation's outfitter its drones and its
+/// own makes.
+fn on_sale(k: usize, st: &crate::galaxy::StationInfo) -> bool {
+    if DEV_ALL.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    let owner = crate::factions::station_owner(st);
+    match MODULES.get(k) {
+        Some(m) => match m.faction {
+            Some(f) => owner == Some(f),
+            None => st.shipyard || m.kind == modules::Kind::Drone,
+        },
+        None => st.shipyard,
+    }
+}
+
+/// a mining corporation's station: it sells drones
+fn outfitter(st: &crate::galaxy::StationInfo) -> bool {
+    crate::factions::station_owner(st).is_some_and(|f| crate::factions::FACTIONS[f as usize].kind == crate::factions::Kind::Mining)
+}
+
+/// a module's figures, for the shipyard: what it reaches, how fast it
+/// works, what it hits for
+fn module_figures(m: &modules::Module) -> String {
+    use modules::Kind;
+    match m.kind {
+        Kind::Drone => format!("\nreach {}, mines a load in {:.0} s\n", crate::hud::fmt_dist(crate::drone::drone_range(m.mk)), crate::drone::drone_mine_secs(m.mk)),
+        Kind::Pds => {
+            let g = crate::pds::spec(m.mk);
+            format!("\n{:.0} rounds/s, {:.2} warhead points a round\n", g.rate, g.points)
+        }
+        Kind::MissileBay => format!("\nreleases in {:.2} s, warheads x{:.2}\n", crate::weapons::bay_delay(m.mk), crate::weapons::bay_punch(m.mk)),
+        Kind::Railgun => format!("\n{:.0} warhead points a hit, charges in {:.0} s\n", crate::railgun::slug_points(m.mk), crate::railgun::recycle(m.mk)),
+        Kind::Engines => format!("\nthrust x{:.2}, fuel x{:.2}\n", modules::engine_k(m.mk), modules::engine_fuel_k(m.mk)),
+        Kind::Thrusters => {
+            let (t, p) = modules::thruster_k(m.mk);
+            format!("\nturning x{t:.1}, side push x{p:.1}\n")
+        }
+        _ => String::new(),
+    }
+}
+
 /// What the shipyard says of module `m`: what it does (and would do for
 /// this ship), and its buy and sell buttons' labels.
 fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
     let c = &CLASSES[ship.class];
-    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about);
+    // (its lines run on, to wrap as the panel is wide)
+    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about.replace('\n', " "));
+    if let Some(f) = m.faction {
+        let fac = &crate::factions::FACTIONS[f as usize];
+        let s = ship.standing[f as usize];
+        module_info += &format!(
+            "\n{}'s own make: sold to pilots standing {:+.0} or better with them; yours {:+.0}{}\n",
+            fac.name,
+            modules::SPECIAL_STANDING,
+            s,
+            if s >= modules::SPECIAL_STANDING { "" } else { ": NOT ENOUGH" }
+        );
+    }
+    module_info += &module_figures(m);
     if matches!(m.kind, modules::Kind::Engines | modules::Kind::Thrusters) {
         let base = c.perf(ship.cargo_used());
         let mut with = ship.fit;
@@ -1300,7 +1406,7 @@ fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
         module_info += &format!("\nexternal slots: {} of {} taken", ship.fit.externals(), c.external_slots());
     }
     if m.kind.counted() {
-        module_info += &format!("\nbays fitted: {}", ship.fit.mk(m.kind));
+        module_info += &format!("\n{}s fitted: {}", m.kind.label(), ship.fit.mk(m.kind));
     }
     let module_buy = if m.kind.counted() {
         format!("Add one for {} cr", m.price)
@@ -1470,7 +1576,7 @@ impl Previews<'_, '_> {
                 let (at, r) = crate::drone::mount(o.class, i);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still, o.marks.drones_mk[i.min(5)]);
             }
         }
 

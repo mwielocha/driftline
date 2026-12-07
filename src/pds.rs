@@ -42,19 +42,24 @@ pub struct GunSpec {
     pub heat: f64,
     pub cooling: f64,
     pub shutdown: f64,
+    /// damage a round does to a ship, warhead points
+    pub points: f64,
 }
 
 /// (held on a target, a Mk1 overheats in some three seconds and shuts
 /// down for four; a Mk3 lasts about four and is back in two)
-pub const SPECS: [GunSpec; 3] = [
-    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 4.0, cooling: 6.0, shutdown: 4.0 },
-    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 2.6, cooling: 10.0, shutdown: 3.0 },
-    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 1.8, cooling: 14.0, shutdown: 2.0 },
+/// (the fourth: Aegis's Bulwark, lasting some five seconds, back in one
+/// and a half, its rounds heavier)
+pub const SPECS: [GunSpec; 4] = [
+    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 4.0, cooling: 6.0, shutdown: 4.0, points: 0.05 },
+    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 2.6, cooling: 10.0, shutdown: 3.0, points: 0.065 },
+    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 1.8, cooling: 14.0, shutdown: 2.0, points: 0.08 },
+    GunSpec { rate: 26.0, scatter: 0.0022, tracking: 0.1, heat: 1.4, cooling: 18.0, shutdown: 1.5, points: 0.11 },
 ];
 
-/// a turret's spec, by mark
-fn spec(mk: u8) -> &'static GunSpec {
-    &SPECS[(mk.clamp(1, 3) - 1) as usize]
+/// a turret's spec, by mark (or model)
+pub fn spec(mk: u8) -> &'static GunSpec {
+    &SPECS[(mk.clamp(1, 4) - 1) as usize]
 }
 
 /// Heat: above SLOWING a turret fires slower, down to half its rate
@@ -79,8 +84,6 @@ const MISSILE_WEAVE: f64 = 8.0;
 const SLEW: f64 = 3.0;
 /// it fires when on target to within this, rad
 const ON_TARGET: f64 = 0.03;
-/// damage a round does to a ship, warhead points
-const ROUND_POINTS: f64 = 0.06;
 /// a round within this of a missile brings it down, m
 const MISSILE_R: f64 = 2.5;
 /// a ship fired on fires a missile back this often, s, with no more than
@@ -98,6 +101,8 @@ struct Round {
     vel: DVec3,
     until: f64,
     owner: Side,
+    /// what it does to a ship it hits, warhead points
+    points: f64,
 }
 
 /// A turret's state: where it points (in its ship's frame), whether it is
@@ -519,7 +524,7 @@ pub fn guns(
                 // out of the barrels' ends, where the turret points
                 let back = gun.owed / rate;
                 let tip = s.pos + s.rot * (*at + gun.aim * crate::ship_model::TURRET_MUZZLE as f64);
-                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side });
+                fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side, points: sp.points });
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
                     gun.overheated = true;
@@ -565,7 +570,7 @@ pub fn guns(
     // missiles brought down, and by whom
     let mut downed: Vec<u32> = Vec::new();
     let mut downed_by: Vec<Side> = Vec::new();
-    let mut ship_hits: Vec<(Side, DVec3, Side)> = Vec::new();
+    let mut ship_hits: Vec<(Side, DVec3, Side, f64)> = Vec::new();
     guns.rounds.retain_mut(|r| {
         let p0 = r.pos;
         r.pos += r.vel * dt;
@@ -589,7 +594,7 @@ pub fn guns(
         if r.owner != Side::Player && !ship.docked {
             let (d, at) = near(player.0, player.1);
             if d < player.2 {
-                ship_hits.push((Side::Player, at, r.owner));
+                ship_hits.push((Side::Player, at, r.owner, r.points));
                 return false;
             }
         }
@@ -599,7 +604,7 @@ pub fn guns(
             }
             let (d, at) = near(*q0, *q1);
             if d < *rad {
-                ship_hits.push((Side::Npc(*id), at, r.owner));
+                ship_hits.push((Side::Npc(*id), at, r.owner, r.points));
                 return false;
             }
         }
@@ -625,9 +630,9 @@ pub fn guns(
     }
     // hits on ships: a little blast now and then, the damage summed
     let mut sum: HashMap<Side, (f64, DVec3, Side)> = HashMap::new();
-    for (who, at, by) in ship_hits {
+    for (who, at, by, points) in ship_hits {
         let e = sum.entry(who).or_insert((0.0, at, by));
-        e.0 += ROUND_POINTS;
+        e.0 += points;
         e.1 = at;
     }
     for (who, (points, at, by)) in sum {
@@ -701,7 +706,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
         let size = CLASSES[ship.class].length as f64;
         let name = n.name.clone();
-        crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t);
+        crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
         msg.show(format!("MISSILE: {name} fires a {} at you!", crate::weapons::MISSILES[kind].name));
         ship.fired_on(t, format!("{name}'s {}", crate::weapons::MISSILES[kind].name));
     }

@@ -96,7 +96,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         // the rack, full, its open side to the viewer
         let rack = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(-FRAC_PI_2 * 0.7)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
-        crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 3, 2, 2, 2, 1, 1]);
+        crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 3, 2, 2, 2, 1, 1], m.mk);
         return 2.2;
     }
     if m.kind == Kind::Pds {
@@ -114,7 +114,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         // the drone standing on its legs, tower up, a little from the side
         let pod = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.5) * Quat::from_rotation_x(FRAC_PI_2)), Visibility::Inherited)).id();
         commands.entity(root).add_child(pod);
-        crate::drone::build_pod(commands, pod, meshes, materials, crate::drone::PodUse::Still);
+        crate::drone::build_pod(commands, pod, meshes, materials, crate::drone::PodUse::Still, m.mk);
         return 3.2;
     }
     let mut p = Parts { commands, root, meshes, materials };
@@ -139,13 +139,20 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
     let copper = p.mat([0.72, 0.42, 0.24], 0.95, 0.3);
     let bell = p.mat2([0.22, 0.2, 0.2], 0.8, 0.45);
     let hot = p.glow([1.0, 0.45, 0.15], 2.5);
-    let stripe = p.glow(mark_colour(mk), 1.2);
+    let stripe = p.glow(crate::modules::trim(Kind::Engines, mk), 1.2);
 
-    let n = mk as usize;
+    // (Meridian's Tradewind: two long bells; Lantern's Sprint: four)
+    let n = match mk {
+        4 => 2,
+        5 => 4,
+        m => m as usize,
+    };
+    let long = if mk == 4 { 1.35 } else { 1.0 };
     let spread = match n {
         1 => 0.0,
         2 => 0.75,
-        _ => 0.85,
+        3 => 0.85,
+        _ => 0.95,
     };
     let frame_r = spread + 0.75;
     // the turbopump on top to the bells' rims, centred on the origin
@@ -153,7 +160,7 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
     // the thrust frame: a ring plate with the mark's stripes round its rim
     let plate = Cylinder::new(frame_r, 0.16).mesh().resolution(8).build();
     p.add(plate, &steel, Transform::from_xyz(0.0, top, 0.0).with_rotation(Quat::from_rotation_y(TAU / 16.0)));
-    for k in 0..mk {
+    for k in 0..mk.min(3) {
         p.add(Torus::new(frame_r - 0.03, frame_r + 0.02), &stripe, Transform::from_xyz(0.0, top - 0.05 + k as f32 * 0.05, 0.0).with_scale(Vec3::new(1.0, 0.3, 1.0)));
     }
     // the turbopump: a turbine housing and its exhaust pipe on the plate
@@ -171,9 +178,9 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
         p.lathe(&[(0.05, 0.0), (0.2, 0.08), (0.24, 0.2), (0.24, 0.55), (0.14, 0.75)], 24, &copper, at + Vec3::Y * (top - 0.3), Vec3::NEG_Y);
         // the bell, cooling bands round it, glowing in its throat
         let bell_top = top - 1.05;
-        p.lathe(&[(0.14, 0.0), (0.26, 0.25), (0.4, 0.6), (0.52, 1.0), (0.58, 1.3)], 32, &bell, at + Vec3::Y * bell_top, Vec3::NEG_Y);
+        p.lathe(&[(0.14, 0.0), (0.26, 0.25 * long), (0.4, 0.6 * long), (0.52, 1.0 * long), (0.58, 1.3 * long)], 32, &bell, at + Vec3::Y * bell_top, Vec3::NEG_Y);
         for (r, y) in [(0.27, 0.25), (0.41, 0.6), (0.53, 1.0)] {
-            p.add(Torus::new(r - 0.01, r + 0.035), &steel, Transform::from_translation(at + Vec3::Y * (bell_top - y)));
+            p.add(Torus::new(r - 0.01, r + 0.035), if mk > 3 { &stripe } else { &steel }, Transform::from_translation(at + Vec3::Y * (bell_top - y * long)));
         }
         p.add(Cylinder::new(0.13, 0.02), &hot, Transform::from_translation(at + Vec3::Y * (bell_top - 0.02)));
         // feed lines from the pump to the chamber
@@ -201,26 +208,38 @@ fn thrusters(p: &mut Parts, mk: u8) -> f32 {
     let dark = p.mat([0.2, 0.21, 0.23], 0.5, 0.5);
     let nozzle = p.mat2([0.3, 0.27, 0.25], 0.8, 0.4);
     let tank = p.mat([0.86, 0.86, 0.84], 0.3, 0.4);
-    let stripe = p.glow(mark_colour(mk), 1.2);
+    let stripe = p.glow(crate::modules::trim(Kind::Thrusters, mk), 1.2);
 
     // the mount: a hub with a stripe per mark
     p.add(Cylinder::new(0.4, 0.5).mesh().resolution(6).build(), &steel, Transform::default());
-    for k in 0..mk {
+    for k in 0..mk.min(3) {
         p.add(Torus::new(0.39, 0.44), &stripe, Transform::from_xyz(0.0, 0.12 - k as f32 * 0.1, 0.0).with_scale(Vec3::new(1.0, 0.4, 1.0)));
     }
+    // (Meridian's Steadfast: four quads on long arms; Lantern's Kestrel:
+    // eight, paired and canted)
+    let d = std::f32::consts::FRAC_1_SQRT_2;
     let arms: &[Vec3] = match mk {
         1 => &[Vec3::X],
         2 => &[Vec3::X, Vec3::NEG_X],
+        5 => &[Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::new(d, 0.0, d), Vec3::new(-d, 0.0, d), Vec3::new(d, 0.0, -d), Vec3::new(-d, 0.0, -d)],
         _ => &[Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z],
     };
-    let reach = if mk == 1 { 0.6 } else { 0.9 };
+    let reach = match mk {
+        1 => 0.6,
+        4 => 1.3,
+        _ => 0.9,
+    };
     for &a in arms {
         let base = a * 0.35;
         p.rod(base, a * reach, 0.07, &steel);
         quad(p, a * reach, a, &steel, &dark, &nozzle);
     }
     // propellant spheres on top, piped to the hub
-    let n = mk as usize;
+    let n = match mk {
+        4 => 2,
+        5 => 3,
+        m => m as usize,
+    };
     for i in 0..n {
         let ang = i as f32 / n as f32 * TAU + 0.8;
         let at = if n == 1 { Vec3::Y * 0.75 } else { Vec3::new(ang.cos() * 0.45, 0.72, ang.sin() * 0.45) };

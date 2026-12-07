@@ -7,6 +7,7 @@
 //! nozzle shows a puff when it fires, worked out from the turn being made
 //! and the retro thrust.
 
+use crate::modules::Kind;
 use crate::player::{Ship, ShipCamera};
 use crate::ships::{CLASSES, CONTAINER_L, CONTAINER_W, Cabin, Design, MAX_PORTS, PORT_PITCH, SEGMENT, ShipSpec};
 use bevy::asset::RenderAssetUsages;
@@ -262,11 +263,15 @@ pub struct Marks {
     pub railgun: u8,
     /// each point defence turret's mark (its barrels: more for better)
     pub pds_mk: [u8; 6],
+    /// each missile bay's model (its rack's covers, its band)
+    pub bays_mk: [u8; 6],
+    /// each drone's model
+    pub drones_mk: [u8; 6],
 }
 
 impl Marks {
     /// the standard fit, Mk1s
-    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drones: 0, pds: 0, loaded: [[0; crate::weapons::SLOTS]; 6], railgun: 0, pds_mk: [1; 6] };
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drones: 0, pds: 0, loaded: [[0; crate::weapons::SLOTS]; 6], railgun: 0, pds_mk: [1; 6], bays_mk: [1; 6], drones_mk: [1; 6] };
 
     /// the player's ship as it is: its modules, and the rockets in its racks
     pub fn of_ship(ship: &Ship) -> Marks {
@@ -280,12 +285,19 @@ impl Marks {
     }
 
     pub fn of(fit: &crate::modules::Fit) -> Marks {
-        use crate::modules::Kind;
         let mut pds_mk = [1u8; 6];
         for (k, &m) in fit.turrets().iter().enumerate().take(6) {
-            pds_mk[k] = m.clamp(1, 3);
+            pds_mk[k] = m.clamp(1, 4);
         }
-        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drones: fit.mk(Kind::Drone), pds: fit.mk(Kind::Pds), loaded: [[0; crate::weapons::SLOTS]; 6], railgun: fit.mk(Kind::Railgun), pds_mk }
+        let mut bays_mk = [1u8; 6];
+        for (k, &m) in fit.marks(Kind::MissileBay).iter().enumerate().take(6) {
+            bays_mk[k] = m.clamp(1, 5);
+        }
+        let mut drones_mk = [1u8; 6];
+        for (k, &m) in fit.drone_marks().iter().enumerate().take(6) {
+            drones_mk[k] = m.clamp(1, 5);
+        }
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drones: fit.mk(Kind::Drone), pds: fit.mk(Kind::Pds), loaded: [[0; crate::weapons::SLOTS]; 6], railgun: fit.mk(Kind::Railgun), pds_mk, bays_mk, drones_mk }
     }
 }
 
@@ -485,9 +497,9 @@ struct QuadLook {
     tank: Handle<StandardMaterial>,
 }
 
-/// A glowing band of mark `mk`'s colour.
-fn mark_material(materials: &mut Assets<StandardMaterial>, mk: u8) -> Handle<StandardMaterial> {
-    let c = crate::module_model::mark_colour(mk);
+/// A glowing band of the trim colour of model `mk` of `kind`.
+fn mark_material(materials: &mut Assets<StandardMaterial>, kind: Kind, mk: u8) -> Handle<StandardMaterial> {
+    let c = crate::modules::trim(kind, mk);
     materials.add(StandardMaterial {
         base_color: Color::srgb(c[0], c[1], c[2]),
         emissive: LinearRgba::rgb(c[0] * 1.2, c[1] * 1.2, c[2] * 1.2),
@@ -662,7 +674,7 @@ fn build_modular(
     };
     let quads = QuadLook {
         mk: marks.thrusters,
-        stripe: (marks.thrusters >= 2).then(|| mark_material(materials, marks.thrusters)),
+        stripe: (marks.thrusters >= 2).then(|| mark_material(materials, Kind::Thrusters, marks.thrusters)),
         tank: mat(materials, [0.86, 0.86, 0.84], 0.3, 0.4),
     };
     let flame_mat = flame_material(materials);
@@ -950,10 +962,19 @@ fn build_modular(
     // Mk2s, three for Mk3s round a turbopump, on a thrust frame heavier
     // with the mark; better bells banded, a stripe of the mark's colour at
     // the throat
-    let mk = marks.engines.clamp(1, 3) as usize;
-    let (bell_r, bell_len) = match mk {
+    // (Meridian's Tradewind: two long bells; Lantern's Sprint: four
+    // small ones)
+    let raw = marks.engines.max(1);
+    let mk = match raw {
+        4 => 2,
+        5 => 3,
+        m => m.clamp(1, 3),
+    } as usize;
+    let (bell_r, bell_len) = match raw {
         1 => (lay.bell_r, lay.bell_len),
         2 => (lay.bell_r * 0.64, lay.bell_len * 0.88),
+        4 => (lay.bell_r * 0.62, lay.bell_len * 1.2),
+        5 => (lay.bell_r * 0.46, lay.bell_len * 0.76),
         _ => (lay.bell_r * 0.54, lay.bell_len * 0.82),
     };
     let cluster_spots: Vec<Vec2> = (0..f.clusters.max(1))
@@ -966,9 +987,13 @@ fn build_modular(
             }
         })
         .collect();
-    let in_cluster: Vec<Vec2> = match mk {
+    let in_cluster: Vec<Vec2> = match raw {
         1 => vec![Vec2::ZERO],
-        2 => vec![Vec2::new(-1.0, 0.0) * lay.bell_r * 0.68, Vec2::new(1.0, 0.0) * lay.bell_r * 0.68],
+        2 | 4 => vec![Vec2::new(-1.0, 0.0) * lay.bell_r * 0.68, Vec2::new(1.0, 0.0) * lay.bell_r * 0.68],
+        5 => (0..4).map(|i| {
+            let a = i as f32 / 4.0 * TAU + FRAC_PI_2 * 0.5;
+            Vec2::new(a.cos(), a.sin()) * lay.bell_r * 0.68
+        }).collect(),
         _ => (0..3).map(|i| {
             let a = i as f32 / 3.0 * TAU + FRAC_PI_2;
             Vec2::new(a.cos(), a.sin()) * lay.bell_r * 0.66
@@ -987,7 +1012,7 @@ fn build_modular(
         2 => &[0.35, 0.7],
         _ => &[0.25, 0.5, 0.75, 0.97],
     };
-    let stripe = (mk >= 2).then(|| mark_material(materials, mk as u8));
+    let stripe = (raw >= 2).then(|| mark_material(materials, Kind::Engines, raw));
     for c in &cluster_spots {
         // the thrust frame: a disc; Mk2 on, a ring of struts round it;
         // Mk3, a turbopump in the middle of the bells
@@ -1046,7 +1071,7 @@ fn build_modular(
         let (centre, out) = bay_pod(f, b, marks.drones as usize);
         let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
-        build_rack(commands, rack, meshes, materials, marks.loaded[b]);
+        build_rack(commands, rack, meshes, materials, marks.loaded[b], marks.bays_mk[b.min(5)]);
     }
 
     // ---- a railgun, on the cabin's top
@@ -1099,6 +1124,7 @@ pub fn rail_scale(mk: u8) -> f32 {
     match mk {
         0 | 1 => 1.0,
         2 => 1.18,
+        4 => 1.5,
         _ => 1.36,
     }
 }
@@ -1118,9 +1144,12 @@ pub fn rail_muzzle(mk: u8) -> f32 {
 /// mark), each a thick jacket, a tapering tube with a fume extractor and
 /// a baffled muzzle brake, clamped together; its mark as bands on the
 /// housing's sides.
-pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8) {
-    let mk = mk.clamp(1, 3);
-    let s = rail_scale(mk);
+pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, raw: u8) {
+    // (Vanguard's Lance: a Mk3's three barrels, bigger, ringed with field
+    // coils in the faction's colour)
+    let raw = raw.max(1);
+    let mk = raw.clamp(1, 3);
+    let s = rail_scale(raw);
     let g = commands.spawn((Transform::from_scale(Vec3::splat(s)), Visibility::Inherited)).id();
     commands.entity(parent).add_child(g);
     // its mount, the point defence turrets', under the housing a third of
@@ -1133,7 +1162,7 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.45);
     let barrel_m = mat(materials, [0.22, 0.23, 0.24], 0.8, 0.38);
     let glass = mat(materials, [0.02, 0.03, 0.05], 0.9, 0.05);
-    let stripe = mark_material(materials, mk);
+    let stripe = mark_material(materials, Kind::Railgun, raw);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(g).add_child(e);
@@ -1141,6 +1170,14 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let along = Quat::from_rotation_x(FRAC_PI_2);
     let n = mk as usize;
     let gap = 0.24f32;
+    if raw > 3 {
+        // the field coils round the barrels, ahead of the housing
+        for k in 0..5 {
+            let z = -0.95 - k as f32 * 0.32;
+            let half = gap * (n - 1) as f32 * 0.5 + 0.16;
+            add(commands, Mesh::from(Cuboid::new(half * 2.0, 0.3, 0.06)), &stripe, Transform::from_xyz(0.0, 0.0, z));
+        }
+    }
     let w = 0.5 + gap * (n - 1) as f32;
     // the housing: its body, from a little ahead of the trunnions back
     // past the mount; a sloped glacis over its front; side plates flared
@@ -1216,10 +1253,12 @@ pub fn rack_slot(k: usize) -> Vec3 {
 /// corners, and its rockets hung each on a launch rail of its own, two
 /// side by side, two layers out, two end to end, noses forward; those
 /// loaded (`loaded`: their marks + 1, 0 for an empty rail).
-pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; crate::weapons::SLOTS]) {
+pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; crate::weapons::SLOTS], mk: u8) {
+    let mk = mk.max(1);
     let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
     let steel = mat(materials, [0.6, 0.61, 0.63], 0.9, 0.3);
-    let band = mat(materials, [0.85, 0.6, 0.15], 0.3, 0.5);
+    let band = mark_material(materials, Kind::MissileBay, mk);
+    let plate = mat(materials, if mk == 4 { [0.8, 0.82, 0.84] } else { [0.3, 0.31, 0.32] }, 0.5, 0.5);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(parent).add_child(e);
@@ -1243,6 +1282,30 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
     for x in [-hx, hx] {
         for y in [-hy, hy] {
             add(commands, Mesh::from(Cuboid::new(0.035, 0.035, hz * 2.0)), &steel, Transform::from_xyz(x, y, 0.0));
+        }
+    }
+    // covers, by model: a Mk2's over its top, a Mk3's top and bottom;
+    // Aegis's Warden in white plating with nose fairings at its ends,
+    // Vanguard's Hammer armoured, its skirts ribbed
+    if mk >= 2 {
+        add(commands, Mesh::from(Cuboid::new(hx * 2.0, 0.03, hz * 2.0)), &plate, Transform::from_xyz(0.0, hy + 0.04, 0.0));
+    }
+    if mk >= 3 {
+        add(commands, Mesh::from(Cuboid::new(hx * 2.0, 0.03, hz * 2.0)), &plate, Transform::from_xyz(0.0, -hy - 0.04, 0.0));
+    }
+    if mk == 4 {
+        for z in [-hz - 0.05, hz + 0.05] {
+            let dir = if z < 0.0 { Vec3::NEG_Z } else { Vec3::Z };
+            add(commands, lathe(&[(hy * 0.9, 0.0), (hy * 0.55, 0.3), (0.0, 0.45)], 20), &plate, Transform::from_xyz(-hx * 0.3, 0.0, z).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)).with_scale(Vec3::new(0.8, 1.0, 1.0)));
+        }
+    }
+    if mk == 5 {
+        for y in [-hy - 0.09, hy + 0.09] {
+            add(commands, Mesh::from(Cuboid::new(hx * 2.0 + 0.1, 0.08, hz * 2.0 + 0.1)), &plate, Transform::from_xyz(0.0, y, 0.0));
+            for k in 0..7 {
+                let z = -hz + (k as f32 + 0.5) / 7.0 * hz * 2.0;
+                add(commands, Mesh::from(Cuboid::new(hx * 2.0 + 0.12, 0.03, 0.06)), &band, Transform::from_xyz(0.0, y + y.signum() * 0.05, z));
+            }
         }
     }
     // a launch rail for each rocket, struts from the frames
@@ -1280,6 +1343,8 @@ pub struct TurretSpin;
 /// Build a gatling turret's head under `head`: a rounded housing, and a
 /// cluster of six barrels along -Z that spins.
 pub fn build_turret(commands: &mut Commands, head: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8) {
+    let mk = mk.max(1);
+    let trim = mark_material(materials, Kind::Pds, mk);
     let grey = mat(materials, [0.34, 0.36, 0.35], 0.35, 0.6);
     let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.4);
     let steel = mat(materials, [0.5, 0.51, 0.53], 0.85, 0.35);
@@ -1291,7 +1356,15 @@ pub fn build_turret(commands: &mut Commands, head: Entity, meshes: &mut Assets<M
     let along = Quat::from_rotation_x(FRAC_PI_2);
     // the ball, turning every way, a seam round it, its sensor's window
     add(commands, head, Sphere::new(0.36).mesh().uv(28, 14), &grey, Transform::default());
-    add(commands, head, Mesh::from(Torus::new(0.355, 0.37)), &dark, Transform::from_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    // (the seam its mark's colour)
+    add(commands, head, Mesh::from(Torus::new(0.355, 0.37)), &trim, Transform::from_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    if mk > 3 {
+        // Aegis's Bulwark: armoured cheeks either side of the ball
+        for side in [-1.0f32, 1.0] {
+            add(commands, head, Mesh::from(Cuboid::new(0.06, 0.42, 0.5)), &grey, Transform::from_xyz(side * 0.36, 0.0, -0.05));
+            add(commands, head, Mesh::from(Cuboid::new(0.065, 0.06, 0.4)), &trim, Transform::from_xyz(side * 0.37, 0.12, -0.05));
+        }
+    }
     add(commands, head, Sphere::new(0.07).mesh().uv(12, 8), &glass, Transform::from_xyz(0.2, 0.18, -0.24));
     // the barrels' shroud out of its front, the barrels turning in it
     add(commands, head, Mesh::from(Cylinder::new(0.16, 0.16)), &dark, Transform::from_xyz(0.0, 0.0, -0.36).with_rotation(along));
@@ -1299,12 +1372,14 @@ pub fn build_turret(commands: &mut Commands, head: Entity, meshes: &mut Assets<M
     commands.entity(head).add_child(spin);
     // its barrels: four for a Mk1, six for a Mk2, eight for a Mk3, the
     // cluster wider with more
-    let n = 2 + 2 * mk.clamp(1, 3) as usize;
+    // (the Bulwark: ten, longer)
+    let n = 2 + 2 * mk.clamp(1, 4) as usize;
+    let len = if mk > 3 { 1.12 } else { 1.0 };
     let ring = 0.028 * 1.25 / (std::f32::consts::PI / n as f32).sin();
     for k in 0..n {
         let a = k as f32 / n as f32 * TAU;
         let at = Vec3::new(a.cos(), a.sin(), 0.0) * ring;
-        add(commands, spin, Mesh::from(Cylinder::new(0.028, 1.0)), &steel, Transform::from_translation(at - Vec3::Z * 0.5).with_rotation(along));
+        add(commands, spin, Mesh::from(Cylinder::new(0.028, len)), &steel, Transform::from_translation(at - Vec3::Z * len * 0.5).with_rotation(along));
     }
     for z in [-0.15f32, -0.9] {
         add(commands, spin, Mesh::from(Cylinder::new(ring + 0.045, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));

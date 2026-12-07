@@ -260,6 +260,9 @@ struct Missile {
     burning: bool,
     turning: Vec3,
     entity: Entity,
+    /// its warhead against its type's, by the bay it left (a faction's
+    /// rack primes it bigger)
+    punch: f64,
 }
 
 /// The soonest time `T` a missile accelerating flat out at `a`, in a
@@ -398,8 +401,29 @@ pub struct Missiles {
 }
 
 /// how long a missile takes to arm and release after the order to fire,
-/// s (game time), by its bay's mark
-pub const BAY_DELAY: [f64; 3] = [0.6, 0.35, 0.15];
+/// s (game time), by its bay's model (4: Aegis's Warden; 5: Vanguard's
+/// Hammer)
+pub fn bay_delay(mk: u8) -> f64 {
+    match mk {
+        2 => 0.35,
+        3 => 0.15,
+        4 => 0.1,
+        5 => 0.3,
+        _ => 0.6,
+    }
+}
+
+/// a missile's warhead, against its type's, by the model of the bay it
+/// left
+pub fn bay_punch(mk: u8) -> f64 {
+    match mk {
+        2 => 1.1,
+        3 => 1.2,
+        4 => 1.3,
+        5 => 1.5,
+        _ => 1.0,
+    }
+}
 
 impl Default for Missiles {
     fn default() -> Self {
@@ -757,7 +781,8 @@ pub fn input(
         // its accuracy; the ship fired on fights back
         let (at, out) = launch_point(ship.class, b, ship.fit.mk(crate::modules::Kind::Drone) as usize, tube);
         let size = fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64);
-        launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, t);
+        let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(b).copied().unwrap_or(1);
+        launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, t, bay_punch(mk));
         alert(&mut fleet, id, t);
         let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
         msg.show(format!("{} away from bay {}, tube {}, at {name}.", MISSILES[pick].name, b + 1, tube + 1));
@@ -803,9 +828,9 @@ pub fn input(
     }
     // it arms and goes after its bay's delay
     let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(tube.0).copied().unwrap_or(1);
-    let delay = BAY_DELAY[(mk.clamp(1, 3) - 1) as usize];
+    let delay = bay_delay(mk);
     missiles.pending.push((tube.0, tube.1, id, t + delay));
-    msg.show(format!("Bay {} (Mk{mk}): arming, away in {delay:.1} s.", tube.0 + 1));
+    msg.show(format!("Bay {} ({}): arming, away in {delay:.1} s.", tube.0 + 1, crate::modules::mark_label(crate::modules::Kind::MissileBay, mk)));
 }
 
 /// Spawn a white blast of `size` m at `pos`.
@@ -1051,7 +1076,8 @@ pub fn alert(fleet: &mut crate::npc::Fleet, id: u32, t: f64) {
 /// long): from `pos`, thrown out along `out` (both system frame), its nose
 /// along `rot`.
 #[allow(clippy::too_many_arguments)]
-pub fn launch(fx: &mut Fx, missiles: &mut Missiles, kind: usize, owner: Side, target: Side, size: f64, pos: DVec3, vel: DVec3, out: DVec3, rot: DQuat, t: f64) -> u32 {
+#[allow(clippy::too_many_arguments)]
+pub fn launch(fx: &mut Fx, missiles: &mut Missiles, kind: usize, owner: Side, target: Side, size: f64, pos: DVec3, vel: DVec3, out: DVec3, rot: DQuat, t: f64, punch: f64) -> u32 {
     let mut rng = Rng::new(missiles.rng.next_u64());
     let aim = aim_off(&mut rng, kind, size);
     missiles.next_id = missiles.next_id.wrapping_add(1);
@@ -1078,6 +1104,7 @@ pub fn launch(fx: &mut Fx, missiles: &mut Missiles, kind: usize, owner: Side, ta
         burning: false,
         turning: Vec3::ZERO,
         entity,
+        punch,
     });
     id
 }
@@ -1170,14 +1197,14 @@ pub fn fly(
                 match target {
                     Side::Npc(id) => {
                         let mut rng = Rng::new(missiles.rng.next_u64());
-                        hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, ty.warhead, hit_at, t1, m.owner, false);
+                        hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, id, ty.warhead * m.punch, hit_at, t1, m.owner, false);
                     }
                     Side::Player => {
                         let by = match m.owner {
                             Side::Npc(o) => format!("a {} from {}", ty.name, fleet.npc(o).map_or("?".to_string(), |n| n.name.clone())),
                             Side::Player => format!("your own {}", ty.name),
                         };
-                        hit_player(&mut fx, &mut ship, &model, &mut msg, ty.warhead, hit_at, t1, &by, false);
+                        hit_player(&mut fx, &mut ship, &model, &mut msg, ty.warhead * m.punch, hit_at, t1, &by, false);
                     }
                 }
             }
@@ -1408,10 +1435,10 @@ pub struct MissileIcons {
     pub kinds: [Handle<Image>; N_MISSILES],
     pub empty: Handle<Image>,
     /// point defence turrets, by mark; a drone
-    pub turrets: [Handle<Image>; 3],
+    pub turrets: [Handle<Image>; 4],
     pub pod: Handle<Image>,
     /// railguns, by mark
-    pub rails: [Handle<Image>; 3],
+    pub rails: [Handle<Image>; 4],
 }
 
 /// icon size on screen, px (drawn at twice that)
@@ -1782,7 +1809,7 @@ pub fn turret_icons(
     }
     for (p, mut img) in turret_pictures.iter_mut() {
         let Some(&mk) = marks.get(p.0) else { continue };
-        let pic = &icons.turrets[(mk.clamp(1, 3) - 1) as usize];
+        let pic = &icons.turrets[(mk.clamp(1, 4) - 1) as usize];
         if &img.image != pic {
             img.image = pic.clone();
         }
@@ -1961,6 +1988,7 @@ mod tests {
             burning: false,
             turning: Vec3::ZERO,
             entity: Entity::PLACEHOLDER,
+            punch: 1.0,
         }
     }
 

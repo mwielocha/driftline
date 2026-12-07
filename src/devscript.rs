@@ -161,7 +161,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -472,6 +472,23 @@ fn run(
                     ship.vel = sv;
                     ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, (sp + sq * bevy::math::DVec3::new(0.0, -9.0, 0.0) - at).normalize());
                     ship.spin = bevy::math::DVec3::ZERO;
+                }
+            }
+            // the station screen on the shipyard's upgrades, item N
+            "yard" => {
+                if let Ok(k) = arg.trim().parse::<usize>() {
+                    extra.3.dev_upgrades(k);
+                }
+            }
+            // every station sells everything
+            "yardall" => crate::station_ui::DEV_ALL.store(true, std::sync::atomic::Ordering::Relaxed),
+            // a faction's standing set: "F S"
+            "standwith" => {
+                let mut it = arg.split_whitespace().filter_map(|w| w.parse::<f32>().ok());
+                if let (Some(f), Some(s)) = (it.next(), it.next()) {
+                    if let Some(x) = ship.standing.get_mut(f as usize) {
+                        *x = s;
+                    }
                 }
             }
             // the nearest miner set to work at its rock, the ship D m off
