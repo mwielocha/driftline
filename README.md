@@ -534,8 +534,8 @@ with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new
 game starts with them off.
-missile brings it down; one that hits a ship takes 0.8 warhead points
-off it (a Leviathan loses some 6% a second to a turret's stream). While
+missile brings it down; one that hits a ship takes 0.25 warhead points
+off it (a Leviathan loses some 2% a second to a turret's stream). While
 rounds fly, time runs at most ten times faster.
 
 Some of the traffic is armed: about two ships in five carry missile
@@ -552,6 +552,31 @@ and if it has missiles it fires one at you every 12 s or so, two at a
 time at most, while you are within 100 km. You see them come ("MISSILE:
 ... fires a Wyvern Mk2 at you!"); they show in the Target window as
 HOSTILE, and turrets in defence or auto go for them first.
+
+Every ship of the traffic has its own loadout: its engines' mark (most
+its class's, some better, some worse), its jump drive's (mostly Mk1s,
+some Mk2s, the odd Mk3: a freighter plans its runs within its drive's
+reach), and now and then a railgun. Its model shows its engines,
+racks, turrets and railgun, and the Target window lists its arms.
+
+Warships (about one in eight of the traffic, named CNS ...) carry no
+cargo and patrol instead: each has a round of three to five systems
+within its drive's reach (Mk2 or Mk3) and back. In each it jumps in,
+flies in to the station, docks only if it hasn't the fuel for its next
+jump with a margin (a 6 t tank; it refuels docked), else turns and burns
+away, and jumps on to the next system of its round; and round again.
+They are always armed: half their ports missile bays of Mk2s and Mk3s,
+the rest Mk2 or Mk3 turrets, and two in three a railgun. Fire on any
+ship (a missile, gunfire, a slug) and every warship flying within
+100 km of it takes up the hunt for ten minutes ("WARNING: CNS ... is
+coming for you!"); one docked undocks to join it. A hunter closes in on
+you the way the Autopilot Mk2 intercepts, burning and turning round to
+brake, to some 2 km, then keeps its distance with its nose on you,
+led for its railgun's slug, and fires everything: missiles every 12 s
+or so, its turrets within 3 km, and its railgun (charging a little
+slower than yours) whenever its nose is on you within 30 km ("RAILGUN:
+... fires at you!"). Its activity in the Target window reads HUNTING
+YOU. When the ten minutes are up it goes on its way.
 
 The railgun (an external slot too, one to a ship) is a heavy naval gun
 on top of the capsule, right over the ship's axis, on the same mount as
@@ -594,9 +619,9 @@ fine streak of light, too, so it shows far off), flying out from the
 muzzle; a hit flashes. While a
 slug flies time runs at most ten times faster.
 
-Your hull can be hit now: a missile takes its warhead, a round 0.8,
-over your hull's strength off it. A station mends it (the Repair hull
-button on the station screen, by the damage and the hull's size: a
+Your hull can be hit now: a missile takes its warhead, a round 0.25,
+a railgun slug 110, over your hull's strength off it. A station mends
+it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed: the insurer puts you back at the station in one like it,
 fitted as it was, for a tenth of its price; cargo and missiles are lost.

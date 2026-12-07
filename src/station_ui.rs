@@ -325,16 +325,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             });
             button(h, "", DynLabel::Repair).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                 if left(&ev) && ship.docked {
-                    let cost = repair_cost(&ship);
-                    if cost == 0 {
-                        msg.show("The hull is sound.");
-                    } else if ship.credits < cost {
-                        msg.show(format!("Not enough credits: the repair costs {cost} cr."));
-                    } else {
-                        ship.credits -= cost;
-                        ship.hull = 1.0;
-                        msg.show(format!("Hull repaired for {cost} cr."));
-                    }
+                    repair(&mut ship, &mut msg);
                 }
             });
             button(h, "Your ship (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
@@ -540,6 +531,12 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                         }
                     });
                 }
+                // the hull mended here too
+                button(t, "", DynLabel::Repair).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                    if left(&ev) && ship.docked {
+                        repair(&mut ship, &mut msg);
+                    }
+                });
             });
             // ships: the list, and the one picked in 3D
             p.spawn((Node { column_gap: Val::Px(14.0), ..default() }, YardPage(Yard::Ships))).with_children(|row| {
@@ -768,6 +765,20 @@ impl Trade<'_> {
 }
 
 /// what mending the hull costs, cr: by the damage and the hull's size
+/// Mend the hull, for its cost.
+fn repair(ship: &mut Ship, msg: &mut Message) {
+    let cost = repair_cost(ship);
+    if cost == 0 {
+        msg.show("The hull is sound.");
+    } else if ship.credits < cost {
+        msg.show(format!("Not enough credits: the repair costs {cost} cr."));
+    } else {
+        ship.credits -= cost;
+        ship.hull = 1.0;
+        msg.show(format!("Hull repaired for {cost} cr."));
+    }
+}
+
 fn repair_cost(ship: &Ship) -> i64 {
     let missing = (1.0 - ship.hull as f64).max(0.0);
     (missing * 100.0 * CLASSES[ship.class].hull_strength() * 0.4).ceil() as i64
@@ -1032,7 +1043,7 @@ pub fn update(
 
     let repair_label = match repair_cost(&ship) {
         0 => "Hull 100%".to_string(),
-        c => format!("Repair hull {:.0}% ({c} cr)", ship.hull * 100.0),
+        c => format!("Repair hull: {:.0}% now, {c} cr", ship.hull * 100.0),
     };
 
     // the module picked: what it does, and what it would do for this ship

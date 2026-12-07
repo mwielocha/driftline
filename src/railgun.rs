@@ -22,7 +22,7 @@ use bevy::prelude::*;
 /// seconds to charge again, by mark
 pub const RECYCLE: [f64; 3] = [24.0, 15.0, 9.0];
 /// the slug's speed off the rails, m/s, and how long it flies, s
-const SLUG_SPEED: f64 = 8_000.0;
+pub const SLUG_SPEED: f64 = 8_000.0;
 const SLUG_SECS: f64 = 8.0;
 /// what a hit does, warhead points
 const SLUG_POINTS: f64 = 110.0;
@@ -44,6 +44,9 @@ struct Slug {
     t0: f64,
     /// fired this frame: where it is is where it starts
     fresh: bool,
+    /// who fired it: the player's hit the traffic and its missiles, a
+    /// warship's the player
+    owner: Side,
 }
 
 #[derive(Resource)]
@@ -270,24 +273,12 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     // the slug
     rail.next_slug += 1;
     let id = rail.next_slug;
-    rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true });
+    rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player });
     // the flash, a ring of light thrown out round the muzzle, a softer
     // glow; the kick
     let now = fx.time.elapsed_secs();
     let Fx { commands, meshes, materials, .. } = &mut fx;
-    // the slug's look: a white-hot round, and a tracer tail of glowing
-    // plasma streaming behind it, narrowing away
-    for (tail, colour) in [(false, [16.0f32, 13.0, 9.0]), (true, [4.0, 1.9, 0.6])] {
-        let material = materials.add(StandardMaterial {
-            base_color: Color::linear_rgb(colour[0], colour[1], colour[2]),
-            unlit: true,
-            alpha_mode: AlphaMode::Add,
-            cull_mode: None,
-            ..default()
-        });
-        let mesh = if tail { meshes.add(Cone::new(1.0, 1.0).mesh().resolution(12)) } else { meshes.add(Capsule3d::new(1.0, 2.0).mesh().latitudes(6).longitudes(10)) };
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::from_scale(Vec3::ZERO), bevy::light::NotShadowCaster, SlugFx { id, tail }, crate::world::SystemEntity));
-    }
+    spawn_slug_fx(commands, meshes, materials, id);
     // (all held on the muzzle as the ship moves and turns: `show`)
     // a gun's blast: a white-hot flash, a tongue of flame out ahead, jets
     // out of the muzzle brake's sides, and a puff of hot gas swelling and
@@ -320,7 +311,30 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     msg.show("Railgun fired.");
 }
 
-/// Fly the slugs, and see what they hit (ships of the traffic, missiles).
+/// A slug's look: a white-hot round, and a tracer tail of glowing plasma
+/// streaming behind it, narrowing away (placed by `show`).
+fn spawn_slug_fx(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, id: u64) {
+    for (tail, colour) in [(false, [16.0f32, 13.0, 9.0]), (true, [4.0, 1.9, 0.6])] {
+        let material = materials.add(StandardMaterial {
+            base_color: Color::linear_rgb(colour[0], colour[1], colour[2]),
+            unlit: true,
+            alpha_mode: AlphaMode::Add,
+            cull_mode: None,
+            ..default()
+        });
+        let mesh = if tail { meshes.add(Cone::new(1.0, 1.0).mesh().resolution(12)) } else { meshes.add(Capsule3d::new(1.0, 2.0).mesh().latitudes(6).longitudes(10)) };
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::from_scale(Vec3::ZERO), bevy::light::NotShadowCaster, SlugFx { id, tail }, crate::world::SystemEntity));
+    }
+}
+
+/// a warship fires its railgun at the player within this range, m, and
+/// with its nose (led) this near on the player, rad
+const NPC_RAIL_RANGE: f64 = 30_000.0;
+const NPC_RAIL_AIM: f64 = 0.012;
+
+/// Fly the slugs, and see what they hit (the player's: ships of the
+/// traffic, missiles; a warship's: the player). Warships hunting the
+/// player fire their railguns at it, their noses on it.
 #[allow(clippy::too_many_arguments)]
 pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missiles: ResMut<Missiles>, mut fleet: ResMut<crate::npc::Fleet>, mut model: ResMut<SystemModel>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>) {
     if rail.system != model.index {
@@ -335,6 +349,41 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
     }
     let dt = t1 - t0;
     let now = fx.time.elapsed_secs();
+    // warships fighting the player: a railgun charged, the nose (led for
+    // the slug's flight) on the player, in range
+    if !ship.docked {
+        let shooters: Vec<(u32, DVec3, DVec3, bevy::math::DQuat)> = fleet.live_states().filter(|s| !s.4).map(|s| (s.0, s.1, s.2, s.3)).collect();
+        for (id, p, v, q) in shooters {
+            let Some(n) = fleet.npc(id) else { continue };
+            let mk = n.arms.railgun;
+            if mk == 0 || n.alert_until <= t1 || t1 < n.next_rail {
+                continue;
+            }
+            let Design::Modular(f) = &CLASSES[n.class].design;
+            let (mount, _) = crate::ship_model::railgun_mount(f, mk);
+            let at = p + q * (mount + Vec3::NEG_Z * crate::ship_model::rail_muzzle(mk)).as_dvec3();
+            let r = ship.pos - at;
+            let d = r.length();
+            let lead = (r + (ship.vel - v) * (d / SLUG_SPEED)).normalize_or(DVec3::NEG_Z);
+            let fwd = q * DVec3::NEG_Z;
+            if d > NPC_RAIL_RANGE || fwd.angle_between(lead) > NPC_RAIL_AIM {
+                continue;
+            }
+            let name = n.name.clone();
+            if let Some(n) = fleet.npc_mut(id) {
+                n.next_rail = t1 + RECYCLE[(mk.clamp(1, 3) - 1) as usize] * 1.4;
+            }
+            rail.next_slug += 1;
+            let sid = rail.next_slug;
+            rail.slugs.push(Slug { pos: at, vel: v + fwd * SLUG_SPEED, until: t1 + SLUG_SECS, id: sid, t0: t1, fresh: true, owner: Side::Npc(id) });
+            let Fx { commands, meshes, materials, .. } = &mut fx;
+            spawn_slug_fx(commands, meshes, materials, sid);
+            crate::weapons::blast_coloured(commands, meshes, materials, now, at, v, t1, 1.2, 0.25, [16.0, 13.0, 9.0], None);
+            msg.show(format!("RAILGUN: {name} fires at you!"));
+        }
+    }
+    let me = CLASSES[ship.class].length as f64 * 0.35;
+    let (my0, my1) = (ship.pos - ship.vel * dt, ship.pos);
     let ships: Vec<(u32, DVec3, DVec3, f64)> = fleet
         .live_states()
         .map(|(id, p, v, ..)| (id, p - v * dt, p, fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35)))
@@ -357,6 +406,23 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             ((a + d * u).length(), q0.lerp(q1, u) + a + d * u)
         };
         let mut hit = None;
+        if let Side::Npc(by) = s.owner {
+            // a warship's slug: at the player
+            let (d, at) = near(my0, my1);
+            if d < me {
+                hits.push((None, None, at, ship.vel));
+                let name = fleet.npc(by).map_or("a warship".to_string(), |n| n.name.clone());
+                crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, SLUG_POINTS, at, t1, &format!("a railgun slug from {name}"), false);
+                rail.slugs.remove(k);
+                continue;
+            }
+            if t1 >= s.until {
+                rail.slugs.remove(k);
+            } else {
+                k += 1;
+            }
+            continue;
+        }
         for m in &in_flight {
             if m.3 == Side::Player {
                 continue;
