@@ -176,6 +176,9 @@ pub struct Ship {
     pub jump_hold: Option<String>,
     pub credits: i64,
     pub cargo: [u32; crate::market::N_GOODS],
+    /// what the goods in the hold cost, cr, all told for each (what was
+    /// mined or salvaged cost nothing)
+    pub paid: [i64; crate::market::N_GOODS],
     pub fuel: f32,
     // this frame's controls
     pub thrust: f64,
@@ -282,9 +285,31 @@ impl Ship {
             return "The tank is full.".into();
         }
         let n = (room.ceil() as u32).min(have);
-        self.cargo[crate::market::FUEL] -= n;
+        self.take_out(crate::market::FUEL, n);
         self.fuel = (self.fuel + n as f32).min(FUEL_CAPACITY);
         format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
+    }
+
+    /// `n` t of good `g` bought into the hold for `cost` cr
+    pub fn bought(&mut self, g: usize, n: u32, cost: i64) {
+        self.cargo[g] += n;
+        self.paid[g] += cost;
+    }
+
+    /// `n` t of good `g` out of the hold (sold, or used): what they cost,
+    /// cr (their share of what all of it cost)
+    pub fn take_out(&mut self, g: usize, n: u32) -> i64 {
+        let have = self.cargo[g];
+        let n = n.min(have);
+        let cost = if have == 0 { 0 } else { (self.paid[g] as f64 * n as f64 / have as f64).round() as i64 };
+        self.cargo[g] -= n;
+        self.paid[g] = if self.cargo[g] == 0 { 0 } else { self.paid[g] - cost };
+        cost
+    }
+
+    /// what a tonne of good `g` in the hold cost, on average, cr
+    pub fn paid_per_t(&self, g: usize) -> Option<f64> {
+        (self.cargo[g] > 0).then(|| self.paid[g] as f64 / self.cargo[g] as f64)
     }
 
     /// what it has fitted, as systems
@@ -447,6 +472,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         jump_hold: None,
         credits: START_CREDITS,
         cargo: [0; crate::market::N_GOODS],
+        paid: [0; crate::market::N_GOODS],
         fuel: FUEL_CAPACITY,
         thrust: 0.0,
         match_velocity: false,
@@ -1717,6 +1743,26 @@ mod tests {
     use super::*;
 
     /// For now the player starts able to buy any ship outright.
+    /// What the hold cost: bought at two prices, sold in part at the
+    /// average; mined goods cost nothing; emptied, nothing.
+    #[test]
+    fn hold_keeps_what_it_cost() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let mut ship = new_ship(&g, &model, 0.0);
+        ship.cargo = [0; crate::market::N_GOODS];
+        ship.paid = [0; crate::market::N_GOODS];
+        ship.bought(0, 2, 20);
+        ship.bought(0, 2, 40);
+        assert_eq!(ship.paid_per_t(0), Some(15.0));
+        assert_eq!(ship.take_out(0, 1), 15);
+        assert_eq!(ship.paid[0], 45);
+        ship.bought(3, 2, 0);
+        assert_eq!(ship.take_out(3, 1), 0);
+        ship.take_out(0, 3);
+        assert_eq!((ship.cargo[0], ship.paid[0]), (0, 0));
+    }
+
     #[test]
     fn can_afford_any_ship() {
         assert_eq!(CLASSES[crate::ships::start_class()].name, "Sokol");

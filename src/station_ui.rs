@@ -745,7 +745,7 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
         });
 }
 
-const MARKET_COLUMNS: [(f32, &str); 5] = [(150.0, "good"), (90.0, "buy, cr/t"), (90.0, "sell, cr/t"), (110.0, "station, t"), (110.0, "in hold, t")];
+const MARKET_COLUMNS: [(f32, &str); 6] = [(130.0, "good"), (80.0, "buy, cr/t"), (80.0, "sell, cr/t"), (90.0, "station, t"), (100.0, "in hold, t"), (130.0, "paid, cr/t")];
 
 const SHIP_COLUMNS: [(f32, &str); 7] = [
     (90.0, "ship"),
@@ -1003,7 +1003,7 @@ impl Trade<'_> {
             });
             return;
         }
-        self.ship.cargo[g] += n;
+        self.ship.bought(g, n, price * n as i64);
         self.ship.credits -= price * n as i64;
         let mut delta = [0; market::N_GOODS];
         delta[g] = -(n as i64);
@@ -1024,7 +1024,7 @@ impl Trade<'_> {
             self.msg.show(format!("No {good} to sell."));
             return;
         }
-        self.ship.cargo[g] -= n;
+        let cost = self.ship.take_out(g, n);
         self.ship.credits += price * n as i64;
         // (the station's faction the better for it)
         crate::factions::on_sale(&mut self.ship.standing, crate::factions::station_owner(st), price * n as i64);
@@ -1032,7 +1032,17 @@ impl Trade<'_> {
         delta[g] = n as i64;
         let usual = market::usual_stock_at(&self.model, here);
         self.stocks.change(market::stock_key(self.model.index, self.model.station_no(here)), usual, self.clock.t, delta);
-        self.msg.show(format!("Sold {n} t of {good} for {} cr.", price * n as i64));
+        // (what it made, against what it cost: nothing, mined or salvaged)
+        let got = price * n as i64;
+        let gain = got - cost;
+        let how = if cost == 0 {
+            "all profit (it cost you nothing)".to_string()
+        } else if gain >= 0 {
+            format!("you paid {cost}: a profit of {gain} cr")
+        } else {
+            format!("you paid {cost}: a loss of {} cr", -gain)
+        };
+        self.msg.show(format!("Sold {n} t of {good} for {got} cr, {how}."));
     }
 }
 
@@ -1590,7 +1600,15 @@ fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i
         1 => prices[g].to_string(),
         2 => market::sell_price(prices[g]).to_string(),
         3 => stock[g].to_string(),
-        _ => ship.cargo[g].to_string(),
+        4 => ship.cargo[g].to_string(),
+        // what it cost you, a tonne, and what a tonne sold here makes on it
+        _ => match ship.paid_per_t(g) {
+            None => String::new(),
+            Some(p) => {
+                let d = market::sell_price(prices[g]) as f64 - p;
+                format!("{p:.0} ({}{:.0})", if d >= 0.0 { "+" } else { "-" }, d.abs())
+            }
+        },
     }
 }
 

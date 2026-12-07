@@ -784,7 +784,7 @@ pub fn fly(
             }
             if let Some(g) = u.carrying.take() {
                 let n = LOAD_T.min(ship.capacity().saturating_sub(ship.cargo_used()));
-                ship.cargo[g] += n;
+                ship.bought(g, n, 0);
                 msg.show(if n > 0 {
                     format!("Drone {} aboard with {n} t of {}.", i + 1, market::GOODS[g].to_lowercase())
                 } else {
