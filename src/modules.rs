@@ -84,7 +84,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 20] = [
+pub const MODULES: [Module; 22] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -179,9 +179,23 @@ pub const MODULES: [Module; 20] = [
     Module {
         kind: Kind::MissileBay,
         mk: 1,
-        name: "Missile bay",
+        name: "Missile bay Mk1",
         price: 9_000,
-        about: "A launcher pod on the capsule, six tubes facing out. With a\ntargeting computer, lock a ship (K) and click a missile in the\nWeapon control window: it is thrown clear, then lights its own\nengine. Each bay takes an external slot; buy as many as fit.",
+        about: "An open launch rack of eight on the capsule. With a targeting\ncomputer, lock a ship (K) and fire (Enter, or click a missile):\nafter 1.5 s to arm and release, it is thrown clear and lights\nits own engine. Each bay takes an external slot.",
+    },
+    Module {
+        kind: Kind::MissileBay,
+        mk: 2,
+        name: "Missile bay Mk2",
+        price: 15_000,
+        about: "A launch rack of eight with quicker release gear: a missile\nleaves 0.9 s after the order to fire.",
+    },
+    Module {
+        kind: Kind::MissileBay,
+        mk: 3,
+        name: "Missile bay Mk3",
+        price: 24_000,
+        about: "A launch rack of eight with fast release gear: a missile\nleaves 0.4 s after the order to fire.",
     },
     Module {
         kind: Kind::Pds,
@@ -228,17 +242,18 @@ pub const MODULES: [Module; 20] = [
 ];
 
 /// What a ship is fitted with: a mark per kind, 0 for none (for drones,
-/// missile bays and turrets: how many); and the turrets' marks.
+/// missile bays and turrets: how many); and the turrets' and bays' marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fit {
     k: [u8; N_KINDS],
     turrets: [u8; 6],
+    bays: [u8; 6],
 }
 
 impl Default for Fit {
     /// a new ship: Mk1 engines and thrusters, and nothing more
     fn default() -> Self {
-        let mut f = Fit { k: [0; N_KINDS], turrets: [0; 6] };
+        let mut f = Fit { k: [0; N_KINDS], turrets: [0; 6], bays: [0; 6] };
         f.k[Kind::Engines as usize] = 1;
         f.k[Kind::Thrusters as usize] = 1;
         f
@@ -254,12 +269,28 @@ impl Fit {
         self.mk(kind) > 0
     }
 
-    /// (turrets: their number, new ones Mk1)
+    /// the kinds fitted several times over, each with its own mark
+    /// (turrets, bays)
+    pub fn marked(kind: Kind) -> bool {
+        matches!(kind, Kind::Pds | Kind::MissileBay)
+    }
+
+    fn marks_mut(&mut self, kind: Kind) -> &mut [u8; 6] {
+        if kind == Kind::Pds { &mut self.turrets } else { &mut self.bays }
+    }
+
+    /// the marks of the turrets or bays fitted, in their slots' order
+    pub fn marks(&self, kind: Kind) -> &[u8] {
+        let n = self.mk(kind) as usize;
+        if kind == Kind::Pds { &self.turrets[..n] } else { &self.bays[..n] }
+    }
+
+    /// (turrets, bays: their number, new ones Mk1)
     pub fn set(&mut self, kind: Kind, mk: u8) {
-        if kind == Kind::Pds {
+        if Fit::marked(kind) {
             let mk = mk.min(6);
             for t in self.mk(kind)..mk {
-                self.turrets[t as usize] = 1;
+                self.marks_mut(kind)[t as usize] = 1;
             }
         }
         self.k[kind as usize] = mk;
@@ -267,32 +298,42 @@ impl Fit {
 
     /// the point defence turrets' marks, in their slots' order
     pub fn turrets(&self) -> &[u8] {
-        &self.turrets[..self.mk(Kind::Pds) as usize]
+        self.marks(Kind::Pds)
     }
 
-    /// add a turret of mark `mk`
-    pub fn add_turret(&mut self, mk: u8) {
-        let n = self.mk(Kind::Pds) as usize;
+    /// add a turret or bay of mark `mk`
+    pub fn add_marked(&mut self, kind: Kind, mk: u8) {
+        let n = self.mk(kind) as usize;
         if n < 6 {
-            self.turrets[n] = mk;
-            self.k[Kind::Pds as usize] += 1;
+            self.marks_mut(kind)[n] = mk;
+            self.k[kind as usize] += 1;
         }
     }
 
-    /// take off a turret of mark `mk` (the last), if there is one
-    pub fn remove_turret(&mut self, mk: u8) -> bool {
-        let n = self.mk(Kind::Pds) as usize;
-        let Some(i) = self.turrets[..n].iter().rposition(|&t| t == mk) else { return false };
-        self.turrets.copy_within(i + 1..n, i);
-        self.k[Kind::Pds as usize] -= 1;
-        true
+    pub fn add_turret(&mut self, mk: u8) {
+        self.add_marked(Kind::Pds, mk);
     }
 
-    /// is module `m` fitted (drones, bays: any of them; turrets: one of
+    /// the last turret or bay of mark `mk`: which it is
+    pub fn last_marked(&self, kind: Kind, mk: u8) -> Option<usize> {
+        self.marks(kind).iter().rposition(|&t| t == mk)
+    }
+
+    /// take off a turret or bay of mark `mk` (the last), if there is one:
+    /// which it was
+    pub fn remove_marked(&mut self, kind: Kind, mk: u8) -> Option<usize> {
+        let n = self.mk(kind) as usize;
+        let i = self.last_marked(kind, mk)?;
+        self.marks_mut(kind).copy_within(i + 1..n, i);
+        self.k[kind as usize] -= 1;
+        Some(i)
+    }
+
+    /// is module `m` fitted (drones: any of them; turrets, bays: one of
     /// its mark)
     pub fn fitted(&self, m: &Module) -> bool {
-        if m.kind == Kind::Pds {
-            self.turrets().contains(&m.mk)
+        if Fit::marked(m.kind) {
+            self.marks(m.kind).contains(&m.mk)
         } else if m.kind.counted() {
             self.has(m.kind)
         } else {
@@ -302,7 +343,7 @@ impl Fit {
 
     /// how many of module `m` are fitted (counted kinds)
     pub fn count(&self, m: &Module) -> usize {
-        if m.kind == Kind::Pds { self.turrets().iter().filter(|&&t| t == m.mk).count() } else { self.mk(m.kind) as usize }
+        if Fit::marked(m.kind) { self.marks(m.kind).iter().filter(|&&t| t == m.mk).count() } else { self.mk(m.kind) as usize }
     }
 
     /// external slots taken: the drone's, and one per missile bay
@@ -359,8 +400,8 @@ pub fn buy(fit: &mut Fit, credits: &mut i64, m: &Module) -> (String, bool) {
             return (format!("Not enough credits: {} costs {} cr.", m.name, m.price), false);
         }
         *credits -= m.price;
-        if m.kind == Kind::Pds {
-            fit.add_turret(m.mk);
+        if Fit::marked(m.kind) {
+            fit.add_marked(m.kind, m.mk);
         } else {
             fit.set(m.kind, fit.mk(m.kind) + 1);
         }
@@ -391,8 +432,8 @@ pub fn sell(fit: &mut Fit, credits: &mut i64, m: &Module) -> String {
     } else if m.kind.required() {
         format!("The ship needs its {}: buy another mark to exchange them.", m.kind.label())
     } else if m.kind.counted() {
-        if m.kind == Kind::Pds {
-            fit.remove_turret(m.mk);
+        if Fit::marked(m.kind) {
+            fit.remove_marked(m.kind, m.mk);
         } else {
             fit.set(m.kind, fit.mk(m.kind) - 1);
         }

@@ -332,8 +332,8 @@ pub fn running(time: bevy::prelude::Res<bevy::prelude::Time>, mut ship: bevy::pr
 /// What a new one of system `s` costs, as fitted (its mark).
 pub fn new_price(fit: &crate::modules::Fit, s: Sys) -> i64 {
     let mk = match s.kind {
-        Kind::Pds => fit.turrets().get(s.i as usize).copied().unwrap_or(1),
-        Kind::Drone | Kind::MissileBay => 1,
+        Kind::Pds | Kind::MissileBay => fit.marks(s.kind).get(s.i as usize).copied().unwrap_or(1),
+        Kind::Drone => 1,
         k => fit.mk(k).max(1),
     };
     crate::modules::MODULES.iter().find(|m| m.kind == s.kind && m.mk == mk).map_or(0, |m| m.price)
