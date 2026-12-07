@@ -75,7 +75,7 @@ behind (no target picked, no camera turned).
 | Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| O | station screen open / close (docked; it opens on docking): station, market, shipyard |
+| O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
 | I | the ship screen |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
