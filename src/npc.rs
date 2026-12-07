@@ -1627,8 +1627,9 @@ impl Fleet {
         if t_end <= t0 {
             return gone;
         }
-        self.raiders_watch(model, t_end);
-        self.watchers_watch(model, t_end);
+        // (the ships where they were at the step's start: then)
+        self.raiders_watch(model, t0);
+        self.watchers_watch(model, t0);
         // (where each ship flying here is, for the raiders after one)
         let others: Vec<(u32, DVec3, DVec3)> = self.live.iter().map(|l| (self.npcs[l.idx].id, l.pos, l.vel)).collect();
         let Fleet { npcs, live, ports, traded, player, .. } = self;
@@ -1703,6 +1704,8 @@ impl Fleet {
     /// clear of the planet: it has to run for it).
     fn watchers_watch(&mut self, model: &SystemModel, t: f64) {
         let Some(st) = model.hub else { return };
+        // (where the station was when the ships were where they are: it
+        // moves fast, with its planet round the star)
         let (sp, _, _) = model.station_frame(st, t);
         let watchers: Vec<(usize, DVec3, Option<u8>)> = (0..self.live.len())
             .filter(|&k| matches!(self.live[k].mode, Mode::Watching { .. }))
@@ -2367,7 +2370,7 @@ mod tests {
         let prey = hit.expect("no ship leaving was attacked");
         let l = fleet.live_ship(prey).expect("the prey flying");
         let sp = model.station_frame(h, t).0;
-        assert!((l.pos - sp).length() > WATCH_SAFE * 0.9, "attacked too near the station");
+        assert!((l.pos - sp).length() > WATCH_SAFE * 0.9, "attacked too near the station: {:.0} km", (l.pos - sp).length() / 1000.0);
     }
 
     /// Miners: in systems with a station and rocks, flying for a mining
