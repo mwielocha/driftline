@@ -73,27 +73,53 @@ the docking computer's moves. The Ship window shows the ship's mass, its
 acceleration and its turn rate. The autopilot plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
-There are thirteen ships, cargo ships in the manner of real spacecraft and
-of a well-loved screen one (original designs), from an 11 m runner
-carrying 4 t to a 51 m super freighter carrying 324 t. Ships run on fusion
-reactors, so none carries solar panels. Besides the capsule freighters
-there are Soyuz-like ships (a round orbital module, a bell-shaped descent
-module, a service module) and a deep-space freighter with a big spherical
-command module and a row of windows on a long ringed spine. Each is a
-crew capsule (in one of four styles: a blunt cone under a nose cap, a tall
-cone with a docking tunnel, a cylindrical module with a domed nose and a
-ring of windows, or a faceted frustum) with windows and thruster pods, a
-trunk, and for the
-bigger ones an open truss spine with small cargo containers (1.25 x
-1.25 x 3 m) packed round it, two deep in each layer along it: a 4 x 4
-block or, on the bulk carriers, a 6 x 6 one, less the middle where the
-spine runs. Then come propellant tanks round the spine and a cluster of
-one to six engines. The hold takes 1 t a container and 4 t more in the
-trunk, and the containers aboard follow the load, a container for every
-tonne: front layer first, close to the spine first, each one balanced by
-one on the opposite side; sell it and the spine empties. Each is
-built in code from a few numbers (ships.rs), which also give its cargo
-capacity, docking probe and collision shape. In the
+Ships are modular (original designs in the manner of real spacecraft),
+and each class is a spec in code (`ShipSpec` in ships.rs) its model and
+its figures are built from, to be tinkered with:
+
+- **The cabin** at the nose, round, of one of five kinds: Soyuz-like (a
+  round orbital module, then a bell-shaped descent module), a pill (a
+  drum with a domed nose and a ring of portholes), two balls on a neck,
+  a big command sphere with a row of windows across its front, or a
+  warship's long drum under a pointed nose with slit windows. Behind
+  the nose it runs on into its port section, long enough for its
+  upgrade ports: rows of three (starboard, port, keel) a rack's length
+  apart, each port a framed plate, the top left for the railgun and the
+  antennas; thruster quads at its front, a domed end down to the rod,
+  a docking probe at the nose. Hulls come in colours that look right
+  in space: whites, ivory, greys, olive and sage greens, sand, a pale
+  blue-grey, a warship's navy grey or field green.
+- **The rod** behind the cabin: a round spar of segments, each a
+  container long, collared at its joints, each carrying its containers
+  (1.25 x 1.25 x 3 m) on cradles round it: a pair, a cross, a ring of
+  eight, a 4 x 4 or 5 x 5 or 6 x 6 grid with its middle left for the
+  rod. The hold takes 1 t a container and 4 t more in the cabin, and
+  the containers aboard follow the load, a container for every tonne:
+  front segment first, close to the rod first, each one balanced by one
+  on the opposite side; sell it and the rod empties.
+- **The engine section** at the stern: a foil-wrapped core with
+  propellant tanks round it (drums or spheres), radiators on the bigger
+  ships, a thrust plate with thruster quads round it, and the engines
+  the ship has fitted, in its one to six clusters: each cluster one big
+  bell for Mk1 engines, two banded bells for Mk2s, three round a
+  turbopump for Mk3s, the thrust frame heavier with the mark.
+- **Antennas**: straight masts sticking out from the cabin's top
+  quarters and the engine section, each with a ball at its tip.
+
+There are seventeen classes. Freighters, from 4 t to 324 t: the Skiff
+(a runner), the Sokol (a courier, where a new game starts), the Mule
+and the Mayak, the Dart (a fast courier), the Drayman, the Tanker, the
+Odyssey (a deep-space freighter on its command sphere), the Carrack,
+the Barge, the Hauler, the Leviathan and the Colossus. And warships,
+armoured (1.6 to 3 times a freighter's hull for their size), with
+stronger engines and thrusters for their size and four or six ports
+for weapons, but little hold: the Kestrel (a patrol boat), the Lancer
+(a gunboat), the Vanguard (a frigate) and the Dominion (a cruiser). The
+traffic is mostly freighters, by the size of the station; about one in
+eight is a warship (named CNS ...), always armed, half its ports
+missile bays of better missiles and the rest better turrets. The
+traffic's ships fly the engines their class's spec gives them.
+In the
 outside view you can watch the main engine burn and the attitude
 thrusters puff as the ship turns. The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
@@ -402,16 +428,15 @@ crowd them. Both pull on the ship and light it from where they are,
 each in its colour, the light shared by how much of each reaches you;
 the stars and their orbit show in the star map's details.
 
-Combat is with homing missiles. Every ship has external slots, by its
-size: three on the smallest (the Skiff and the Sokol), four on the
-small freighters, five on the Drayman and the Barge, six on the rest.
+Combat is with homing missiles. Every ship has external slots, its
+cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
+on the big freighters and the warships.
 The mining drone takes one, and so does each missile bay (9,000 cr
 each, bought as many times as there are slots; one sells back for half
-once its tubes are empty): an open rack on the crew capsule's side, a
+once its tubes are empty): an open rack in a port on the cabin's side, a
 long narrow box frame one rocket wide, its rockets lying along the hull,
 noses forward, stacked three layers deep out from the hull, two end to
-end in each, each shown while it is aboard, the racks spaced round the
-capsule from the far side of the drone's. A ship with more drone and bays than a new one has slots can't
+end in each, each shown while it is aboard. A ship with more drone and bays than a new one has slots can't
 be part-exchanged for it. Missiles are bought in the Upgrades tab into
 the first empty tube (and sold back for half). They are all Wyverns, in
 three marks:

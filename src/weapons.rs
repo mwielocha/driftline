@@ -623,7 +623,7 @@ pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<
 /// Where a ship of class `class` launches from, in its own frame: the
 /// bay's tube mouths, and the way out.
 fn launch_point(class: usize, bay: usize, drones: usize, tube: usize) -> (DVec3, DVec3) {
-    let Design::Freighter(f) = &CLASSES[class].design;
+    let Design::Modular(f) = &CLASSES[class].design;
     let (centre, out) = crate::ship_model::bay_pod(f, bay, drones);
     // its place in the rack, thrown out of its open side
     let rack = Quat::from_rotation_arc(Vec3::X, out);
@@ -795,7 +795,7 @@ fn wreck(
 ) {
     let c = &CLASSES[class];
     let load: u32 = cargo.iter().sum();
-    let Design::Freighter(f) = &c.design;
+    let Design::Modular(f) = &c.design;
     let lay = f.layout();
     let mid = (lay.trunk_end + lay.spine_end) * 0.5;
     let root = commands
@@ -809,7 +809,7 @@ fn wreck(
     crate::ship_model::build_ship(commands, root, meshes, materials, images, class, 0, crate::ship_model::Marks::STANDARD);
     // containers: some of those it carried (ships with no racks have none
     // to lose)
-    let carried = if f.layers > 0 { c.containers_loaded(load) } else { 0 };
+    let carried = if f.containers() > 0 { c.containers_loaded(load) } else { 0 };
     let n = if carried > 0 { rng.int(0, carried.min(16) as i64) as usize } else { 0 };
     for _ in 0..n {
         // what is in it: a tonne of something the ship carried

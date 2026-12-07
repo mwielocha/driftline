@@ -253,7 +253,7 @@ fn fmt_secs(s: f64) -> String {
 /// capsule's side, its engine to the hull, its tower out (ship frame: the
 /// drone's middle, and its attitude).
 pub fn mount(class: usize, i: usize) -> (Vec3, Quat) {
-    let Design::Freighter(f) = &CLASSES[class].design;
+    let Design::Modular(f) = &CLASSES[class].design;
     let (at, out) = crate::ship_model::hardpoint(f, i);
     (at + out * (BELL_Z + 0.08), Quat::from_rotation_arc(Vec3::NEG_Z, out))
 }

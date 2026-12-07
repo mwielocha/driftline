@@ -96,7 +96,7 @@ const UNDOCK_SPEED: f64 = 3.0;
 pub const FUEL_CAPACITY: f32 = 5.0;
 /// credits to start with: for now, enough to buy any ship in the yard
 /// the ship a new game starts in (ships.rs): the Sokol
-pub const START_CLASS: usize = 1;
+
 const START_CREDITS: i64 = 100_000;
 /// a jump ends in orbit round the star this many of its radii out (beyond
 /// the ten within which the drive won't start)
@@ -290,7 +290,7 @@ pub fn setup(
     // a new game starts in a Sokol, armed: a missile bay of Mk3s, two
     // point defence turrets, and an autopilot, a targeting computer and a
     // jump drive
-    let class = START_CLASS;
+    let class = crate::ships::start_class();
     let (pos, vel, rot) = model.docked_pose(0, 0.0, CLASSES[class].nose);
     let mut fit = crate::modules::Fit::default();
     {
@@ -1225,8 +1225,8 @@ mod tests {
     /// For now the player starts able to buy any ship outright.
     #[test]
     fn can_afford_any_ship() {
-        assert_eq!(CLASSES[START_CLASS].name, "Sokol");
-        assert_eq!(CLASSES[START_CLASS].external_slots(), 3);
+        assert_eq!(CLASSES[crate::ships::start_class()].name, "Sokol");
+        assert_eq!(CLASSES[crate::ships::start_class()].external_slots(), 3);
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
     }

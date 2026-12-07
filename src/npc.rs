@@ -104,6 +104,18 @@ impl Arms {
         let mut rng = Rng::new((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA2_35);
         let slots = CLASSES[class].external_slots() as i64;
         let mut a = Arms::default();
+        if CLASSES[class].spec().role == crate::ships::Role::Military {
+            // a warship: always armed, half its ports bays, the rest
+            // turrets, better ones; its racks full of better missiles
+            a.bays = (slots / 2).max(1) as u8;
+            for _ in 0..(slots - a.bays as i64).max(0) {
+                a.turrets.push(if rng.f64() < 0.5 { 2 } else { 3 });
+            }
+            for _ in 0..a.bays as usize * crate::weapons::SLOTS {
+                a.missiles.push(if rng.f64() < 0.5 { 1 } else { 2 });
+            }
+            return a;
+        }
         if rng.f64() < 0.4 {
             a.bays = rng.int(1, (slots / 2).max(1)) as u8;
         }
@@ -121,8 +133,9 @@ impl Arms {
         a
     }
 
-    /// how its model shows them
-    pub fn marks(&self) -> ship_model::Marks {
+    /// how its model shows them, on a ship of class `class` (with its
+    /// class's engines)
+    pub fn marks(&self, class: usize) -> ship_model::Marks {
         let mut loaded = [[0u8; 6]; 6];
         for (k, &m) in self.missiles.iter().enumerate().take(36) {
             loaded[k / 6][k % 6] = m + 1;
@@ -131,7 +144,7 @@ impl Arms {
         for (k, &m) in self.turrets.iter().enumerate().take(6) {
             pds_mk[k] = m.clamp(1, 3);
         }
-        ship_model::Marks { bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, ..ship_model::Marks::STANDARD }
+        ship_model::Marks { engines: CLASSES[class].spec().stock_engines, bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, ..ship_model::Marks::STANDARD }
     }
 }
 
@@ -242,6 +255,10 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     let mut rng = Rng::new(galaxy::GALAXY_SEED ^ 0xF1EE7);
     let mut ports = Vec::new();
     let mut npcs = Vec::new();
+    // the classes the traffic is drawn from: freighters by size, and the
+    // warships
+    let cargo_classes: Vec<usize> = (0..CLASSES.len()).filter(|&c| CLASSES[c].spec().role == crate::ships::Role::Cargo).collect();
+    let navy: Vec<usize> = (0..CLASSES.len()).filter(|&c| CLASSES[c].spec().role == crate::ships::Role::Military).collect();
     for (i, sys) in galaxy.systems.iter().enumerate() {
         let info = galaxy::generate_system(sys);
         let size = info.station.size();
@@ -254,11 +271,16 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
         });
         let count = 2 + (size * 12.0).round() as usize;
         for _ in 0..count {
-            // bigger worlds see bigger ships
-            let hi = (2.0 + size * (CLASSES.len() - 2) as f32).round() as i64;
-            let class = rng.int((hi - 5).max(0), hi.min(CLASSES.len() as i64 - 1)) as usize;
+            // bigger worlds see bigger ships; now and then a warship
+            let hi = (2.0 + size * (cargo_classes.len() - 2) as f32).round() as i64;
+            let mut class = cargo_classes[rng.int((hi - 5).max(0), hi.min(cargo_classes.len() as i64 - 1)) as usize];
+            let warship = !navy.is_empty() && rng.f64() < 0.12;
+            if warship {
+                class = navy[rng.int(0, navy.len() as i64 - 1) as usize];
+            }
             let id = npcs.len() as u32;
-            let name = format!("{} {}", rng.pick(&["MV", "SS", "CV", "MS"]), galaxy::make_name(&mut rng));
+            let prefix = if warship { "CNS" } else { rng.pick(&["MV", "SS", "CV", "MS"]) };
+            let name = format!("{prefix} {}", galaxy::make_name(&mut rng));
             npcs.push(Npc {
                 id,
                 name,
@@ -377,7 +399,7 @@ fn spawn_model(
     let root = commands
         .spawn((Transform::default(), Visibility::default(), NpcModel(npc.id), Drives::default(), SystemEntity))
         .id();
-    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, npc.arms.marks());
+    ship_model::build_ship(commands, root, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
     (root, shown)
 }
 
@@ -517,7 +539,7 @@ fn spawn_models(
         if shown != l.shown {
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
-            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks());
+            ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
         }
     }
 }
