@@ -33,6 +33,7 @@ pub enum Win {
     Ship,
     Navigation,
     Autopilot,
+    NavComputer,
     Target,
     Mining,
     Weapons,
@@ -41,7 +42,7 @@ pub enum Win {
 }
 
 impl Win {
-    pub const ALL: [Win; 9] = [Win::Flight, Win::Ship, Win::Navigation, Win::Autopilot, Win::Target, Win::Mining, Win::Weapons, Win::Messages, Win::Help];
+    pub const ALL: [Win; 10] = [Win::Flight, Win::Ship, Win::Navigation, Win::Autopilot, Win::NavComputer, Win::Target, Win::Mining, Win::Weapons, Win::Messages, Win::Help];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -49,6 +50,7 @@ impl Win {
             Win::Ship => "Ship",
             Win::Navigation => "Navigation",
             Win::Autopilot => "Autopilot",
+            Win::NavComputer => "Nav computer",
             Win::Target => "Target",
             Win::Mining => "Drone control",
             Win::Weapons => "Weapon control",

@@ -123,6 +123,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::Thrusters => thrusters(&mut p, m.mk),
         Kind::Targeting => targeting(&mut p),
         Kind::Autopilot => autopilot(&mut p),
+        Kind::NavComputer => nav_computer(&mut p),
         Kind::JumpDrive => jump_drive(&mut p, m.mk),
         Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun => unreachable!(),
     }
@@ -277,6 +278,36 @@ fn targeting(p: &mut Parts) -> f32 {
 
 /// The autopilot: a flight computer in a rack, and on it the inertial
 /// platform, a gyro sphere held in three gimbal rings, under a frame.
+/// The navigation computer: a rack box with a screen showing a target's
+/// cross and a course, its keypad, and a star tracker's lens hood on top.
+fn nav_computer(p: &mut Parts) -> f32 {
+    let body = p.mat([0.22, 0.25, 0.28], 0.5, 0.5);
+    let dark = p.mat([0.06, 0.06, 0.07], 0.3, 0.4);
+    let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);
+    let screen = p.glow([0.1, 0.35, 0.45], 1.5);
+    let cyan = p.glow([0.35, 0.9, 1.0], 4.0);
+    let amber = p.glow([1.0, 0.7, 0.2], 3.0);
+    p.add(Cuboid::new(1.3, 0.8, 0.7), &body, Transform::default());
+    p.add(Cuboid::new(1.34, 0.06, 0.74), &steel, Transform::from_xyz(0.0, 0.42, 0.0));
+    p.add(Cuboid::new(0.8, 0.5, 0.02), &screen, Transform::from_xyz(-0.15, 0.05, 0.36));
+    // the target's cross and the course toward it
+    p.add(Cuboid::new(0.2, 0.02, 0.01), &cyan, Transform::from_xyz(0.05, 0.15, 0.375));
+    p.add(Cuboid::new(0.02, 0.2, 0.01), &cyan, Transform::from_xyz(0.05, 0.15, 0.375));
+    p.add(Cuboid::new(0.4, 0.015, 0.01), &cyan, Transform::from_xyz(-0.2, 0.0, 0.375).with_rotation(Quat::from_rotation_z(0.4)));
+    p.add(Cuboid::new(0.08, 0.08, 0.01), &amber, Transform::from_xyz(-0.4, -0.12, 0.375).with_rotation(Quat::from_rotation_z(0.785)));
+    // the keypad
+    for i in 0..3 {
+        for j in 0..4 {
+            p.add(Cuboid::new(0.06, 0.06, 0.03), &dark, Transform::from_xyz(0.4 + i as f32 * 0.08, 0.2 - j as f32 * 0.1, 0.36));
+        }
+    }
+    // the star tracker on top: a drum and its lens hood, looking up
+    p.add(Cylinder::new(0.16, 0.25), &steel, Transform::from_xyz(0.35, 0.58, -0.05));
+    p.add(Cylinder::new(0.2, 0.18), &dark, Transform::from_xyz(0.35, 0.78, -0.05));
+    p.add(Cylinder::new(0.13, 0.02), &screen, Transform::from_xyz(0.35, 0.87, -0.05));
+    1.6
+}
+
 fn autopilot(p: &mut Parts) -> f32 {
     let body = p.mat([0.18, 0.22, 0.3], 0.5, 0.5);
     let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);

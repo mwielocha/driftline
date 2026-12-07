@@ -219,7 +219,9 @@ Flying is on the keys; the windows have buttons for the rest.
 FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          Z X: time slower / faster
+          Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
+NAV COMP  (an upgrade) its window: Enable; the cyan marker is the way to burn to the target,
+          amber when it's time to flip and brake (time drops to x1)
 AUTOPILOT (an upgrade) P: fly to the target   T: face it   V: match speed and hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous (ctrl: ships only)
@@ -349,6 +351,10 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 key_button(r, "Match & hold (V)", &[K::KeyV]);
             });
         });
+        // the navigation computer (shown with one fitted)
+        win::window(c, Win::NavComputer, true, Node::default(), |b| {
+            crate::navcomp::window_body(b);
+        });
         // the targeting computer: what is targeted, drawn (with a targeting
         // computer fitted), and what it is
         win::window(c, Win::Target, true, Node::default(), |b| {
@@ -468,6 +474,9 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         UiTransform::default(),
         ProgradeArrow,
     ));
+    // the navigation computer's marker, and the time bar
+    crate::navcomp::spawn_marker(&mut commands, images.add(crate::textures::triangle()));
+    crate::timebar::spawn(&mut commands);
     commands.spawn((ring(AMBER), Retrograde)).with_children(|r| {
         r.spawn((Text::new("x"), text(16.0, AMBER)));
     });
@@ -641,8 +650,8 @@ pub fn update(
         fmt_time(t)
     );
     let wanted = TIME_STEPS[clock.wanted];
-    s += &format!("time x{:.0}", clock.accel);
-    if clock.accel < wanted {
+    s += &if clock.paused { "time PAUSED".to_string() } else { format!("time x{:.0}", clock.accel) };
+    if clock.accel < wanted && !clock.paused {
         if clock.missile_cap {
             s += &format!(" (x{wanted:.0}: missiles in flight)");
         } else if clock.autopilot_cap {

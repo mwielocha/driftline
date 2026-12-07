@@ -49,7 +49,8 @@ behind (no target picked, no camera turned).
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | Tab / shift+Tab | next / previous target, nearest first: bodies, and ships within 100 km; with ctrl, ships only |
-| Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations) |
+| Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
+| Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking): station, market, shipyard |
 | I | the ship screen |
@@ -59,6 +60,29 @@ behind (no target picked, no camera turned).
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
+
+Time runs at x1 to x10,000: the TIME buttons at the right end of the
+taskbar, one for each rate, light the rate asked for (click it again for
+x1); a rate faster than allowed where the ship is (near planets and
+stations, or with missiles flying) is dimmed, and time runs as fast as it
+may; Pause holds game time still. Docked, any rate goes (the station
+holds the ship). Time drops back to x1 when the autopilot arrives (in
+orbit, or at a station to dock) and when the navigation computer says to
+brake.
+
+The navigation computer (an upgrade, no slot) has a window of its own:
+Enable it and, with a target, a cyan diamond on the HUD (an arrow at the
+screen's edge when it is off screen) marks the way to point the nose and
+burn to meet the target and stop by it (300 m off a ship, 2 km off a
+station, out of a body's air), with what to do (TURN, BURN) and about
+how long it will take. It works it out afresh all the time from where
+the target is and how it moves relative to the ship: it wants the ship
+closing no faster than the engine can brake from in the distance left
+(with a margin), and the burn is the difference between that and how
+the ship is moving now, so it leans against any drift and follows a
+moving target. When the time comes to brake the marker turns amber
+(FLIP & BRAKE, then BRAKE), the message says so and time drops to x1;
+at the target, slow, it says ON TARGET.
 
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
@@ -243,6 +267,7 @@ to any ship you change to.
 | Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot | 8,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer) |
+| Navigation computer | 6,000 | the way to burn to meet the target, marked on the HUD (a guidance computer on a star tracker; no slot) |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone | 6,000 | mining asteroids (below) |
 

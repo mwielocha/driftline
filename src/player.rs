@@ -116,6 +116,10 @@ pub struct SimClock {
     pub autopilot_cap: bool,
     /// missiles in flight hold the rate down
     pub missile_cap: bool,
+    /// game time held still (the time bar's Pause)
+    pub paused: bool,
+    /// the fastest the rate may run here and now
+    pub cap: f64,
 }
 
 #[derive(Resource)]
@@ -346,6 +350,8 @@ pub fn setup(
         wanted: 0,
         autopilot_cap: false,
         missile_cap: false,
+        paused: false,
+        cap: 1.0,
     });
     let mut msg = Message::default();
     msg.show("Docked in your Sokol: a bay of Wyvern Mk3s, two point defence turrets, autopilot, targeting computer, jump drive. O: station screen, L: undock, F1: help.");
@@ -725,7 +731,8 @@ pub fn physics(
     guns: Res<crate::pds::Guns>,
     rail: Res<crate::railgun::Rail>,
 ) {
-    let mut cap = time_cap(&model, &ship, clock.t);
+    // (docked, held by the station: any rate)
+    let mut cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
     // missiles in flight, or gunfire: ten times at most, so a fight can be
     // followed
     let fighting = missiles.flying() || guns.active() || rail.active();
@@ -736,9 +743,13 @@ pub fn physics(
     // (the autopilot steers and thrusts in the physics steps, which stay
     // short whatever the rate, so it needs no limit of its own)
     clock.autopilot_cap = false;
-    clock.accel = TIME_STEPS[clock.wanted].min(cap);
+    clock.cap = cap;
+    clock.accel = if clock.paused { 0.0 } else { TIME_STEPS[clock.wanted].min(cap) };
 
     let span = (time.delta_secs() as f64).min(0.1) * clock.accel;
+    if span <= 0.0 {
+        return;
+    }
     // the load doesn't change in flight
     let perf = ship.perf();
     let steps = (span / 1.0).ceil().clamp(1.0, 4000.0) as usize;
@@ -871,7 +882,8 @@ pub fn physics(
                     (Phase::Orbit, _) => {
                         ship.autopilot = None;
                         ship.thrust = 0.0;
-                        msg.show(format!("Autopilot: in orbit round {name}."));
+                        clock.wanted = 0;
+                        msg.show(format!("Autopilot: in orbit round {name} (time x1)."));
                     }
                 }
             }

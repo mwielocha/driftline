@@ -174,14 +174,13 @@ pub fn pod() -> Image {
     c.arc((cx, base - rb * 0.6), rb * 1.17, 0.54, std::f32::consts::PI - 0.54, GREEN);
     c.line((cx - 3.0, base + rb * 0.58), (cx - 5.0, base + rb * 0.58 + 6.0), FAINT);
     c.line((cx + 3.0, base + rb * 0.58), (cx + 5.0, base + rb * 0.58 + 6.0), FAINT);
-    // the tower, and its rocket
-    let rocket = h * 0.1;
-    c.line((cx - rt, top), (cx - 2.0, rocket + 6.0), FAINT);
-    c.line((cx + rt, top), (cx + 2.0, rocket + 6.0), FAINT);
-    c.line((cx - 2.0, rocket + 6.0), (cx - 2.0, rocket), GREEN);
-    c.line((cx + 2.0, rocket + 6.0), (cx + 2.0, rocket), GREEN);
-    c.line((cx - 2.0, rocket), (cx, rocket - 4.0), GREEN);
-    c.line((cx + 2.0, rocket), (cx, rocket - 4.0), GREEN);
+    // the thruster head: a short drum, its jets out to the sides
+    let head = top - 5.0;
+    c.line((cx - rt, top), (cx - rt, head), GREEN);
+    c.line((cx + rt, top), (cx + rt, head), GREEN);
+    c.line((cx - rt, head), (cx + rt, head), GREEN);
+    c.line((cx - rt, head + 2.0), (cx - rt - 4.0, head - 1.0), FAINT);
+    c.line((cx + rt, head + 2.0), (cx + rt + 4.0, head - 1.0), FAINT);
     // the legs: out and up to the knees, long shins down
     for (side, knee_x, foot_x) in [(-1.0f32, w * 0.12, w * 0.1), (1.0, w * 0.88, w * 0.9)] {
         let hip = (cx + side * rb, base - 2.0);

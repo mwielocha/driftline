@@ -25,9 +25,11 @@ pub enum Kind {
     Pds,
     /// a railgun, firing straight ahead
     Railgun,
+    /// the navigation computer: the way to burn to meet the target
+    NavComputer,
 }
 
-const N_KINDS: usize = 9;
+const N_KINDS: usize = 10;
 
 impl Kind {
     /// missile bays: a ship has as many as it buys (the count is kept
@@ -57,6 +59,7 @@ impl Kind {
             Kind::MissileBay => "missile bay",
             Kind::Pds => "point defence turret",
             Kind::Railgun => "railgun",
+            Kind::NavComputer => "navigation computer",
         }
     }
 }
@@ -84,7 +87,7 @@ const ENGINE_K: [f64; 3] = [1.0, 1.3, 1.65];
 /// attitude thruster torque and side push by mark
 const THRUSTER_K: [f64; 3] = [1.0, 1.5, 2.1];
 
-pub const MODULES: [Module; 19] = [
+pub const MODULES: [Module; 20] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -140,6 +143,13 @@ pub const MODULES: [Module; 19] = [
         name: "Autopilot",
         price: 8_000,
         about: "An inertial platform and flight computer (P).\nIt flies the ship to the planet, moon or station targeted:\nburn, turn round, brake, and orbit or dock on arrival.",
+    },
+    Module {
+        kind: Kind::NavComputer,
+        mk: 1,
+        name: "Navigation computer",
+        price: 6_000,
+        about: "A guidance computer on a star tracker. Switched on (its\nwindow), it marks on the HUD the way to point and burn to\nmeet the target, moving as it moves, and says when to\nflip and brake (time back to x1). No slot needed.",
     },
     Module {
         kind: Kind::JumpDrive,
@@ -320,7 +330,7 @@ impl Fit {
     /// what is fitted, in a line or two
     pub fn summary(&self) -> String {
         let mut s = format!("engines Mk{}, thrusters Mk{}", self.mk(Kind::Engines), self.mk(Kind::Thrusters));
-        for k in [Kind::Targeting, Kind::Autopilot, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
+        for k in [Kind::Targeting, Kind::Autopilot, Kind::NavComputer, Kind::JumpDrive, Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
             if k == Kind::Railgun && self.has(k) {
                 s += &format!(", railgun Mk{}", self.mk(k));
             } else if k == Kind::Pds && self.has(k) {
