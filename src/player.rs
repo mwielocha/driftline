@@ -1117,8 +1117,16 @@ pub fn physics(
             match target_state(&model, &fleet, &ship, t).filter(|_| ship.target_ship == Some(ic.id)) {
                 Some((tp, tv)) => {
                     let u = ship.vel - tv;
-                    let p = crate::autopilot::plan(tp - ship.pos, u, perf.main * 0.8, ALONGSIDE);
-                    if p.dist <= 0.0 && u.length() < HOLD_RCS {
+                    let mut p = crate::autopilot::plan(tp - ship.pos, u, perf.main * 0.8, ALONGSIDE);
+                    // a body in the way, or on the course: for a point off
+                    // its edge instead, keeping the speed for the whole way
+                    // (no braking there)
+                    let detour = crate::autopilot::avoid(&model, t, ship.pos, ship.vel, tp);
+                    if let Some((_, w, cv)) = detour {
+                        let past = (tp - w).length();
+                        p = crate::autopilot::plan(w - ship.pos, ship.vel - cv, perf.main * 0.8, -past);
+                    }
+                    if detour.is_none() && p.dist <= 0.0 && u.length() < HOLD_RCS {
                         ship.intercept = None;
                         ship.hold = Some(ship.pos - tp);
                         ship.hold_matched = true;
@@ -1139,7 +1147,7 @@ pub fn physics(
                         if fwd.dot(p.aim) > 0.985 {
                             a += fwd * perf.main.min(p.dv / h);
                             ship.thrust = 1.0;
-                            ic.status = if p.braking { "braking" } else { "burning" };
+                            ic.status = if detour.is_some() { "steering round" } else if p.braking { "braking" } else { "burning" };
                         } else {
                             ship.thrust = 0.0;
                             ic.status = if p.braking { "turning to brake" } else { "turning" };
