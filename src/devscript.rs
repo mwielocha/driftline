@@ -474,6 +474,29 @@ fn run(
                     ship.spin = bevy::math::DVec3::ZERO;
                 }
             }
+            // the nearest miner set to work at its rock, the ship D m off
+            // it (on the far side from the rock), looking past it at the
+            // rock
+            "nearminer" => {
+                if let (Some(f), Ok(d)) = (fleet.as_mut(), arg.trim().parse::<f64>()) {
+                    if let Some((mp, rock)) = f.dev_mine(&mut model, ship.pos, clock.t) {
+                        let (rp, rv) = model.state(rock, clock.t);
+                        let out = (mp - rp).normalize();
+                        let side = out.any_orthonormal_vector();
+                        let at = mp + (out * 2.0 + side).normalize() * d;
+                        ship.docked = false;
+                        ship.port = None;
+                        ship.pos = at;
+                        // (moving as the miner does, turning with its rock)
+                        ship.vel = rv + crate::world::rock_omega(&model, rock).cross(mp - rp);
+                        // (looking between the miner and the rock's
+                        // surface under it)
+                        let look = mp + (rp - mp).normalize() * d * 0.3;
+                        ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, (look - at).normalize());
+                        ship.spin = bevy::math::DVec3::ZERO;
+                    }
+                }
+            }
             // the nearest miner targeted
             "tminer" => {
                 if let Some(f) = fleet.as_ref() {

@@ -1360,7 +1360,7 @@ pub fn physics(
             if b.kind == BodyKind::Station {
                 continue;
             }
-            if whole && (model.state(i, t).0 - ship.pos).length() < b.radius {
+            if whole && crate::world::inside(&model, i, ship.pos, t) {
                 // into a world: wrecked on it, coming to rest with it
                 let name = b.name.clone();
                 lost(&mut ship, &format!("a crash into {name}"));

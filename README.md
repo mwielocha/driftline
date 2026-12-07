@@ -870,9 +870,16 @@ station says so.
 Miners (named MX ...) work the asteroids of their home system: a few
 small haulers per system with a station and rocks, flying for Deepcore
 Extraction, Halvorsen Minerals or for themselves. A miner undocks,
-flies out to one of the rocks nearest its station, holds off it working
-for twenty to forty minutes, and comes home with a hold full of what the
-rock is made of, unloaded into the station's market. Off-screen, the
+flies out to one of the rocks nearest its station, settles to hover some
+way over a spot on its surface (turning with the rock), and sends its two
+or three drones down to work it, as yours do: round and down to the
+ground, a spell hovering there throwing up dust, back up, and again,
+each with a blinking marker light so they can be followed from afar.
+After twenty to forty minutes it comes home with a hold full of what the
+rock is made of, unloaded into the station's market.
+
+Asteroids turn steadily with the game's clock, and a crash into one is
+judged against its real, lumpy surface (not a sphere round it). Off-screen, the
 round trip takes about an hour and a half. You stand with each from -100 (hated) to 100
 (trusted), starting neutral (a little in favour with Meridian and
 Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
