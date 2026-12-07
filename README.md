@@ -424,6 +424,38 @@ you paid 11: a loss of 1 cr." (or a profit, or all profit for what cost
 nothing). Fuel pumped from the hold into the tank takes its share of
 the cost with it.
 
+The markets trade 23 goods, each made cheap where one kind of economy
+makes it (about half its base price, plenty in stock) and wanted dear
+where another needs it (half as much again or more, little in stock),
+so each has its runs; a station buys back at 95% of what it asks.
+Point at a good in the market for a line on it:
+
+| good | base, cr/t | made at | wanted at |
+|---|---|---|---|
+| Grain | 20 | farms | mines, industry, high tech |
+| Meat | 90 | farms | mines, industry |
+| Luxury foods | 240 | farms | mines, high tech, industry |
+| Spirits | 160 | farms | mines, high tech |
+| Ice | 55 | mines | farms |
+| Carbonaceous | 60 | mines | farms (soil) |
+| Volatiles | 85 | mines | farms (fertiliser) |
+| Nickel-iron | 95 | mines | industry |
+| Silicates | 30 | mines | high tech, industry |
+| Platinum | 700 | mines (scarce) | high tech, industry |
+| Fuel | 40 | mines, industry | farms, high tech |
+| Fertiliser | 50 | industry | farms |
+| Machinery | 120 | industry | farms, mines |
+| Tools | 80 | industry | mines, farms |
+| Mining equipment | 260 | industry | mines |
+| Plastics | 70 | industry | high tech, farms |
+| Textiles | 60 | industry, farms | mines, high tech |
+| Consumer goods | 130 | industry | mines, farms |
+| Alloys | 70 | industry | high tech, farms, mines |
+| Computers | 450 | industry | high tech, mines, farms |
+| Medicine | 200 | high tech | mines, farms, industry |
+| Semiconductors | 320 | high tech | industry, mines |
+| Robots | 950 | high tech (scarce) | mines, industry, farms |
+
 Stations keep stock: plenty of what their economy makes, little of what
 it needs, more at bigger stations. Buying and selling moves it, as do
 the freighters unloading and loading there, and over some hours it
