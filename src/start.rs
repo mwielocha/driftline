@@ -338,6 +338,31 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                         });
                     }
                 });
+                // quit the game
+                bottom
+                    .spawn((
+                        Node { padding: UiRect::axes(Val::Px(28.0), Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(8.0)), ..default() },
+                        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                        BackgroundColor(PANEL),
+                    ))
+                    .with_children(|b| {
+                        b.spawn((Text::new("Quit"), TextFont::from_font_size(16.0), TextColor(GREEN), bevy::picking::Pickable::IGNORE));
+                    })
+                    .observe(|ev: On<PointerOver>, mut bg: Query<&mut BackgroundColor>| {
+                        if let Ok(mut b) = bg.get_mut(ev.entity) {
+                            b.0 = LIT;
+                        }
+                    })
+                    .observe(|ev: On<PointerOut>, mut bg: Query<&mut BackgroundColor>| {
+                        if let Ok(mut b) = bg.get_mut(ev.entity) {
+                            b.0 = PANEL;
+                        }
+                    })
+                    .observe(|ev: On<PointerClick>, mut exit: MessageWriter<AppExit>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            exit.write(AppExit::Success);
+                        }
+                    });
             });
         });
 }
