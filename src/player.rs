@@ -1039,10 +1039,6 @@ fn time_cap(model: &SystemModel, ship: &Ship, t: f64) -> f64 {
     cap
 }
 
-/// shots this near the ship hold time at x1, m (farther off, others'
-/// fights don't)
-const COMBAT_NEAR: f64 = 50_000.0;
-
 /// Advance game time: gravity, thrust and collisions, in sub-steps.
 pub fn physics(
     time: Res<Time>,
@@ -1054,17 +1050,19 @@ pub fn physics(
     missiles: Res<crate::weapons::Missiles>,
     guns: Res<crate::pds::Guns>,
     rail: Res<crate::railgun::Rail>,
+    mut was_fighting: Local<bool>,
 ) {
     // (docked, held by the station: any rate)
-    let mut cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
-    // missiles in flight, or gunfire: real time, so a fight is fought as
-    // it happens (the rate picked comes back when it is over)
-    // (the player's fight only: what is after it, or its own, or near it)
-    let fighting = missiles.near(ship.pos, COMBAT_NEAR) || guns.near(ship.pos, COMBAT_NEAR) || rail.near(ship.pos, COMBAT_NEAR);
-    clock.missile_cap = fighting && cap > 1.0;
-    if fighting {
-        cap = cap.min(1.0);
+    let cap = if ship.docked { *TIME_STEPS.last().unwrap() } else { time_cap(&model, &ship, clock.t) };
+    // shooting breaking out anywhere in the system (missiles, gunfire,
+    // slugs where there were none): time back to x1, once, so it isn't
+    // missed; any rate may be picked again after
+    let fighting = missiles.near(ship.pos, f64::INFINITY) || guns.near(ship.pos, f64::INFINITY) || rail.near(ship.pos, f64::INFINITY);
+    if fighting && !*was_fighting {
+        clock.wanted = 0;
     }
+    *was_fighting = fighting;
+    clock.missile_cap = false;
     // (the autopilot steers and thrusts in the physics steps, which stay
     // short whatever the rate, so it needs no limit of its own)
     clock.autopilot_cap = false;
