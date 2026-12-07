@@ -39,6 +39,7 @@ pub fn update(
     ship: Res<Ship>,
     model: Res<SystemModel>,
     mut view: ResMut<crate::camera::View>,
+    mut fleet: ResMut<crate::npc::Fleet>,
     mut clock: ResMut<SimClock>,
     mut next: ResMut<NextState<crate::start::AppState>>,
     parts: Query<Entity, With<DeathPart>>,
@@ -55,6 +56,8 @@ pub fn update(
     }
     let Some(since) = screen.since else {
         screen.since = Some(now);
+        // its attackers break off
+        fleet.stand_down();
         return;
     };
     // the camera circling the wreck all the while, time at x1
