@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -513,6 +513,12 @@ fn run(
             "page" => {
                 if let Ok(k) = arg.trim().parse::<usize>() {
                     extra.3.dev_page(k);
+                }
+            }
+            // the HUD hidden (for a clear view)
+            "nohud" => {
+                for mut n in extra.6.iter_mut() {
+                    n.display = Display::None;
                 }
             }
             // a raider after another ship brought down, as if by the player

@@ -668,7 +668,10 @@ halo in its colour fading out round it (many faint shells), close in a
 few times its size, far off still some ten degrees across, so even from
 the outer worlds it shines. About one system in ten is a pulsar: a neutron
 star 12 km across, too small to see from afar but for a bright point, its
-light faint and blue, sweeping two narrow beams of light round the sky
+light faint and blue, in a tight hot blue-white glow, sweeping two
+beams of light round the sky (glowing shafts, a hot core and a soft
+sheath, fading out along their length, pulses of light running out
+along them)
 as it spins (once a second or two). Its worlds are barren, their oceans
 long since stripped away. Its gravity is crushing close in, so jumps
 end, the autopilot stops and jumps are allowed as if it were a small

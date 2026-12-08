@@ -455,6 +455,8 @@ fn beam_mesh(half_angle: f32) -> Mesh {
     let mut col = Vec::new();
     let mut nrm = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
+    // (u along it, from the star: the shader fades and pulses by it)
+    let mut uvs = Vec::new();
     for dir in [1.0f32, -1.0] {
         let base = pos.len() as u32;
         for i in 0..=steps {
@@ -468,6 +470,7 @@ fn beam_mesh(half_angle: f32) -> Mesh {
                 pos.push([cs * r_end * y, dir * y, sn * r_end * y]);
                 nrm.push([cs, 0.0, sn]);
                 col.push([b, b, b, 1.0]);
+                uvs.push([y, j as f32 / sides as f32]);
             }
         }
         for i in 0..steps {
@@ -482,7 +485,74 @@ fn beam_mesh(half_angle: f32) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_indices(Indices::U32(idx))
+}
+
+/// A pulsar's beam (assets/shaders/pulsar_beam.wesl): a glowing shaft of
+/// light, soft at its edges, pulses running out along it.
+#[derive(Asset, bevy::render::render_resource::AsBindGroup, Reflect, Debug, Clone)]
+pub struct BeamMaterial {
+    /// its colour and brightness; the camera's position (render space) and
+    /// the time
+    #[uniform(0)]
+    pub colour: Vec4,
+    #[uniform(0)]
+    pub camera: Vec4,
+}
+
+impl Material for BeamMaterial {
+    fn fragment_shader() -> bevy::shader::ShaderRef {
+        "shaders/pulsar_beam.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Add
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &bevy::pbr::MaterialPipeline,
+        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
+        _: &bevy::mesh::MeshVertexBufferLayoutRef,
+        _: bevy::pbr::MaterialPipelineKey<Self>,
+    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
+        // both faces: the near side and the far, each adding its glow
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// a pulsar's beam just spawned, its material to make: its colour
+#[derive(Component)]
+pub struct NewBeam(pub Vec4);
+
+/// Give the beams just spawned their material.
+pub fn make_beams(mut commands: Commands, new: Query<(Entity, &NewBeam)>, mut mats: ResMut<Assets<BeamMaterial>>) {
+    for (e, b) in new.iter() {
+        let m = mats.add(BeamMaterial { colour: b.0, camera: Vec4::ZERO });
+        commands.entity(e).remove::<NewBeam>().insert((MeshMaterial3d(m.clone()), BeamShell(m)));
+    }
+}
+
+/// a pulsar's beam's material, to keep up to date
+#[derive(Component)]
+pub struct BeamShell(pub Handle<BeamMaterial>);
+
+/// Keep the beams' camera and time up to date.
+pub fn update_beams(time: Res<Time>, camera: Single<&Transform, With<crate::player::ShipCamera>>, beams: Query<&BeamShell>, mut mats: ResMut<Assets<BeamMaterial>>) {
+    for b in beams.iter() {
+        if let Some(mut m) = mats.get_mut(&b.0) {
+            m.camera = camera.translation.extend(time.elapsed_secs_wrapped());
+        }
+    }
 }
 
 /// Turn the pulsars' beams.
@@ -569,16 +639,19 @@ pub fn spawn_system_visuals(
                     SystemEntity,
                 ));
                 // its glow round it, fading out, as on the title screen:
-                // many faint shells (a neutron star's is its beams)
-                if st.pulsar.is_none() {
+                // many faint shells (a neutron star's tight and hot,
+                // blue-white, where its beams blaze out of it)
+                {
+                    let pulsar = st.pulsar.is_some();
+                    let (spread, bright, col) = if pulsar { (1.2, 0.16, [c[0] * 0.75, c[1] * 0.9, c[2] * 1.2]) } else { (2.2, 0.07, c) };
                     let shell = meshes.add(Sphere::new(1.0).mesh().uv(48, 24));
                     // (under one node, grown with the distance: `star_glow`)
                     e.with_children(|g| {
                         g.spawn((Transform::default(), Visibility::Inherited, StarGlow(i))).with_children(|g| {
                         for n in 0..24 {
                             let f = n as f32 / 24.0;
-                            let (k, a) = (1.02 + 2.2 * f * f, 0.07 * (1.0 - f).powi(2));
-                            let m = materials.add(StandardMaterial { base_color: Color::srgba(c[0], c[1], c[2], a), unlit: true, alpha_mode: AlphaMode::Add, ..default() });
+                            let (k, a) = (1.02 + spread * f * f, bright * (1.0 - f).powi(2));
+                            let m = materials.add(StandardMaterial { base_color: Color::srgba(col[0], col[1], col[2], a), unlit: true, alpha_mode: AlphaMode::Add, ..default() });
                             // (the main view's only: the target view, zoomed
                             // in, would see it grown huge)
                             g.spawn((Mesh3d(shell.clone()), MeshMaterial3d(m), Transform::from_scale(Vec3::splat(k)), NotShadowCaster, bevy::camera::visibility::RenderLayers::layer(crate::camera::ATMOSPHERE_LAYER)));
@@ -588,27 +661,19 @@ pub fn spawn_system_visuals(
                 }
                 if let Some(p) = st.pulsar {
                     e.insert(PointStar);
-                    // the beams: a bright narrow core in a wider, fainter
-                    // sheath, both turning with the star
+                    // the beams: a shaft of light each way, glowing (a hot
+                    // core, a soft sheath), turning with the star
                     let axis = Vec3::from(p.axis).normalize();
-                    for (half, k) in [(0.02, 1.4), (0.07, 0.3)] {
-                        let beam = materials.add(StandardMaterial {
-                            base_color: Color::linear_rgb(c[0] * k * 0.8, c[1] * k, c[2] * k * 1.5),
-                            unlit: true,
-                            alpha_mode: AlphaMode::Add,
-                            cull_mode: None,
-                            ..default()
-                        });
-                        commands.spawn((
-                            Mesh3d(meshes.add(beam_mesh(half))),
-                            MeshMaterial3d(beam),
-                            Transform::from_scale(Vec3::splat(BEAM_LENGTH)),
-                            NotShadowCaster,
-                            BodyVisual(i),
-                            PulsarBeams { axis, tilt: p.tilt, period: p.period },
-                            SystemEntity,
-                        ));
-                    }
+                    // (its material made by `make_beams`)
+                    commands.spawn((
+                        Mesh3d(meshes.add(beam_mesh(0.045))),
+                        Transform::from_scale(Vec3::splat(BEAM_LENGTH)),
+                        NotShadowCaster,
+                        BodyVisual(i),
+                        PulsarBeams { axis, tilt: p.tilt, period: p.period },
+                        NewBeam(Vec4::new(c[0] * 0.6, c[1] * 0.8, c[2] * 1.2, 1.6)),
+                        SystemEntity,
+                    ));
                 }
             }
             BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => {
@@ -1043,6 +1108,9 @@ pub struct StarGlow(usize);
 /// the least a star's glow spans, as a share of its distance (some ten
 /// degrees across): far off, it still glows as on the title screen
 const GLOW_MIN: f32 = 0.05;
+/// a neutron star is drawn no smaller than this share of its distance
+/// (a bright point)
+pub const POINT_STAR: f32 = 0.0012;
 
 /// Grow each star's glow with its distance, so far off it still shows (a
 /// soft halo some degrees across); close in, as it is (a few radii).
@@ -1052,8 +1120,11 @@ pub fn star_glow(model: Res<SystemModel>, clock: Res<crate::player::SimClock>, s
             continue;
         }
         let d = (model.state(g.0, clock.t).0 - ship.pos).length() as f32;
-        let r = model.bodies[g.0].radius as f32;
-        let k = (d * GLOW_MIN / r).max(1.0);
+        // (a neutron star is drawn as a point, its scale grown with the
+        // distance: its glow is by that, and tighter)
+        let pulsar = model.info.star.pulsar.is_some() && g.0 == 0;
+        let r = if pulsar { (model.bodies[g.0].radius as f32).max(d * POINT_STAR) } else { model.bodies[g.0].radius as f32 };
+        let k = (d * if pulsar { 0.02 } else { GLOW_MIN } / r).max(1.0);
         tr.scale = Vec3::splat(k);
     }
 }

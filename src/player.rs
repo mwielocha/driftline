@@ -1695,7 +1695,7 @@ pub fn place_visuals(
         tr.translation = rel.as_vec3();
         if point {
             // a neutron star: never smaller than a bright point
-            tr.scale = Vec3::splat((model.bodies[bv.0].radius as f32).max(rel.length() as f32 * 0.0012));
+            tr.scale = Vec3::splat((model.bodies[bv.0].radius as f32).max(rel.length() as f32 * world::POINT_STAR));
         }
         if model.bodies[bv.0].kind == BodyKind::Station {
             *vis = Visibility::Inherited;
