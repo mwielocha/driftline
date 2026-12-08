@@ -110,54 +110,76 @@ acceleration and its turn rate. The autopilot plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
 Ships are modular (original designs in the manner of real spacecraft),
-and each class is a spec in code (`ShipSpec` in ships.rs) its model and
-its figures are built from, to be tinkered with:
+slim all the way (a hull of 1.25 to 1.8 m radius, even on the biggest),
+and each class is a spec in code (`ShipSpec` in ships.rs) mixing its
+modules, nose to stern; its model and its figures are built from it, to
+be tinkered with. There are six designs of each module:
 
-- **The cabin** at the nose, round, of one of five kinds: Soyuz-like (a
-  round orbital module, then a bell-shaped descent module), a pill (a
-  drum with a domed nose and a ring of portholes), two balls on a neck,
-  a big command sphere with a row of windows across its front, or a
-  warship's long drum under a pointed nose with slit windows. Behind
-  the nose it runs on into its port section, long enough for its
-  upgrade ports: rows of three (starboard, port, keel) a rack's length
-  apart, each port a framed plate, the top left for the railgun and the
-  antennas; thruster quads at its front, a domed end down to the rod,
-  a docking probe at the nose. Hulls come in colours that look right
-  in space: whites, ivory, greys, olive and sage greens, sand, a pale
-  blue-grey, a warship's navy grey or field green.
-- **The rod** behind the cabin: a spar of segments, each a container
-  long, necked at its joints, carrying its containers (1.25 x 1.25 x
-  3 m) on cradles round it: a pair, a cross, a ring of eight, a 4 x 4
-  or 5 x 5 or 6 x 6 grid with its middle left for the rod. Every
-  container carries the same, 2 t; a freighter's capsule carries
-  nothing, all its load in its containers: a class's most load sets
-  how many containers it carries, a whole number of full segments, and
-  those how many segments its rod has, so a long rod always means a big
-  hold. A warship has no racks: its spine is one thick armoured hull,
-  banded, plated along its back and belly, and it carries what it does
-  in its capsule, by the capsule's size (some 3 t in a Kestrel, 14 t in
-  a Dominion).
-  The containers aboard follow the load, one for every 2 t:
-  front segment first, close to the rod first, each one balanced by one
-  on the opposite side; sell it and the rod empties.
-- **The engine section** at the stern: a foil-wrapped core with
-  propellant tanks round it (drums or spheres), radiators on the bigger
-  ships, a thrust plate with thruster quads round it, and the engines
-  the ship has fitted, in its one to six clusters: each cluster one big
-  bell for Mk1 engines, two banded bells for Mk2s, three round a
-  turbopump for Mk3s, the thrust frame heavier with the mark.
-- **Antennas**: straight masts sticking out from the cabin's top
-  quarters and the engine section, each with a ball at its tip.
+1. **The cabin**, the ship's brains: short, antennas sticking out to its
+   sides, its docking gear at the nose: Soyuz-like (a round orbital
+   module, its probe at the tip, then a bell-shaped descent module), a
+   dome under an androgynous docking ring with three guide petals, a
+   pointed ogive with a long thin probe and slit windows, a small
+   docking ball on a neck before a half ball, an eight-sided frustum
+   behind a square adapter with flat window panels, or a blunt capsule
+   with a drogue in its nose and a band of windows.
+2. **The retro ring**: very short, a collar of retro thrusters (four to
+   eight blocks) firing forward, as the fitted thrusters' mark.
+3. **The body**: as long as the class is built; its upgrade ports in
+   rows of three (starboard, port, keel) a rack's length apart, so a
+   longer body has more external slots (three or six). Plain, ribbed,
+   with stringers, striped, eight-sided or armour-belted. A ship with
+   no containers has a hold in it (a hatch on its back), by its length
+   and girth: 4 t in a Skiff, 22 t in a Dominion (warships' less, their
+   armour taking room).
+4. **The side thrusters' ring**: short, the attitude thruster blocks
+   (firing across and out), as the fitted thrusters' mark; behind it
+   the hull narrows to the rod, or the reactor.
+5. **The container rod**, a freighter's only: segments a container
+   long (barrels, a square truss, a smooth tube, hexagonal, banded
+   barrels, an open lattice), each carrying two containers (on the
+   sides), four (sides, top and bottom) or eight (a ring) on cradles.
+   Every container (1.25 x 1.25 x 3 m) carries 2 t, and a freighter
+   carries all its load in them: its most load sets how many, a whole
+   number of full segments, and those how long the rod is. The
+   containers aboard follow the load, one for every 2 t: front segment
+   first, each balanced by one on the opposite side.
+6. **The reactor**: short (for now for the look): a drum with glowing
+   slits, radiator wings, a ball core in a cage, cooling fins, a
+   six-sided drum with glowing seams, or a torus on spokes.
+7. **The fuel tanks**, in rings round a foil-wrapped core, 2.5 t each:
+   as many as the tank holds (5 t in a Skiff or a Sokol, 40 t in a
+   Colossus). Drums, spheres, foil capsules, banded drums, caged
+   spheres or six slim drums a ring.
+8. **The engine**: one, as fitted: a plain bell (Mk1), banded on
+   struts (Mk2), ribbed with cooling bands and a turbopump (Mk3),
+   Meridian's Tradewind long and slim in a gimbal ring, Lantern's
+   Sprint short and wide round a plug.
 
-There are seventeen classes. Freighters, from 4 t to 324 t: the Skiff
-(a runner), the Sokol (a courier, where a new game starts), the Mule
-and the Mayak, the Dart (a fast courier), the Drayman, the Tanker, the
-Odyssey (a deep-space freighter on its command sphere), the Carrack,
-the Barge, the Hauler, the Leviathan and the Colossus. And warships,
-armoured (1.6 to 3 times a freighter's hull for their size), with
-stronger engines and thrusters for their size and four or six ports
-for weapons, but little hold: the Kestrel (a patrol boat), the Lancer
-(a gunboat), the Vanguard (a frigate) and the Dominion (a cruiser). The
+Hulls come in colours that look right in space: whites, ivory, greys,
+olive and sage greens, sand, a pale blue-grey, a warship's navy grey or
+field green.
+
+**Mass.** Each module has its mass: the short ones a fixed mass (by the
+hull's size), the body, the rod and the tanks by their size; each
+external upgrade adds its own (a drone 1.4 t at Mk1, a missile bay
+1.8 t, a turret 1 t, a railgun 3.8 t, heavier with the mark). The ship
+screen shows the total, the hull, what is fitted, cargo and fuel; it
+sets how the ship flies, and the fuel it burns, for a jump and under
+way alike (in proportion to the mass to the power 3/4, against a 30 t
+courier).
+
+There are twenty classes. Couriers with a hold in the body: the Skiff
+(a runner), the Wren (a scout), the Sokol (a courier, where a new game
+starts) and the Albatross (a long-range courier, a 30 t tank).
+Freighters, from 12 t to 336 t: the Mule, the Dart (a fast courier), the
+Tanker (long range), the Mayak, the Drayman, the Ox (a long rod of
+pairs), the Odyssey, the Carrack, the Barge, the Hauler, the Leviathan
+and the Colossus. And warships, armoured (1.6 to 3 times a freighter's
+hull for their size), with stronger engines and thrusters for their
+size and six ports for weapons, but little hold: the Kestrel (a patrol
+boat), the Lancer (a gunboat), the Vanguard (a frigate) and the
+Dominion (a cruiser). The
 traffic is mostly freighters, by the size of the station; about one in
 eight is a warship (named CNS ...), always armed, half its ports
 missile bays of better missiles and the rest better turrets. The
@@ -569,12 +591,13 @@ high tech's electronics: dear, some 700 cr a tonne, and scarce in every
 market); and fuel, cheapest where it is refined (mining and industrial
 stations). Burning costs fuel too, a little: the engine and the thrusters use it
 for all they push (and turn), a tonne for some 4,000 km/s of change of
-speed, so manoeuvring round a station costs next to nothing and a
+speed for a 30 t ship (more for a heavier one), so manoeuvring round a station costs next to nothing and a
 crossing of an AU at full thrust about a tonne; with the tank dry, the
 engine and thrusters are dead (pump fuel in from the hold), and time drops
 to x1 as the tank runs dry. Jumps cost fuel by
-distance (0.45 t a light year), as far as the jump drive reaches (8,
-12 or 16 ly by its mark), and the tank holds 5 t. Docked, the market's Refuel tank button
+distance (0.45 t a light year for a 30 t ship, more for a heavier one),
+as far as the jump drive reaches (8, 12 or 16 ly by its mark), and the
+tank holds what the class's fuel tanks do (2.5 t each). Docked, the market's Refuel tank button
 (lit while the tank isn't full) fills the tank straight from the
 station's fuel, as much as it has and your credits run to, at its price
 ("Refuel tank: 2.7 t, 125 cr"). Fuel bought (Buy) goes into the hold
@@ -690,8 +713,8 @@ each in its colour, the light shared by how much of each reaches you;
 the stars and their orbit show in the star map's details.
 
 Combat is with homing missiles. Every ship has external slots, its
-cabin's ports: three on the smallest (the Skiff and the Sokol), up to six
-on the big freighters and the warships.
+body's ports: three on a short body (the Skiff, the Sokol, the small
+freighters), six on a long one (the big freighters and the warships).
 Each drone takes one, and so does each missile bay (Mk1 9,000, Mk2
 15,000, Mk3 24,000 cr; a missile leaves 0.6, 0.35 or 0.15 s after the
 order to fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
@@ -800,7 +823,7 @@ Warships (about one in eight of the traffic, named CNS ...) carry no
 cargo and patrol instead: each has a round of three to five systems
 within its drive's reach (Mk2 or Mk3) and back. In each it jumps in,
 flies in to the station, docks only if it hasn't the fuel for its next
-jump with a margin (a 6 t tank; it refuels docked), else turns and burns
+jump with a margin (its class's tank; it refuels docked), else turns and burns
 away, and jumps on to the next system of its round; and round again.
 They are always armed: half their ports missile bays of Mk2s and Mk3s,
 the rest Mk2 or Mk3 turrets, and two in three a railgun. Fire on any
