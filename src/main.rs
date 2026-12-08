@@ -41,6 +41,7 @@ mod textures;
 mod weapons;
 mod wire;
 mod world;
+mod missions;
 mod yard;
 
 use bevy::prelude::*;
@@ -66,6 +67,7 @@ fn main() {
         .add_plugins(hud_window::HudWindowPlugin)
         .init_resource::<map::MapState>()
         .init_resource::<station_ui::StationScreen>()
+        .init_resource::<missions::Missions>()
         .init_resource::<market::Stocks>()
         .init_resource::<drone::Drones>()
         .init_resource::<drone::Deposits>()
@@ -132,7 +134,7 @@ fn main() {
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::cards, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
-        .add_systems(Update, (station_ui::input, station_ui::update, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
+        .add_systems(Update, (missions::track, station_ui::input, station_ui::update, missions::board_ui, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
         .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
         .add_systems(

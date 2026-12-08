@@ -1031,6 +1031,7 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     }
     if by == Side::Player {
         ship.run.kills += 1;
+        ship.killed.push(id);
         crate::factions::on_kill(&mut ship.standing, faction);
         if bounty > 0 {
             ship.credits += bounty;

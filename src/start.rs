@@ -225,6 +225,7 @@ pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: O
     if let Some(p) = pending {
         commands.insert_resource(p.0.stocks.clone());
         commands.insert_resource(p.0.deposits.clone());
+        commands.insert_resource(p.0.missions.clone());
         commands.remove_resource::<crate::savegame::PendingLoad>();
         msg.log.clear();
         msg.show(format!("Game loaded: docked at {}.", model.bodies[ship.station].name));
@@ -232,6 +233,7 @@ pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: O
     }
     let Some(c) = chosen else { return };
     apply(&mut ship, c.0);
+    commands.insert_resource(crate::missions::Missions::default());
     commands.remove_resource::<Chosen>();
     let class = &crate::ships::CLASSES[ship.class];
     msg.show(format!("Docked at {} in your {} ({}). O: station screen, L: undock, F1: help.", model.bodies[ship.station].name, class.name, class.kind));
