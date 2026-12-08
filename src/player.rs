@@ -216,6 +216,8 @@ pub struct Ship {
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
     /// empty tube)
     pub bays: [[Option<u8>; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS],
+    /// the rounds left in each point defence turret's magazine (pds.rs)
+    pub pds_ammo: [u32; 6],
     /// the missiles in flight, as the targeting computer sees them
     pub tracks: Vec<crate::weapons::Track>,
     /// the ship the missiles are locked on (an NPC's id), and how far the
@@ -508,6 +510,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         crates: Vec::new(),
         hull: 1.0,
         bays,
+        pds_ammo: [crate::pds::MAGAZINE; 6],
         tracks: Vec::new(),
         lock: None,
         lock_t: 0.0,

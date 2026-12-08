@@ -67,44 +67,63 @@ impl Canvas {
 /// screen
 pub const TUBE: (u32, u32) = (20, 61);
 
-/// A point defence turret from above, standing as a missile does in its
-/// tube: the ring it turns on at the foot, the housing over it, and the
-/// cluster of six barrels running up to the muzzle, clamped twice; its
-/// mark as bands across the ring (in the mark's colour).
+/// size of a point defence turret's picture, px on screen: side on, wide
+pub const TURRET: (u32, u32) = (76, 46);
+
+/// A point defence turret side on: the base plate bolted to the hull at
+/// the foot, the housing tapering up from it with the bearing ring on top,
+/// the ball it turns in, and the cluster of barrels out to the right, at
+/// right angles (as it fires across the ship): their outline, the half
+/// seen (two for a Mk1's four, three for a Mk2's six, four for a Mk3's
+/// eight), clamped twice, the muzzle ring at their ends; its mark as bands
+/// down the housing (in the mark's colour).
 pub fn turret(mk: u8) -> Image {
-    let mut c = Canvas::new(TUBE.0, TUBE.1);
+    let mut c = Canvas::new(TURRET.0, TURRET.1);
     let (w, h) = (c.w as f32, c.h as f32);
-    let cx = w / 2.0;
-    // the ring, and the housing on it
-    let (ry, rr) = (h - 22.0, 15.0);
-    c.arc((cx, ry), rr, 0.0, std::f32::consts::TAU, GREEN);
-    c.arc((cx, ry), rr - 5.0, 0.0, std::f32::consts::TAU, FAINT);
-    let (hw, top) = (9.0, ry - 22.0);
-    c.line((cx - hw, ry + 4.0), (cx - hw, top), GREEN);
-    c.line((cx + hw, ry + 4.0), (cx + hw, top), GREEN);
-    c.line((cx - hw, top), (cx + hw, top), GREEN);
-    // the barrels: the cluster's outline (wider for more barrels), and
-    // inside it the half seen from above: two for a Mk1's four, three for
-    // a Mk2's six, four for a Mk3's eight
+    // the base plate, its bolts, and the housing over it
+    let foot = h - 8.0;
+    let (bx0, bx1) = (10.0, 70.0);
+    c.line((bx0, foot), (bx1, foot), GREEN);
+    c.line((bx0, foot), (bx0, foot - 4.0), GREEN);
+    c.line((bx1, foot), (bx1, foot - 4.0), GREEN);
+    for x in [16.0, 64.0] {
+        c.line((x, foot - 2.0), (x, foot - 4.0), FAINT);
+    }
+    let top = foot - 30.0;
+    c.line((bx0 + 6.0, foot - 4.0), (bx0 + 14.0, top), GREEN);
+    c.line((bx1 - 6.0, foot - 4.0), (bx1 - 14.0, top), GREEN);
+    c.line((bx0 + 14.0, top), (bx1 - 14.0, top), GREEN);
+    // a panel in its face
+    c.line((30.0, foot - 10.0), (50.0, foot - 10.0), FAINT);
+    c.line((30.0, foot - 22.0), (50.0, foot - 22.0), FAINT);
+    c.line((30.0, foot - 10.0), (30.0, foot - 22.0), FAINT);
+    c.line((50.0, foot - 10.0), (50.0, foot - 22.0), FAINT);
+    // the ball on its bearing ring
+    let (cx, cy, r) = (40.0, top - 18.0, 20.0);
+    c.arc((cx, cy), r, 0.0, std::f32::consts::TAU, GREEN);
+    c.arc((cx, cy), r - 6.0, std::f32::consts::PI * 0.6, std::f32::consts::PI * 1.4, FAINT);
+    c.line((cx - 16.0, top - 2.0), (cx + 16.0, top - 2.0), GREEN);
+    // the barrels, out to the right
     let seen = 1 + mk.clamp(1, 4) as usize;
-    let (bw, muzzle) = (3.0 + seen as f32 * 1.2, 8.0);
-    c.line((cx - bw, top), (cx - bw, muzzle), GREEN);
-    c.line((cx + bw, top), (cx + bw, muzzle), GREEN);
+    let half = 3.0 + seen as f32 * 2.2;
+    let (x0, x1) = (cx + r - 2.0, w - 8.0);
+    c.line((x0, cy - half), (x1, cy - half), GREEN);
+    c.line((x0, cy + half), (x1, cy + half), GREEN);
     for k in 0..seen {
-        let x = -bw + 2.0 * bw * (k as f32 + 1.0) / (seen as f32 + 1.0);
-        c.line((cx + x, top - 2.0), (cx + x, muzzle + 2.0), FAINT);
+        let y = cy - half + 2.0 * half * (k as f32 + 1.0) / (seen as f32 + 1.0);
+        c.line((x0 + 2.0, y), (x1 - 2.0, y), FAINT);
     }
     // the clamps, and the muzzle ring
-    for y in [top - 14.0, muzzle + 26.0] {
-        c.line((cx - bw - 2.0, y), (cx + bw + 2.0, y), GREEN);
+    for x in [x0 + 18.0, x1 - 26.0] {
+        c.line((x, cy - half - 3.0), (x, cy + half + 3.0), GREEN);
     }
-    c.line((cx - bw - 2.0, muzzle), (cx + bw + 2.0, muzzle), GREEN);
-    c.line((cx - bw - 2.0, muzzle - 3.0), (cx + bw + 2.0, muzzle - 3.0), GREEN);
+    c.line((x1, cy - half - 3.0), (x1, cy + half + 3.0), GREEN);
+    c.line((x1 - 4.0, cy - half - 3.0), (x1 - 4.0, cy + half + 3.0), GREEN);
     // its mark
     let col = crate::modules::trim(crate::modules::Kind::Pds, mk).map(|v| (v * 255.0) as u8);
     for k in 0..mk.min(3) {
-        let y = ry + 5.0 + k as f32 * 4.0;
-        c.line((cx - 8.0, y), (cx + 8.0, y), [col[0], col[1], col[2], 255]);
+        let x = 56.0 + k as f32 * 5.0;
+        c.line((x, foot - 8.0), (x - 2.0, foot - 24.0), [col[0], col[1], col[2], 255]);
     }
     c.image()
 }
