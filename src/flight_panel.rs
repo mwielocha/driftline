@@ -4,7 +4,7 @@
 //! the fuel, the time rate, and one status line (the autopilot, docking,
 //! holding station, the engine), which says what it says in place.
 
-use crate::player::{FUEL_CAPACITY, SimClock, Ship, TIME_STEPS};
+use crate::player::{SimClock, Ship, TIME_STEPS};
 use crate::world::{BodyKind, SystemModel};
 use bevy::prelude::*;
 
@@ -160,7 +160,7 @@ pub fn update(
                 },
                 Some(if ship.thrust != 0.0 { GREEN } else { DIM }),
             ),
-            Gauge::FuelWord => (format!("{:.1} / {:.0} t", ship.fuel, FUEL_CAPACITY), None),
+            Gauge::FuelWord => (format!("{:.1} / {:.0} t", ship.fuel, ship.fuel_cap()), None),
             Gauge::Time => (time.clone(), Some(if clock.paused { AMBER } else { GREEN })),
             Gauge::Status => (status.clone(), None),
             _ => continue,
@@ -178,7 +178,7 @@ pub fn update(
         let (share, c) = match g {
             Gauge::ThrustFill => (ship.thrust.abs() as f32, if ship.thrust < 0.0 { AMBER } else { GREEN }),
             Gauge::FuelFill => {
-                let k = ship.fuel / FUEL_CAPACITY;
+                let k = ship.fuel / ship.fuel_cap();
                 (k, if k < 0.25 { AMBER } else { GREEN })
             }
             _ => continue,

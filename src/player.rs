@@ -96,7 +96,6 @@ const DOCK_RANGE: f64 = 5_000.0;
 const DOCK_SPEED: f64 = 150.0;
 /// how fast the docking springs push a ship off, m/s
 const UNDOCK_SPEED: f64 = 3.0;
-pub const FUEL_CAPACITY: f32 = 5.0;
 /// credits to start with: for now, enough to buy any ship in the yard
 /// the ship a new game starts in (ships.rs): the Sokol
 
@@ -104,8 +103,6 @@ const START_CREDITS: i64 = 100_000;
 /// a jump ends in orbit round the star this many of its radii out (beyond
 /// the ten within which the drive won't start)
 const ARRIVAL_STAR_RADII: f64 = 15.0;
-/// tonnes of fuel per light year
-pub const FUEL_PER_LY: f64 = 0.45;
 /// An Autopilot Mk2's intercept of a ship or container: which, what it is
 /// doing, and (from how the target's speed changes) how hard the target
 /// is accelerating, to warn if the ship can't catch it.
@@ -274,7 +271,8 @@ impl Ship {
     /// pump fuel from the hold into the tank, as much as it takes (whole
     /// tonnes, the last topping it up): what it said
     pub fn refuel_from_hold(&mut self) -> String {
-        let room = FUEL_CAPACITY - self.fuel;
+        let cap = self.fuel_cap();
+        let room = cap - self.fuel;
         let have = self.cargo[crate::market::FUEL];
         if have == 0 {
             return "No fuel in the hold.".into();
@@ -284,8 +282,8 @@ impl Ship {
         }
         let n = (room.ceil() as u32).min(have);
         self.take_out(crate::market::FUEL, n);
-        self.fuel = (self.fuel + n as f32).min(FUEL_CAPACITY);
-        format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {FUEL_CAPACITY:.0} t.", self.fuel)
+        self.fuel = (self.fuel + n as f32).min(cap);
+        format!("{n} t of fuel pumped from the hold into the tank: {:.1} / {cap:.0} t.", self.fuel)
     }
 
     /// `n` t of good `g` bought into the hold for `cost` cr
@@ -315,13 +313,34 @@ impl Ship {
         crate::systems::Fitted::of_fit(&self.fit)
     }
 
+    /// what its tanks hold, t
+    pub fn fuel_cap(&self) -> f32 {
+        CLASSES[self.class].fuel_cap
+    }
+
+    /// Its mass as it is, t: the hull, what is fitted outside, the cargo
+    /// and the fuel in its tanks.
+    pub fn mass(&self) -> f64 {
+        CLASSES[self.class].dry_t + self.fit.mass() + self.cargo_used() as f64 + self.fuel as f64
+    }
+
+    /// fuel a jump of `ly` takes, laden as it is, t
+    pub fn jump_fuel(&self, ly: f64) -> f32 {
+        crate::ships::jump_fuel(ly, self.mass()) as f32
+    }
+
+    /// how far the fuel in the tank takes it, ly
+    pub fn fuel_reach(&self) -> f64 {
+        self.fuel as f64 / crate::ships::jump_fuel(1.0, self.mass())
+    }
+
     pub fn cargo_used(&self) -> u32 {
         self.cargo.iter().sum()
     }
 
     /// how the ship flies, laden as it is
     pub fn perf(&self) -> crate::ships::Perf {
-        let mut p = self.fit.apply(CLASSES[self.class].perf(self.cargo_used()));
+        let mut p = self.fit.apply(CLASSES[self.class].perf_at(self.mass()));
         // damaged engines and thrusters push less (wrecked or cut out,
         // not at all)
         let (e, r) = (self.health.of(Kind::Engines, 0), self.health.of(Kind::Thrusters, 0));
@@ -470,7 +489,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         credits: START_CREDITS,
         cargo: [0; crate::market::N_GOODS],
         paid: [0; crate::market::N_GOODS],
-        fuel: FUEL_CAPACITY,
+        fuel: CLASSES[crate::ships::start_class()].fuel_cap,
         thrust: 0.0,
         match_velocity: false,
         hold: None,
@@ -1326,7 +1345,7 @@ pub fn physics(
         // (Ship::perf)
         let pushed = (a - gravity).length() + ship.torque.length().min(perf.ang) / perf.ang.max(1e-6) * perf.rcs;
         if pushed > 0.0 && ship.fuel > 0.0 {
-            ship.fuel = (ship.fuel - (pushed * h * ship.fit.fuel_k() / FUEL_DV) as f32).max(0.0);
+            ship.fuel = (ship.fuel - (pushed * h * ship.fit.fuel_k() * crate::ships::fuel_mass_k(ship.mass()) / FUEL_DV) as f32).max(0.0);
             if ship.fuel <= 0.0 {
                 msg.show("Out of fuel: the engine and thrusters are dead. Pump fuel from the hold (Ship screen, I).");
                 // (time back to x1, so it isn't missed)
@@ -1582,7 +1601,7 @@ fn can_reach(galaxy: &Galaxy, model: &SystemModel, ship: &Ship, dest: usize) -> 
     if ly > ship.jump_range() {
         return Err(format!("{} is out of the drive's range.", galaxy.systems[dest].name));
     }
-    let fuel = (ly * FUEL_PER_LY) as f32;
+    let fuel = ship.jump_fuel(ly);
     if fuel > ship.fuel {
         return Err(format!("Not enough fuel ({fuel:.1} t needed)."));
     }
@@ -1647,7 +1666,7 @@ fn jump(
 ) -> SystemModel {
     let t = clock.t;
     let ly = galaxy.systems[dest].pos.distance(galaxy.systems[model.index].pos);
-    ship.fuel = (ship.fuel - (ly * FUEL_PER_LY) as f32).max(0.0);
+    ship.fuel = (ship.fuel - ship.jump_fuel(ly)).max(0.0);
     ship.run.ly += ly;
     let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
     let (pos, vel) = arrival_point(&new, t);

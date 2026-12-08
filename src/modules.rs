@@ -571,6 +571,15 @@ impl Fit {
         if Fit::marked(m.kind) { self.marks(m.kind).iter().filter(|&&t| t == m.mk).count() } else { self.mk(m.kind) as usize }
     }
 
+    /// What the external upgrades fitted weigh, t: each drone (and its
+    /// cradle), missile bay (its rack, empty), point defence turret (its
+    /// mount) and the railgun, heavier with the mark.
+    pub fn mass(&self) -> f64 {
+        let each = |kind: Kind, base: f64, per_mk: f64| self.marks(kind).iter().map(|&m| base + per_mk * m as f64).sum::<f64>();
+        let rail = if self.has(Kind::Railgun) { 3.0 + 0.8 * self.mk(Kind::Railgun) as f64 } else { 0.0 };
+        each(Kind::Drone, 1.2, 0.2) + each(Kind::MissileBay, 1.5, 0.3) + each(Kind::Pds, 0.8, 0.2) + rail
+    }
+
     /// external slots taken: the drone's, and one per missile bay
     pub fn externals(&self) -> usize {
         self.mk(Kind::Drone) as usize + self.mk(Kind::MissileBay) as usize + self.mk(Kind::Pds) as usize + self.has(Kind::Railgun) as usize

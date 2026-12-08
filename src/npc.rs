@@ -71,6 +71,12 @@ fn come_dist(secs: f64, accel: f64) -> f64 {
 }
 
 impl Npc {
+    /// fuel a jump of `ly` takes it, laden as it is, t
+    fn jump_fuel(&self, ly: f64) -> f32 {
+        let mass = CLASSES[self.class].mass(self.cargo.iter().sum()) + self.fuel as f64;
+        crate::ships::jump_fuel(ly, mass) as f32
+    }
+
     /// its main engine, laden as it is, m/s^2 (by its engines' mark)
     fn accel(&self) -> f64 {
         CLASSES[self.class].perf(self.cargo.iter().sum()).main * engine_k(self.arms.engines)
@@ -109,14 +115,14 @@ impl Npc {
         let Some(p) = &self.patrol else { return false };
         let to = p.next();
         let ly = ports[sys].near.iter().find(|n| n.0 == to).map_or(0.0, |n| n.1);
-        self.fuel < (ly * crate::player::FUEL_PER_LY) as f32 + 0.5 || self.fuel < NPC_TANK * 0.4
+        self.fuel < self.jump_fuel(ly) + 0.5 || self.fuel < tank(self.class) * 0.4
     }
 
     /// it has jumped from `from` to `to`: the fuel it burnt, and (on
     /// patrol) on round its route
     fn jumped(&mut self, from: usize, to: usize, ports: &[Port]) {
         let ly = ports[from].near.iter().find(|n| n.0 == to).map_or(0.0, |n| n.1);
-        self.fuel = (self.fuel - (ly * crate::player::FUEL_PER_LY) as f32).max(0.0);
+        self.fuel = (self.fuel - self.jump_fuel(ly)).max(0.0);
         if let Some(p) = &mut self.patrol {
             if p.route.get((p.at + 1) % p.route.len()) == Some(&to) {
                 p.at = (p.at + 1) % p.route.len();
@@ -133,7 +139,10 @@ fn engine_k(mk: u8) -> f64 {
 }
 
 /// an NPC's fuel tank, t
-const NPC_TANK: f32 = 6.0;
+/// a ship of class `class`'s tank, t
+fn tank(class: usize) -> f32 {
+    CLASSES[class].fuel_cap
+}
 
 /// A warship's patrol: the systems of its round (each in reach of the
 /// last, and of the first from the last), and which it is at.
@@ -549,14 +558,14 @@ fn next_stop(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
         // a raider, fuelled, its hold emptied (the loot sold): off on a
         // run to a system near with a station, ships coming and going
         npc.cargo = [0; market::N_GOODS];
-        npc.fuel = NPC_TANK;
+        npc.fuel = tank(npc.class);
         let options: Vec<usize> = ports[sys].near.iter().filter(|n| n.0 != npc.home && n.1 <= npc.reach() && ports[n.0].has_station).map(|n| n.0).collect();
         return (!options.is_empty()).then(|| options[npc.rng.int(0, options.len() as i64 - 1) as usize]);
     }
     match &npc.patrol {
         Some(p) => {
             npc.cargo = [0; market::N_GOODS];
-            npc.fuel = NPC_TANK;
+            npc.fuel = tank(npc.class);
             Some(p.next())
         }
         None => plan(npc, sys, ports),
@@ -616,7 +625,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 health: crate::systems::Health::default(),
                 next_fire: 0.0,
                 next_rail: 0.0,
-                fuel: NPC_TANK,
+                fuel: tank(class),
                 patrol: None,
                 faction,
                 home: i,
@@ -657,7 +666,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     health: crate::systems::Health::default(),
                     next_fire: 0.0,
                     next_rail: 0.0,
-                    fuel: NPC_TANK,
+                    fuel: tank(class),
                     patrol: None,
                     faction: crate::factions::ship_owner(false, true, rng.f64()),
                     home: i,
@@ -688,7 +697,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     health: crate::systems::Health::default(),
                     next_fire: 0.0,
                     next_rail: 0.0,
-                    fuel: NPC_TANK,
+                    fuel: tank(class),
                     patrol: None,
                     faction: Some(f),
                     home: i,
@@ -718,7 +727,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
         }
         let back: Vec<usize> = route[1..route.len().saturating_sub(1)].iter().rev().copied().collect();
         route.extend(back);
-        npc.fuel = NPC_TANK * npc.rng.range(0.5, 1.0) as f32;
+        npc.fuel = tank(npc.class) * npc.rng.range(0.5, 1.0) as f32;
         npc.patrol = Some(Patrol { route, at: 0 });
     }
     // spread them out: some have already left, some are on their way in

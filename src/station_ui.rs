@@ -11,7 +11,7 @@ use crate::galaxy::{self, Galaxy, JUMP_RANGE};
 use crate::market::{self, Stocks};
 use crate::modules::{self, MODULES};
 use crate::npc::Fleet;
-use crate::player::{FUEL_CAPACITY, Message, SimClock, Ship};
+use crate::player::{Message, SimClock, Ship};
 use crate::ships::CLASSES;
 use crate::world::{BodyKind, SystemModel};
 use bevy::app::Propagate;
@@ -799,13 +799,15 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
 
 const MARKET_COLUMNS: [(f32, &str); 6] = [(130.0, "good"), (80.0, "buy, cr/t"), (80.0, "sell, cr/t"), (90.0, "station, t"), (100.0, "in hold, t"), (130.0, "paid, cr/t")];
 
-const SHIP_COLUMNS: [(f32, &str); 7] = [
+const SHIP_COLUMNS: [(f32, &str); 9] = [
     (90.0, "ship"),
-    (175.0, "type"),
+    (160.0, "type"),
     (60.0, "hold, t"),
-    (70.0, "mass, t"),
-    (105.0, "accel. empty"),
-    (95.0, "accel. full"),
+    (45.0, "slots"),
+    (55.0, "fuel, t"),
+    (60.0, "mass, t"),
+    (95.0, "accel. empty"),
+    (85.0, "accel. full"),
     (80.0, "price, cr"),
 ];
 
@@ -845,6 +847,8 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                 c.name.to_string(),
                                 c.kind.to_string(),
                                 c.capacity.to_string(),
+                                c.external_slots().to_string(),
+                                format!("{:.0}", c.fuel_cap),
                                 format!("{:.0}", c.dry_t),
                                 format!("{:.1} g", p0.main / 9.81),
                                 format!("{:.1} g", p1.main / 9.81),
@@ -1034,7 +1038,7 @@ pub struct Trade<'w> {
 /// How much fuel filling the tank here would take: what it lacks, as much
 /// as the station has and the credits run to, t; and whether it is full.
 fn refuel_amount(ship: &Ship, price: i64, stock: i64) -> (f32, bool) {
-    let lack = (crate::player::FUEL_CAPACITY - ship.fuel).max(0.0);
+    let lack = (ship.fuel_cap() - ship.fuel).max(0.0);
     if lack < 0.05 {
         return (0.0, true);
     }
@@ -1065,11 +1069,11 @@ impl Trade<'_> {
         }
         let cost = (t as f64 * price as f64).ceil() as i64;
         self.ship.credits -= cost;
-        self.ship.fuel = (self.ship.fuel + t).min(crate::player::FUEL_CAPACITY);
+        self.ship.fuel = (self.ship.fuel + t).min(self.ship.fuel_cap());
         let mut delta = [0; market::N_GOODS];
         delta[market::FUEL] = -(t.ceil() as i64);
         self.stocks.change(key, usual, self.clock.t, delta);
-        self.msg.show(format!("Tank refuelled: {t:.1} t for {cost} cr ({:.1} / {:.0} t).", self.ship.fuel, crate::player::FUEL_CAPACITY));
+        self.msg.show(format!("Tank refuelled: {t:.1} t for {cost} cr ({:.1} / {:.0} t).", self.ship.fuel, self.ship.fuel_cap()));
     }
 
     fn buy(&mut self, g: usize, want: u32) {
@@ -1181,6 +1185,8 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
     } else {
         ship.credits -= cost;
         ship.class = class;
+        // (its tank may be smaller)
+        ship.fuel = ship.fuel.min(c.fuel_cap);
         // (a new hull: its systems as good as new)
         ship.health = Default::default();
         msg.show(if cost >= 0 {
@@ -1402,7 +1408,7 @@ pub fn update(
         ship.cargo_used(),
         ship.capacity(),
         ship.fuel,
-        FUEL_CAPACITY,
+        ship.fuel_cap(),
         c.name
     );
     let planet = model.bodies[here].orbit.map_or(0, |o| o.parent);
