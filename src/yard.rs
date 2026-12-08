@@ -80,7 +80,8 @@ struct Details {
 
 /// a slot's place on the hull, in words
 pub fn slot_name(slot: usize) -> String {
-    format!("{}, row {}", ["starboard", "port", "keel"][slot % 3], slot / 3 + 1)
+    let names = if (slot / 3) % 2 == 0 { ["starboard", "port", "keel"] } else { ["starboard, high", "port, high", "dorsal"] };
+    format!("{}, row {}", names[slot % 3], slot / 3 + 1)
 }
 
 /// what sits in a slot, in words
