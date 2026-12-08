@@ -1065,8 +1065,9 @@ way over a spot on its surface (turning with the rock), and sends its two
 or three drones down to work it, as yours do: round and down to the
 ground, a spell hovering there throwing up dust, back up, and again,
 each with a blinking marker light so they can be followed from afar.
-After twenty to forty minutes it comes home with a hold full of what the
-rock is made of, unloaded into the station's market. Off-screen, the
+Its hold fills as its drones bring the ore aboard (its racks filling
+with containers); after twenty to forty minutes it comes home with a
+hold full of what the rock is made of, unloaded into the station's market. Off-screen, the
 round trip takes about an hour and a half.
 
 Asteroids turn steadily with the game's clock, and a crash into one is
