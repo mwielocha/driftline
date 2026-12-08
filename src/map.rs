@@ -157,6 +157,9 @@ pub struct TimeText;
 #[derive(Component)]
 pub struct PlayText;
 
+/// the missions' markers' colour
+const MISSION: Color = Color::srgb(1.0, 0.45, 0.9);
+
 fn text(size: f32, color: Color) -> (TextFont, TextColor) {
     (TextFont::from_font_size(size), TextColor(color))
 }
@@ -778,7 +781,17 @@ pub fn draw(
     time: Res<Time>,
     mut time_ui: TimeUi,
     ui: MapUi,
+    mission_info: (Res<crate::missions::Missions>, Res<crate::npc::Fleet>),
 ) {
+    // the missions on: where each is to be done, marked
+    let (missions, fleet) = mission_info;
+    let marks = crate::missions::markers(&missions, &fleet);
+    let diamond = |gizmos: &mut Gizmos<MapGizmos>, g: Vec2, h: f32| {
+        let (n, e, so, w) = (g + Vec2::new(0.0, h), g + Vec2::new(h, 0.0), g + Vec2::new(0.0, -h), g + Vec2::new(-h, 0.0));
+        for (a, b) in [(n, e), (e, so), (so, w), (w, n)] {
+            gizmos.line_2d(a, b, MISSION);
+        }
+    };
     let MapUi {
         mut root,
         mut hud,
@@ -978,6 +991,21 @@ pub fn draw(
                     label(&mut commands, p + Vec2::new(r + 4.0, -7.0), name, 12.0, color);
                 }
             }
+            // the missions' places: a diamond round the star, their labels
+            // stacked under it
+            let mut seen: Vec<(usize, usize)> = Vec::new();
+            for (sys, _, label_s) in &marks {
+                let Some((p, _)) = view.project(galaxy.systems[*sys].pos) else { continue };
+                let k = seen.iter().find(|s| s.0 == *sys).map_or(0, |s| s.1);
+                match seen.iter_mut().find(|s| s.0 == *sys) {
+                    Some(s) => s.1 += 1,
+                    None => seen.push((*sys, 1)),
+                }
+                if k == 0 {
+                    diamond(&mut gizmos, to_gizmo(p, size), 11.0);
+                }
+                label(&mut commands, p + Vec2::new(-10.0, 10.0 + 14.0 * k as f32), format!("{label_s} ({})", galaxy.systems[*sys].name), 11.0, MISSION);
+            }
             title.0 = format!(
                 "GALAXY   {} systems   you are at {}   fuel {:.1} t: reach {:.1} ly",
                 galaxy.systems.len(),
@@ -1123,6 +1151,22 @@ pub fn draw(
                     gizmos.line_2d(g, to_gizmo(ts, size), Color::srgba(1.0, 0.8, 0.4, 0.4));
                 }
             }
+            }
+            // the missions to be done here: the destination station, the
+            // target ship (where the traffic is flown for real)
+            for (sys, target, label_s) in &marks {
+                if *sys != shown.index {
+                    continue;
+                }
+                let at = match target {
+                    Some(id) if remote.is_none() => fleet.state(*id).map(|(p, ..)| system_screen(&map, p.x, p.z, size)),
+                    Some(_) => None,
+                    None => shown.hub.and_then(|h| spots.iter().find(|(j, ..)| *j == h)).map(|&(_, s, _)| s),
+                };
+                if let Some(at) = at {
+                    diamond(&mut gizmos, to_gizmo(at, size), 12.0);
+                    label(&mut commands, at + Vec2::new(14.0, 6.0), label_s.clone(), 11.0, MISSION);
+                }
             }
             // a scale bar
             let bar_m = nice_length(120.0 / map.s_scale);

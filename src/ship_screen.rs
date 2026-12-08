@@ -54,6 +54,12 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
         .with_children(|r| {
             r.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(12.0), ..default() }).with_children(|h| {
                 h.spawn((Text::new(""), text(22.0, AMBER), Node { flex_grow: 1.0, ..default() }, Title));
+                button(h, "Missions (Y)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>, mut missions: ResMut<crate::missions::MissionScreen>| {
+                    if left(&ev) {
+                        screen.ship_open = false;
+                        missions.open = true;
+                    }
+                });
                 button(h, "Close (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                     if left(&ev) {
                         screen.ship_open = false;

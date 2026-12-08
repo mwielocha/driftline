@@ -58,6 +58,8 @@ pub enum Tab {
     Station,
     Market,
     Shipyard,
+    /// the station's mission board
+    Missions,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,6 +112,8 @@ pub struct StationScreen {
     /// its module, to show
     pub(crate) turret: Option<usize>,
     pub(crate) turret_module: usize,
+    /// the mission board's offer picked
+    pub(crate) mission: usize,
     /// the last click on a slot, rack or turret: when (real time) and on
     /// what, to tell a double click
     pub(crate) last_click: (f64, usize),
@@ -125,11 +129,16 @@ impl StationScreen {
     /// ships, systems, weapons & modules, ordnance
     pub fn dev_page(&mut self, k: usize) {
         self.open = true;
-        self.tab = [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)];
+        self.tab = if k == 6 { Tab::Missions } else { [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)] };
         self.yard = [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)];
     }
 
     /// on the shipyard
+    /// on the mission board
+    pub(crate) fn on_missions(&self) -> bool {
+        self.tab == Tab::Missions
+    }
+
     pub(crate) fn on_shipyard(&self) -> bool {
         self.tab == Tab::Shipyard
     }
@@ -200,6 +209,7 @@ impl Default for StationScreen {
             turret: None,
             turret_module: 0,
             last_click: (0.0, usize::MAX),
+            mission: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -220,7 +230,7 @@ pub struct TabButton(Tab);
 #[derive(Component)]
 pub struct YardButton(Yard);
 #[derive(Component)]
-pub struct Page(Tab);
+pub struct Page(pub Tab);
 #[derive(Component)]
 pub struct YardPage(pub Yard);
 #[derive(Component)]
@@ -385,6 +395,8 @@ pub enum Gate {
     Repair,
     /// the tank filled from the market
     Refuel,
+    /// the mission board's offer picked, taken on
+    MissionAccept,
 }
 
 const DIMMED_TEXT: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
@@ -464,6 +476,7 @@ pub fn gate_buttons(
     mut stocks: ResMut<Stocks>,
     mut buttons: Query<(Entity, &Gate, &Children, &mut BackgroundColor, &mut BorderColor, &ButtonColour, Option<&Pickable>)>,
     mut labels: Query<&mut TextColor>,
+    missions: Res<crate::missions::Missions>,
 ) {
     if !screen.open || !ship.docked {
         return;
@@ -471,10 +484,14 @@ pub fn gate_buttons(
     for (e, gate, kids, mut bg, mut border, colour, pick) in buttons.iter_mut() {
         let on = match *gate {
             Gate::MarketBuy(g) => can_buy_good(&ship, &model, &mut stocks, clock.t, g),
-            Gate::MarketSell(g) => ship.cargo[g] > 0,
+            Gate::MarketSell(g) => ship.cargo[g] > missions.reserved(g),
             Gate::Ship => can_buy_ship(&ship, screen.pick),
             Gate::ModuleBuy => can_buy_module(&ship, screen.module),
             Gate::ModuleSell => can_sell_module(&ship, screen.module),
+            Gate::MissionAccept => {
+                let st = model.station_info(ship.station);
+                missions.offer(model.index, &st.name, screen.mission).is_some_and(|m| missions.cannot(m, &ship).is_none())
+            }
             Gate::Repair => {
                 let cost = repair_cost(&ship);
                 cost > 0 && ship.credits >= cost
@@ -672,7 +689,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 
         // the tabs, and what the ship has at the far end of their row
         r.spawn(Node { column_gap: Val::Px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|t| {
-            for (tab, label) in [(Tab::Station, "Station"), (Tab::Market, "Market"), (Tab::Shipyard, "Shipyard")] {
+            for (tab, label) in [(Tab::Station, "Station"), (Tab::Market, "Market"), (Tab::Shipyard, "Shipyard"), (Tab::Missions, "Missions")] {
                 button(t, label, TabButton(tab)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                     if left(&ev) {
                         screen.tab = tab;
@@ -686,6 +703,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         r.spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
             station_page(pages, station_image);
             market_page(pages);
+            crate::missions::page(pages);
             shipyard_page(pages, ship_image, module_image, own_image);
         });
         r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
@@ -1056,6 +1074,7 @@ pub struct Trade<'w> {
     model: Res<'w, SystemModel>,
     clock: Res<'w, SimClock>,
     msg: ResMut<'w, Message>,
+    missions: Res<'w, crate::missions::Missions>,
 }
 
 /// How much fuel filling the tank here would take: what it lacks, as much
@@ -1138,10 +1157,12 @@ impl Trade<'_> {
         let here = self.ship.station;
         let st = self.model.station_info(here);
         let price = market::sell_price(market::station_prices(st)[g]);
-        let n = want.min(self.ship.cargo[g]);
+        // (a cargo run's load isn't yours to sell)
+        let held = self.missions.reserved(g);
+        let n = want.min(self.ship.cargo[g].saturating_sub(held));
         let good = market::GOODS[g];
         if n == 0 {
-            self.msg.show(format!("No {good} to sell."));
+            self.msg.show(if held > 0 { format!("The {good} aboard is a mission's cargo: not yours to sell.") } else { format!("No {good} to sell.") });
             return;
         }
         let cost = self.ship.take_out(g, n);

@@ -450,8 +450,8 @@ pub struct Fleet {
 }
 
 impl Leg {
-    /// the system the ship is in
-    fn sys(&self) -> usize {
+    /// the system the ship is in (usize::MAX: lost)
+    pub fn sys(&self) -> usize {
         match *self {
             Leg::Docked { sys, .. } | Leg::Leaving { sys, .. } | Leg::Approaching { sys, .. } => sys,
             Leg::Lurking { sys, .. } => sys,
@@ -760,7 +760,20 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, come) };
         }
     }
+    // every ship's registration after its name: its faction's tag (IND
+    // for an independent) and a number, so ships of a name tell apart
+    for n in npcs.iter_mut() {
+        n.name = format!("{} {}", n.name, registration(n.id, n.faction));
+    }
     Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), news: Vec::new(), traded: [0; market::N_GOODS] }
+}
+
+/// A ship's registration: its faction's tag and a four-figure number,
+/// from its id ("LFL-4821").
+pub fn registration(id: u32, faction: Option<u8>) -> String {
+    let tag = faction.map_or("IND", |f| crate::factions::FACTIONS[f as usize].tag);
+    let n = 1000 + (id as u64).wrapping_mul(2_654_435_761) % 9000;
+    format!("{tag}-{n:04}")
 }
 
 impl Fleet {
@@ -2517,5 +2530,18 @@ mod tests {
         let waiting = fleet.live.iter().filter(|l| matches!(l.mode, Mode::Waiting)).count();
         eprintln!("8 h: {left} left, {arrived} jumped in, {docked} docked, {waiting} waiting, {} here", fleet.live.len());
         assert!(left >= 2 && arrived >= 2 && docked >= 2);
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_arrivals() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let f = generate(&g);
+        let mut v: Vec<f64> = f.ports.iter().filter(|p| p.has_station).map(|p| come_secs(p.arrival, 10.0) / 3600.0).collect();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let n = v.len();
+        println!("systems {n} hours at 1 g: min {:.1} median {:.1} p90 {:.1} max {:.1}", v[0], v[n / 2], v[n * 9 / 10], v[n - 1]);
+        let near: Vec<usize> = f.ports.iter().map(|p| p.near.len()).collect();
+        println!("near avg {}", near.iter().sum::<usize>() as f64 / near.len() as f64);
     }
 }
