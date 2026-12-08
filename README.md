@@ -1023,6 +1023,12 @@ nearest container, latched on, back with it in tow, into the raider's
 hold, one after another until none is left within 20 km; then, laden,
 the raiders head home.
 
+The Messages window keeps to what is near: others' fights (hits, systems
+damaged, ships destroyed, missiles shot down) are reported only within
+your sensors' reach (100 km), distress calls only within ten million km;
+anything to do with you (your hits and kills, missiles at you, ships
+coming for you) always.
+
 Shoot a raider down while it is after another ship, before that ship
 goes down, and its owners pay you 15% of what it carries (at the local
 station's prices: "MV ... is grateful: ... cr for driving off ...") and

@@ -634,11 +634,15 @@ pub fn guns(
             Side::Npc(o) => fleet.npc(o).map_or("a ship".to_string(), |n| n.name.clone()),
             Side::Player => "you".to_string(),
         };
-        msg.show(match (by, m.4) {
-            (Side::Player, _) => format!("Point defence shot down a missile from {}.", name(m.4)),
-            (_, Side::Player) => format!("Your missile was shot down by {}'s point defence.", name(by)),
-            _ => format!("{} shot down a missile.", name(by)),
-        });
+        // (others' missiles shot down: only near the player)
+        let heard = by == Side::Player || m.4 == Side::Player || (m.1 - ship.pos).length() < crate::npc::NEWS_RANGE;
+        if heard {
+            msg.show(match (by, m.4) {
+                (Side::Player, _) => format!("Point defence shot down a missile from {}.", name(m.4)),
+                (_, Side::Player) => format!("Your missile was shot down by {}'s point defence.", name(by)),
+                _ => format!("{} shot down a missile.", name(by)),
+            });
+        }
         missiles.shoot_down(&mut fx, id, t1);
         if ship.target_ship == Some(id) {
             ship.target_ship = None;

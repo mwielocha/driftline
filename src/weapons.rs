@@ -1006,13 +1006,17 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     let (vel, local) = fleet.state(id).map_or((DVec3::ZERO, DVec3::ZERO), |s| (s.1, s.2.inverse() * (at - s.0)));
     // where it lands: an external system, or the hull
     let (roll, pick) = (rng.f64(), rng.f64());
+    // (others' fights reported only near the player; its own, always)
+    let heard = by == Side::Player || (at - ship.pos).length() < crate::npc::NEWS_RANGE;
+    // (what it says: not for a point defence round, nor far off)
+    let say = !quiet && heard;
     let points = match fleet.npc_mut(id) {
         Some(n) => {
             let fitted = crate::systems::Fitted::of_arms(&n.arms);
             // (quiet: a point defence round)
             let k = if quiet { crate::systems::GUN_SYS_K } else { 1.0 };
             let r = crate::systems::hit(&mut n.health, class, &fitted, local, points, k, roll, pick);
-            if !quiet {
+            if say {
                 for (s, left) in &r.hurt {
                     msg.show(if *left <= 0.0 { format!("{name}: {} wrecked.", s.name()) } else { format!("{name}: {} damaged ({:.0}%).", s.name(), left * 100.0) });
                 }
@@ -1026,6 +1030,8 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     if left > 0.0 {
         if !quiet {
             fx.blast(at, vel, t, 5.0, 0.3);
+        }
+        if say {
             msg.show(format!("Hit {name}: hull {:.0}%.", left * 100.0));
         }
         return false;
@@ -1042,7 +1048,9 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     let mut wrng = Rng::new(rng.next_u64());
     let Fx { commands, meshes, materials, images, .. } = fx;
     wreck(commands, meshes, materials, images, &mut wrng, class, cargo, pos, vel, rot, t);
-    msg.show(format!("{name} destroyed."));
+    if heard {
+        msg.show(format!("{name} destroyed."));
+    }
     if by == Side::Player {
         ship.run.kills += 1;
         crate::factions::on_kill(&mut ship.standing, faction);
