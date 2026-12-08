@@ -67,71 +67,54 @@ impl Canvas {
 /// screen
 pub const TUBE: (u32, u32) = (20, 61);
 
-/// size of a point defence turret's picture, px on screen: side on, wide
-pub const TURRET: (u32, u32) = (76, 46);
-
-/// A point defence turret side on: the base plate bolted to the hull at
-/// the foot, the housing tapering up from it with the bearing ring on top,
-/// the ball it turns in, and the cluster of barrels out to the right, at
-/// right angles (as it fires across the ship): their outline, the half
-/// seen (two for a Mk1's four, three for a Mk2's six, four for a Mk3's
-/// eight), clamped twice, the muzzle ring at their ends; its mark as bands
-/// down the housing (in the mark's colour).
+/// A point defence turret from above, standing as a missile does in its
+/// tube: the ring it turns on at the foot, the housing over it, and the
+/// cluster of six barrels running up to the muzzle, clamped twice; its
+/// mark as bands across the ring (in the mark's colour).
 pub fn turret(mk: u8) -> Image {
-    let mut c = Canvas::new(TURRET.0, TURRET.1);
+    let mut c = Canvas::new(TUBE.0, TUBE.1);
     let (w, h) = (c.w as f32, c.h as f32);
-    // the base plate, its bolts, and the housing over it
-    let foot = h - 8.0;
-    let (bx0, bx1) = (10.0, 70.0);
-    c.line((bx0, foot), (bx1, foot), GREEN);
-    c.line((bx0, foot), (bx0, foot - 4.0), GREEN);
-    c.line((bx1, foot), (bx1, foot - 4.0), GREEN);
-    for x in [16.0, 64.0] {
-        c.line((x, foot - 2.0), (x, foot - 4.0), FAINT);
-    }
-    let top = foot - 30.0;
-    c.line((bx0 + 6.0, foot - 4.0), (bx0 + 14.0, top), GREEN);
-    c.line((bx1 - 6.0, foot - 4.0), (bx1 - 14.0, top), GREEN);
-    c.line((bx0 + 14.0, top), (bx1 - 14.0, top), GREEN);
-    // a panel in its face
-    c.line((30.0, foot - 10.0), (50.0, foot - 10.0), FAINT);
-    c.line((30.0, foot - 22.0), (50.0, foot - 22.0), FAINT);
-    c.line((30.0, foot - 10.0), (30.0, foot - 22.0), FAINT);
-    c.line((50.0, foot - 10.0), (50.0, foot - 22.0), FAINT);
-    // the ball on its bearing ring
-    let (cx, cy, r) = (40.0, top - 18.0, 20.0);
-    c.arc((cx, cy), r, 0.0, std::f32::consts::TAU, GREEN);
-    c.arc((cx, cy), r - 6.0, std::f32::consts::PI * 0.6, std::f32::consts::PI * 1.4, FAINT);
-    c.line((cx - 16.0, top - 2.0), (cx + 16.0, top - 2.0), GREEN);
-    // the barrels, out to the right
+    let cx = w / 2.0;
+    // the ring, and the housing on it
+    let (ry, rr) = (h - 22.0, 15.0);
+    c.arc((cx, ry), rr, 0.0, std::f32::consts::TAU, GREEN);
+    c.arc((cx, ry), rr - 5.0, 0.0, std::f32::consts::TAU, FAINT);
+    let (hw, top) = (9.0, ry - 22.0);
+    c.line((cx - hw, ry + 4.0), (cx - hw, top), GREEN);
+    c.line((cx + hw, ry + 4.0), (cx + hw, top), GREEN);
+    c.line((cx - hw, top), (cx + hw, top), GREEN);
+    // the barrels: the cluster's outline (wider for more barrels), and
+    // inside it the half seen from above: two for a Mk1's four, three for
+    // a Mk2's six, four for a Mk3's eight
     let seen = 1 + mk.clamp(1, 4) as usize;
-    let half = 3.0 + seen as f32 * 2.2;
-    let (x0, x1) = (cx + r - 2.0, w - 8.0);
-    c.line((x0, cy - half), (x1, cy - half), GREEN);
-    c.line((x0, cy + half), (x1, cy + half), GREEN);
+    let (bw, muzzle) = (3.0 + seen as f32 * 1.2, 8.0);
+    c.line((cx - bw, top), (cx - bw, muzzle), GREEN);
+    c.line((cx + bw, top), (cx + bw, muzzle), GREEN);
     for k in 0..seen {
-        let y = cy - half + 2.0 * half * (k as f32 + 1.0) / (seen as f32 + 1.0);
-        c.line((x0 + 2.0, y), (x1 - 2.0, y), FAINT);
+        let x = -bw + 2.0 * bw * (k as f32 + 1.0) / (seen as f32 + 1.0);
+        c.line((cx + x, top - 2.0), (cx + x, muzzle + 2.0), FAINT);
     }
     // the clamps, and the muzzle ring
-    for x in [x0 + 18.0, x1 - 26.0] {
-        c.line((x, cy - half - 3.0), (x, cy + half + 3.0), GREEN);
+    for y in [top - 14.0, muzzle + 26.0] {
+        c.line((cx - bw - 2.0, y), (cx + bw + 2.0, y), GREEN);
     }
-    c.line((x1, cy - half - 3.0), (x1, cy + half + 3.0), GREEN);
-    c.line((x1 - 4.0, cy - half - 3.0), (x1 - 4.0, cy + half + 3.0), GREEN);
+    c.line((cx - bw - 2.0, muzzle), (cx + bw + 2.0, muzzle), GREEN);
+    c.line((cx - bw - 2.0, muzzle - 3.0), (cx + bw + 2.0, muzzle - 3.0), GREEN);
     // its mark
     let col = crate::modules::trim(crate::modules::Kind::Pds, mk).map(|v| (v * 255.0) as u8);
     for k in 0..mk.min(3) {
-        let x = 56.0 + k as f32 * 5.0;
-        c.line((x, foot - 8.0), (x - 2.0, foot - 24.0), [col[0], col[1], col[2], 255]);
+        let y = ry + 5.0 + k as f32 * 4.0;
+        c.line((cx - 8.0, y), (cx + 8.0, y), [col[0], col[1], col[2], 255]);
     }
     c.image()
 }
 
 /// A railgun from above, muzzle up, as a missile stands in its tube: the
-/// pedestal's ring at the foot, the cradle and the breech over it, the
-/// barrel running up (its jacket, the fume extractor's bulge halfway, the
-/// muzzle brake at the top); its mark as bands across the jacket.
+/// pedestal's ring at the foot, the housing and the breech over it, and
+/// its one barrel running up, a rail barrel: more to it with each mark
+/// (clamps along it; a Mk2's capacitor banks beside the breech and fins
+/// on the barrel; a Mk3's augmenter rails down its sides); its mark as
+/// bands across the housing.
 pub fn railgun(mk: u8) -> Image {
     let mut c = Canvas::new(TUBE.0, TUBE.1);
     let (w, h) = (c.w as f32, c.h as f32);
@@ -142,38 +125,42 @@ pub fn railgun(mk: u8) -> Image {
         c.line((x1, y1), (x0, y1), col);
         c.line((x0, y1), (x0, y0), col);
     };
-    // the pedestal's ring, the cradle on it and the breech behind
+    let mk = mk.clamp(1, 4);
+    // the pedestal's ring, the housing on it and the breech behind
     let ry = h - 26.0;
     c.arc((cx, ry), 15.0, 0.0, std::f32::consts::TAU, FAINT);
     rect(&mut c, cx - 11.0, ry - 14.0, cx + 11.0, ry + 10.0, GREEN);
     rect(&mut c, cx - 8.0, ry + 10.0, cx + 8.0, h - 4.0, GREEN);
-    // the barrels (one for a Mk1, two for a Mk2, three for a Mk3): each
-    // a jacket out of the housing, then the tube, tapering, its fume
-    // extractor, and its muzzle brake with slots
-    let n = mk.clamp(1, 3) as usize;
-    let gap = 9.0f32;
-    let jt = ry - 34.0;
-    let top = 18.0;
-    for b in 0..n {
-        let x = cx + (b as f32 - (n - 1) as f32 * 0.5) * gap;
-        c.line((x - 3.5, ry - 14.0), (x - 3.5, jt), GREEN);
-        c.line((x + 3.5, ry - 14.0), (x + 3.5, jt), GREEN);
-        c.line((x - 2.5, jt), (x - 2.0, top), GREEN);
-        c.line((x + 2.5, jt), (x + 2.0, top), GREEN);
-        let fy = (jt + top) * 0.5 + 6.0;
-        rect(&mut c, x - 3.5, fy - 6.0, x + 3.5, fy + 6.0, FAINT);
-        rect(&mut c, x - 4.0, 6.0, x + 4.0, top, GREEN);
-        c.line((x - 4.0, 12.0), (x + 4.0, 12.0), FAINT);
+    // Mk2 on: the capacitor banks beside the breech
+    if mk >= 2 {
+        for s in [-1.0f32, 1.0] {
+            rect(&mut c, cx + s * 12.0, ry + 2.0, cx + s * 17.0, h - 8.0, FAINT);
+        }
     }
-    if n > 1 {
-        let y = (jt + top) * 0.5 - 8.0;
-        c.line((cx - gap * (n - 1) as f32 * 0.5 - 4.0, y), (cx + gap * (n - 1) as f32 * 0.5 + 4.0, y), FAINT);
+    // the barrel: a rail barrel out of the housing to the muzzle shroud,
+    // the bore's slot down its middle
+    let (top, bw) = (14.0, 5.0);
+    c.line((cx - bw, ry - 14.0), (cx - bw, top), GREEN);
+    c.line((cx + bw, ry - 14.0), (cx + bw, top), GREEN);
+    c.line((cx, ry - 16.0), (cx, top + 2.0), FAINT);
+    rect(&mut c, cx - bw - 2.0, 5.0, cx + bw + 2.0, top, GREEN);
+    // its clamps: two, four, six
+    let n = [2, 4, 6, 6][(mk - 1) as usize];
+    for k in 0..n {
+        let y = top + 6.0 + (ry - 22.0 - top) * k as f32 / (n - 1) as f32;
+        c.line((cx - bw - 2.0, y), (cx + bw + 2.0, y), GREEN);
+    }
+    // Mk3: the augmenter rails down its sides
+    if mk >= 3 {
+        for s in [-1.0f32, 1.0] {
+            c.line((cx + s * (bw + 4.0), ry - 16.0), (cx + s * (bw + 4.0), top + 4.0), FAINT);
+        }
     }
     // its mark
     let col = crate::modules::trim(crate::modules::Kind::Railgun, mk).map(|v| (v * 255.0) as u8);
     for k in 0..mk.min(3) {
-        let y = ry - 20.0 - k as f32 * 4.0;
-        c.line((cx - 5.0, y), (cx + 5.0, y), [col[0], col[1], col[2], 255]);
+        let y = ry - 4.0 + k as f32 * 4.0;
+        c.line((cx - 9.0, y), (cx - 4.0, y), [col[0], col[1], col[2], 255]);
     }
     c.image()
 }

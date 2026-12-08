@@ -624,6 +624,16 @@ fn run(
                     extra.2.on = [true; crate::railgun::GUNS];
                 }
             }
+            // every railgun fitted made mark M
+            "railmk" => {
+                if let Ok(m) = arg.trim().parse::<u8>() {
+                    for slot in 0..crate::modules::SLOTS {
+                        if let Some((crate::modules::Kind::Railgun, _)) = ship.fit.slots().0[slot] {
+                            ship.fit.put(slot, crate::modules::Kind::Railgun, m);
+                        }
+                    }
+                }
+            }
             // every turret's magazine at N rounds
             "ammo" => {
                 if let Ok(n) = arg.trim().parse::<u32>() {

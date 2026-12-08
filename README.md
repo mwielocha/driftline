@@ -824,8 +824,8 @@ longer ones with short pauses. Each turret carries 6,000 rounds in its
 magazine (ten minutes of a Mk1 firing flat out: a few fights) and falls
 silent when it is empty; the Ordnance tab refills it, 0.4 cr a round (a
 turret new to a slot comes full). The traffic's never run out. The
-Weapon control window draws each turret side on, its barrels out to the
-side at right angles, by its mark, flashing yellow while it fires and
+Weapon control window draws each turret from above, in a box like a
+missile's tube, by its mark, flashing yellow while it fires and
 red while it pauses; beside it its magazine as a bar, green, then amber
 under half, red under a fifth; under it how many rounds a second it is
 firing (falling as it heats, amber then; 0 when it isn't firing, 0 in
@@ -883,16 +883,19 @@ slower than yours) whenever its nose is on you within 30 km ("RAILGUN:
 YOU. When the ten minutes are up it goes on its way.
 
 Railguns (an external slot each, as many as there are slots) are heavy
-naval guns on pylons over their ports, on the same mount as
-the point defence turrets', set under the gun a third of its length
-from the back: an armoured housing with a sloped glacis and flared side
-plates, cooling fins along its back and a rangefinder on top, the
-breech behind with an ammunition box feeding it, recoil cylinders
-under its front, and out of it the barrels, each a thick jacket and a
-long tapering tube with a fume extractor and a baffled muzzle brake.
-Each mark is bigger all over, and has more barrels: one on a Mk1, two
-side by side on a Mk2, three clamped together on a Mk3; its mark shows
-as bands on the housing's sides. It drives a slug out at 8 km/s on top of the ship's own
+guns on pylons over their ports, on the same mount as the point defence
+turrets', set under the gun a third of its length from the back: an
+armoured housing with a sloped glacis and flared side plates, cooling
+fins along its back and a rangefinder on top, the breech behind, and out
+of its front one barrel (it fires one slug), a rail barrel: a box beam,
+the bore's slot down it, ending in a vented muzzle shroud. Better marks
+are bigger and have more to them: two clamps on a Mk1's barrel, four on
+a Mk2's, six on a Mk3's; a Mk1's capacitors in a plain box beside the
+breech, a Mk2's and a Mk3's banks of drums (a Mk3's with power conduits
+to the barrel); a Mk2's cooling fins along the barrel, a Mk3's augmenter
+rails down its sides on standoffs; Vanguard's Lance ringed with field
+coils in its colour. The mark shows as bands on the housing's sides.
+It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the autopilot's Face
 target helps, but leads nothing). A hit takes 110 warhead points (a

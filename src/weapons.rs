@@ -1691,8 +1691,8 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                 });
             }
         });
-        // the turrets, each drawn side on, its barrels out to the side,
-        // flashing yellow while it fires and red while it pauses to cool;
+        // the turrets, each drawn from above in a box like a missile's
+        // tube, flashing yellow while it fires and red while it pauses to cool;
         // its rate of fire under it
         r.spawn(Node { column_gap: Val::Px(6.0), row_gap: Val::Px(4.0), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
             for k in 0..6 {
@@ -1702,13 +1702,13 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                     t.spawn(Node { column_gap: Val::Px(3.0), ..default() }).with_children(|pic| {
                         pic.spawn((
                             ImageNode::new(icons.turrets[0].clone()),
-                            Node { width: Val::Px(crate::wire::TURRET.0 as f32 + 6.0), height: Val::Px(crate::wire::TURRET.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            Node { width: Val::Px(ICON.0 as f32 + 6.0), height: Val::Px(ICON.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
                             BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
                             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
                             TurretPicture(k),
                         ));
                         pic.spawn((
-                            Node { width: Val::Px(7.0), height: Val::Px(crate::wire::TURRET.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            Node { width: Val::Px(7.0), height: Val::Px(ICON.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
                             BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
                             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
                         ))
