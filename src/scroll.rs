@@ -112,3 +112,32 @@ pub fn update(
         }
     }
 }
+
+/// A row to scroll into view (once): the box it is in scrolls just far
+/// enough that all of it shows.
+#[derive(Component)]
+pub struct ScrollTo;
+
+/// Scroll each `ScrollTo` row's box to show it.
+pub fn reveal(
+    mut commands: Commands,
+    rows: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<ScrollTo>>,
+    parents: Query<&ChildOf>,
+    mut boxes: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Scroll>>,
+) {
+    for (e, node, tr) in rows.iter() {
+        commands.entity(e).remove::<ScrollTo>();
+        let Some(b) = parents.iter_ancestors(e).find(|&a| boxes.contains(a)) else { continue };
+        let Ok((bn, bt, mut pos)) = boxes.get_mut(b) else { continue };
+        let k = bn.inverse_scale_factor();
+        let (ry, rh) = (tr.translation.y, node.size().y);
+        let (by, bh) = (bt.translation.y, bn.size().y);
+        let top = (ry - rh * 0.5) - (by - bh * 0.5);
+        let bottom = (ry + rh * 0.5) - (by + bh * 0.5);
+        if top < 0.0 {
+            pos.0.y += top * k;
+        } else if bottom > 0.0 {
+            pos.0.y += bottom * k;
+        }
+    }
+}

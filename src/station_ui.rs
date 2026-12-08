@@ -79,11 +79,13 @@ pub struct Orbit {
     pub(crate) zoom: f32,
     /// seconds since it was last dragged
     pub(crate) idle: f32,
+    /// what it looks at (the model's middle, or an item centred on)
+    pub(crate) focus: Vec3,
 }
 
 impl Default for Orbit {
     fn default() -> Self {
-        Orbit { yaw: 0.7, pitch: 0.35, zoom: 1.0, idle: IDLE_SECS }
+        Orbit { yaw: 0.7, pitch: 0.35, zoom: 1.0, idle: IDLE_SECS, focus: Vec3::ZERO }
     }
 }
 
@@ -95,7 +97,7 @@ pub struct StationScreen {
     tab: Tab,
     pub(crate) yard: Yard,
     /// the ship class picked in the shipyard
-    pick: usize,
+    pub(crate) pick: usize,
     /// the module picked on the Systems tab (modules.rs)
     pub(crate) module: usize,
     /// the Weapons & modules tab's slot picked, and the module picked for it
@@ -108,6 +110,9 @@ pub struct StationScreen {
     /// its module, to show
     pub(crate) turret: Option<usize>,
     pub(crate) turret_module: usize,
+    /// the last click on a slot, rack or turret: when (real time) and on
+    /// what, to tell a double click
+    pub(crate) last_click: (f64, usize),
     station_orbit: Orbit,
     ship_orbit: Orbit,
     module_orbit: Orbit,
@@ -122,6 +127,11 @@ impl StationScreen {
         self.open = true;
         self.tab = [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)];
         self.yard = [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)];
+    }
+
+    /// on the shipyard
+    pub(crate) fn on_shipyard(&self) -> bool {
+        self.tab == Tab::Shipyard
     }
 
     /// on a tab of the shipyard's past its ships
@@ -189,6 +199,7 @@ impl Default for StationScreen {
             missile: 0,
             turret: None,
             turret_module: 0,
+            last_click: (0.0, usize::MAX),
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -295,7 +306,7 @@ pub struct DockedCell(usize, usize);
 pub struct MarketCell(usize, usize);
 /// a row of the shipyard's list: ship class
 #[derive(Component)]
-pub struct ShipRow(usize);
+pub struct ShipRow(pub(crate) usize);
 #[derive(Component)]
 pub struct ShipInfoText;
 /// a button's own colour when not hovered
@@ -678,7 +689,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             shipyard_page(pages, ship_image, module_image, own_image);
         });
         r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
-            f.spawn((Text::new("left drag on a view: turn it   scroll: zoom   O: close   L: undock"), text(13.0, DIM)));
+            f.spawn((Text::new("drag a view: turn it   scroll: zoom   arrows: move in the lists   double click a slot: look at it   O: close   L: undock"), text(13.0, DIM)));
             // the latest message (the Messages window is hidden here)
             f.spawn((Text::new(""), text(14.0, AMBER), crate::hud::MessageEcho));
         });
@@ -712,7 +723,7 @@ pub(crate) fn spawn_view_node(parent: &mut ChildSpawnerCommands, which: Preview,
                 MouseScrollUnit::Pixel => ev.y / 24.0,
             };
             let o = screen.orbit_mut(which);
-            o.zoom = (o.zoom * (-lines * 0.1).exp()).clamp(0.35, 2.5);
+            o.zoom = (o.zoom * (-lines * 0.1).exp()).clamp(0.05, 2.5);
         });
 }
 
@@ -1810,9 +1821,10 @@ impl Previews<'_, '_> {
                 continue;
             }
             let o = screen.orbit_mut(pc.0);
-            // left alone, it turns slowly by itself
+            // left alone, it turns slowly by itself (not while centred on an
+            // item)
             o.idle += dt;
-            if o.idle > IDLE_SECS {
+            if o.idle > IDLE_SECS && o.focus == Vec3::ZERO {
                 o.yaw += 0.15 * dt;
             }
             let rot = Quat::from_euler(EulerRot::YXZ, o.yaw, -o.pitch, 0.0);
@@ -1827,7 +1839,7 @@ impl Previews<'_, '_> {
                 Preview::Module => 1.3,
             };
             let dist = size / (VIEW_FOV * 0.5).tan() * fill * o.zoom;
-            *tr = Transform::from_translation(rot * Vec3::Z * dist).looking_at(Vec3::ZERO, Vec3::Y);
+            *tr = Transform::from_translation(o.focus + rot * Vec3::Z * dist).looking_at(o.focus, Vec3::Y);
             let cam_rot = tr.rotation;
             for (pl, mut lt) in self.lights.iter_mut() {
                 if pl.0 == pc.0 {
