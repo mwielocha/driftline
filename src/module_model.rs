@@ -124,8 +124,58 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::Targeting => targeting(&mut p),
         Kind::Autopilot => autopilot(&mut p),
         Kind::JumpDrive => jump_drive(&mut p, m.mk),
+        Kind::FuelPump => fuel_pump(&mut p),
+        Kind::FuelTank => fuel_tank(&mut p, m.mk),
         Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun => unreachable!(),
     }
+}
+
+/// The fuel pump: a motor driving a pump body on a base plate, its lines
+/// in and out, a valve on each.
+fn fuel_pump(p: &mut Parts) -> f32 {
+    let body = p.mat([0.3, 0.34, 0.4], 0.6, 0.45);
+    let steel = p.mat([0.6, 0.61, 0.63], 0.9, 0.3);
+    let dark = p.mat([0.1, 0.1, 0.11], 0.4, 0.5);
+    let red = p.mat([0.6, 0.15, 0.1], 0.3, 0.5);
+    let along = Quat::from_rotation_z(FRAC_PI_2);
+    p.add(Cuboid::new(1.8, 0.12, 0.9), &steel, Transform::from_xyz(0.0, -0.5, 0.0));
+    // the motor, finned
+    p.add(Cylinder::new(0.3, 0.8), &body, Transform::from_xyz(-0.45, -0.1, 0.0).with_rotation(along));
+    for k in 0..6 {
+        p.add(Cylinder::new(0.34, 0.03), &dark, Transform::from_xyz(-0.75 + k as f32 * 0.12, -0.1, 0.0).with_rotation(along));
+    }
+    // the pump body, its volute
+    p.add(Sphere::new(0.32), &steel, Transform::from_xyz(0.25, -0.1, 0.0));
+    p.add(Cylinder::new(0.2, 0.2), &body, Transform::from_xyz(0.05, -0.1, 0.0).with_rotation(along));
+    // the lines in and out, a valve wheel on each
+    for (x, up) in [(0.25f32, true), (0.6, false)] {
+        let (y0, y1) = if up { (0.15, 0.55) } else { (-0.1, -0.1) };
+        if up {
+            p.add(Cylinder::new(0.08, y1 - y0), &steel, Transform::from_xyz(x, (y0 + y1) * 0.5, 0.0));
+            p.add(Torus::new(0.1, 0.14), &red, Transform::from_xyz(x, 0.4, 0.0));
+        } else {
+            p.add(Cylinder::new(0.08, 0.6), &steel, Transform::from_xyz(x + 0.25, y0, 0.0).with_rotation(along));
+            p.add(Torus::new(0.1, 0.14), &red, Transform::from_xyz(x + 0.3, y0 + 0.16, 0.0));
+        }
+    }
+    1.4
+}
+
+/// An extra fuel tank: a banded drum (longer for more), its straps and
+/// saddles, the feed line out of its end.
+fn fuel_tank(p: &mut Parts, mk: u8) -> f32 {
+    let (r, len) = crate::ship_model::tank_size(mk);
+    let shell = p.mat([0.86, 0.86, 0.84], 0.3, 0.4);
+    let dark = p.mat([0.12, 0.12, 0.14], 0.4, 0.5);
+    let steel = p.mat([0.6, 0.61, 0.63], 0.9, 0.3);
+    let along = Quat::from_rotation_z(FRAC_PI_2);
+    p.add(Capsule3d::new(r, len - 2.0 * r), &shell, Transform::from_rotation(along));
+    for k in [-0.3f32, 0.3] {
+        p.add(Cylinder::new(r + 0.02, 0.12), &dark, Transform::from_xyz(k * len, 0.0, 0.0).with_rotation(along));
+        p.add(Cuboid::new(0.14, 0.2, r * 1.4), &steel, Transform::from_xyz(k * len, -r - 0.05, 0.0));
+    }
+    p.add(Cylinder::new(0.05, 0.35), &steel, Transform::from_xyz(len * 0.5 + 0.1, 0.0, 0.0).with_rotation(along));
+    len * 0.6
 }
 
 /// The missile bay: a pod, banded, with six tubes in its face (+Z) and

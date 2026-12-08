@@ -78,6 +78,7 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
             }
             fit.set(Kind::Drone, 2);
             fit.set(Kind::Pds, 1);
+            fit.set(Kind::FuelPump, 1);
         }
         Loadout::Trading => {
             ship.class = class_named("Drayman");
@@ -85,6 +86,7 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
             fit.set(Kind::Targeting, 1);
             fit.set(Kind::JumpDrive, 2);
             fit.set(Kind::Pds, 2);
+            fit.set(Kind::FuelPump, 1);
         }
         Loadout::Combat => {
             ship.class = class_named("Lancer");

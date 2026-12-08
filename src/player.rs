@@ -279,6 +279,9 @@ impl Ship {
         if have == 0 {
             return "No fuel in the hold.".into();
         }
+        if !self.fit.has(Kind::FuelPump) {
+            return "No fuel pump fitted: the fuel in the hold can't reach the tank (shipyard, Systems).".into();
+        }
         if room < 0.05 {
             return "The tank is full.".into();
         }
@@ -317,7 +320,7 @@ impl Ship {
 
     /// what its tanks hold, t
     pub fn fuel_cap(&self) -> f32 {
-        CLASSES[self.class].fuel_cap
+        CLASSES[self.class].fuel_cap + self.fit.extra_fuel()
     }
 
     /// Its mass as it is, t: the hull, what is fitted outside, the cargo

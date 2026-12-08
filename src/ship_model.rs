@@ -464,7 +464,7 @@ fn add_quad(
                     Transform::from_translation(tip).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)),
                     Visibility::Hidden,
                     NotShadowCaster,
-                    RcsPuff { owner: root, pos: tip, exhaust: dir, size: 0.09 * k },
+                    RcsPuff { owner: root, pos: tip, exhaust: dir, size: 0.38 * k },
                 ))
                 .id();
             commands.entity(root).add_child(e);
@@ -656,7 +656,9 @@ fn build_modular(
         stripe: (marks.thrusters >= 2).then(|| mark_material(materials, Kind::Thrusters, marks.thrusters)),
         tank: mat(materials, [0.86, 0.86, 0.84], 0.3, 0.4),
     };
-    let flame_mat = flame_material(materials);
+    // (the thrusters' puffs: brighter than the main plume's flame, so a
+    // small puff shows)
+    let flame_mat = materials.add(StandardMaterial { base_color: Color::linear_rgb(7.0, 7.0, 7.5), unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, ..default() });
     let flame_mesh = meshes.add(flame(true));
     let along = Quat::from_rotation_x(FRAC_PI_2);
     // a band round the hull at `z`, `w` wide, on radius `rad`
@@ -1225,8 +1227,31 @@ fn build_modular(
                 commands.entity(root).add_child(head);
                 build_turret(commands, head, meshes, materials, mk.clamp(1, 4));
             }
+            Kind::FuelTank => {
+                // an extra tank strapped along the hull over its port: a
+                // banded drum on two saddles
+                let (tr, tl) = tank_size(mk);
+                let (at, out) = hardpoint(f, slot);
+                let c = at + out * (tr + 0.08);
+                part(commands, Mesh::from(Capsule3d::new(tr, tl - 2.0 * tr)), &paint, Transform::from_translation(c).with_rotation(along), meshes);
+                for k in [-0.3f32, 0.3] {
+                    let z = Vec3::Z * k * tl;
+                    part(commands, Mesh::from(Cylinder::new(tr + 0.02, 0.1)), &dark, Transform::from_translation(c + z).with_rotation(along), meshes);
+                    let (m, t) = beam(at + z, at + out * 0.12 + z, 0.18);
+                    part(commands, m, &metal, t, meshes);
+                }
+            }
             _ => {}
         }
+    }
+}
+
+/// an extra fuel tank of mark `mk`: its radius and its length, m
+pub fn tank_size(mk: u8) -> (f32, f32) {
+    match mk {
+        1 => (0.38, 2.0),
+        2 => (0.46, 2.7),
+        _ => (0.52, 3.3),
     }
 }
 
@@ -1760,9 +1785,10 @@ pub fn animate(
         let back = force.dot(Vec3::Z).max(0.0) * retro;
         let slide = force.dot(d.rcs).max(0.0);
         let s = (turn + back + slide).min(1.0);
-        if s > 0.05 {
+        // (even a small correction shows: half size at the least)
+        if s > 0.03 {
             *vis = Visibility::Inherited;
-            t.scale = Vec3::splat(p.size * s.sqrt() * flicker);
+            t.scale = Vec3::splat(p.size * s.sqrt().max(0.5) * flicker);
         } else {
             *vis = Visibility::Hidden;
         }

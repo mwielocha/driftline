@@ -196,7 +196,8 @@ missile bays of better missiles and the rest better turrets. The
 traffic's ships fly the engines their class's spec gives them.
 In the
 outside view you can watch the main engine burn and the attitude
-thrusters puff as the ship turns. The camera orbit stays fixed to the
+thrusters puff as the ship turns (bright jets, even for a small
+correction). The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
 still selects a target.
 
@@ -345,7 +346,7 @@ side, and what is fitted. Buttons keep their width as their labels
 change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
-  computer, the autopilot, the jump drive), one of each kind; for
+  computer, the autopilot, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it; the systems'
   repairs beside.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
@@ -636,12 +637,16 @@ engine and thrusters are dead (pump fuel in from the hold), and time drops
 to x1 as the tank runs dry. Jumps cost fuel by
 distance (0.45 t a light year for a 30 t ship, more for a heavier one),
 as far as the jump drive reaches (8, 12 or 16 ly by its mark), and the
-tank holds what the class's fuel tanks do (2.5 t each). Docked, the market's Refuel tank button
+tank holds what the class's fuel tanks do (2.5 t each), and what any
+extra fuel tanks hold: an external module each, strapped along the hull
+over its port, of 2, 4 or 6 t (4,000, 7,000 and 11,000 cr). A tank
+taken off takes what it held past what the rest hold. Docked, the market's Refuel tank button
 (lit while the tank isn't full) fills the tank straight from the
 station's fuel, as much as it has and your credits run to, at its price
 ("Refuel tank: 2.7 t, 125 cr"). Fuel bought (Buy) goes into the hold
-and is carried like any cargo; the ship screen (I) has a Refuel from hold
-button whenever there is fuel in the hold, docked or not, pumping in
+and is carried like any cargo; with a fuel pump fitted (a system, 3,500
+cr; the mining and trading starts have one) the ship screen (I) has a
+Refuel from hold button whenever there is fuel in the hold, docked or not, pumping in
 what the tank takes (with the tank full, it says so).
 
 Drones take external slots, as many as a ship has free, each its own

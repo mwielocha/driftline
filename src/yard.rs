@@ -193,6 +193,8 @@ fn refit(ship: &mut Ship, slot: usize, new: Option<(Kind, u8)>) {
         }
     }
     ship.bays = bays;
+    // (a tank taken off: the fuel it held, past what the rest hold, gone)
+    ship.fuel = ship.fuel.min(ship.fuel_cap());
     // (a turret new to its slot comes with its magazine full)
     let mut ammo = [crate::pds::MAGAZINE; 6];
     for (p, a) in ammo.iter_mut().enumerate().take((ship.fit.mk(Kind::Pds) as usize).min(6)) {
@@ -416,6 +418,8 @@ fn figures(m: &Module) -> Vec<(String, String)> {
             vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a missile", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
         }
         Kind::MissileBay => vec![r("tubes", format!("{TUBES}")), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
+        Kind::FuelPump => vec![r("pumps", "fuel from the hold into the tank".into())],
+        Kind::FuelTank => vec![r("holds", format!("{:.0} t of fuel", modules::tank_t(m.mk)))],
         Kind::Railgun => vec![r("a hit", format!("{:.0} warhead points", crate::railgun::slug_points(m.mk))), r("charges in", format!("{:.0} s", crate::railgun::recycle(m.mk)))],
         _ => vec![],
     }
