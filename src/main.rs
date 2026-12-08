@@ -59,6 +59,7 @@ fn main() {
         .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
         .add_plugins(MaterialPlugin::<world::WorldMaterial>::default())
         .add_plugins(MaterialPlugin::<world::AtmosphereMaterial>::default())
+        .add_plugins(MaterialPlugin::<world::BeamMaterial>::default())
         .init_resource::<jump_fx::JumpSeq>()
         .init_resource::<camera::View>()
         .add_plugins(hud_window::HudWindowPlugin)
@@ -96,6 +97,7 @@ fn main() {
         // the scrolling boxes of the screens off the HUD
         .add_systems(Update, scroll::update)
         .add_systems(Update, cursor::keep_visible)
+        .add_systems(Update, (world::make_beams, world::update_beams).chain().run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (hud::drive_status, hud::gate_avail).run_if(in_state(start::AppState::Game)))
         .add_systems(
             Update,
