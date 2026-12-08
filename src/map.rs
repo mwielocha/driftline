@@ -1154,14 +1154,17 @@ pub fn draw(
             }
             // the missions to be done here: the destination station, the
             // target ship (where the traffic is flown for real)
-            for (sys, target, label_s) in &marks {
+            for (sys, spot, label_s) in &marks {
                 if *sys != shown.index {
                     continue;
                 }
-                let at = match target {
-                    Some(id) if remote.is_none() => fleet.state(*id).map(|(p, ..)| system_screen(&map, p.x, p.z, size)),
-                    Some(_) => None,
-                    None => shown.hub.and_then(|h| spots.iter().find(|(j, ..)| *j == h)).map(|&(_, s, _)| s),
+                use crate::missions::Spot;
+                let body = |b: usize| spots.iter().find(|(j, ..)| *j == b).map(|&(_, s, _)| s);
+                let at = match spot {
+                    Spot::Ship(id) if remote.is_none() => fleet.state(*id).map(|(p, ..)| system_screen(&map, p.x, p.z, size)),
+                    Spot::Ship(_) => None,
+                    Spot::Hub => shown.hub.and_then(body),
+                    Spot::Body(b) => body(*b),
                 };
                 if let Some(at) = at {
                     diamond(&mut gizmos, to_gizmo(at, size), 12.0);

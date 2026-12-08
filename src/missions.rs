@@ -46,6 +46,10 @@ pub enum Task {
     Cargo { good: usize, tonnes: u32, to: usize, deposit: i64 },
     /// destroy the freighter `target`
     Raid { target: u32 },
+    /// mine `tonnes` of `good` off asteroid `rock` (a body of the giving
+    /// station's system) and bring it to that station (body `station`);
+    /// `got` the tonnes mined off it so far
+    Mine { rock: usize, good: usize, tonnes: u32, got: u32, station: usize },
 }
 
 /// A mission, on a board or taken on.
@@ -101,6 +105,7 @@ impl Mission {
             Task::Bounty { .. } => "BOUNTY HUNT",
             Task::Cargo { .. } => "CARGO RUN",
             Task::Raid { .. } => "RAID",
+            Task::Mine { .. } => "MINING",
         }
     }
 
@@ -108,7 +113,7 @@ impl Mission {
     pub fn target(&self) -> Option<u32> {
         match self.task {
             Task::Bounty { target } | Task::Raid { target } => Some(target),
-            Task::Cargo { .. } => None,
+            Task::Cargo { .. } | Task::Mine { .. } => None,
         }
     }
 
@@ -117,6 +122,7 @@ impl Mission {
     pub fn place(&self, fleet: &Fleet) -> Option<usize> {
         match self.task {
             Task::Cargo { to, .. } => Some(to),
+            Task::Mine { .. } => Some(self.from),
             Task::Bounty { target } | Task::Raid { target } => fleet.npc(target).map(|n| n.leg.sys()).filter(|&s| s != usize::MAX),
         }
     }
@@ -127,13 +133,14 @@ impl Mission {
             Task::Bounty { .. } => format!("destroy the pirate {}", self.name),
             Task::Cargo { good, tonnes, to, .. } => format!("deliver {tonnes} t of {} to {}, {} system", market::GOODS[*good], self.name, galaxy.systems[*to].name),
             Task::Raid { .. } => format!("bring down the freighter {}", self.name),
+            Task::Mine { good, tonnes, .. } => format!("mine {tonnes} t of {} off the asteroid {} and bring it to {}", market::GOODS[*good].to_lowercase(), self.name, self.station),
         }
     }
 
     /// The board's text of it: who, what, where, what it pays, how long.
     pub fn details(&self, galaxy: &Galaxy, fleet: &Fleet, ship: &Ship, t: f64, taken: bool) -> String {
         let f = &FACTIONS[self.faction as usize];
-        let mut s = format!("{}  ({})\nfor {}, {} ({})\n\n", self.kind_word(), ["", "easy", "harder", "hard"][self.level.min(3) as usize], f.name, self.station, galaxy.systems[self.from].name);
+        let mut s = format!("{}\nfor {}, {} ({})\n\n", self.kind_word(), f.name, self.station, galaxy.systems[self.from].name);
         s += &format!("{}\n", capitalise(&self.what(galaxy)));
         match &self.task {
             Task::Cargo { tonnes, deposit, to, .. } => {
@@ -145,6 +152,14 @@ impl Mission {
                     s += &format!("hold needed: {tonnes} t (yours: {} t free)\n", ship.capacity().saturating_sub(ship.cargo_used()));
                 }
                 s += &format!("deposit: {deposit} cr, paid back on delivery\n");
+            }
+            Task::Mine { tonnes, got, .. } => {
+                s += &format!("\nwhere: the asteroid {}, {} system\n", self.name, galaxy.systems[self.from].name);
+                if taken {
+                    s += &format!("mined: {} of {tonnes} t\n", (*got).min(*tonnes));
+                } else {
+                    s += &format!("needs: a drone, and {tonnes} t of hold (yours: {} t free{})\n", ship.capacity().saturating_sub(ship.cargo_used()), if ship.fit.has(crate::modules::Kind::Drone) { "" } else { ", no drone" });
+                }
             }
             Task::Bounty { target } | Task::Raid { target } => match fleet.npc(*target) {
                 Some(n) if n.leg.sys() != usize::MAX => {
@@ -248,14 +263,14 @@ impl Missions {
 
     /// the board of the station the ship is docked at (drawn up afresh if
     /// it is a new week); None for a station that gives no work
-    pub fn board(&mut self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, ship: &Ship, t: f64) -> Option<&Board> {
+    pub fn board(&mut self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, ship: &Ship, deposits: &crate::drone::Deposits, t: f64) -> Option<&Board> {
         let st = model.station_info(ship.station);
         let owner = crate::factions::station_owner(st)?;
         let week = Missions::week(t);
         let sys = model.index;
         let at = self.boards.iter().position(|b| b.sys == sys && b.station == st.name);
         if at.is_none_or(|i| self.boards[i].week != week) {
-            let offers = self.draw_up(galaxy, model, fleet, owner, st, t, week);
+            let offers = self.draw_up(galaxy, model, fleet, deposits, owner, ship.station, st, t, week);
             let b = Board { sys, station: st.name.clone(), week, offers };
             match at {
                 Some(i) => self.boards[i] = b,
@@ -269,7 +284,7 @@ impl Missions {
 
     /// What faction `owner`'s station `st` offers this week.
     #[allow(clippy::too_many_arguments)]
-    fn draw_up(&self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, owner: u8, st: &crate::galaxy::StationInfo, t: f64, week: u64) -> Vec<Mission> {
+    fn draw_up(&self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, deposits: &crate::drone::Deposits, owner: u8, station: usize, st: &crate::galaxy::StationInfo, t: f64, week: u64) -> Vec<Mission> {
         let sys = model.index;
         let seed = hash(hash(sys as u64, week), st.seed);
         let mut rng = Rng::new(seed);
@@ -338,7 +353,33 @@ impl Missions {
                     out.push(m);
                 }
             }
-            crate::factions::Kind::Mining => {}
+            crate::factions::Kind::Mining => {
+                // ore off this system's asteroids: a rock with enough left,
+                // so much of it as it holds
+                let prices = market::station_prices(st);
+                let rocks: Vec<(usize, usize, u32)> = model
+                    .bodies
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| b.kind == crate::world::BodyKind::Asteroid)
+                    .filter_map(|(i, b)| b.ore.map(|g| (i, g, deposits.left(sys, i, b.radius))))
+                    .filter(|r| r.2 >= 4)
+                    .collect();
+                let n_offers = rng.int(2, 4) as usize;
+                for k in 0..n_offers.min(rocks.len()) {
+                    let (rock, good, left) = rocks[rng.int(0, rocks.len() as i64 - 1) as usize];
+                    let sizes: Vec<u32> = [4u32, 6, 8, 12, 16, 24, 32].into_iter().filter(|&n| n <= left).collect();
+                    let tonnes = sizes[rng.int(0, sizes.len() as i64 - 1) as usize];
+                    let mut m = base(k);
+                    m.task = Task::Mine { rock, good, tonnes, got: 0, station };
+                    m.name = model.bodies[rock].name.clone();
+                    m.level = level(tonnes as f64 / 8.0, 1.6, 3.0);
+                    m.secs = 30.0 * HOUR + tonnes as f64 * HOUR;
+                    m.reward = ((1200.0 + tonnes as f64 * (prices[good] as f64 * 1.5 + 60.0)) / 50.0).round() as i64 * 50;
+                    m.standing = [0.0, 2.0, 3.0, 5.0][m.level as usize];
+                    out.push(m);
+                }
+            }
         }
         let _ = t;
         out.truncate(MAX_OFFERS);
@@ -353,6 +394,15 @@ impl Missions {
         }
         if self.active.iter().any(|a| a.id == m.id) {
             return Some("Taken on already.".into());
+        }
+        if let Task::Mine { tonnes, .. } = m.task {
+            if !ship.fit.has(crate::modules::Kind::Drone) {
+                return Some("Mining takes a drone: fit one first (shipyard).".into());
+            }
+            let free = ship.capacity().saturating_sub(ship.cargo_used());
+            if free < tonnes {
+                return Some(format!("Not enough room in the hold: {tonnes} t needed, {free} t free."));
+            }
         }
         if let Task::Cargo { tonnes, deposit, .. } = m.task {
             let free = ship.capacity().saturating_sub(ship.cargo_used());
@@ -393,6 +443,7 @@ impl Missions {
     pub fn reserved(&self, g: usize) -> u32 {
         self.active.iter().map(|m| match m.task {
             Task::Cargo { good, tonnes, .. } if good == g => tonnes,
+            Task::Mine { good, tonnes, got, .. } if good == g => got.min(tonnes),
             _ => 0,
         }).sum()
     }
@@ -403,8 +454,10 @@ impl Missions {
             return String::new();
         }
         let m = self.active.remove(i);
-        bump(ship, m.faction, -m.standing);
-        let s = format!("Mission given up: {}. {} think the less of you ({:+.0}).", m.what(galaxy), FACTIONS[m.faction as usize].name, -m.standing);
+        // (a little standing lost: less than failing)
+        let cost = abandon_cost(&m);
+        bump(ship, m.faction, -cost);
+        let s = format!("Mission abandoned: {}. {} think a little less of you ({:+.0}).", m.what(galaxy), FACTIONS[m.faction as usize].name, -cost);
         self.record(s.clone(), false);
         s
     }
@@ -412,6 +465,20 @@ impl Missions {
     fn record(&mut self, text: String, good: bool) {
         self.done.insert(0, Outcome { text, good });
         self.done.truncate(8);
+    }
+}
+
+/// what giving mission `m` up costs in standing: a little (1 or 2)
+pub fn abandon_cost(m: &Mission) -> f32 {
+    if m.level >= 3 { 2.0 } else { 1.0 }
+}
+
+/// a mission's colour, by how hard it is: green, amber, red
+pub fn level_colour(level: u8) -> Color {
+    match level {
+        1 => Color::srgb(0.55, 1.0, 0.65),
+        2 => Color::srgb(1.0, 0.8, 0.35),
+        _ => Color::srgb(1.0, 0.45, 0.35),
     }
 }
 
@@ -435,12 +502,34 @@ pub fn track(
 ) {
     let t = clock.t;
     let killed = std::mem::take(&mut ship.killed);
+    // the drones' loads off the rocks named
+    for (sys, rock, n) in std::mem::take(&mut ship.mined) {
+        for m in missions.active.iter_mut() {
+            if let Task::Mine { rock: r, ref mut got, tonnes, .. } = m.task {
+                if m.from == sys && r == rock && *got < tonnes {
+                    *got = (*got + n).min(tonnes);
+                    if *got >= tonnes {
+                        msg.show(format!("Mining: {tonnes} t off {} aboard: bring it to {}.", m.name, m.station));
+                    }
+                }
+            }
+        }
+    }
     let mut i = 0;
     while i < missions.active.len() {
         let m = missions.active[i].clone();
         let f = &FACTIONS[m.faction as usize];
         let mut end: Option<(String, bool)> = None;
         match m.task {
+            Task::Mine { good, tonnes, got, station, .. } => {
+                let here = ship.docked && model.index == m.from && ship.station == station;
+                if here && got >= tonnes && ship.cargo[good] >= tonnes {
+                    ship.take_out(good, tonnes);
+                    ship.credits += m.reward;
+                    bump(&mut ship, m.faction, m.standing);
+                    end = Some((format!("MISSION DONE: {tonnes} t of {} off {} delivered to {}. {} pay {} cr (standing {:+.0}).", market::GOODS[good].to_lowercase(), m.name, m.station, f.name, m.reward, m.standing), true));
+                }
+            }
             Task::Bounty { target } | Task::Raid { target } => {
                 if killed.contains(&target) {
                     ship.credits += m.reward;
@@ -478,19 +567,34 @@ pub fn track(
 /// The places to mark on the maps for the missions on: the system, the
 /// station there (a cargo run's destination) or the target ship, and a
 /// short label.
-pub fn markers(missions: &Missions, fleet: &Fleet) -> Vec<(usize, Option<u32>, String)> {
+/// Where on a system map a mission's mark goes.
+pub enum Spot {
+    /// the system's world station
+    Hub,
+    /// a ship of the traffic
+    Ship(u32),
+    /// a body: an asteroid to mine, a station to bring the ore to
+    Body(usize),
+}
+
+pub fn markers(missions: &Missions, fleet: &Fleet) -> Vec<(usize, Spot, String)> {
     missions
         .active
         .iter()
         .enumerate()
         .filter_map(|(k, m)| {
             let sys = m.place(fleet)?;
-            let label = match m.task {
-                Task::Cargo { .. } => format!("M{} deliver", k + 1),
-                Task::Bounty { .. } => format!("M{} bounty: {}", k + 1, m.name),
-                Task::Raid { .. } => format!("M{} raid: {}", k + 1, m.name),
+            let (spot, label) = match m.task {
+                Task::Cargo { .. } => (Spot::Hub, format!("M{} deliver", k + 1)),
+                Task::Bounty { target } => (Spot::Ship(target), format!("M{} bounty: {}", k + 1, m.name)),
+                Task::Raid { target } => (Spot::Ship(target), format!("M{} raid: {}", k + 1, m.name)),
+                Task::Mine { rock, got, tonnes, station, .. } if got < tonnes => {
+                    let _ = station;
+                    (Spot::Body(rock), format!("M{} mine: {}", k + 1, m.name))
+                }
+                Task::Mine { station, .. } => (Spot::Body(station), format!("M{} bring the ore", k + 1)),
             };
-            Some((sys, m.target(), label))
+            Some((sys, spot, label))
         })
         .collect()
 }
@@ -533,7 +637,7 @@ pub fn page(pages: &mut ChildSpawnerCommands) {
                             });
                     }
                 });
-                l.spawn((Text::new("New work every week. Taken on, a mission's clock starts; see the missions on from the ship screen (Y)."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+                l.spawn((Text::new("Green: easy, amber: harder, red: hard. New work every week. Taken on, a mission's clock starts; see the missions on from the ship screen (Y)."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
             });
             row.spawn(panel(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(14.0)), flex_grow: 1.0, min_height: Val::Px(0.0), ..default() })).with_children(|d| {
                 d.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|b| {
@@ -570,6 +674,7 @@ pub fn board_ui(
     fleet: Res<Fleet>,
     ship: Res<Ship>,
     clock: Res<SimClock>,
+    deposits: Res<crate::drone::Deposits>,
     mut rows: Query<(&OfferRow, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<(&mut Text, &mut TextColor, Option<&OfferText>, Has<OfferDetails>, Has<BoardHeading>)>,
 ) {
@@ -578,7 +683,7 @@ pub fn board_ui(
     }
     let st = model.station_info(ship.station);
     let owner = crate::factions::station_owner(st);
-    let offers: Vec<Mission> = missions.board(&galaxy, &model, &fleet, &ship, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+    let offers: Vec<Mission> = missions.board(&galaxy, &model, &fleet, &ship, &deposits, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
     // (up and down the board with the arrow keys)
     let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
     if by != 0 && !offers.is_empty() {
@@ -620,7 +725,7 @@ pub fn board_ui(
                     } else if let Some(why) = missions.cannot(m, &ship) {
                         s += &format!("\n\n{why}");
                     }
-                    (s, GREEN)
+                    (s, level_colour(m.level))
                 }
                 None => (String::new(), GREEN),
             }
@@ -628,7 +733,7 @@ pub fn board_ui(
             let Some(m) = offers.get(r.0) else { continue };
             let pay = format!("{} cr", m.reward);
             let s = format!("{:<12} {}\n   {}{}", m.kind_word(), pay, m.what(&galaxy), if taken(m) { "  [taken on]" } else { "" });
-            (s, if taken(m) { DIM } else { GREEN })
+            (s, if taken(m) { DIM } else { level_colour(m.level) })
         } else {
             continue;
         };
@@ -682,7 +787,7 @@ pub fn spawn_screen(mut commands: Commands) {
                     }
                 });
             });
-            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M)."), text(13.0, DIM)));
+            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M). Green: easy, amber: harder, red: hard. Abandoning one costs a little standing; failing it, more."), text(13.0, DIM)));
             crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |l| {
                 for k in 0..MAX_ACTIVE {
                     l.spawn((
@@ -693,7 +798,7 @@ pub fn spawn_screen(mut commands: Commands) {
                     ))
                     .with_children(|c| {
                         c.spawn((Text::new(""), text(14.0, GREEN), Node { flex_grow: 1.0, ..default() }, ActiveText(k)));
-                        button(c, "Give up", ()).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, mut msg: ResMut<Message>| {
+                        button(c, "Abandon", ()).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, mut msg: ResMut<Message>| {
                             if left(&ev) {
                                 let s = missions.abandon(k, &mut ship, &galaxy);
                                 msg.show(s);
@@ -756,7 +861,8 @@ pub fn screen_ui(
             let Some(m) = missions.active.get(a.0) else { continue };
             let left = m.deadline - clock.t;
             let s = format!("M{}  {}", a.0 + 1, m.details(&galaxy, &fleet, &ship, clock.t, true));
-            (s, if left < 12.0 * HOUR { Color::srgb(1.0, 0.8, 0.35) } else { GREEN })
+            let _ = left;
+            (s, level_colour(m.level))
         } else {
             continue;
         };
@@ -781,6 +887,11 @@ mod tests {
         let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
         for (i, s) in g.systems.iter().enumerate() {
             let info = crate::galaxy::generate_system(s);
+            for (k, st) in info.stations.iter().enumerate() {
+                if let Some(f) = crate::factions::station_owner(st).filter(|&f| FACTIONS[f as usize].kind == crate::factions::Kind::Mining) {
+                    println!("MINING {i} {} station {k} {} {}", s.name, st.name, FACTIONS[f as usize].tag);
+                }
+            }
             if let Some(f) = info.hub().and_then(crate::factions::station_owner) {
                 if matches!(FACTIONS[f as usize].kind, crate::factions::Kind::Police | crate::factions::Kind::Pirate) {
                     println!("{i} {} {} {:?}", s.name, FACTIONS[f as usize].tag, jumps(&g, g.start, i));

@@ -1095,8 +1095,11 @@ be caught, plundered of what the raider's hold takes and its hull
 holed (mended when it next docks), and the raider takes the loot home.
 In your own system you see it happen. Jump into a system where raiders
 lie in wait and you drop out among them, by the star: they see you
-within 60 km and the pack comes for you ("RAIDERS: ... coming for
-you!"), hunting and firing as warships do. A freighter or miner jumping
+within 60 km and the pack weighs up your standing with its faction:
+even odds it comes for you at 0, always at -20 or worse, never at +20 or
+better ("RAIDERS: ... coming for you!", or "... lets you pass"; a pack
+that lets you pass leaves you be for half an hour), and coming, it hunts
+and fires as warships do. The same off a station. A freighter or miner jumping
 in there may drop out by the star too ("DISTRESS: ... ambushed by
 raiders by the star!"): the pack falls on it with missiles while it runs
 for it, dodging; if it lasts four minutes it jumps on to its station's
@@ -1156,7 +1159,7 @@ round trip takes about an hour and a half.
 Asteroids turn steadily with the game's clock, and a crash into one is
 judged against its real, lumpy surface (not a sphere round it). You stand with each from -100 (hated) to 100
 (trusted), starting neutral (a little in favour with Meridian and
-Aegis; the pirates hate you). The Factions screen (U, or the taskbar)
+Aegis; neutral with the pirates too). The Factions screen (U, or the taskbar)
 lists them all, with a line about each, its logo and your standing as
 a bar.
 
@@ -1190,20 +1193,26 @@ plain.
 - **Raids**, at the pirates' havens: bring down a freighter of the
   traffic, a real one, wherever it flies (if the pirates will have you
   dock).
+- **Mining contracts**, at the mining corporations' stations: mine so
+  many tonnes of ore off a named asteroid of that system with your drones
+  (what they bring back off it counts) and bring it to the station. Not
+  without a drone, nor without the room in the hold.
 
-Each offer says who gives it, what it is, where (a target's system as
+Each offer says who gives it, (coloured by how hard it is: green easy,
+amber harder, red hard) what it is, where (a target's system as
 last seen, its ship, its arms), what it pays and the time allowed. The
 harder (more cargo, further, a better armed target), the more it pays,
 in credits and in standing with the faction (+2 to +8). The time allowed
 is what the trip takes, with a margin for refuelling: some 16 hours, and
 ten more for every jump (a hunt or a raid two days more, the target
-moving). Done, it pays; the time up, it fails, and the standing it would
-have given is lost; a target lost to someone else voids it, no harm
-done. Up to eight at once.
+moving; a mining contract some 30 hours and an hour a tonne). Done, it
+pays; the time up, it fails, and the standing it would have given is
+lost; abandoned, it costs a little standing (1 or 2); a target lost to
+someone else voids it, no harm done. Up to eight at once.
 
 The missions on are on a screen of their own (Y, or Missions on the
 ship screen): each told in full with the time left (amber under half a
-day), a button to give it up (the standing lost as if failed), and how
+day), an Abandon button, and how
 the last ones ended. The maps mark where each is to be done (a magenta
 diamond, M1 and what it is): on the galaxy map the destination's system,
 or the target's as it flies; on the system map the destination station,
