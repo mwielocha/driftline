@@ -240,13 +240,13 @@ impl Guns {
     }
 }
 
-/// The point defence turrets of ship class `class` with `bays` bays and
-/// `pds` turrets: each one's pivot and the way out, in the ship's frame.
-fn mounts(class: usize, bays: usize, pds: usize, drones: usize) -> Vec<(DVec3, DVec3)> {
+/// The point defence turrets of ship class `class` with its external
+/// slots `slots`: each one's pivot and the way out, in the ship's frame.
+fn mounts(class: usize, slots: &crate::modules::Slots) -> Vec<(DVec3, DVec3)> {
     let Design::Modular(f) = &CLASSES[class].design;
-    (0..pds)
+    (0..slots.marks(crate::modules::Kind::Pds).count())
         .map(|p| {
-            let (at, out) = crate::ship_model::turret_mount(f, p, bays, drones);
+            let (at, out) = crate::ship_model::turret_mount(f, slots.of(crate::modules::Kind::Pds, p));
             (at.as_dvec3(), out.as_dvec3())
         })
         .collect()
@@ -378,7 +378,6 @@ pub fn guns(
     let pds = ship.fit.mk(crate::modules::Kind::Pds) as usize;
     let mode = guns.mode;
     let weave = |kind: usize| crate::weapons::MISSILES[kind].accuracy * MISSILE_WEAVE;
-    let drones = ship.fit.mk(crate::modules::Kind::Drone) as usize;
     if pds > 0 && mode != PdsMode::Off && !ship.docked {
         let mut near: Vec<(f64, Aim)> = in_flight
             .iter()
@@ -412,7 +411,7 @@ pub fn guns(
             pos: ship.pos,
             vel: ship.vel,
             rot: ship.rot,
-            mounts: mounts(ship.class, crate::weapons::bays(&ship), pds, drones),
+            mounts: mounts(ship.class, ship.fit.slots()),
             marks: ship.fit.turrets().to_vec(),
             health: (0..pds).map(|k| ship.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
@@ -448,7 +447,7 @@ pub fn guns(
             pos: p,
             vel: v,
             rot: q,
-            mounts: mounts(n.class, n.arms.bays as usize, n.arms.turrets.len(), 0),
+            mounts: mounts(n.class, &n.arms.slots()),
             marks: n.arms.turrets.clone(),
             health: (0..n.arms.turrets.len()).map(|k| n.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
@@ -715,7 +714,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
                     let kind = n.arms.missiles.pop().unwrap() as usize;
                     let Design::Modular(f) = &CLASSES[class].design;
                     let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
-                    let (at, out) = crate::ship_model::bay_pod(f, b, 0);
+                    let (at, out) = crate::ship_model::bay_pod(f, b);
                     let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
                     crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Npc(prey), size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
                 }
@@ -743,7 +742,7 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let kind = n.arms.missiles.pop().unwrap() as usize;
         let Design::Modular(f) = &CLASSES[class].design;
         let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
-        let (at, out) = crate::ship_model::bay_pod(f, b, 0);
+        let (at, out) = crate::ship_model::bay_pod(f, b);
         let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS);
         let size = CLASSES[ship.class].length as f64;
         let name = n.name.clone();
@@ -826,7 +825,7 @@ mod tests {
     fn the_hull_shades_its_turrets() {
         for class in 0..CLASSES.len() {
             let hull = hull(class);
-            for (at, out) in mounts(class, 1, 2, 0) {
+            for (at, out) in mounts(class, &crate::modules::Slots::standard(0, 1, &[1, 1], 0)) {
                 let muzzle = at + out * 0.2;
                 assert!(!blocked(&hull, muzzle, out), "class {class}: blocked firing outwards");
                 assert!(blocked(&hull, muzzle, -out), "class {class}: fires through the hull");

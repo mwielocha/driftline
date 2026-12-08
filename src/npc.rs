@@ -234,6 +234,12 @@ pub struct Arms {
 }
 
 impl Arms {
+    /// what sits in its external slots: bays, then turrets, then the
+    /// railgun
+    pub fn slots(&self) -> crate::modules::Slots {
+        crate::modules::Slots::standard(0, self.bays as usize, &self.turrets, self.railgun)
+    }
+
     /// Some ships are armed: about two in five carry missile bays, about
     /// half point defence, as many as their external slots hold. From a
     /// generator of its own (by the ship's id), so the traffic is as it was.
@@ -312,12 +318,8 @@ impl Arms {
         for (k, &m) in self.missiles.iter().enumerate().take(6 * n) {
             loaded[k / n][k % n] = m + 1;
         }
-        let mut pds_mk = [1u8; 6];
-        for (k, &m) in self.turrets.iter().enumerate().take(6) {
-            pds_mk[k] = m.clamp(1, 3);
-        }
         let _ = class;
-        ship_model::Marks { engines: self.engines, bays: self.bays, pds: self.turrets.len() as u8, loaded, pds_mk, railgun: self.railgun, ..ship_model::Marks::STANDARD }
+        ship_model::Marks { engines: self.engines, slots: self.slots(), loaded, ..ship_model::Marks::STANDARD }
     }
 }
 

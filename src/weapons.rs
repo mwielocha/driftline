@@ -696,9 +696,9 @@ pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<
 
 /// Where a ship of class `class` launches from, in its own frame: the
 /// bay's tube mouths, and the way out.
-fn launch_point(class: usize, bay: usize, drones: usize, tube: usize) -> (DVec3, DVec3) {
+fn launch_point(class: usize, slot: usize, tube: usize) -> (DVec3, DVec3) {
     let Design::Modular(f) = &CLASSES[class].design;
-    let (centre, out) = crate::ship_model::bay_pod(f, bay, drones);
+    let (centre, out) = crate::ship_model::bay_pod(f, slot);
     // its place in the rack, thrown out of its open side
     let rack = crate::ship_model::rack_turn(out);
     ((centre + rack * crate::ship_model::rack_slot(tube) + out * 0.2).as_dvec3(), out.as_dvec3())
@@ -806,7 +806,7 @@ pub fn input(
         let pick = kind as usize;
         // thrown out of its bay sideways, aiming off the target's middle by
         // its accuracy; the ship fired on fights back
-        let (at, out) = launch_point(ship.class, b, ship.fit.mk(crate::modules::Kind::Drone) as usize, tube);
+        let (at, out) = launch_point(ship.class, ship.fit.slot_of(crate::modules::Kind::MissileBay, b), tube);
         let size = fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64);
         let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(b).copied().unwrap_or(1);
         launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, t, bay_punch(mk));

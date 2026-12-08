@@ -621,7 +621,7 @@ fn run(
                         ship.fit.set(Kind::Pds, k);
                     }
                     ship.fit.set(Kind::Railgun, n.min(3));
-                    extra.2.on = true;
+                    extra.2.on = [true; crate::railgun::GUNS];
                 }
             }
             // a cargo container D m ahead

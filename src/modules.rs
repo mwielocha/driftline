@@ -33,7 +33,7 @@ impl Kind {
     /// missile bays: a ship has as many as it buys (the count is kept
     /// where other kinds keep their mark)
     pub fn counted(self) -> bool {
-        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds)
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun)
     }
 
     /// takes one of the ship's external slots (the drone, missile bays)
@@ -446,20 +446,63 @@ pub const MODULES: [Module; 36] = [
     },
 ];
 
-/// What a ship is fitted with: a mark per kind, 0 for none (for drones,
-/// missile bays and turrets: how many); and the turrets' and bays' marks.
+/// What sits in each of a ship's external slots (its body's ports, in
+/// rows of three from the front): a kind and its mark, or nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Slots(pub [Option<(Kind, u8)>; SLOTS]);
+
+/// the most external slots a ship has
+pub const SLOTS: usize = crate::ships::MAX_PORTS;
+
+impl Slots {
+    /// The standard order (the traffic's ships): drones, then missile
+    /// bays, then turrets (of marks `turrets`), then a railgun of mark
+    /// `rail` (0: none).
+    pub fn standard(drones: usize, bays: usize, turrets: &[u8], rail: u8) -> Slots {
+        let mut s = Slots::default();
+        let items = std::iter::repeat_n((Kind::Drone, 1), drones).chain(std::iter::repeat_n((Kind::MissileBay, 1), bays)).chain(turrets.iter().map(|&m| (Kind::Pds, m))).chain((rail > 0).then_some((Kind::Railgun, rail)));
+        for (i, it) in items.take(SLOTS).enumerate() {
+            s.0[i] = Some(it);
+        }
+        s
+    }
+
+    /// the slot the `i`th of `kind` sits in (counting from the front)
+    pub fn of(&self, kind: Kind, i: usize) -> usize {
+        self.0.iter().enumerate().filter(|(_, s)| s.is_some_and(|s| s.0 == kind)).nth(i).map_or(i.min(SLOTS - 1), |(k, _)| k)
+    }
+
+    /// which of its kind the item in slot `slot` is (its index among them)
+    pub fn index(&self, slot: usize) -> Option<usize> {
+        let (kind, _) = self.0.get(slot).copied().flatten()?;
+        Some(self.0[..slot].iter().filter(|s| s.is_some_and(|s| s.0 == kind)).count())
+    }
+
+    /// the marks of the items of `kind`, in slot order
+    pub fn marks(&self, kind: Kind) -> impl Iterator<Item = u8> + '_ {
+        self.0.iter().filter_map(move |s| s.filter(|s| s.0 == kind).map(|s| s.1))
+    }
+}
+
+/// What a ship is fitted with: a mark per system (0 for none), and what
+/// sits in each of its external slots (drones, missile bays, turrets,
+/// railguns: for those kinds, the count is kept where the others keep
+/// their mark).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fit {
     k: [u8; N_KINDS],
+    slots: Slots,
+    // (each external kind's marks, in slot order: kept from the slots)
     turrets: [u8; 6],
     bays: [u8; 6],
     drones: [u8; 6],
+    rails: [u8; 6],
 }
 
 impl Default for Fit {
     /// a new ship: Mk1 engines and thrusters, and nothing more
     fn default() -> Self {
-        let mut f = Fit { k: [0; N_KINDS], turrets: [0; 6], bays: [0; 6], drones: [0; 6] };
+        let mut f = Fit { k: [0; N_KINDS], slots: Slots::default(), turrets: [0; 6], bays: [0; 6], drones: [0; 6], rails: [0; 6] };
         f.k[Kind::Engines as usize] = 1;
         f.k[Kind::Thrusters as usize] = 1;
         f
@@ -467,6 +510,7 @@ impl Default for Fit {
 }
 
 impl Fit {
+    /// a system's mark; an external kind's count
     pub fn mk(&self, kind: Kind) -> u8 {
         self.k[kind as usize]
     }
@@ -475,27 +519,85 @@ impl Fit {
         self.mk(kind) > 0
     }
 
-    /// the kinds fitted several times over, each with its own mark
-    /// (turrets, bays, drones)
+    /// the kinds fitted in the external slots, several times over, each
+    /// with its own mark
     pub fn marked(kind: Kind) -> bool {
-        matches!(kind, Kind::Pds | Kind::MissileBay | Kind::Drone)
+        kind.external()
     }
 
-    fn marks_mut(&mut self, kind: Kind) -> &mut [u8; 6] {
-        match kind {
-            Kind::Pds => &mut self.turrets,
-            Kind::Drone => &mut self.drones,
-            _ => &mut self.bays,
+    /// what sits in the external slots
+    pub fn slots(&self) -> &Slots {
+        &self.slots
+    }
+
+    /// the slot the `i`th of `kind` sits in
+    pub fn slot_of(&self, kind: Kind, i: usize) -> usize {
+        self.slots.of(kind, i)
+    }
+
+    /// the caches and counts again, from the slots
+    fn sync(&mut self) {
+        for kind in [Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
+            let mut a = [0u8; 6];
+            let mut n = 0;
+            for (i, m) in self.slots.marks(kind).enumerate() {
+                a[i] = m;
+                n = i + 1;
+            }
+            match kind {
+                Kind::Drone => self.drones = a,
+                Kind::MissileBay => self.bays = a,
+                Kind::Pds => self.turrets = a,
+                _ => self.rails = a,
+            }
+            self.k[kind as usize] = n as u8;
         }
     }
 
-    /// the marks of the turrets, bays or drones fitted, in their slots'
-    /// order
+    /// Put `kind` of mark `mk` in slot `slot`, in place of what was
+    /// there: what was there.
+    pub fn put(&mut self, slot: usize, kind: Kind, mk: u8) -> Option<(Kind, u8)> {
+        let old = self.slots.0[slot].replace((kind, mk));
+        self.sync();
+        old
+    }
+
+    /// Empty slot `slot`: what was there.
+    pub fn take(&mut self, slot: usize) -> Option<(Kind, u8)> {
+        let old = self.slots.0[slot].take();
+        self.sync();
+        old
+    }
+
+    /// Move what sits past the first `n` slots into the first free ones
+    /// (in order: each kind's keep theirs), for a ship with `n` slots.
+    pub fn compact(&mut self, n: usize) {
+        let n = n.min(SLOTS);
+        let items: Vec<(Kind, u8)> = self.slots.0.iter().flatten().copied().collect();
+        if items.len() > n || self.slots.0[n..].iter().all(|s| s.is_none()) {
+            return;
+        }
+        // (the order kept: every item moves up past the gaps)
+        self.slots = Slots::default();
+        for (i, it) in items.into_iter().enumerate() {
+            self.slots.0[i] = Some(it);
+        }
+        self.sync();
+    }
+
+    /// the first slot free, of the ship's `n`
+    pub fn free_slot(&self, n: usize) -> Option<usize> {
+        (0..n.min(SLOTS)).find(|&i| self.slots.0[i].is_none())
+    }
+
+    /// the marks of the turrets, bays, drones or railguns fitted, in
+    /// their slots' order
     pub fn marks(&self, kind: Kind) -> &[u8] {
         let n = (self.mk(kind) as usize).min(6);
         match kind {
             Kind::Pds => &self.turrets[..n],
             Kind::Drone => &self.drones[..n],
+            Kind::Railgun => &self.rails[..n],
             _ => &self.bays[..n],
         }
     }
@@ -510,15 +612,21 @@ impl Fit {
         engine_fuel_k(self.mk(Kind::Engines))
     }
 
-    /// (turrets, bays: their number, new ones Mk1)
+    /// A system's mark; for an external kind, how many (new ones Mk1, in
+    /// the first slots free; the last ones taken off).
     pub fn set(&mut self, kind: Kind, mk: u8) {
         if Fit::marked(kind) {
-            let mk = mk.min(6);
-            for t in self.mk(kind)..mk {
-                self.marks_mut(kind)[t as usize] = 1;
+            while self.mk(kind) > mk {
+                let last = (0..SLOTS).rev().find(|&i| self.slots.0[i].is_some_and(|s| s.0 == kind)).unwrap();
+                self.take(last);
             }
+            while self.mk(kind) < mk {
+                let Some(i) = self.free_slot(SLOTS) else { break };
+                self.put(i, kind, 1);
+            }
+        } else {
+            self.k[kind as usize] = mk;
         }
-        self.k[kind as usize] = mk;
     }
 
     /// the point defence turrets' marks, in their slots' order
@@ -526,12 +634,10 @@ impl Fit {
         self.marks(Kind::Pds)
     }
 
-    /// add a turret or bay of mark `mk`
+    /// add one of `kind`, mark `mk`, in the first slot free
     pub fn add_marked(&mut self, kind: Kind, mk: u8) {
-        let n = self.mk(kind) as usize;
-        if n < 6 {
-            self.marks_mut(kind)[n] = mk;
-            self.k[kind as usize] += 1;
+        if let Some(i) = self.free_slot(SLOTS) {
+            self.put(i, kind, mk);
         }
     }
 
@@ -539,50 +645,39 @@ impl Fit {
         self.add_marked(Kind::Pds, mk);
     }
 
-    /// the last turret or bay of mark `mk`: which it is
+    /// the last of `kind` of mark `mk`: which it is
     pub fn last_marked(&self, kind: Kind, mk: u8) -> Option<usize> {
         self.marks(kind).iter().rposition(|&t| t == mk)
     }
 
-    /// take off a turret or bay of mark `mk` (the last), if there is one:
-    /// which it was
+    /// take off the last of `kind` of mark `mk`, if there is one: which
+    /// it was
     pub fn remove_marked(&mut self, kind: Kind, mk: u8) -> Option<usize> {
-        let n = self.mk(kind) as usize;
         let i = self.last_marked(kind, mk)?;
-        self.marks_mut(kind).copy_within(i + 1..n, i);
-        self.k[kind as usize] -= 1;
+        self.take(self.slot_of(kind, i));
         Some(i)
     }
 
-    /// is module `m` fitted (drones: any of them; turrets, bays: one of
-    /// its mark)
+    /// is module `m` fitted (external kinds: one of its mark)
     pub fn fitted(&self, m: &Module) -> bool {
-        if Fit::marked(m.kind) {
-            self.marks(m.kind).contains(&m.mk)
-        } else if m.kind.counted() {
-            self.has(m.kind)
-        } else {
-            self.mk(m.kind) == m.mk
-        }
+        if Fit::marked(m.kind) { self.marks(m.kind).contains(&m.mk) } else { self.mk(m.kind) == m.mk }
     }
 
-    /// how many of module `m` are fitted (counted kinds)
+    /// how many of module `m` are fitted (external kinds)
     pub fn count(&self, m: &Module) -> usize {
         if Fit::marked(m.kind) { self.marks(m.kind).iter().filter(|&&t| t == m.mk).count() } else { self.mk(m.kind) as usize }
     }
 
     /// What the external upgrades fitted weigh, t: each drone (and its
     /// cradle), missile bay (its rack, empty), point defence turret (its
-    /// mount) and the railgun, heavier with the mark.
+    /// mount) and railgun, heavier with the mark.
     pub fn mass(&self) -> f64 {
-        let each = |kind: Kind, base: f64, per_mk: f64| self.marks(kind).iter().map(|&m| base + per_mk * m as f64).sum::<f64>();
-        let rail = if self.has(Kind::Railgun) { 3.0 + 0.8 * self.mk(Kind::Railgun) as f64 } else { 0.0 };
-        each(Kind::Drone, 1.2, 0.2) + each(Kind::MissileBay, 1.5, 0.3) + each(Kind::Pds, 0.8, 0.2) + rail
+        self.slots.0.iter().flatten().map(|&(kind, m)| item_mass(kind, m)).sum()
     }
 
-    /// external slots taken: the drone's, and one per missile bay
+    /// external slots taken
     pub fn externals(&self) -> usize {
-        self.mk(Kind::Drone) as usize + self.mk(Kind::MissileBay) as usize + self.mk(Kind::Pds) as usize + self.has(Kind::Railgun) as usize
+        self.slots.0.iter().flatten().count()
     }
 
     /// the module of `kind` fitted, if any
@@ -598,7 +693,18 @@ impl Fit {
         let ang = p.ang * torque;
         Perf { main: p.main * e, retro: p.retro * e, rcs: p.rcs * push, ang, turn_rate: crate::ships::turn_rate(ang, torque.sqrt()) }
     }
+}
 
+/// what an external upgrade of `kind` and mark `mk` weighs, t
+pub fn item_mass(kind: Kind, mk: u8) -> f64 {
+    let (base, per) = match kind {
+        Kind::Drone => (1.2, 0.2),
+        Kind::MissileBay => (1.5, 0.3),
+        Kind::Pds => (0.8, 0.2),
+        Kind::Railgun => (3.0, 0.8),
+        _ => (0.0, 0.0),
+    };
+    base + per * mk as f64
 }
 
 /// A HUD button that does nothing without a module of this kind fitted.

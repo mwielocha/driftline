@@ -1185,8 +1185,9 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
     } else {
         ship.credits -= cost;
         ship.class = class;
-        // (its tank may be smaller)
+        // (its tank may be smaller; and its slots fewer)
         ship.fuel = ship.fuel.min(c.fuel_cap);
+        ship.fit.compact(c.external_slots());
         // (a new hull: its systems as good as new)
         ship.health = Default::default();
         msg.show(if cost >= 0 {
@@ -1740,7 +1741,10 @@ impl OwnShip {
 
     /// what the model was built for, to tell when it must be built again
     fn key(&self) -> usize {
-        self.class * 10_000_000_000 + self.shown * 1_000_000 + self.marks.engines as usize * 100_000 + self.marks.thrusters as usize * 10_000 + (self.marks.bays as usize * 7 + self.marks.pds as usize) * 10 + self.marks.drones as usize + self.drone as usize * 0
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.class, self.shown, self.marks, self.drone).hash(&mut h);
+        h.finish() as usize
     }
 }
 
@@ -1850,11 +1854,12 @@ impl Previews<'_, '_> {
                 ))
                 .id();
             crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, o.class, o.shown, o.marks);
-            for i in 0..o.marks.drones as usize {
-                let (at, r) = crate::drone::mount(o.class, i);
+            for (slot, item) in o.marks.slots.0.iter().enumerate() {
+                let Some((modules::Kind::Drone, mk)) = *item else { continue };
+                let (at, r) = crate::drone::mount(o.class, slot);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still, o.marks.drones_mk[i.min(5)]);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still, mk.clamp(1, 5));
             }
         }
 

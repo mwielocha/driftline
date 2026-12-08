@@ -66,15 +66,19 @@ struct Slug {
     owner: Side,
 }
 
+/// the most railguns a ship carries (one an external slot)
+pub const GUNS: usize = crate::modules::SLOTS;
+
 #[derive(Resource)]
 pub struct Rail {
-    /// switched on: the crosshair shows, Space fires
-    pub on: bool,
+    /// each railgun (by its place among them, front first) switched on:
+    /// the crosshair shows, Space fires those charged
+    pub on: [bool; GUNS],
     /// the nose on the lead (a slug fired now would hit the target):
     /// targeting assistance's (`lead`)
     pub aligned: bool,
-    /// charged, 0..1
-    pub charge: f64,
+    /// each charged, 0..1
+    pub charge: [f64; GUNS],
     slugs: Vec<Slug>,
     next_slug: u64,
     flown_to: f64,
@@ -84,11 +88,32 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: false, aligned: false, charge: 1.0, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
 impl Rail {
+    /// any of the first `n` guns on
+    pub fn any_on(&self, n: usize) -> bool {
+        self.on[..n.min(GUNS)].iter().any(|&b| b)
+    }
+
+    /// the readiest of the first `n` guns that are on: its charge (0 with
+    /// none on)
+    pub fn best(&self, n: usize) -> f64 {
+        (0..n.min(GUNS)).filter(|&i| self.on[i]).map(|i| self.charge[i]).fold(0.0, f64::max)
+    }
+
+    /// switch them all on, or (all on already) all off: what it said
+    pub fn toggle_all(&mut self, n: usize) -> String {
+        let n = n.min(GUNS);
+        let all = (0..n).all(|i| self.on[i]);
+        for i in 0..n {
+            self.on[i] = !all;
+        }
+        if all { "Railguns off.".into() } else { "Railguns on: Space fires those charged.".into() }
+    }
+
     /// slugs in the player's fight: its own, or within `range` of `at`
     pub fn near(&self, at: DVec3, range: f64) -> bool {
         self.slugs.iter().any(|s| s.owner == Side::Player || (s.pos - at).length() < range)
@@ -110,6 +135,8 @@ pub struct MuzzleFx {
     ahead: f32,
     stretch: f32,
     material: Handle<StandardMaterial>,
+    /// the gun's place among the railguns
+    gun: usize,
 }
 
 /// A slug's look: its glowing round (`tail` false) or its tracer tail
@@ -137,17 +164,17 @@ pub struct RailText;
 /// The railgun's picture in the Weapon control window, its charge
 /// filling behind it like a loading bar.
 #[derive(Component)]
-pub struct RailPicture;
+pub struct RailPicture(usize);
 #[derive(Component)]
-pub struct RailFill;
+pub struct RailFill(usize);
 #[derive(Component)]
-pub struct RailImage;
+pub struct RailImage(usize);
 
-/// where the ship's railgun's muzzle is, in its own frame
-fn muzzle(ship: &Ship) -> Vec3 {
+/// where the ship's railgun `i`'s muzzle is, in its own frame
+fn muzzle(ship: &Ship, i: usize) -> Vec3 {
     let Design::Modular(f) = &CLASSES[ship.class].design;
-    let mk = ship.fit.mk(crate::modules::Kind::Railgun);
-    let (at, _) = crate::ship_model::railgun_mount(f, mk);
+    let mk = ship.fit.marks(crate::modules::Kind::Railgun).get(i).copied().unwrap_or(1);
+    let (at, _) = crate::ship_model::railgun_mount(f, ship.fit.slot_of(crate::modules::Kind::Railgun, i), mk);
     at + Vec3::NEG_Z * crate::ship_model::rail_muzzle(mk)
 }
 
@@ -194,143 +221,175 @@ pub fn spawn_crosshair(commands: &mut Commands) {
         });
 }
 
-/// The Weapon control window's railgun line.
+/// a railgun's picture in the Weapon control window, px on screen
+pub const ICON: (f32, f32) = (30.0, 92.0);
+
+/// The Weapon control window's railguns: a card, its name, a button
+/// switching them all on or off, and each gun's picture left to right
+/// (front first), its charge rising behind it like a loading bar (a
+/// click switches it on or off), its mark and charge under it.
 pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileIcons) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
-    let (iw, ih) = crate::wire::TUBE;
     b.spawn((
-        Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
+        Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.3)),
         BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
         RailRow,
     ))
-    .with_children(|r| {
-        // its picture in a box like a missile's tube, the charge rising
-        // behind it like a loading bar: the switch (a click turns the gun
-        // on or off)
-        r.spawn((
-            Node { width: Val::Px(iw as f32 + 6.0), height: Val::Px(ih as f32 + 4.0), border: UiRect::all(Val::Px(2.0)), flex_shrink: 0.0, ..default() },
-            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
-            RailPicture,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Px(0.0), height: Val::Percent(0.0), ..default() },
-                BackgroundColor(Color::srgba(1.0, 0.2, 0.15, 0.35)),
-                bevy::picking::Pickable::IGNORE,
-                RailFill,
-            ));
-            p.spawn((
-                ImageNode::new(icons.rails[0].clone()),
-                Node { position_type: PositionType::Absolute, left: Val::Px(1.0), top: Val::Px(0.0), width: Val::Px(iw as f32), height: Val::Px(ih as f32), ..default() },
-                bevy::picking::Pickable::IGNORE,
-                RailImage,
-            ));
-        })
-        .observe(|ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
-            if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                rail.on = !rail.on;
-                msg.show(if rail.on { "Railgun on: Space fires." } else { "Railgun off." });
+    .with_children(|card| {
+        card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, height: Val::Px(20.0), ..default() }).with_children(|t| {
+            t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 0.85, 1.0)), RailText));
+            t.spawn((
+                Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+                BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
+                RailAll,
+            ))
+            .with_children(|b| {
+                b.spawn((Text::new("All on"), text(12.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, RailAllText));
+            })
+            .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
+                if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                    let s = rail.toggle_all(ship.fit.mk(crate::modules::Kind::Railgun) as usize);
+                    msg.show(s);
+                }
+            });
+        });
+        card.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
+            for i in 0..GUNS {
+                row.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(2.0), ..default() }, RailGun(i))).with_children(|g| {
+                    g.spawn((
+                        Node { width: Val::Px(ICON.0 + 6.0), height: Val::Px(ICON.1 + 4.0), border: UiRect::all(Val::Px(2.0)), ..default() },
+                        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
+                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                        RailPicture(i),
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Px(0.0), height: Val::Percent(0.0), ..default() },
+                            BackgroundColor(Color::srgba(1.0, 0.2, 0.15, 0.35)),
+                            bevy::picking::Pickable::IGNORE,
+                            RailFill(i),
+                        ));
+                        p.spawn((
+                            ImageNode::new(icons.rails[0].clone()),
+                            Node { position_type: PositionType::Absolute, left: Val::Px(1.0), top: Val::Px(0.0), width: Val::Px(ICON.0), height: Val::Px(ICON.1), ..default() },
+                            bevy::picking::Pickable::IGNORE,
+                            RailImage(i),
+                        ));
+                    })
+                    .observe(move |ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            rail.on[i] = !rail.on[i];
+                            msg.show(if rail.on[i] { format!("Railgun {} on: Space fires it.", i + 1) } else { format!("Railgun {} off.", i + 1) });
+                        }
+                    });
+                    g.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TextLayout::justify(Justify::Center), RailPct(i)));
+                });
             }
         });
-        // its name and state, the charge as a bar, the key
-        r.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_grow: 1.0, ..default() }).with_children(|c| {
-            c.spawn(Node { height: Val::Px(17.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
-                t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 0.85, 1.0)), RailText));
-            });
-            c.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
-                row.spawn((Node { height: Val::Px(6.0), flex_grow: 1.0, border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.35)), BackgroundColor(Color::srgba(0.55, 1.0, 0.65, 0.1)))).with_children(|t| {
-                    t.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgb(0.55, 1.0, 0.65)), RailBar));
-                });
-                row.spawn((Text::new(""), text(12.0, Color::srgb(0.55, 1.0, 0.65)), Node { width: Val::Px(36.0), ..default() }, RailPct));
-            });
-            c.spawn((Text::new("click the gun: on / off     SPACE: fire"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
-        });
+        card.spawn((Text::new("click a gun: on / off     SPACE: fire"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
     });
 }
 
-/// the railgun row's charge bar, and its figure
+/// the railguns' card's "all on / off" button, and its word
 #[derive(Component)]
-pub struct RailBar;
+pub struct RailAll;
 #[derive(Component)]
-pub struct RailPct;
+pub struct RailAllText;
+/// a railgun in the card (its place among them), and its mark and charge
+#[derive(Component)]
+pub struct RailGun(usize);
+#[derive(Component)]
+pub struct RailPct(usize);
 
-/// Charge the railgun, and fire it (Space) when it is on and charged.
+/// Charge the railguns, and fire them (Space): every one switched on
+/// and charged at once.
 #[allow(clippy::too_many_arguments)]
 pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>, mut last_t: Local<f64>) {
-    let mk = ship.fit.mk(crate::modules::Kind::Railgun);
+    let marks: Vec<u8> = ship.fit.marks(crate::modules::Kind::Railgun).to_vec();
+    let n = marks.len().min(GUNS);
     let dt = (clock.t - *last_t).clamp(0.0, 60.0);
     *last_t = clock.t;
-    if mk == 0 {
-        rail.on = false;
+    for i in n..GUNS {
+        rail.on[i] = false;
+    }
+    for (i, &mk) in marks.iter().enumerate().take(GUNS) {
+        rail.charge[i] = (rail.charge[i] + dt / recycle(mk)).min(1.0);
+    }
+    if n == 0 || !keys.just_pressed(KeyCode::Space) {
         return;
     }
-    rail.charge = (rail.charge + dt / recycle(mk)).min(1.0);
-    if !keys.just_pressed(KeyCode::Space) {
-        return;
-    }
-    if !rail.on {
-        msg.show("The railgun is off (Weapon control window).");
+    if !rail.any_on(n) {
+        msg.show("The railguns are off (Weapon control window).");
         return;
     }
     if ship.docked {
         msg.show("Not while docked.");
         return;
     }
-    if rail.charge < 1.0 {
-        msg.show(format!("The railgun is charging: {:.0}%.", rail.charge * 100.0));
-        return;
-    }
-    rail.charge = 0.0;
-    // damaged, it may misfire (the charge spent all the same)
-    let h = ship.health.of(crate::modules::Kind::Railgun, 0);
-    if crate::systems::fails(h, crate::systems::roll()) {
-        msg.show(if h <= 0.0 { "The railgun is wrecked: it won't fire.".to_string() } else { format!("The railgun misfires ({:.0}%).", h * 100.0) });
+    let ready: Vec<usize> = (0..n).filter(|&i| rail.on[i] && rail.charge[i] >= 1.0).collect();
+    if ready.is_empty() {
+        msg.show(format!("The railguns are charging: {:.0}%.", rail.best(n) * 100.0));
         return;
     }
     let t = clock.t;
     let fwd = ship.rot * DVec3::NEG_Z;
-    let at = ship.pos + ship.rot * muzzle(&ship).as_dvec3();
-    // the slug
-    rail.next_slug += 1;
-    let id = rail.next_slug;
-    rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player, points: slug_points(mk) });
-    // the flash, a ring of light thrown out round the muzzle, a softer
-    // glow; the kick
-    let now = fx.time.elapsed_secs();
-    let Fx { commands, meshes, materials, .. } = &mut fx;
-    spawn_slug_fx(commands, meshes, materials, id);
-    // (all held on the muzzle as the ship moves and turns: `show`)
-    // a gun's blast: a white-hot flash, a tongue of flame out ahead, jets
-    // out of the muzzle brake's sides, and a puff of hot gas swelling and
-    // fading
-    for (size, secs, colour, along, ahead, stretch) in [
-        (0.45f32, 0.1f32, [16.0f32, 13.0, 9.0], Vec3::NEG_Z, 0.1f32, 1.0f32),
-        (0.35, 0.16, [9.0, 5.0, 1.6], Vec3::NEG_Z, 1.0, 3.0),
-        (0.22, 0.14, [8.0, 4.5, 1.4], Vec3::X, 0.35, 2.4),
-        (0.22, 0.14, [8.0, 4.5, 1.4], Vec3::NEG_X, 0.35, 2.4),
-        (1.1, 0.45, [0.3, 0.26, 0.22], Vec3::NEG_Z, 0.8, 1.3),
-    ] {
-        let material = materials.add(StandardMaterial {
-            base_color: Color::linear_rgb(colour[0], colour[1], colour[2]),
-            unlit: true,
-            alpha_mode: AlphaMode::Add,
-            cull_mode: None,
-            ..default()
-        });
-        let mesh = meshes.add(Sphere::new(1.0).mesh().uv(24, 12));
-        commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(material.clone()),
-            Transform::from_scale(Vec3::ZERO),
-            bevy::light::NotShadowCaster,
-            MuzzleFx { t0: now, secs, size, colour, along, ahead, stretch, material },
-            crate::world::SystemEntity,
-        ));
+    let mut fired = 0;
+    let mut said = None;
+    for i in ready {
+        rail.charge[i] = 0.0;
+        // damaged, it may misfire (the charge spent all the same)
+        let h = ship.health.of(crate::modules::Kind::Railgun, i);
+        if crate::systems::fails(h, crate::systems::roll()) {
+            said = Some(if h <= 0.0 { format!("Railgun {} is wrecked: it won't fire.", i + 1) } else { format!("Railgun {} misfires ({:.0}%).", i + 1, h * 100.0) });
+            continue;
+        }
+        let at = ship.pos + ship.rot * muzzle(&ship, i).as_dvec3();
+        // the slug
+        rail.next_slug += 1;
+        let id = rail.next_slug;
+        rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player, points: slug_points(marks[i]) });
+        let now = fx.time.elapsed_secs();
+        let Fx { commands, meshes, materials, .. } = &mut fx;
+        spawn_slug_fx(commands, meshes, materials, id);
+        // (all held on the muzzle as the ship moves and turns: `show`)
+        // a gun's blast: a white-hot flash, a tongue of flame out ahead,
+        // jets out of the muzzle brake's sides, and a puff of hot gas
+        // swelling and fading
+        for (size, secs, colour, along, ahead, stretch) in [
+            (0.45f32, 0.1f32, [16.0f32, 13.0, 9.0], Vec3::NEG_Z, 0.1f32, 1.0f32),
+            (0.35, 0.16, [9.0, 5.0, 1.6], Vec3::NEG_Z, 1.0, 3.0),
+            (0.22, 0.14, [8.0, 4.5, 1.4], Vec3::X, 0.35, 2.4),
+            (0.22, 0.14, [8.0, 4.5, 1.4], Vec3::NEG_X, 0.35, 2.4),
+            (1.1, 0.45, [0.3, 0.26, 0.22], Vec3::NEG_Z, 0.8, 1.3),
+        ] {
+            let material = materials.add(StandardMaterial {
+                base_color: Color::linear_rgb(colour[0], colour[1], colour[2]),
+                unlit: true,
+                alpha_mode: AlphaMode::Add,
+                cull_mode: None,
+                ..default()
+            });
+            let mesh = meshes.add(Sphere::new(1.0).mesh().uv(24, 12));
+            commands.spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(material.clone()),
+                Transform::from_scale(Vec3::ZERO),
+                bevy::light::NotShadowCaster,
+                MuzzleFx { t0: now, secs, size, colour, along, ahead, stretch, material, gun: i },
+                crate::world::SystemEntity,
+            ));
+        }
+        // the kick
+        ship.vel -= fwd * RECOIL;
+        fired += 1;
     }
-    ship.vel -= fwd * RECOIL;
-    msg.show("Railgun fired.");
+    msg.show(match (fired, said) {
+        (0, Some(s)) => s,
+        (1, _) => "Railgun fired.".to_string(),
+        (k, _) => format!("{k} railguns fired."),
+    });
 }
 
 /// A slug's look: a white-hot round, and a tracer tail of glowing plasma
@@ -382,7 +441,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
                 continue;
             }
             let Design::Modular(f) = &CLASSES[n.class].design;
-            let (mount, _) = crate::ship_model::railgun_mount(f, mk);
+            let (mount, _) = crate::ship_model::railgun_mount(f, n.arms.slots().of(crate::modules::Kind::Railgun, 0), mk);
             let at = p + q * (mount + Vec3::NEG_Z * crate::ship_model::rail_muzzle(mk)).as_dvec3();
             let r = ship.pos - at;
             let d = r.length();
@@ -557,7 +616,8 @@ pub fn show(
         gizmos.line(rel(s.pos - dir * back), rel(s.pos), Color::linear_rgb(5.0, 2.4, 0.7));
         gizmos.line(rel(s.pos - dir * back.min(CORE_LEN as f64)), rel(s.pos), Color::linear_rgb(16.0, 13.0, 9.0));
     }
-    let tip = if ship.fit.has(crate::modules::Kind::Railgun) { ship.rot.as_quat() * muzzle(&ship) } else { Vec3::ZERO };
+    let guns = ship.fit.mk(crate::modules::Kind::Railgun) as usize;
+    let tips: Vec<Vec3> = (0..guns).map(|i| ship.rot.as_quat() * muzzle(&ship, i)).collect();
     // the blast, on the muzzle
     let q = ship.rot.as_quat();
     for (e, f, mut tr) in fxs.iter_mut() {
@@ -568,6 +628,7 @@ pub fn show(
         }
         let dir = q * f.along;
         let grow = 0.4 + 0.6 * u.powf(0.4);
+        let tip = tips.get(f.gun).copied().unwrap_or(Vec3::ZERO);
         tr.translation = tip + dir * f.ahead * near * (0.6 + 0.4 * grow);
         tr.rotation = Quat::from_rotation_arc(Vec3::Y, dir);
         let w = near * f.size * grow;
@@ -580,8 +641,8 @@ pub fn show(
     // the crosshair: shown with the gun on, red while it charges, green
     // when it is ready; bright cyan with the nose on the lead (a slug
     // would hit)
-    let shown = rail.on && ship.fit.has(crate::modules::Kind::Railgun) && !ship.docked && !map.open;
-    let c = rail.charge as f32;
+    let shown = rail.any_on(guns) && !ship.docked && !map.open;
+    let c = rail.best(guns) as f32;
     let colour = if rail.aligned {
         ON_TARGET
     } else if c >= 1.0 {
@@ -611,80 +672,97 @@ pub fn show(
     tc.0 = colour;
 }
 
-/// The Weapon control window's railgun line: shown with a railgun.
-#[allow(clippy::type_complexity)]
+/// The Weapon control window's railguns: shown with one; each gun's
+/// picture by its mark, its charge rising behind it (red to green), dim
+/// while off.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn status(
     ship: Res<Ship>,
     rail: Res<Rail>,
     time: Res<Time>,
-    mut row: Single<(&mut Node, &mut BorderColor), (With<RailRow>, Without<RailPicture>)>,
-    mut text: Single<(&mut Text, &mut TextColor), (With<RailText>, Without<RailPct>)>,
-    mut fill: Single<(&mut Node, &mut BackgroundColor), (With<RailFill>, Without<RailRow>, Without<RailBar>)>,
-    mut bar: Single<(&mut Node, &mut BackgroundColor), (With<RailBar>, Without<RailRow>, Without<RailFill>)>,
-    mut pct: Single<(&mut Text, &mut TextColor), (With<RailPct>, Without<RailText>)>,
-    mut image: Single<&mut ImageNode, With<RailImage>>,
-    mut picture: Single<&mut BorderColor, (With<RailPicture>, Without<RailRow>)>,
+    mut card: Single<(&mut Node, &mut BorderColor), (With<RailRow>, Without<RailPicture>, Without<RailGun>, Without<RailFill>)>,
+    mut title: Single<&mut Text, (With<RailText>, Without<RailPct>, Without<RailAllText>)>,
+    mut all: Single<&mut Text, (With<RailAllText>, Without<RailText>, Without<RailPct>)>,
+    mut guns: Query<(&RailGun, &mut Node), (Without<RailRow>, Without<RailFill>)>,
+    mut fills: Query<(&RailFill, &mut Node, &mut BackgroundColor), (Without<RailRow>, Without<RailGun>)>,
+    mut pictures: Query<(&RailPicture, &mut BorderColor), Without<RailRow>>,
+    mut images: Query<(&RailImage, &mut ImageNode)>,
+    mut pcts: Query<(&RailPct, &mut Text, &mut TextColor), (Without<RailText>, Without<RailAllText>)>,
     icons: Res<crate::weapons::MissileIcons>,
 ) {
-    let mk = ship.fit.mk(crate::modules::Kind::Railgun);
-    let (ref mut rnode, ref mut rborder) = *row;
-    let want = if mk > 0 { Display::Flex } else { Display::None };
-    if rnode.display != want {
-        rnode.display = want;
+    let marks = ship.fit.marks(crate::modules::Kind::Railgun);
+    let n = marks.len().min(GUNS);
+    let (ref mut cnode, ref mut cborder) = *card;
+    let want = if n > 0 { Display::Flex } else { Display::None };
+    if cnode.display != want {
+        cnode.display = want;
     }
-    if mk == 0 {
+    if n == 0 {
         return;
     }
-    let c = rail.charge as f32;
-    let ready = rail.on && c >= 1.0;
-    // off: dim; charging: amber; ready: green, pulsing
-    let colour = if !rail.on {
-        Color::srgba(0.55, 1.0, 0.65, 0.35)
-    } else if ready {
-        Color::srgb(0.3, 1.0, 0.4).with_alpha(0.75 + 0.25 * (time.elapsed_secs() * 4.0).sin())
-    } else {
-        Color::srgb(1.0, 0.8, 0.3)
-    };
-    let s = format!(
-        "RAILGUN {}   {}",
-        crate::modules::mark_label(crate::modules::Kind::Railgun, mk),
-        if !rail.on {
-            "OFF"
-        } else if ready {
-            "READY"
-        } else {
-            "CHARGING"
+    let on = rail.any_on(n);
+    let s = format!("RAILGUNS x{n}   {}", if !on { "OFF" } else if rail.best(n) >= 1.0 { "READY" } else { "CHARGING" });
+    if title.0 != s {
+        title.0 = s;
+    }
+    let s = if (0..n).all(|i| rail.on[i]) { "All off" } else { "All on" };
+    if all.0 != s {
+        all.0 = s.to_string();
+    }
+    **cborder = BorderColor::all(if on { Color::srgba(0.3, 1.0, 0.4, 0.6) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
+    for (g, mut node) in guns.iter_mut() {
+        let want = if g.0 < n { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
         }
-    );
-    let (ref mut tx, ref mut tc) = *text;
-    if tx.0 != s {
-        tx.0 = s;
     }
-    tc.0 = if rail.on { colour.with_alpha(1.0) } else { Color::srgb(0.5, 0.65, 0.58) };
-    **rborder = BorderColor::all(if rail.on { colour.with_alpha(0.6) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
-    **picture = BorderColor::all(colour);
-    // the charge: in the picture, rising red to green, and on the bar
-    let (ref mut fnode, ref mut fbg) = *fill;
-    let hgt = Val::Percent(c * 100.0);
-    if fnode.height != hgt {
-        fnode.height = hgt;
+    // each one's colour: off dim; charging amber; ready green, pulsing
+    let colour = |i: usize| {
+        let c = rail.charge[i] as f32;
+        if !rail.on[i] {
+            Color::srgba(0.55, 1.0, 0.65, 0.3)
+        } else if c >= 1.0 {
+            Color::srgb(0.3, 1.0, 0.4).with_alpha(0.75 + 0.25 * (time.elapsed_secs() * 4.0).sin())
+        } else {
+            Color::srgb(1.0, 0.8, 0.3)
+        }
+    };
+    for (p, mut b) in pictures.iter_mut() {
+        if p.0 < n {
+            *b = BorderColor::all(colour(p.0));
+        }
     }
-    fbg.0 = if c >= 1.0 { Color::srgba(0.3, 1.0, 0.4, 0.3) } else { Color::srgba(1.0 - 0.5 * c, 0.15 + 0.5 * c, 0.12, 0.4) };
-    let (ref mut bnode, ref mut bbg) = *bar;
-    let w = Val::Percent(c * 100.0);
-    if bnode.width != w {
-        bnode.width = w;
+    for (f, mut node, mut bg) in fills.iter_mut() {
+        if f.0 >= n {
+            continue;
+        }
+        let c = rail.charge[f.0] as f32;
+        let h = Val::Percent(c * 100.0);
+        if node.height != h {
+            node.height = h;
+        }
+        let a = if rail.on[f.0] { 1.0 } else { 0.4 };
+        bg.0 = if c >= 1.0 { Color::srgba(0.3, 1.0, 0.4, 0.3 * a) } else { Color::srgba(1.0 - 0.5 * c, 0.15 + 0.5 * c, 0.12, 0.4 * a) };
     }
-    bbg.0 = if c >= 1.0 { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0 - 0.5 * c, 0.3 + 0.5 * c, 0.15) };
-    let (ref mut pt, ref mut pc) = *pct;
-    let p = format!("{:.0}%", c * 100.0);
-    if pt.0 != p {
-        pt.0 = p;
+    for (im, mut img) in images.iter_mut() {
+        let Some(&mk) = marks.get(im.0) else { continue };
+        let pic = &icons.rails[(mk.clamp(1, 4) - 1) as usize];
+        if img.image != *pic {
+            img.image = pic.clone();
+        }
+        let tint = if rail.on[im.0] { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.45) };
+        if img.color != tint {
+            img.color = tint;
+        }
     }
-    pc.0 = bbg.0;
-    let pic = &icons.rails[(mk.clamp(1, 4) - 1) as usize];
-    if image.image != *pic {
-        image.image = pic.clone();
+    for (p, mut t, mut tc) in pcts.iter_mut() {
+        let Some(&mk) = marks.get(p.0) else { continue };
+        let c = rail.charge[p.0];
+        let s = format!("{}\n{:>3.0}%", crate::modules::mark_label(crate::modules::Kind::Railgun, mk), c * 100.0);
+        if t.0 != s {
+            t.0 = s;
+        }
+        tc.0 = if !rail.on[p.0] { Color::srgb(0.5, 0.65, 0.58) } else if c >= 1.0 { Color::srgb(0.3, 1.0, 0.4) } else { Color::srgb(1.0, 0.8, 0.3) };
     }
 }
 
@@ -780,7 +858,8 @@ pub fn lead(
     use crate::modules::Kind;
     let working = ship.fit.has(Kind::Targeting) && ship.health.of(Kind::Targeting, 0) > 0.0;
     let id = ship.target_ship.filter(|&id| fleet.npc(id).is_some());
-    let (Some(id), true, true, false, false) = (id, rail.on && ship.fit.has(Kind::Railgun), working, ship.docked, map.open) else {
+    let guns = ship.fit.mk(Kind::Railgun) as usize;
+    let (Some(id), true, true, false, false) = (id, rail.any_on(guns), working, ship.docked, map.open) else {
         hide(node, lnode);
         return;
     };
@@ -789,7 +868,9 @@ pub fn lead(
         return;
     };
     let (cam, cam_gt) = *camera;
-    let muzzle = ship.rot * muzzle(&ship).as_dvec3();
+    // (from the first gun on)
+    let first = (0..guns).find(|&i| rail.on[i]).unwrap_or(0);
+    let muzzle = ship.rot * muzzle(&ship, first).as_dvec3();
     let r = tp - (ship.pos + muzzle);
     let v = tv - ship.vel;
     let Some(t) = intercept(r, v, SLUG_SPEED).filter(|t| *t <= SLUG_SECS) else {

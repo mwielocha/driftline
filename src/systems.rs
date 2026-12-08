@@ -60,7 +60,7 @@ impl Sys {
             Kind::Drone => format!("Drone {n}"),
             Kind::MissileBay => format!("Missile bay {n}"),
             Kind::Pds => format!("Point defence {n}"),
-            Kind::Railgun => "Railgun".into(),
+            Kind::Railgun => format!("Railgun {n}"),
         }
     }
 }
@@ -126,7 +126,9 @@ pub struct Fitted {
     pub drones: usize,
     pub bays: usize,
     pub turrets: usize,
-    pub railgun: u8,
+    pub rails: usize,
+    /// what sits in which external slot
+    pub slots: crate::modules::Slots,
 }
 
 impl Fitted {
@@ -138,12 +140,13 @@ impl Fitted {
             drones: fit.mk(Kind::Drone) as usize,
             bays: fit.mk(Kind::MissileBay) as usize,
             turrets: fit.mk(Kind::Pds) as usize,
-            railgun: fit.mk(Kind::Railgun),
+            rails: fit.mk(Kind::Railgun) as usize,
+            slots: *fit.slots(),
         }
     }
 
     pub fn of_arms(a: &crate::npc::Arms) -> Fitted {
-        Fitted { targeting: true, autopilot: true, jump: true, drones: 0, bays: a.bays as usize, turrets: a.turrets.len(), railgun: a.railgun }
+        Fitted { targeting: true, autopilot: true, jump: true, drones: 0, bays: a.bays as usize, turrets: a.turrets.len(), rails: (a.railgun > 0) as usize, slots: a.slots() }
     }
 
     /// every system, the internal ones first
@@ -157,9 +160,7 @@ impl Fitted {
         v.extend((0..self.drones).map(|i| Sys::new(Kind::Drone, i)));
         v.extend((0..self.bays).map(|i| Sys::new(Kind::MissileBay, i)));
         v.extend((0..self.turrets).map(|i| Sys::new(Kind::Pds, i)));
-        if self.railgun > 0 {
-            v.push(Sys::new(Kind::Railgun, 0));
-        }
+        v.extend((0..self.rails).map(|i| Sys::new(Kind::Railgun, i)));
         v
     }
 
@@ -173,26 +174,26 @@ impl Fitted {
         // the engines' bells at the stern
         let bells = (lay.cluster_ring + lay.bell_r) as f64;
         v.push((Sys::new(Kind::Engines, 0), DVec3::Z * (lay.prop_end + lay.bell_len * 0.5) as f64, bells.max(EXT_REACH)));
-        // the thruster quads: round the cabin's front, and round the
-        // thrust plate
-        let r = f.cabin.section_r(f.cabin_r) as f64;
-        let rp = (lay.half_width * 0.8) as f64;
-        for (z, rr) in [((lay.nose + f.cabin_r) as f64, r), ((lay.prop_end - 0.3) as f64, rp)] {
+        // the thruster blocks: round the retro ring, and the side
+        // thrusters' ring
+        let r = f.cabin_r as f64 * 1.1;
+        for (z, rr) in [(((lay.cabin_end + lay.retro_end) * 0.5) as f64, r), (((lay.ports_to + lay.capsule_end) * 0.5) as f64, r)] {
             for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
                 v.push((Sys::new(Kind::Thrusters, 0), DVec3::new(x * rr, y * rr, z), 1.2));
             }
         }
+        let s = &self.slots;
         for i in 0..self.drones {
-            v.push((Sys::new(Kind::Drone, i), crate::drone::mount(class, i).0.as_dvec3(), EXT_REACH));
+            v.push((Sys::new(Kind::Drone, i), crate::drone::mount(class, s.of(Kind::Drone, i)).0.as_dvec3(), EXT_REACH));
         }
         for b in 0..self.bays {
-            v.push((Sys::new(Kind::MissileBay, b), crate::ship_model::bay_pod(f, b, self.drones).0.as_dvec3(), EXT_REACH));
+            v.push((Sys::new(Kind::MissileBay, b), crate::ship_model::bay_pod(f, s.of(Kind::MissileBay, b)).0.as_dvec3(), EXT_REACH));
         }
         for p in 0..self.turrets {
-            v.push((Sys::new(Kind::Pds, p), crate::ship_model::turret_mount(f, p, self.bays, self.drones).0.as_dvec3(), EXT_REACH));
+            v.push((Sys::new(Kind::Pds, p), crate::ship_model::turret_mount(f, s.of(Kind::Pds, p)).0.as_dvec3(), EXT_REACH));
         }
-        if self.railgun > 0 {
-            v.push((Sys::new(Kind::Railgun, 0), crate::ship_model::railgun_mount(f, self.railgun).0.as_dvec3(), EXT_REACH));
+        for (i, mk) in s.marks(Kind::Railgun).enumerate() {
+            v.push((Sys::new(Kind::Railgun, i), crate::ship_model::railgun_mount(f, s.of(Kind::Railgun, i), mk).0.as_dvec3(), EXT_REACH));
         }
         v
     }
@@ -364,7 +365,7 @@ mod tests {
     #[test]
     fn hits_land_where_they_land() {
         let class = crate::ships::CLASSES.iter().position(|c| c.name == "Lancer").unwrap();
-        let f = Fitted { targeting: true, autopilot: true, jump: true, drones: 1, bays: 1, turrets: 2, railgun: 1 };
+        let f = Fitted { targeting: true, autopilot: true, jump: true, drones: 1, bays: 1, turrets: 2, rails: 1, slots: crate::modules::Slots::standard(1, 1, &[1, 1], 1) };
         let mut h = Health::default();
         // on the bay
         let bay = f.external_at(class).into_iter().find(|(s, ..)| s.kind == Kind::MissileBay).unwrap().1;
@@ -377,9 +378,10 @@ mod tests {
         let eng = f.external_at(class).into_iter().find(|(s, ..)| s.kind == Kind::Engines).unwrap().1;
         let r = hit(&mut h, class, &f, eng, 30.0, 1.0, 0.5, 0.5);
         assert_eq!(r.hurt[0].0.kind, Kind::Engines);
-        // on the hull, mid-ship, away from any part: the hull takes it all
+        // on the hull, on top of the reactor, away from any part: the
+        // hull takes it all
         let lay = crate::ships::CLASSES[class].spec().layout();
-        let mid = DVec3::new(0.0, -(lay.half_width as f64), ((lay.capsule_end + lay.spine_end) * 0.5) as f64);
+        let mid = DVec3::new(0.0, lay.half_width as f64, ((lay.spine_end + lay.reactor_end) * 0.5) as f64);
         let r = hit(&mut h, class, &f, mid, 30.0, 1.0, 0.99, 0.5);
         assert_eq!(r.hull_points, 30.0);
         assert!(r.hurt.is_empty());
