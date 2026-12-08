@@ -1263,16 +1263,19 @@ pub fn rail_muzzle(mk: u8) -> f32 {
     RAIL_MUZZLE * rail_scale(mk)
 }
 
-/// A railgun under `parent`, its up +Y (out from the hull), its barrels
-/// forward along -Z, its trunnions at the origin: a heavy naval gun, on
-/// the point defence turrets' mount set under its forward third. An
-/// armoured housing with a sloped glacis and flared side plates, cooling
-/// fins along its back, a rangefinder on top; behind it the breech and an
-/// ammunition box feeding it; out of its front the barrels (one for a
-/// Mk1, two for a Mk2, three for a Mk3, the whole gun bigger with each
-/// mark), each a thick jacket, a tapering tube with a fume extractor and
-/// a baffled muzzle brake, clamped together; its mark as bands on the
-/// housing's sides.
+/// A railgun under `parent`, its up +Y (out from the hull), its barrel
+/// forward along -Z, its trunnions at the origin: a heavy gun on the point
+/// defence turrets' mount, set under its forward third. An armoured
+/// housing with a sloped glacis and flared side plates, cooling fins along
+/// its back, a rangefinder on top; behind it the breech; and out of its
+/// front its one barrel, a rail barrel (a box beam, the bore's slot down
+/// it) ending in a vented muzzle shroud. Better marks are bigger and have
+/// more to them: two clamps on a Mk1's barrel, four on a Mk2's, six on a
+/// Mk3's; a Mk1's capacitors in a plain box beside the breech, a Mk2's and
+/// Mk3's banks of drums, a Mk3's with power conduits to the barrel; a
+/// Mk2's cooling fins along the barrel, a Mk3's augmenter rails down its
+/// sides on standoffs; Vanguard's Lance a Mk3 ringed with field coils in
+/// the faction's colour. Its mark as bands on the side plates.
 pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, raw: u8) {
     // (Vanguard's Lance: a Mk3's three barrels, bigger, ringed with field
     // coils in the faction's colour)
@@ -1297,17 +1300,8 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
         commands.entity(g).add_child(e);
     };
     let along = Quat::from_rotation_x(FRAC_PI_2);
-    let n = mk as usize;
-    let gap = 0.24f32;
-    if raw > 3 {
-        // the field coils round the barrels, ahead of the housing
-        for k in 0..5 {
-            let z = -0.95 - k as f32 * 0.32;
-            let half = gap * (n - 1) as f32 * 0.5 + 0.16;
-            add(commands, Mesh::from(Cuboid::new(half * 2.0, 0.3, 0.06)), &stripe, Transform::from_xyz(0.0, 0.0, z));
-        }
-    }
-    let w = 0.5 + gap * (n - 1) as f32;
+    let metal = mat(materials, [0.55, 0.57, 0.6], 0.85, 0.35);
+    let w = 0.5 + 0.06 * (mk - 1) as f32;
     // the housing: its body, from a little ahead of the trunnions back
     // past the mount; a sloped glacis over its front; side plates flared
     // out; the trunnion caps
@@ -1329,34 +1323,84 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     // the rangefinder on top, to one side
     add(commands, Mesh::from(Cuboid::new(0.12, 0.1, 0.22)), &dark, Transform::from_xyz(-w * 0.3, 0.28, -0.1));
     add(commands, Mesh::from(Cylinder::new(0.03, 0.01)), &glass, Transform::from_xyz(-w * 0.3, 0.28, -0.215).with_rotation(along));
-    // the breech behind, and the ammunition box beside it, feeding it
+    // the breech behind
     add(commands, Mesh::from(Cuboid::new(w - 0.1, 0.34, 0.45)), &armour, Transform::from_xyz(0.0, 0.0, back + 0.22));
     add(commands, Mesh::from(Cuboid::new(w - 0.16, 0.28, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, back + 0.47));
-    add(commands, Mesh::from(Cuboid::new(0.26, 0.34, 0.55)), &armour, Transform::from_xyz(w * 0.5 + 0.2, -0.04, back + 0.1));
-    add(commands, Mesh::from(Cuboid::new(0.14, 0.1, 0.2)), &dark, Transform::from_xyz(w * 0.5 + 0.04, 0.05, back + 0.1));
-    // the recoil cylinders under the housing's front
-    for x in [-0.12f32, 0.12] {
-        add(commands, Mesh::from(Cylinder::new(0.045, 0.6)), &dark, Transform::from_xyz(x, -0.24, front + 0.1).with_rotation(along));
-    }
-    // the barrels
-    let muzzle = RAIL_MUZZLE;
-    for b in 0..n {
-        let x = (b as f32 - (n - 1) as f32 * 0.5) * gap;
-        let at = Transform::from_xyz(x, 0.0, 0.0);
-        let tube = lathe(&[(0.0, -muzzle + 0.32), (0.07, -muzzle + 0.32), (0.08, -1.2), (0.095, front - 0.3), (0.095, front + 0.05)], 24);
-        add(commands, tube, &barrel_m, at);
-        add(commands, Mesh::from(Cylinder::new(0.125, 0.35)), &barrel_m, Transform::from_xyz(x, 0.0, front - 0.17).with_rotation(along));
-        // the fume extractor
-        add(commands, lathe(&[(0.083, -1.95), (0.115, -1.85), (0.115, -1.55), (0.085, -1.45)], 24), &barrel_m, at);
-        // the muzzle brake: three baffles, the gas let out between them
-        for k in 0..3 {
-            add(commands, Mesh::from(Cuboid::new(0.2, 0.17, 0.07)), &dark, Transform::from_xyz(x, 0.0, -muzzle + 0.04 + k as f32 * 0.12));
+    // Mk2 on: capacitor banks beside the breech, drums in a frame (a
+    // Mk3's longer)
+    let caps = if mk >= 2 { mk as usize + 1 } else { 0 };
+    for side in [-1.0f32, 1.0] {
+        if caps == 0 {
+            // (a Mk1: one plain box of them)
+            add(commands, Mesh::from(Cuboid::new(0.2, 0.3, 0.45)), &armour, Transform::from_xyz(side * (w * 0.5 + 0.14), -0.04, back + 0.1));
+            continue;
         }
-        add(commands, Mesh::from(Cuboid::new(0.08, 0.17, 0.32)), &dark, Transform::from_xyz(x, 0.0, -muzzle + 0.16));
+        let x = side * (w * 0.5 + 0.17);
+        add(commands, Mesh::from(Cuboid::new(0.26, 0.04, 0.16 * caps as f32 + 0.06)), &dark, Transform::from_xyz(x, -0.2, back + 0.05));
+        for k in 0..caps {
+            let z = back - 0.08 * caps as f32 + 0.16 * k as f32 + 0.13;
+            add(commands, Mesh::from(Cylinder::new(0.08, 0.32)), &metal, Transform::from_xyz(x, -0.03, z));
+            add(commands, Mesh::from(Cylinder::new(0.085, 0.03)), &stripe, Transform::from_xyz(x, 0.11, z));
+        }
+        // Mk3: a power conduit from the bank to the barrel's root
+        if mk >= 3 {
+            let (m, t) = beam(Vec3::new(x, 0.1, back - 0.2), Vec3::new(side * 0.16, 0.05, front - 0.25), 0.03);
+            add(commands, m, &dark, t);
+        }
     }
-    // a clamp holding the barrels together
-    if n > 1 {
-        add(commands, Mesh::from(Cuboid::new(gap * (n - 1) as f32 + 0.22, 0.08, 0.1)), &dark, Transform::from_xyz(0.0, 0.0, -1.2));
+    // the recoil cylinder under the housing's front
+    add(commands, Mesh::from(Cylinder::new(0.06, 0.6)), &dark, Transform::from_xyz(0.0, -0.24, front + 0.1).with_rotation(along));
+    // the barrel: one rail barrel, a box beam from the housing to the
+    // muzzle, the bore's slot dark down its front and back faces
+    let muzzle = RAIL_MUZZLE;
+    let (bw, bh) = (0.2 + 0.02 * mk as f32, 0.24);
+    let (b0, b1) = (-muzzle + 0.35, front + 0.05);
+    let blen = b1 - b0;
+    let bmid = (b0 + b1) * 0.5;
+    add(commands, Mesh::from(Cuboid::new(bw, bh, blen)), &barrel_m, Transform::from_xyz(0.0, 0.0, bmid));
+    for y in [bh * 0.5 + 0.002, -bh * 0.5 - 0.002] {
+        add(commands, Mesh::from(Cuboid::new(0.04, 0.004, blen - 0.1)), &dark, Transform::from_xyz(0.0, y, bmid));
+    }
+    // its clamps, more with the mark
+    let n = [2usize, 4, 6, 6][(raw.min(4) - 1) as usize];
+    for k in 0..n {
+        let z = b0 + 0.25 + (blen - 0.5) * k as f32 / (n - 1) as f32;
+        add(commands, Mesh::from(Cuboid::new(bw + 0.06, bh + 0.06, 0.07)), if raw > 3 { &stripe } else { &dark }, Transform::from_xyz(0.0, 0.0, z));
+    }
+    // Mk2 on: cooling fins along its top
+    if mk >= 2 {
+        for k in 0..(2 * mk as usize + 2) {
+            let z = b0 + 0.4 + (blen * 0.55) * k as f32 / (2 * mk as usize + 1) as f32;
+            add(commands, Mesh::from(Cuboid::new(bw - 0.04, 0.06, 0.02)), &dark, Transform::from_xyz(0.0, bh * 0.5 + 0.03, z));
+        }
+    }
+    // Mk3: augmenter rails down its sides, on standoffs
+    if mk >= 3 {
+        for side in [-1.0f32, 1.0] {
+            let x = side * (bw * 0.5 + 0.07);
+            add(commands, Mesh::from(Cuboid::new(0.035, 0.12, blen - 0.3)), &metal, Transform::from_xyz(x, 0.0, bmid));
+            for k in 0..4 {
+                let z = b0 + 0.3 + (blen - 0.6) * k as f32 / 3.0;
+                add(commands, Mesh::from(Cuboid::new(0.07, 0.04, 0.04)), &dark, Transform::from_xyz(side * (bw * 0.5 + 0.035), 0.0, z));
+            }
+        }
+    }
+    // the muzzle shroud, vented (bigger with the mark)
+    let sw = bw + 0.08 + 0.03 * mk as f32;
+    add(commands, Mesh::from(Cuboid::new(sw, bh + 0.08, 0.35)), &dark, Transform::from_xyz(0.0, 0.0, -muzzle + 0.17));
+    for k in 0..mk {
+        let z = -muzzle + 0.06 + k as f32 * 0.09;
+        for side in [-1.0f32, 1.0] {
+            add(commands, Mesh::from(Cuboid::new(0.01, bh - 0.04, 0.04)), &barrel_m, Transform::from_xyz(side * (sw * 0.5 + 0.004), 0.0, z));
+        }
+    }
+    // Vanguard's Lance: field coils round the barrel, in the faction's
+    // colour, ahead of the housing
+    if raw > 3 {
+        for k in 0..5 {
+            let z = -0.95 - k as f32 * 0.32;
+            add(commands, Mesh::from(Torus::new(0.2, 0.26)), &stripe, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
+        }
     }
 }
 
