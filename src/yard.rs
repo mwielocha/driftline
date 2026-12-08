@@ -1,0 +1,808 @@
+//! The shipyard's tabs after its ships:
+//!
+//! - **Systems**: the modules inside (engines, thrusters, the targeting
+//!   computer, the autopilot, the jump drive): a list, the one picked in
+//!   3D, and its details.
+//! - **Weapons & modules**: what sits in the external slots, slot by slot.
+//!   The ship in 3D with its slots marked (a click picks one; the slot
+//!   picked has a yellow square round it), the slots listed beside it,
+//!   what is for sale under it, and the item picked in 3D: fitting or
+//!   removing works on the slot picked only.
+//! - **Ordnance**: the missile racks, rack by rack, as the slots are: one
+//!   picked, missiles bought into it one by one, or the rack filled with
+//!   the type picked.
+
+use crate::modules::{self, Kind, MODULES, Module};
+use crate::player::{Message, Ship};
+use crate::ships::CLASSES;
+use crate::station_ui::{AMBER, DIM, GREEN, Gate, DynLabel, PANEL, Preview, PreviewCamera, SELECTED, StationScreen, VIEW_FOV, Yard, YardPage, button_sized, cell, left, panel, text};
+use crate::weapons::{MAX_BAYS, MISSILES, SLOTS as TUBES};
+use bevy::input::mouse::MouseScrollUnit;
+use bevy::picking::Pickable;
+use bevy::picking::events::{PointerClick, PointerDrag, PointerScroll};
+use bevy::prelude::*;
+
+/// the 3D views' sizes on these tabs, px
+const OWN_VIEW: Vec2 = Vec2::new(440.0, 290.0);
+const ITEM_VIEW: Vec2 = Vec2::new(420.0, 220.0);
+const SYSTEM_VIEW: Vec2 = Vec2::new(480.0, 300.0);
+/// the yellow of the slot picked
+const PICKED: Color = Color::srgb(1.0, 0.85, 0.2);
+
+/// a line of text on these tabs, and what it shows
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum YardText {
+    /// the details panel: the name, what it is, its figures (names and
+    /// values, side by side), what is fitted
+    Title(Yard),
+    About(Yard),
+    Keys(Yard),
+    Vals(Yard),
+    Status(Yard),
+    /// a slot's line, a rack's line
+    Slot(usize),
+    Rack(usize),
+    /// an item's note in a list ("fitted", "x2")
+    Note(Yard, usize),
+    /// the racks' list's word when there are none
+    NoRacks,
+}
+
+/// a row to pick: an item of a tab's list, a slot, a rack
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum YardRow {
+    Item(Yard, usize),
+    Slot(usize),
+    Rack(usize),
+}
+
+/// a slot's marker over the ship's view (on the Weapons & modules tab,
+/// or the Ordnance tab: its racks')
+#[derive(Component, Clone, Copy)]
+pub struct SlotMarker(Yard, usize);
+
+/// the ship's view on a tab, its markers over it
+#[derive(Component)]
+pub struct ShipView;
+
+/// what the yard says of the item picked
+struct Details {
+    title: String,
+    colour: Color,
+    about: String,
+    rows: Vec<(String, String)>,
+    status: String,
+    /// (the status a warning: red)
+    warn: bool,
+}
+
+/// a slot's place on the hull, in words
+pub fn slot_name(slot: usize) -> String {
+    format!("{}, row {}", ["starboard", "port", "keel"][slot % 3], slot / 3 + 1)
+}
+
+/// what sits in a slot, in words
+fn item_name(it: Option<(Kind, u8)>) -> String {
+    match it {
+        None => "empty".into(),
+        Some((k, mk)) => modules::module(k, mk).map_or_else(|| format!("{} Mk{mk}", k.label()), |m| m.name.to_string()),
+    }
+}
+
+/// the item's colour: a faction's make in its colour
+fn item_colour(m: &Module) -> Color {
+    m.faction.map_or(GREEN, |f| {
+        let c = crate::factions::FACTIONS[f as usize].colour;
+        Color::srgb(c[0], c[1], c[2])
+    })
+}
+
+fn cr(n: i64) -> String {
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    format!("{}{out} cr", if n < 0 { "-" } else { "" })
+}
+
+/// the modules of the Systems tab (inside the ship), by index in MODULES
+pub fn is_system(k: usize) -> bool {
+    MODULES.get(k).is_some_and(|m| !m.kind.external())
+}
+
+/// the modules of the Weapons & modules tab (in the external slots)
+pub fn is_external(k: usize) -> bool {
+    MODULES.get(k).is_some_and(|m| m.kind.external())
+}
+
+// ---------------------------------------------------------------- logic
+
+/// What fitting `m` in slot `slot` costs (its price, less what the yard
+/// gives for what is there), or why it can't be.
+pub fn fit_cost(ship: &Ship, slot: usize, m: &Module) -> Result<i64, String> {
+    let c = &CLASSES[ship.class];
+    if slot >= c.external_slots() {
+        return Err(format!("The {} has {} external slots.", c.name, c.external_slots()));
+    }
+    if let Some(f) = m.faction.filter(|&f| ship.standing[f as usize] < modules::SPECIAL_STANDING) {
+        let fac = &crate::factions::FACTIONS[f as usize];
+        return Err(format!("{} sell their {} only to pilots they stand well with: {:+.0} needed, yours {:+.0}.", fac.name, m.name, modules::SPECIAL_STANDING, ship.standing[f as usize]));
+    }
+    let now = ship.fit.slots().0[slot];
+    if now == Some((m.kind, m.mk)) {
+        return Err(format!("{} sits in slot {} already.", m.name, slot + 1));
+    }
+    rack_empty(ship, slot)?;
+    let back = now.and_then(|(k, mk)| modules::module(k, mk)).map_or(0, |o| o.resale());
+    let cost = m.price - back;
+    if ship.credits < cost {
+        return Err(format!("Not enough credits: {} costs {}.", m.name, cr(cost)));
+    }
+    Ok(cost)
+}
+
+/// a rack in slot `slot` must be empty to come off
+fn rack_empty(ship: &Ship, slot: usize) -> Result<(), String> {
+    if let (Some((Kind::MissileBay, _)), Some(b)) = (ship.fit.slots().0[slot], ship.fit.slots().index(slot)) {
+        if ship.bays[b].iter().any(|t| t.is_some()) {
+            return Err(format!("The rack in slot {} still holds missiles: sell them first (Ordnance).", slot + 1));
+        }
+    }
+    Ok(())
+}
+
+/// What the yard gives for what sits in slot `slot`, or why it can't
+/// come off.
+pub fn clear_refund(ship: &Ship, slot: usize) -> Result<i64, String> {
+    let Some((k, mk)) = ship.fit.slots().0.get(slot).copied().flatten() else {
+        return Err(format!("Slot {} is empty.", slot + 1));
+    };
+    rack_empty(ship, slot)?;
+    Ok(modules::module(k, mk).map_or(0, |m| m.resale()))
+}
+
+/// Put `new` in slot `slot` (or empty it): the racks' missiles stay with
+/// their racks, whatever moves; the kinds changed are new, whole.
+fn refit(ship: &mut Ship, slot: usize, new: Option<(Kind, u8)>) {
+    let old = ship.fit.slots().0[slot];
+    let n = ship.fit.mk(Kind::MissileBay) as usize;
+    let racks: Vec<(usize, [Option<u8>; TUBES])> = (0..n.min(MAX_BAYS)).map(|b| (ship.fit.slot_of(Kind::MissileBay, b), ship.bays[b])).collect();
+    match new {
+        Some((k, mk)) => {
+            ship.fit.put(slot, k, mk);
+        }
+        None => {
+            ship.fit.take(slot);
+        }
+    }
+    let mut bays = [[None; TUBES]; MAX_BAYS];
+    for (b, rack) in bays.iter_mut().enumerate().take((ship.fit.mk(Kind::MissileBay) as usize).min(MAX_BAYS)) {
+        let s = ship.fit.slot_of(Kind::MissileBay, b);
+        if s != slot {
+            if let Some(r) = racks.iter().find(|r| r.0 == s) {
+                *rack = r.1;
+            }
+        }
+    }
+    ship.bays = bays;
+    for k in [old.map(|o| o.0), new.map(|o| o.0)].into_iter().flatten() {
+        ship.health.forget(k);
+    }
+}
+
+/// Fit `m` in slot `slot`, what is there going in part exchange.
+pub fn fit_slot(ship: &mut Ship, slot: usize, m: &Module, msg: &mut Message) {
+    match fit_cost(ship, slot, m) {
+        Err(e) => msg.show(e),
+        Ok(cost) => {
+            let old = ship.fit.slots().0[slot];
+            ship.credits -= cost;
+            refit(ship, slot, Some((m.kind, m.mk)));
+            msg.show(match old {
+                None => format!("{} fitted in slot {} ({}) for {}.", m.name, slot + 1, slot_name(slot), cr(cost)),
+                Some(_) if cost >= 0 => format!("{} fitted in slot {} for {}, the {} in part exchange.", m.name, slot + 1, cr(cost), item_name(old)),
+                Some(_) => format!("{} fitted in slot {} in place of the {}; the yard paid you {}.", m.name, slot + 1, item_name(old), cr(-cost)),
+            });
+        }
+    }
+}
+
+/// Take what sits in slot `slot` off, and sell it back.
+pub fn clear_slot(ship: &mut Ship, slot: usize, msg: &mut Message) {
+    match clear_refund(ship, slot) {
+        Err(e) => msg.show(e),
+        Ok(back) => {
+            let old = ship.fit.slots().0[slot];
+            ship.credits += back;
+            refit(ship, slot, None);
+            msg.show(format!("The {} in slot {} sold back for {}.", item_name(old), slot + 1, cr(back)));
+        }
+    }
+}
+
+/// the racks fitted
+fn racks(ship: &Ship) -> usize {
+    crate::weapons::bays(ship)
+}
+
+/// Why missile type `k` can't go in rack `b` now, if it can't: how many
+/// it would take, and what they cost.
+pub fn rack_room(ship: &Ship, b: usize, k: usize) -> Result<(usize, i64), String> {
+    if b >= racks(ship) {
+        return Err("No missile rack fitted: fit a missile bay first (Weapons & modules).".into());
+    }
+    let free = ship.bays[b].iter().filter(|t| t.is_none()).count();
+    if free == 0 {
+        return Err(format!("Rack {} is full.", b + 1));
+    }
+    let ty = &MISSILES[k];
+    if ship.credits < ty.price {
+        return Err(format!("Not enough credits: a {} costs {}.", ty.name, cr(ty.price)));
+    }
+    let afford = (ship.credits / ty.price) as usize;
+    let n = free.min(afford);
+    Ok((n, n as i64 * ty.price))
+}
+
+/// Load `want` missiles of type `k` into rack `b` (its empty tubes, as
+/// many as the credits run to).
+pub fn rack_load(ship: &mut Ship, b: usize, k: usize, want: usize, msg: &mut Message) {
+    match rack_room(ship, b, k) {
+        Err(e) => msg.show(e),
+        Ok((n, _)) => {
+            let ty = &MISSILES[k];
+            let n = n.min(want);
+            let mut put = 0;
+            for t in ship.bays[b].iter_mut() {
+                if put == n {
+                    break;
+                }
+                if t.is_none() {
+                    *t = Some(k as u8);
+                    put += 1;
+                }
+            }
+            ship.credits -= put as i64 * ty.price;
+            let full = ship.bays[b].iter().filter(|t| t.is_some()).count();
+            msg.show(format!("{put} {} loaded in rack {} for {} ({full} / {TUBES} loaded).", ty.name, b + 1, cr(put as i64 * ty.price)));
+        }
+    }
+}
+
+/// Sell one missile of type `k` back out of rack `b` (the last loaded),
+/// for half.
+pub fn rack_sell(ship: &mut Ship, b: usize, k: usize, msg: &mut Message) {
+    let ty = &MISSILES[k];
+    match (0..TUBES).rev().find(|&t| b < MAX_BAYS && ship.bays[b][t] == Some(k as u8)) {
+        None => msg.show(format!("No {} in rack {}.", ty.name, b + 1)),
+        Some(t) => {
+            ship.bays[b][t] = None;
+            ship.credits += ty.price / 2;
+            msg.show(format!("{} sold back out of rack {} for {}.", ty.name, b + 1, cr(ty.price / 2)));
+        }
+    }
+}
+
+/// whether a button of these tabs can work now
+pub fn gate(ship: &Ship, screen: &StationScreen, g: Gate) -> bool {
+    let ext = MODULES.get(screen.ext);
+    match g {
+        Gate::SlotFit => ext.is_some_and(|m| fit_cost(ship, screen.slot, m).is_ok()),
+        Gate::SlotClear => clear_refund(ship, screen.slot).is_ok(),
+        Gate::RackBuy | Gate::RackFill => rack_room(ship, screen.rack, screen.missile).is_ok(),
+        Gate::RackSell => screen.rack < MAX_BAYS && ship.bays[screen.rack].contains(&Some(screen.missile as u8)),
+        _ => true,
+    }
+}
+
+/// a button's label on these tabs
+pub fn label(ship: &Ship, screen: &StationScreen, which: DynLabel) -> String {
+    let slot = screen.slot;
+    match which {
+        DynLabel::SlotFit => match MODULES.get(screen.ext).map(|m| (m, fit_cost(ship, slot, m))) {
+            Some((_, Ok(c))) if ship.fit.slots().0[slot].is_some() => {
+                if c >= 0 { format!("Change slot {}: {}", slot + 1, cr(c)) } else { format!("Change slot {}: get {}", slot + 1, cr(-c)) }
+            }
+            Some((_, Ok(c))) => format!("Fit in slot {}: {}", slot + 1, cr(c)),
+            Some((m, Err(_))) if ship.fit.slots().0[slot] == Some((m.kind, m.mk)) => format!("Fitted in slot {}", slot + 1),
+            _ => format!("Fit in slot {}", slot + 1),
+        },
+        DynLabel::SlotClear => match clear_refund(ship, slot) {
+            Ok(b) => format!("Remove: sell for {}", cr(b)),
+            Err(_) => "Remove".into(),
+        },
+        DynLabel::RackBuy => format!("Buy one: {}", cr(MISSILES[screen.missile].price)),
+        DynLabel::RackFill => match rack_room(ship, screen.rack, screen.missile) {
+            Ok((n, c)) => format!("Fill: {n} for {}", cr(c)),
+            Err(_) => format!("Fill rack {}", screen.rack + 1),
+        },
+        DynLabel::RackSell => format!("Sell one: {}", cr(MISSILES[screen.missile].price / 2)),
+        _ => String::new(),
+    }
+}
+
+// --------------------------------------------------------------- details
+
+/// a module's figures, as rows
+fn figures(m: &Module) -> Vec<(String, String)> {
+    let r = |a: &str, b: String| (a.to_string(), b);
+    match m.kind {
+        Kind::Engines => vec![r("thrust", format!("x{:.2}", modules::engine_k(m.mk))), r("fuel burn", format!("x{:.2}", modules::engine_fuel_k(m.mk)))],
+        Kind::Thrusters => {
+            let (t, p) = modules::thruster_k(m.mk);
+            vec![r("turning", format!("x{t:.1}")), r("side push", format!("x{p:.1}"))]
+        }
+        Kind::JumpDrive => vec![r("jump range", format!("{:.0} ly", crate::galaxy::drive_range(m.mk))), r("warm-up", format!("{} s", modules::drive_warmup(m.mk)))],
+        Kind::Drone => vec![r("reach", crate::hud::fmt_dist(crate::drone::drone_range(m.mk))), r("mines a load in", format!("{:.0} s", crate::drone::drone_mine_secs(m.mk)))],
+        Kind::Pds => {
+            let g = crate::pds::spec(m.mk);
+            vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a missile", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
+        }
+        Kind::MissileBay => vec![r("tubes", format!("{TUBES}")), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
+        Kind::Railgun => vec![r("a hit", format!("{:.0} warhead points", crate::railgun::slug_points(m.mk))), r("charges in", format!("{:.0} s", crate::railgun::recycle(m.mk)))],
+        _ => vec![],
+    }
+}
+
+/// a faction's own make: its line, and whether the standing is short
+fn faction_line(ship: &Ship, m: &Module) -> Option<(String, bool)> {
+    let f = m.faction?;
+    let fac = &crate::factions::FACTIONS[f as usize];
+    let s = ship.standing[f as usize];
+    Some((format!("{}'s own make: for pilots at {:+.0} or better (yours {:+.0})", fac.name, modules::SPECIAL_STANDING, s), s < modules::SPECIAL_STANDING))
+}
+
+fn system_details(ship: &Ship, m: &Module) -> Details {
+    let c = &CLASSES[ship.class];
+    let mut rows = figures(m);
+    if matches!(m.kind, Kind::Engines | Kind::Thrusters) {
+        let base = c.perf_at(ship.mass());
+        let mut with = ship.fit;
+        with.set(m.kind, m.mk);
+        let (now, then) = (ship.fit.apply(base), with.apply(base));
+        rows.push((format!("your {} now", c.name), format!("{:.2} g, {:.0} deg/s", now.main / 9.81, now.turn_rate.to_degrees())));
+        rows.push(("with this".into(), format!("{:.2} g, {:.0} deg/s", then.main / 9.81, then.turn_rate.to_degrees())));
+    }
+    rows.push(("price".into(), cr(m.price)));
+    let cur = ship.fit.current(m.kind);
+    if let Some(cur) = cur.filter(|cur| cur.mk != m.mk) {
+        rows.push((format!("for your {}", cur.name), cr(cur.resale())));
+        rows.push(("you pay".into(), cr(modules::exchange_cost(&ship.fit, m))));
+    }
+    let (status, warn) = match (faction_line(ship, m), cur) {
+        (Some((s, true)), _) => (s, true),
+        (_, Some(cur)) if cur.mk == m.mk => ("FITTED".into(), false),
+        (_, Some(cur)) => (format!("fitted now: {}", cur.name), false),
+        (_, None) => ("not fitted".into(), false),
+    };
+    Details { title: m.name.to_uppercase(), colour: item_colour(m).mix(&AMBER, if m.faction.is_some() { 0.0 } else { 1.0 }), about: m.about.replace('\n', " "), rows, status, warn }
+}
+
+fn external_details(ship: &Ship, m: &Module, slot: usize) -> Details {
+    let mut rows = figures(m);
+    rows.push(("mass".into(), format!("{:.1} t", modules::item_mass(m.kind, m.mk))));
+    rows.push(("price".into(), cr(m.price)));
+    let now = ship.fit.slots().0[slot];
+    rows.push((format!("slot {} now", slot + 1), item_name(now)));
+    if let Some(o) = now.and_then(|(k, mk)| modules::module(k, mk)) {
+        rows.push(("trade-in".into(), cr(o.resale())));
+    }
+    if let Ok(c) = fit_cost(ship, slot, m) {
+        rows.push(("you pay".into(), cr(c)));
+    }
+    let fitted = ship.fit.count(m);
+    let (status, warn) = match (faction_line(ship, m), fit_cost(ship, slot, m)) {
+        (Some((s, true)), _) => (s, true),
+        (_, Err(e)) if now != Some((m.kind, m.mk)) => (e, true),
+        _ if now == Some((m.kind, m.mk)) => (format!("IN SLOT {}", slot + 1), false),
+        _ if fitted > 0 => (format!("{fitted} fitted, in other slots"), false),
+        _ => ("not fitted".into(), false),
+    };
+    Details { title: m.name.to_uppercase(), colour: if m.faction.is_some() { item_colour(m) } else { AMBER }, about: m.about.replace('\n', " "), rows, status, warn }
+}
+
+fn missile_details(ship: &Ship, k: usize, rack: usize) -> Details {
+    let ty = &MISSILES[k];
+    let c = &CLASSES[ship.class];
+    let mut rows = vec![
+        ("engine".to_string(), format!("{:.0} g for {:.0} s", ty.accel / 9.81, ty.burn)),
+        ("speed it gives".into(), format!("{:.1} km/s", ty.delta_v() / 1000.0)),
+        ("accuracy".into(), format!("{:.0}%: hits a steady ship {:.0}%", ty.accuracy * 100.0, ty.hit_chance() * 100.0)),
+        ("warhead".into(), format!("{:.0}: {:.0}% of your {}'s hull", ty.warhead, (ty.warhead / c.hull_strength() * 100.0).min(100.0), c.name)),
+        ("price".into(), format!("{}, back {}", cr(ty.price), cr(ty.price / 2))),
+        ("aboard".into(), format!("{} in all", crate::weapons::count(ship, k))),
+    ];
+    let n = racks(ship);
+    let status = if n == 0 {
+        rows.push(("racks".into(), "none".into()));
+        ("No missile bay fitted: fit one in Weapons & modules.".to_string(), true)
+    } else {
+        let here = ship.bays[rack].iter().filter(|t| **t == Some(k as u8)).count();
+        let full = ship.bays[rack].iter().filter(|t| t.is_some()).count();
+        rows.push((format!("rack {}", rack + 1), format!("{full} / {TUBES} loaded, {here} of these")));
+        (if full == TUBES { format!("RACK {} FULL", rack + 1) } else { format!("rack {}: {} tubes empty", rack + 1, TUBES - full) }, false)
+    };
+    Details { title: format!("{} MISSILE", ty.name.to_uppercase()), colour: AMBER, about: ty.about.replace('\n', " "), rows, status: status.0, warn: status.1 }
+}
+
+// ----------------------------------------------------------------- pages
+
+/// the details panel: name, what it is, a rule, its figures (names and
+/// values side by side), what is fitted; scrolling
+fn details_panel(p: &mut ChildSpawnerCommands, yard: Yard) {
+    crate::scroll::scroll_box(
+        p,
+        Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), padding: UiRect::all(Val::Px(12.0)), ..default() },
+        BackgroundColor(PANEL),
+        Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() },
+        (),
+        |d| {
+            d.spawn((Text::new(""), text(18.0, AMBER), YardText::Title(yard)));
+            d.spawn((Text::new(""), text(13.0, DIM), YardText::About(yard)));
+            d.spawn((Node { height: Val::Px(1.0), margin: UiRect::vertical(Val::Px(4.0)), ..default() }, BackgroundColor(DIM.with_alpha(0.4))));
+            d.spawn(Node { column_gap: Val::Px(12.0), ..default() }).with_children(|r| {
+                r.spawn((Text::new(""), text(14.0, DIM), TextLayout::justify(Justify::Right), Node { width: Val::Px(170.0), flex_shrink: 0.0, ..default() }, YardText::Keys(yard)));
+                r.spawn((Text::new(""), text(14.0, GREEN), Node { flex_grow: 1.0, ..default() }, YardText::Vals(yard)));
+            });
+            d.spawn((Node { height: Val::Px(1.0), margin: UiRect::vertical(Val::Px(4.0)), ..default() }, BackgroundColor(DIM.with_alpha(0.4))));
+            d.spawn((Text::new(""), text(14.0, AMBER), YardText::Status(yard)));
+        },
+    );
+}
+
+/// a list of items to pick: its rows (index, name, price, colour)
+fn item_list(p: &mut ChildSpawnerCommands, yard: Yard, items: Vec<(usize, String, i64, Color)>, footer: &str, node: Node) {
+    const COLS: [(f32, &str); 3] = [(220.0, "item"), (90.0, "price, cr"), (60.0, "")];
+    p.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..node })).with_children(|list| {
+        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
+            for (w, s) in COLS {
+                h.spawn(cell(w, s, 13.0, DIM));
+            }
+        });
+        crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
+            for (k, name, price, colour) in items {
+                list.spawn((Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)), ..default() }, BackgroundColor(Color::NONE), YardRow::Item(yard, k)))
+                    .with_children(|r| {
+                        r.spawn(cell(COLS[0].0, &name, 13.0, colour));
+                        r.spawn(cell(COLS[1].0, &price.to_string(), 13.0, GREEN));
+                        r.spawn((cell(COLS[2].0, "", 13.0, AMBER), YardText::Note(yard, k)));
+                    })
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                        if left(&ev) {
+                            screen.pick_item(yard, k);
+                        }
+                    });
+            }
+        });
+        if !footer.is_empty() {
+            list.spawn((Text::new(footer), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), flex_shrink: 0.0, ..default() }));
+        }
+    });
+}
+
+/// The ship's view on a tab, its slots' markers over it (a click on one
+/// picks it).
+fn ship_view(p: &mut ChildSpawnerCommands, yard: Yard, image: Handle<Image>) {
+    p.spawn((
+        ImageNode::new(image),
+        Node { width: Val::Px(OWN_VIEW.x), height: Val::Px(OWN_VIEW.y), flex_shrink: 0.0, border: UiRect::all(Val::Px(1.0)), ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
+        Preview::Own,
+        ShipView,
+    ))
+    .with_children(|v| {
+        for slot in 0..modules::SLOTS {
+            v.spawn((
+                Node { position_type: PositionType::Absolute, width: Val::Px(18.0), height: Val::Px(18.0), border: UiRect::all(Val::Px(1.0)), display: Display::None, ..default() },
+                BorderColor::all(GREEN.with_alpha(0.6)),
+                BackgroundColor(Color::NONE),
+                SlotMarker(yard, slot),
+            ))
+            .with_children(|m| {
+                m.spawn((Text::new(format!("{}", slot + 1)), text(10.0, GREEN), Node { position_type: PositionType::Absolute, left: Val::Px(2.0), top: Val::Px(-14.0), ..default() }, Pickable::IGNORE));
+            })
+            .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>| {
+                if left(&ev) {
+                    match yard {
+                        Yard::Ordnance => {
+                            if let Some(b) = ship.fit.slots().index(slot).filter(|_| matches!(ship.fit.slots().0[slot], Some((Kind::MissileBay, _)))) {
+                                screen.rack = b;
+                            }
+                        }
+                        _ => screen.slot = slot,
+                    }
+                }
+            });
+        }
+    })
+    .observe(|ev: On<PointerDrag>, mut screen: ResMut<StationScreen>| {
+        let o = screen.orbit_mut(Preview::Own);
+        o.yaw -= ev.delta.x * crate::station_ui::DRAG_TURN;
+        o.pitch = (o.pitch + ev.delta.y * crate::station_ui::DRAG_TURN).clamp(-1.45, 1.45);
+        o.idle = 0.0;
+    })
+    .observe(|ev: On<PointerScroll>, mut screen: ResMut<StationScreen>| {
+        let lines = match ev.unit {
+            MouseScrollUnit::Line => ev.y,
+            MouseScrollUnit::Pixel => ev.y / 24.0,
+        };
+        let o = screen.orbit_mut(Preview::Own);
+        o.zoom = (o.zoom * (-lines * 0.1).exp()).clamp(0.35, 2.5);
+    });
+}
+
+/// A row of buttons, labelled as `DynLabel`s, gated as `Gate`s, each
+/// `width` px wide (they stay put as their labels change).
+fn buttons(p: &mut ChildSpawnerCommands, list: &[(DynLabel, Gate)], width: f32) {
+    p.spawn(Node { column_gap: Val::Px(8.0), flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(6.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
+        for &(label, gate) in list {
+            button_sized(r, "", Some(width), (label, gate)).observe(move |ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+                if !left(&ev) || !ship.docked {
+                    return;
+                }
+                let ship = &mut *ship;
+                match gate {
+                    Gate::SlotFit => {
+                        if let Some(m) = MODULES.get(screen.ext) {
+                            fit_slot(ship, screen.slot, m, &mut msg);
+                        }
+                    }
+                    Gate::SlotClear => clear_slot(ship, screen.slot, &mut msg),
+                    Gate::RackBuy => rack_load(ship, screen.rack, screen.missile, 1, &mut msg),
+                    Gate::RackFill => rack_load(ship, screen.rack, screen.missile, TUBES, &mut msg),
+                    Gate::RackSell => rack_sell(ship, screen.rack, screen.missile, &mut msg),
+                    _ => {}
+                }
+            });
+        }
+    });
+}
+
+/// The shipyard's Systems, Weapons & modules and Ordnance pages.
+pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_image: Handle<Image>) {
+    let page = |yard: Yard| (Node { display: Display::None, column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, YardPage(yard));
+    let modules_of = |pick: fn(usize) -> bool| -> Vec<(usize, String, i64, Color)> { (0..MODULES.len()).filter(|&k| pick(k)).map(|k| (k, MODULES[k].name.to_string(), MODULES[k].price, item_colour(&MODULES[k]))).collect() };
+
+    // ---- systems: the list, the one picked in 3D and its details, the
+    // repairs
+    p.spawn(page(Yard::Systems)).with_children(|row| {
+        item_list(row, Yard::Systems, modules_of(is_system), "Engines and thrusters can only be exchanged for\nanother mark. The yard buys modules back for half,\nand they move to any ship you change to.", Node::default());
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(SYSTEM_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|side| {
+            crate::station_ui::spawn_view_node(side, Preview::Module, module_image.clone(), SYSTEM_VIEW);
+            side.spawn(Node { column_gap: Val::Px(10.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
+                crate::station_ui::module_buttons(r);
+            });
+            details_panel(side, Yard::Systems);
+        });
+        crate::scroll::scroll_box(row, Node { flex_grow: 1.0, min_width: Val::Px(240.0), padding: UiRect::all(Val::Px(10.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, (), crate::status::spawn_repairs);
+    });
+
+    // ---- weapons & modules: the slots, the ship (its slots marked) over
+    // what is for sale, the item picked and its details
+    p.spawn(page(Yard::Weapons)).with_children(|row| {
+        row.spawn(panel(Node { width: Val::Px(250.0), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(10.0)), ..default() })).with_children(|l| {
+            l.spawn((Text::new("EXTERNAL SLOTS"), text(13.0, DIM)));
+            for slot in 0..modules::SLOTS {
+                l.spawn((Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), YardRow::Slot(slot)))
+                    .with_children(|r| {
+                        r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Slot(slot)));
+                    })
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                        if left(&ev) {
+                            screen.slot = slot;
+                        }
+                    });
+            }
+            l.spawn((Text::new("Pick a slot here or on the ship, then what goes in it: fitting and removing work on that slot only."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+        });
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(OWN_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|mid| {
+            ship_view(mid, Yard::Weapons, own_image.clone());
+            item_list(mid, Yard::Weapons, modules_of(is_external), "", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() });
+        });
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), flex_grow: 1.0, min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }).with_children(|side| {
+            crate::station_ui::spawn_view_node(side, Preview::Module, module_image.clone(), ITEM_VIEW);
+            buttons(side, &[(DynLabel::SlotFit, Gate::SlotFit), (DynLabel::SlotClear, Gate::SlotClear)], 255.0);
+            details_panel(side, Yard::Weapons);
+        });
+    });
+
+    // ---- ordnance: the racks, the ship (its racks marked) over the
+    // missiles, the missile picked and its details
+    p.spawn(page(Yard::Ordnance)).with_children(|row| {
+        row.spawn(panel(Node { width: Val::Px(250.0), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(10.0)), ..default() })).with_children(|l| {
+            l.spawn((Text::new("MISSILE RACKS"), text(13.0, DIM)));
+            for b in 0..MAX_BAYS {
+                l.spawn((Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), YardRow::Rack(b)))
+                    .with_children(|r| {
+                        r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Rack(b)));
+                    })
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                        if left(&ev) {
+                            screen.rack = b;
+                        }
+                    });
+            }
+            l.spawn((Text::new(""), text(13.0, AMBER), YardText::NoRacks));
+            l.spawn((Text::new("Pick a rack here or on the ship, and a missile: buy them into that rack one by one, or fill its empty tubes."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+        });
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(OWN_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|mid| {
+            ship_view(mid, Yard::Ordnance, own_image.clone());
+            let missiles = MISSILES.iter().enumerate().map(|(k, m)| (k, format!("{} missile", m.name), m.price, GREEN)).collect();
+            item_list(mid, Yard::Ordnance, missiles, "", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() });
+        });
+        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), flex_grow: 1.0, min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }).with_children(|side| {
+            crate::station_ui::spawn_view_node(side, Preview::Module, module_image.clone(), ITEM_VIEW);
+            buttons(side, &[(DynLabel::RackBuy, Gate::RackBuy), (DynLabel::RackFill, Gate::RackFill), (DynLabel::RackSell, Gate::RackSell)], 166.0);
+            details_panel(side, Yard::Ordnance);
+        });
+    });
+}
+
+// ---------------------------------------------------------------- update
+
+/// The tabs as they stand: the details of what is picked, the slots' and
+/// racks' lines, the rows lit, the markers over the ship.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn update(
+    mut screen: ResMut<StationScreen>,
+    map: Res<crate::map::MapState>,
+    ship: Res<Ship>,
+    model: Res<crate::world::SystemModel>,
+    mut texts: Query<(&YardText, &mut Text, &mut TextColor)>,
+    mut rows: Query<(&YardRow, &mut BackgroundColor, &mut BorderColor, &mut Node), Without<SlotMarker>>,
+    mut markers: Query<(&SlotMarker, &mut Node, &mut BorderColor), Without<YardRow>>,
+    cameras: Query<(&PreviewCamera, &Transform)>,
+    views: Query<&ComputedNode, With<ShipView>>,
+) {
+    if !screen.shown(&map) || !screen.on_yard_tabs() || !ship.docked {
+        return;
+    }
+    let c = &CLASSES[ship.class];
+    let n_slots = c.external_slots();
+    let n_racks = racks(&ship);
+    screen.slot = screen.slot.min(n_slots.saturating_sub(1));
+    screen.rack = screen.rack.min(n_racks.saturating_sub(1));
+    let yard = screen.yard;
+    let details = match yard {
+        Yard::Systems => MODULES.get(screen.module).map(|m| system_details(&ship, m)),
+        Yard::Weapons => MODULES.get(screen.ext).map(|m| external_details(&ship, m, screen.slot)),
+        Yard::Ordnance => Some(missile_details(&ship, screen.missile, screen.rack)),
+        Yard::Ships => None,
+    };
+    for (which, mut t, mut colour) in texts.iter_mut() {
+        let (s, col) = match *which {
+            YardText::Title(y) if y == yard => match &details {
+                Some(d) => (d.title.clone(), d.colour),
+                None => continue,
+            },
+            YardText::About(y) if y == yard => (details.as_ref().map_or(String::new(), |d| d.about.clone()), DIM),
+            YardText::Keys(y) if y == yard => (details.as_ref().map_or(String::new(), |d| d.rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join("\n")), DIM),
+            YardText::Vals(y) if y == yard => (details.as_ref().map_or(String::new(), |d| d.rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>().join("\n")), GREEN),
+            YardText::Status(y) if y == yard => match &details {
+                Some(d) => (d.status.clone(), if d.warn { Color::srgb(1.0, 0.4, 0.3) } else { AMBER }),
+                None => continue,
+            },
+            YardText::Slot(slot) => {
+                let it = ship.fit.slots().0[slot];
+                (format!("SLOT {}  {}\n  {}", slot + 1, slot_name(slot), item_name(it)), if it.is_some() { GREEN } else { DIM })
+            }
+            YardText::Rack(b) if b < n_racks => {
+                let slot = ship.fit.slot_of(Kind::MissileBay, b);
+                let mk = ship.fit.marks(Kind::MissileBay)[b];
+                let full = ship.bays[b].iter().filter(|t| t.is_some()).count();
+                (format!("RACK {}  in slot {}\n  {} bay: {full} / {TUBES} loaded", b + 1, slot + 1, modules::mark_label(Kind::MissileBay, mk)), GREEN)
+            }
+            YardText::NoRacks => (if n_racks == 0 { "No missile bay fitted: fit one in Weapons & modules.".into() } else { String::new() }, AMBER),
+            YardText::Note(y, k) if y == yard => {
+                let s = match y {
+                    Yard::Ordnance => match crate::weapons::count(&ship, k) {
+                        0 => String::new(),
+                        n => format!("x{n}"),
+                    },
+                    _ => match &MODULES[k] {
+                        m if m.kind.external() && ship.fit.count(m) > 0 => format!("x{}", ship.fit.count(m)),
+                        m if ship.fit.fitted(m) => "fitted".into(),
+                        _ => String::new(),
+                    },
+                };
+                (s, AMBER)
+            }
+            _ => continue,
+        };
+        if t.0 != s {
+            t.0 = s;
+        }
+        if colour.0 != col {
+            colour.0 = col;
+        }
+    }
+    let st = model.station_info(ship.station);
+    for (r, mut bg, mut border, mut node) in rows.iter_mut() {
+        let (picked, show, lit) = match *r {
+            YardRow::Item(y, k) => (
+                y == yard
+                    && match y {
+                        Yard::Systems => k == screen.module,
+                        Yard::Weapons => k == screen.ext,
+                        _ => k == screen.missile,
+                    },
+                crate::station_ui::on_sale(if y == Yard::Ordnance { MODULES.len() + k } else { k }, st),
+                match y {
+                    Yard::Ordnance => crate::weapons::count(&ship, k) > 0,
+                    _ => ship.fit.fitted(&MODULES[k]),
+                },
+            ),
+            YardRow::Slot(s) => (s == screen.slot, s < n_slots, false),
+            YardRow::Rack(b) => (b == screen.rack, b < n_racks, false),
+        };
+        let want = if show { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+        let c = if picked {
+            SELECTED
+        } else if lit {
+            Color::srgba(0.1, 0.18, 0.12, 1.0)
+        } else {
+            Color::NONE
+        };
+        if bg.0 != c {
+            bg.0 = c;
+        }
+        // (a slot or rack picked: framed in the markers' yellow)
+        let b = if picked && !matches!(r, YardRow::Item(..)) { PICKED } else { Color::NONE };
+        if *border != BorderColor::all(b) {
+            *border = BorderColor::all(b);
+        }
+    }
+
+    // the markers over the ship's view: where each slot is, as the camera
+    // sees it
+    let Some(cam) = cameras.iter().find(|(p, _)| p.0 == Preview::Own).map(|(_, t)| *t) else { return };
+    let Some(size) = views.iter().map(|n| n.size()).find(|s| s.x > 0.0) else { return };
+    let aspect = size.x / size.y.max(1.0);
+    let f = c.spec();
+    let tan = (VIEW_FOV * 0.5).tan();
+    for (m, mut node, mut border) in markers.iter_mut() {
+        let slot = m.1;
+        let item = ship.fit.slots().0.get(slot).copied().flatten();
+        let shown_here = slot < n_slots && m.0 == yard && (yard == Yard::Weapons || matches!(item, Some((Kind::MissileBay, _))));
+        let picked = match yard {
+            Yard::Ordnance => ship.fit.slots().index(slot) == Some(screen.rack) && shown_here,
+            _ => slot == screen.slot,
+        };
+        let (at, out) = crate::ship_model::hardpoint(f, slot);
+        let p = cam.rotation.inverse() * (at + out * 0.4 - cam.translation);
+        let on_screen = p.z < -0.1;
+        let want = if shown_here && on_screen { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+        if !on_screen {
+            continue;
+        }
+        let x = (p.x / -p.z) / (tan * aspect);
+        let y = (p.y / -p.z) / tan;
+        let px = (x + 1.0) * 0.5 * size.x;
+        let py = (1.0 - y) * 0.5 * size.y;
+        // (the view's size in physical px: the node's in logical)
+        let scale = size.x / OWN_VIEW.x;
+        let w = if picked { 30.0 } else { 18.0 };
+        let (l, t) = (Val::Px(px / scale - w * 0.5), Val::Px(py / scale - w * 0.5));
+        if node.left != l || node.top != t || node.width != Val::Px(w) {
+            node.left = l;
+            node.top = t;
+            node.width = Val::Px(w);
+            node.height = Val::Px(w);
+            node.border = UiRect::all(Val::Px(if picked { 3.0 } else { 1.0 }));
+        }
+        let col = if picked { PICKED } else if item.is_some() { GREEN.with_alpha(0.7) } else { DIM.with_alpha(0.6) };
+        if *border != BorderColor::all(col) {
+            *border = BorderColor::all(col);
+        }
+    }
+}

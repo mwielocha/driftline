@@ -522,28 +522,6 @@ pub fn sell_missile(ship: &mut Ship, k: usize) -> String {
     }
 }
 
-/// What missile type `k` is, for the shipyard.
-pub fn missile_info(ship: &Ship, k: usize) -> String {
-    let ty = &MISSILES[k];
-    let n = bays(ship);
-    format!(
-        "{} MISSILE\n{}\n\nengine {:.0} g for {:.0} s: {:.1} km/s\naccuracy {:.0}%: hits a steady ship {:.0}% of the time\nwarhead {:.0}: a hit takes {:.0}% off your {}'s hull\n\naboard: {} ({}){}",
-        ty.name.to_uppercase(),
-        ty.about,
-        ty.accel / 9.81,
-        ty.burn,
-        ty.delta_v() / 1000.0,
-        ty.accuracy * 100.0,
-        ty.hit_chance() * 100.0,
-        ty.warhead,
-        (ty.warhead / CLASSES[ship.class].hull_strength() * 100.0).min(100.0),
-        CLASSES[ship.class].name,
-        count(ship, k),
-        if n > 0 { format!("{} of {} tubes full", total(ship), n * SLOTS) } else { "no tubes".into() },
-        if n == 0 { "\nno missile bay fitted: buy one first" } else { "" },
-    )
-}
-
 /// A missile slot clicked in the Weapon control window: fire it.
 #[derive(Resource, Default)]
 pub struct FireRequest(pub Option<(usize, usize)>);
