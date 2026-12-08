@@ -333,7 +333,7 @@ enum Mode {
     /// a miner at work, turning with its rock: `off` from the rock's
     /// middle in the rock's own frame, easing down to `want` (hovering
     /// over a spot on the surface), its drones at work, until `until`
-    Mining { rock: usize, off: DVec3, want: DVec3, until: f64 },
+    Mining { rock: usize, off: DVec3, want: DVec3, since: f64, until: f64 },
     /// a raider lying in wait by the star, `off` from where jumps end,
     /// until `until`
     Lurking { off: DVec3, until: f64 },
@@ -408,6 +408,8 @@ struct Port {
     arrival: f64,
     /// it has a station (to dock at, trade with)
     has_station: bool,
+    /// what its rocks yield (its miners bring it home)
+    ore: Option<usize>,
 }
 
 impl Port {
@@ -583,6 +585,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             near: galaxy::neighbours(&galaxy.systems, i, galaxy::drive_range(3)).into_iter().map(|n| (n.0, sys.pos.distance(galaxy.systems[n.0].pos))).collect(),
             arrival: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1e7, |p| p.radius) * ARRIVAL_RADII,
             has_station: hub.is_some(),
+            ore: info.asteroids.iter().find_map(|a| a.ore),
         });
         let count = if hub.is_some() { 2 + (size * 12.0).round() as usize } else { 0 };
         for _ in 0..count {
@@ -725,9 +728,12 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
         if npc.raider {
             // (at home, to start)
         } else if npc.miner {
-            // (some out at their rocks, on their way back)
+            // (some out at their rocks, on their way back, laden)
             if r < 0.5 {
                 npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, MINE_TRIP) };
+                if let Some(g) = ports[sys].ore {
+                    npc.cargo[g] = CLASSES[npc.class].capacity;
+                }
             }
         } else if r < 0.3 {
             if let Some(to) = next_stop(npc, sys, &ports) {
@@ -768,7 +774,11 @@ impl Fleet {
                     // a miner: out to its rocks, and back with a load
                     Leg::Docked { sys, until } if t >= until && npc.miner => {
                         docked[sys] -= 1;
+                        // (the trip out and back: home laden with the rocks' ore)
                         npc.cargo = [0; market::N_GOODS];
+                        if let Some(g) = ports[sys].ore {
+                            npc.cargo[g] = CLASSES[npc.class].capacity;
+                        }
                         npc.leg = Leg::Approaching { sys, dock_at: until + MINE_TRIP * npc.rng.range(0.8, 1.2) };
                     }
                     Leg::Docked { sys, until } if t >= until => match next_stop(npc, sys, ports) {
@@ -1160,7 +1170,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     (l.pos, l.vel, l.rot) = (p, v, q);
                     l.spin = DVec3::ZERO;
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
-                    l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.7, until: t + stay };
+                    l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
                 Mode::Undocking { port, .. } => {
@@ -1390,10 +1400,10 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 if cmd.done || ap.phase == autopilot::Phase::Orbit || (off.length() < rr * 4.0 + 20_000.0 && (l.vel - rv).length() < 2_000.0) {
                     l.vel = rv;
                     let (off, want) = hover_over(model, ap.target, off, tp);
-                    l.mode = Mode::Mining { rock: ap.target, off, want, until: t + npc.rng.range(MINE_MIN, MINE_MAX) };
+                    l.mode = Mode::Mining { rock: ap.target, off, want, since: t, until: t + npc.rng.range(MINE_MIN, MINE_MAX) };
                 }
             }
-            Mode::Mining { rock, mut off, want, until } => {
+            Mode::Mining { rock, mut off, want, since, until } => {
                 // easing straight down to hover over its spot, then held
                 // there, turning with the rock, facing it, its drones at
                 // work (where it was at the step's start: the step carries
@@ -1401,7 +1411,16 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let (rp, rv) = model.state(rock, tp);
                 let gap = (want - off).length();
                 off += (want - off).clamp_length_max((MINER_EASE + 0.02 * gap) * h);
-                l.mode = Mode::Mining { rock, off, want, until };
+                l.mode = Mode::Mining { rock, off, want, since, until };
+                // its hold filling as its drones bring the ore aboard
+                if let Some(g) = model.bodies[rock].ore {
+                    let share = ((t - since) / (until - since).max(1.0)).clamp(0.0, 1.0);
+                    let want_t = (CLASSES[npc.class].capacity as f64 * share).floor() as u32;
+                    if npc.cargo[g] < want_t {
+                        npc.cargo = [0; market::N_GOODS];
+                        npc.cargo[g] = want_t;
+                    }
+                }
                 let rel = crate::world::rock_rotation(model, rock, tp).as_dquat() * off;
                 l.pos = rp + rel;
                 l.vel = rv + crate::world::rock_omega(model, rock).cross(rel);
@@ -1572,7 +1591,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.mode = Mode::Docking(d);
                 if cmd.latched {
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
-                    l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.7, until: t + stay };
+                    l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
             }
@@ -1857,7 +1876,7 @@ impl Fleet {
         self.live
             .iter()
             .filter_map(|l| match l.mode {
-                Mode::Mining { rock, off, want, until } if rock < model.bodies.len() && (off - want).length() < 50.0 => Some((self.npcs[l.idx].id, l.pos, rock, until)),
+                Mode::Mining { rock, off, want, until, .. } if rock < model.bodies.len() && (off - want).length() < 50.0 => Some((self.npcs[l.idx].id, l.pos, rock, until)),
                 _ => None,
             })
             .collect()
@@ -2020,7 +2039,7 @@ impl Fleet {
             model.dock_mut(hub(model)).occupied[port] = None;
         }
         l.pos = rp + crate::world::rock_rotation(model, rock, t).as_dquat() * want;
-        l.mode = Mode::Mining { rock, off: want, want, until: t + 3600.0 };
+        l.mode = Mode::Mining { rock, off: want, want, since: t, until: t + 3600.0 };
         Some((l.pos, rock))
     }
 
