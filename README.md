@@ -82,7 +82,7 @@ behind (no target picked, no camera turned).
 | I | the ship screen |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| Space | fire the railgun (fitted and switched on: click its picture in the Weapon control window) |
+| Space | fire the railguns that are on and charged (click a gun's picture in the Weapon control window, or All on) |
 | Enter | fire a missile at the locked ship, from each bay in turn (it arms and goes after its bay's delay) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
@@ -325,14 +325,36 @@ closes it, L or its Undock button undocks). It has three tabs:
 - Shipyard: every ship class with its hold, empty mass, acceleration
   empty and full, and price; click one to see it in 3D (racks full) with
   its turn rates, and buy it, your present ship going in part exchange
-  at 80% of its price (the cargo moves across, so it must fit). The
-  Upgrades tab sells modules (below).
+  at 80% of its price (the cargo moves across, so it must fit); and
+  three tabs more (below): Systems, Weapons & modules, Ordnance.
 
-Ships are fitted with modules, bought in the Upgrades tab: click one in
-the list to see it in 3D (drag to turn it, scroll to zoom) with what it
-does and, for engines and thrusters, how your ship would fly with it.
+Ships are fitted with modules, bought in the shipyard. Each tab shows
+the item picked in 3D (drag to turn it, scroll to zoom) over a details
+panel: its name, what it is, its figures as names and values side by
+side, and what is fitted. Buttons keep their width as their labels
+change.
+
+- **Systems**: the modules inside (engines, thrusters, the targeting
+  computer, the autopilot, the jump drive), one of each kind; for
+  engines and thrusters, how your ship would fly with it; the systems'
+  repairs beside.
+- **Weapons & modules**: what sits in the external slots, slot by slot.
+  The slots are listed (each its place: starboard, port or keel, by
+  row, and what is in it), and your ship turns in 3D with each slot
+  marked on it: click a marker or a line of the list to pick a slot, the
+  one picked in a yellow square. Under the ship, what is for sale (the
+  drones, missile bays, point defence turrets and railguns, and the
+  factions' makes). Fit in slot puts the item picked in the slot picked,
+  what was there going in part exchange; Remove sells what is there back.
+  Nothing else moves (a rack must be emptied of its missiles first).
+- **Ordnance**: the missile racks and the point defence turrets, picked
+  the same way (the list, or their markers on the ship). With a rack
+  picked and a missile type: Buy one into that rack, Fill rack (its empty
+  tubes, as far as your credits go), or Sell one back for half. With a
+  turret picked: Refill turret (its magazine), or Refill all turrets.
+
 The yard buys a module back for half its price, and modules move across
-to any ship you change to.
+to any ship you change to (moved up into its slots, if it has fewer).
 
 | module | price, cr | what it does |
 |---|---|---|
@@ -724,8 +746,8 @@ and middle like the rungs of a ladder, rails along its corners, and its
 rockets hung each on a launch rail of its own, noses forward: two side
 by side, two layers out from the hull, two end to end, each shown while
 it is aboard. A ship with more drone and bays than a new one has slots can't
-be part-exchanged for it. Missiles are bought in the Upgrades tab into
-the first empty tube (and sold back for half). They are all Wyverns, in
+be part-exchanged for it. Missiles are bought in the Ordnance tab, into
+the rack picked (and sold back for half). They are all Wyverns, in
 three marks:
 
 | missile | cr | engine | fuel | speed it gives | accuracy (first pass hits a steady ship) | warhead |
@@ -781,12 +803,17 @@ round heats the turret, and it cools all the time: hot (over some
 overheats and shuts down, cooling, for a few seconds by its mark (the
 window counts them down), then fires again. Held on a target, every
 turret fires in bursts: a Mk1 short ones with long pauses, a Mk3
-longer ones with short pauses. The Weapon
-control window draws each turret from above, in a box like a missile's
-tube, by its mark, flashing yellow while it fires and red while it
-pauses, under it how many rounds a second it is firing (falling as it
-heats, amber then; 0 when it isn't firing, 0 in red while it is shut
-down to cool), and sets their mode,
+longer ones with short pauses. Each turret carries 6,000 rounds in its
+magazine (ten minutes of a Mk1 firing flat out: a few fights) and falls
+silent when it is empty; the Ordnance tab refills it, 0.4 cr a round (a
+turret new to a slot comes full). The traffic's never run out. The
+Weapon control window draws each turret side on, its barrels out to the
+side at right angles, by its mark, flashing yellow while it fires and
+red while it pauses; beside it its magazine as a bar, green, then amber
+under half, red under a fifth; under it how many rounds a second it is
+firing (falling as it heats, amber then; 0 when it isn't firing, 0 in
+red while it is shut down to cool) and the share of its rounds left; and
+it sets their mode,
 with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new
@@ -838,8 +865,8 @@ slower than yours) whenever its nose is on you within 30 km ("RAILGUN:
 ... fires at you!"). Its activity in the Target window reads HUNTING
 YOU. When the ten minutes are up it goes on its way.
 
-The railgun (an external slot too, one to a ship) is a heavy naval gun
-on top of the capsule, right over the ship's axis, on the same mount as
+Railguns (an external slot each, as many as there are slots) are heavy
+naval guns on pylons over their ports, on the same mount as
 the point defence turrets', set under the gun a third of its length
 from the back: an armoured housing with a sloped glacis and flared side
 plates, cooling fins along its back and a rangefinder on top, the
@@ -848,8 +875,7 @@ under its front, and out of it the barrels, each a thick jacket and a
 long tapering tube with a fume extractor and a baffled muzzle brake.
 Each mark is bigger all over, and has more barrels: one on a Mk1, two
 side by side on a Mk2, three clamped together on a Mk3; its mark shows
-as bands on the housing's sides. From the cockpit its shot runs straight out ahead, into the
-crosshair. It drives a slug out at 8 km/s on top of the ship's own
+as bands on the housing's sides. It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the autopilot's Face
 target helps, but leads nothing). A hit takes 110 warhead points (a
@@ -862,12 +888,14 @@ the capacitors then take a while to charge:
 | Railgun Mk2 | 55,000 | 15 s |
 | Railgun Mk3 | 90,000 | 9 s |
 
-The Weapon control window draws it from above in a box like a missile's
-tube, filling from the bottom like a loading bar as it charges, red
-through amber to green, its border lit green when it is ready; click it
-to switch the gun on or off (its border dim when off, amber while it
-charges, green and pulsing when it is ready, a charge bar and figure
-beside it). Switched on, a crosshair shows in the middle of the view, a ring with
+Each gun charges and switches on of its own; Space fires every one that
+is on and charged at once. The Weapon control window's railguns card
+draws the guns from above, big, left to right (front first), each
+filling from the bottom like a loading bar as it charges, red through
+amber to green; click one to switch it on or off (its border dim when
+off, amber while it charges, green and pulsing when it is ready, its
+mark and charge under it), or All on / All off for all of them. With one
+on, a crosshair shows in the middle of the view, a ring with
 four ticks, red while the gun charges, turning through amber to green
 when it is ready, RAIL and the charge under it. With a working
 targeting computer and a ship targeted, it also shows where to aim: a
@@ -927,7 +955,7 @@ the hull is damaged, with a marker on each part out on the
 hull, coloured by its durability from green through amber to red; the
 hull, and every system with a bar and its percentage; credits and
 cargo. The Target window lists a ship's damaged systems. The
-shipyard's Upgrades tab repairs them, each or all at once, for the
+shipyard's Systems tab repairs them, each or all at once, for the
 damaged share of a new one's price; a new mark or a new ship comes
 whole.
 
@@ -1174,7 +1202,10 @@ title screen says which version wrote it.
   target close by, a telescope from the ship further off.
 - `modules.rs`: the modules a ship is fitted with, their prices, and
   what engines and thrusters do to how it flies.
-- `module_model.rs`: the modules' 3D models, for the Upgrades tab.
+- `module_model.rs`: the modules' 3D models, for the shipyard's tabs.
+- `yard.rs`: the shipyard's Systems, Weapons & modules and Ordnance tabs:
+  slots and racks picked on the ship, fitting slot by slot, missiles
+  rack by rack, turrets' rounds.
 - `ship_screen.rs`: the ship screen.
 - `weapons.rs`: missiles (their types, guidance and flight), the lock and
   launch, hits, blasts and wreckage.
