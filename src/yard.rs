@@ -598,8 +598,14 @@ fn ship_view(p: &mut ChildSpawnerCommands, yard: Yard, image: Handle<Image>) {
             .with_children(|m| {
                 m.spawn((Text::new(format!("{}", slot + 1)), text(10.0, GREEN), Node { position_type: PositionType::Absolute, left: Val::Px(2.0), top: Val::Px(-14.0), ..default() }, Pickable::IGNORE));
             })
-            .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>| {
+            .observe(move |mut ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
+                // (not on to the view under it: a click there lets go of
+                // an item centred on)
+                ev.propagate(false);
                 if left(&ev) {
+                    if double(&mut screen, time.elapsed_secs_f64(), slot) {
+                        focus_on(&mut screen, &ship, slot);
+                    }
                     match yard {
                         Yard::Ordnance => match (ship.fit.slots().0[slot], ship.fit.slots().index(slot)) {
                             (Some((Kind::MissileBay, _)), Some(b)) => {
@@ -615,6 +621,16 @@ fn ship_view(p: &mut ChildSpawnerCommands, yard: Yard, image: Handle<Image>) {
             });
         }
     })
+    .observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+        // a click on the view (not a drag): back to the whole ship
+        if left(&ev) && ev.duration.as_secs_f32() < 0.3 {
+            let o = screen.orbit_mut(Preview::Own);
+            if o.focus != Vec3::ZERO {
+                o.focus = Vec3::ZERO;
+                o.zoom = 1.0;
+            }
+        }
+    })
     .observe(|ev: On<PointerDrag>, mut screen: ResMut<StationScreen>| {
         let o = screen.orbit_mut(Preview::Own);
         o.yaw -= ev.delta.x * crate::station_ui::DRAG_TURN;
@@ -627,7 +643,7 @@ fn ship_view(p: &mut ChildSpawnerCommands, yard: Yard, image: Handle<Image>) {
             MouseScrollUnit::Pixel => ev.y / 24.0,
         };
         let o = screen.orbit_mut(Preview::Own);
-        o.zoom = (o.zoom * (-lines * 0.1).exp()).clamp(0.35, 2.5);
+        o.zoom = (o.zoom * (-lines * 0.1).exp()).clamp(0.05, 2.5);
     });
 }
 
@@ -689,9 +705,12 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
                     .with_children(|r| {
                         r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Slot(slot)));
                     })
-                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
                         if left(&ev) {
                             screen.slot = slot;
+                            if double(&mut screen, time.elapsed_secs_f64(), slot) {
+                                focus_on(&mut screen, &ship, slot);
+                            }
                         }
                     });
             }
@@ -718,10 +737,14 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
                     .with_children(|r| {
                         r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Rack(b)));
                     })
-                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
                         if left(&ev) {
                             screen.rack = b;
                             screen.turret = None;
+                            let slot = ship.fit.slot_of(Kind::MissileBay, b);
+                            if double(&mut screen, time.elapsed_secs_f64(), slot) {
+                                focus_on(&mut screen, &ship, slot);
+                            }
                         }
                     });
             }
@@ -732,9 +755,13 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
                     .with_children(|r| {
                         r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Turret(p)));
                     })
-                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
                         if left(&ev) {
                             screen.turret = Some(p);
+                            let slot = ship.fit.slot_of(Kind::Pds, p);
+                            if double(&mut screen, time.elapsed_secs_f64(), slot) {
+                                focus_on(&mut screen, &ship, slot);
+                            }
                         }
                     });
             }
@@ -754,6 +781,109 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
     });
 }
 
+/// a click on slot `slot` (its line, its marker, its rack's or turret's
+/// line): whether it is the second of a double click
+fn double(screen: &mut StationScreen, now: f64, slot: usize) -> bool {
+    let (t, s) = screen.last_click;
+    let d = s == slot && now - t < 0.4;
+    screen.last_click = if d { (0.0, usize::MAX) } else { (now, slot) };
+    d
+}
+
+/// Centre the ship's view on what sits in slot `slot`, facing it (from
+/// out over it, a little ahead), close.
+fn focus_on(screen: &mut StationScreen, ship: &Ship, slot: usize) {
+    let c = &CLASSES[ship.class];
+    let (at, out) = crate::ship_model::hardpoint(c.spec(), slot);
+    let d = (out - Vec3::Z * 0.35).normalize();
+    let o = screen.orbit_mut(Preview::Own);
+    o.focus = at + out * 0.5;
+    o.pitch = d.y.asin();
+    o.yaw = d.x.atan2(d.z);
+    o.zoom = (2.6 / (c.length * 0.5)).clamp(0.05, 1.0);
+    o.idle = 0.0;
+}
+
+/// The arrow keys on the shipyard's lists: up and down the list of what
+/// is for sale (or of the ships); left and right through the slots (on
+/// Weapons & modules), or the racks and then the turrets (on Ordnance).
+/// The row picked scrolls into view.
+#[allow(clippy::too_many_arguments)]
+pub fn keys(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut screen: ResMut<StationScreen>,
+    map: Res<crate::map::MapState>,
+    ship: Res<Ship>,
+    model: Res<crate::world::SystemModel>,
+    rows: Query<(Entity, &YardRow)>,
+    ship_rows: Query<(Entity, &crate::station_ui::ShipRow)>,
+) {
+    if !screen.shown(&map) || !ship.docked || !screen.on_shipyard() {
+        return;
+    }
+    let up = keys.just_pressed(KeyCode::ArrowUp);
+    let down = keys.just_pressed(KeyCode::ArrowDown);
+    let lr = keys.just_pressed(KeyCode::ArrowRight) as i32 - keys.just_pressed(KeyCode::ArrowLeft) as i32;
+    if !up && !down && lr == 0 {
+        return;
+    }
+    let st = model.station_info(ship.station);
+    let yard = screen.yard;
+    // the list's items, in order, and the one picked
+    let step = |list: &[usize], at: usize, by: i32| -> usize {
+        match list.iter().position(|&k| k == at) {
+            Some(i) => list[(i as i32 + by).clamp(0, list.len() as i32 - 1) as usize],
+            None => list.first().copied().unwrap_or(at),
+        }
+    };
+    let by = down as i32 - up as i32;
+    if by != 0 {
+        let list: Vec<usize> = match yard {
+            Yard::Ships => (0..CLASSES.len()).collect(),
+            Yard::Systems => (0..MODULES.len()).filter(|&k| is_system(k) && crate::station_ui::on_sale(k, st)).collect(),
+            Yard::Weapons => (0..MODULES.len()).filter(|&k| is_external(k) && crate::station_ui::on_sale(k, st)).collect(),
+            Yard::Ordnance => (0..MISSILES.len()).filter(|&k| crate::station_ui::on_sale(MODULES.len() + k, st)).collect(),
+        };
+        let at = match yard {
+            Yard::Ships => screen.pick,
+            Yard::Systems => screen.module,
+            Yard::Weapons => screen.ext,
+            Yard::Ordnance => screen.missile,
+        };
+        let k = step(&list, at, by);
+        screen.pick_item(yard, k);
+        if yard == Yard::Ships {
+            if let Some((e, _)) = ship_rows.iter().find(|(_, r)| r.0 == k) {
+                commands.entity(e).insert(crate::scroll::ScrollTo);
+            }
+        } else if let Some((e, _)) = rows.iter().find(|(_, r)| **r == YardRow::Item(yard, k)) {
+            commands.entity(e).insert(crate::scroll::ScrollTo);
+        }
+    }
+    if lr != 0 {
+        match yard {
+            Yard::Weapons => {
+                let n = CLASSES[ship.class].external_slots() as i32;
+                screen.slot = (screen.slot as i32 + lr).clamp(0, n - 1) as usize;
+            }
+            Yard::Ordnance => {
+                // the racks, then the turrets, as one list
+                let (nr, nt) = (racks(&ship), turrets(&ship));
+                let at = screen.turret.map_or(screen.rack, |p| nr + p) as i32;
+                let i = (at + lr).clamp(0, (nr + nt) as i32 - 1).max(0) as usize;
+                if i < nr {
+                    screen.rack = i;
+                    screen.turret = None;
+                } else if i - nr < nt {
+                    screen.turret = Some(i - nr);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 // ---------------------------------------------------------------- update
 
 /// The tabs as they stand: the details of what is picked, the slots' and
@@ -770,6 +900,13 @@ pub fn update(
     cameras: Query<(&PreviewCamera, &Transform)>,
     views: Query<&ComputedNode, With<ShipView>>,
 ) {
+    // (centred on an item only on the tabs that pick them)
+    let picking = screen.shown(&map) && screen.on_yard_tabs() && matches!(screen.yard, Yard::Weapons | Yard::Ordnance);
+    if !picking && screen.orbit_mut(Preview::Own).focus != Vec3::ZERO {
+        let o = screen.orbit_mut(Preview::Own);
+        o.focus = Vec3::ZERO;
+        o.zoom = 1.0;
+    }
     if !screen.shown(&map) || !screen.on_yard_tabs() || !ship.docked {
         return;
     }
@@ -907,7 +1044,9 @@ pub fn update(
         };
         let (at, out) = crate::ship_model::hardpoint(f, slot);
         let p = cam.rotation.inverse() * (at + out * 0.4 - cam.translation);
-        let on_screen = p.z < -0.1;
+        // (and on the side of the hull the camera sees)
+        let facing = out.dot((cam.translation - at).normalize_or_zero()) > -0.15;
+        let on_screen = p.z < -0.1 && facing;
         let want = if shown_here && on_screen { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;

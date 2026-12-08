@@ -354,6 +354,13 @@ change.
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
 
+The lists go with the arrow keys too: up and down the list on each tab
+(the ships, what is for sale), left and right through the slots (or the
+racks and then the turrets), the row picked scrolling into view. A double
+click on a slot, a rack or a turret (its line, or its marker) centres the
+ship's view on it, close and facing it; a click on the view goes back to
+the whole ship. Markers on the far side of the hull hide.
+
 The yard buys a module back for half its price, and modules move across
 to any ship you change to (moved up into its slots, if it has fewer).
 
