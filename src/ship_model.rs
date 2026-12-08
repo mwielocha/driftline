@@ -420,8 +420,8 @@ fn add_drive_glow(
     }
 }
 
-/// An attitude thruster block at `centre`, facing `out`, with nozzles
-/// fore, aft and to both sides, each with its puff.
+/// A thruster block at `centre`, facing `out`, its nozzles firing the
+/// ways `nozzles` says, each with its puff.
 #[allow(clippy::too_many_arguments)]
 fn add_quad(
     commands: &mut Commands,
@@ -435,6 +435,7 @@ fn add_quad(
     out: Vec3,
     k: f32,
     quads: &QuadLook,
+    nozzles: Nozzles,
 ) {
     // better marks: bigger blocks, nozzles in pairs (Mk2 on), a stripe of
     // the mark's colour and a propellant sphere on the block (Mk3)
@@ -457,7 +458,11 @@ fn add_quad(
         let tank = meshes.add(Sphere::new(0.16 * k).mesh().uv(16, 8));
         spawn(commands, (Mesh3d(tank), MeshMaterial3d(quads.tank.clone()), Transform::from_translation(centre + out * 0.25 * k), NotShadowCaster));
     }
-    for dir in [Vec3::Z, -Vec3::Z, tangent, -tangent] {
+    let dirs: Vec<Vec3> = match nozzles {
+        Nozzles::Retro => vec![-Vec3::Z],
+        Nozzles::Side => vec![tangent, -tangent, out],
+    };
+    for dir in dirs {
         // in pairs, side by side across the nozzle's direction
         let across = dir.cross(out).normalize_or(out);
         let offsets: &[f32] = if mk >= 2 { &[-0.12, 0.12] } else { &[0.0] };
@@ -487,6 +492,14 @@ fn add_quad(
             commands.entity(root).add_child(e);
         }
     }
+}
+
+/// Which ways a thruster block's nozzles fire: a retro ring's forward,
+/// the side ring's across and out.
+#[derive(Clone, Copy)]
+enum Nozzles {
+    Retro,
+    Side,
 }
 
 /// How a model's thruster quads look, by the thrusters' mark.
@@ -614,7 +627,6 @@ fn build_modular(
     let lay = f.layout();
     let r = f.cabin_r;
     let k = r / 2.0;
-    let sr = f.cabin.section_r(r);
     let plates = images.add(crate::textures::hull_plates());
     let paint = materials.add(StandardMaterial {
         base_color: Color::srgb(f.paint[0], f.paint[1], f.paint[2]),
@@ -627,7 +639,6 @@ fn build_modular(
     let dark = mat(materials, [0.13, 0.13, 0.15], 0.4, 0.55);
     let metal = mat(materials, [0.58, 0.6, 0.63], 0.8, 0.35);
     let foil = mat(materials, [0.85, 0.66, 0.3], 0.9, 0.35);
-    let radiator = mat(materials, [0.92, 0.92, 0.93], 0.0, 0.7);
     let glass = materials.add(StandardMaterial {
         base_color: Color::srgb(0.04, 0.06, 0.09),
         perceptual_roughness: 0.06,
@@ -702,14 +713,25 @@ fn build_modular(
     };
     let pi = std::f32::consts::PI;
 
-    // ---- the cabin's nose, by kind, up to its port section
+    // glowing trims: the reactor's
+    let glow_blue = materials.add(StandardMaterial { base_color: Color::srgb(0.4, 0.75, 1.0), emissive: LinearRgba::rgb(1.2, 3.0, 6.0), ..default() });
+    let glow_amber = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.6, 0.2), emissive: LinearRgba::rgb(5.0, 2.2, 0.5), ..default() });
+    let white = mat(materials, [0.9, 0.9, 0.9], 0.1, 0.5);
+    let g = r / 1.5;
+    let core_r = lay.core_r;
+    // where the hull narrows behind the side thrusters, to the rod or the
+    // reactor
+    let waist = core_r * 1.1;
+
+    // ---- 1. the cabin: the docking gear at its nose, then the cabin
+    // proper widening to the hull; antennas out to its sides
     let z0 = lay.nose;
-    let (p0, p1) = (lay.ports_from, lay.ports_to);
+    let c1 = lay.cabin_end;
     match f.cabin {
         Cabin::Soyuz => {
-            // the orbital module, a slightly long ball; the hatch; the
-            // descent module, a bell widening to the port section
-            let (om_r, om_len) = (r * 0.62, r * 1.25);
+            // the orbital module, a ball (its probe at the nose); the
+            // hatch; the descent module, a bell widening to the hull
+            let (om_r, om_len) = (r * 0.62, r * 1.1);
             let om: Vec<(f32, f32)> = (0..=16)
                 .map(|i| {
                     let a = i as f32 / 16.0 * pi;
@@ -724,78 +746,61 @@ fn build_modular(
                 porthole(commands, meshes, out * (om_r - 0.02) + Vec3::Z * (mid - 0.45 * k), out, 0.16 * k);
             }
             let neck = z0 + om_len;
-            part(commands, lathe(&[(r * 0.32, neck - 0.05), (r * 0.32, neck + 0.25)], 24), &dark, Transform::default(), meshes);
-            let (d0, d1) = (neck + 0.25, p0);
+            part(commands, lathe(&[(r * 0.32, neck - 0.05), (r * 0.32, neck + 0.15 * r)], 24), &dark, Transform::default(), meshes);
+            let d0 = neck + 0.15 * r;
             let bell: Vec<(f32, f32)> = (0..=14)
                 .map(|i| {
                     let t = i as f32 / 14.0;
-                    (r * (0.5 + 0.5 * t.powf(0.55)), d0 + (d1 - d0) * t)
+                    (r * (0.5 + 0.5 * t.powf(0.55)), d0 + (c1 - d0) * t)
                 })
                 .collect();
             part(commands, lathe(&bell, 48), &paint, Transform::default(), meshes);
             for a in [FRAC_PI_2 - 0.4, FRAC_PI_2 + 0.4] {
                 let out = Vec3::new(a.cos(), a.sin(), 0.0);
-                porthole(commands, meshes, out * (r * 0.8) + Vec3::Z * (d0 + (d1 - d0) * 0.45), (out - Vec3::Z * 0.4).normalize(), 0.14 * k);
+                porthole(commands, meshes, out * (r * 0.8) + Vec3::Z * (d0 + (c1 - d0) * 0.45), (out - Vec3::Z * 0.4).normalize(), 0.14 * k);
             }
+            let (m, t) = beam(Vec3::new(0.0, 0.0, z0 - 0.45), Vec3::new(0.0, 0.0, z0 + 0.2), 0.1 * k);
+            part(commands, m, &metal, t, meshes);
+            part(commands, Sphere::new(0.07 * k).mesh().uv(10, 6), &metal, Transform::from_xyz(0.0, 0.0, z0 - 0.45), meshes);
         }
-        Cabin::Pill => {
-            // a domed nose (a squat half-ball), a ring of portholes
+        Cabin::Dome => {
+            // an androgynous docking ring (three guide petals) on a short
+            // drum; a squat dome, a ring of windows round it
+            let (dr, dl) = (r * 0.45, r * 0.25);
+            part(commands, lathe(&[(0.0, z0 + 0.05), (dr * 0.8, z0 + 0.05), (dr, z0 + 0.12), (dr, z0 + dl)], 32), &dark, Transform::default(), meshes);
+            part(commands, Mesh::from(Torus::new(dr * 0.85, dr * 1.05)), &metal, Transform::from_xyz(0.0, 0.0, z0 + 0.1).with_rotation(along), meshes);
+            for i in 0..3 {
+                let a = i as f32 / 3.0 * TAU + FRAC_PI_2;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                let (m, t) = beam(out * dr * 0.9 + Vec3::Z * (z0 + 0.1), out * dr * 0.55 + Vec3::Z * (z0 - 0.3 * k), 0.06 * k);
+                part(commands, m, &accent, t, meshes);
+            }
+            let zd = z0 + dl;
             let dome: Vec<(f32, f32)> = (0..=14)
                 .map(|i| {
                     let a = i as f32 / 14.0 * FRAC_PI_2;
-                    (r * a.sin(), z0 + 0.9 * r * (1.0 - a.cos()))
+                    (dr + (r - dr) * a.sin(), zd + (c1 - zd) * (1.0 - a.cos()))
                 })
                 .collect();
             part(commands, lathe(&dome, 48), &paint, Transform::default(), meshes);
-            for i in 0..8 {
-                let a = i as f32 / 8.0 * TAU + TAU / 16.0;
+            for i in 0..6 {
+                let a = i as f32 / 6.0 * TAU + TAU / 12.0;
                 let out = Vec3::new(a.cos(), a.sin(), 0.0);
-                let z = z0 + 0.62 * r;
-                let s = (1.0 - (1.0 - (z - z0) / (0.9 * r)).powi(2)).sqrt();
-                porthole(commands, meshes, out * (r * s - 0.02) + Vec3::Z * z, (out * 0.8 - Vec3::Z * 0.6).normalize(), 0.15 * k);
+                let z = zd + (c1 - zd) * 0.45;
+                porthole(commands, meshes, out * (dr + (r - dr) * 0.82) + Vec3::Z * z, (out * 0.75 - Vec3::Z * 0.66).normalize(), 0.13 * k);
             }
-        }
-        Cabin::TwinBall => {
-            // a small ball at the nose, a neck, a bigger ball running into
-            // the port section
-            let (r1, r2) = (0.7 * r, 0.85 * r);
-            let c1 = z0 + r1;
-            part(commands, lathe(&ball(c1, r1, 0.0, pi, 24), 40), &paint, Transform::default(), meshes);
-            band(commands, meshes, &accent, r1, c1, 0.25 * k);
-            for a in [FRAC_PI_2 - 0.5, FRAC_PI_2, FRAC_PI_2 + 0.5] {
-                let out = Vec3::new(a.cos(), a.sin(), 0.0);
-                let dir = (out * 0.85 - Vec3::Z * 0.53).normalize();
-                porthole(commands, meshes, Vec3::Z * c1 + dir * (r1 - 0.02), dir, 0.14 * k);
-            }
-            let neck = c1 + r1;
-            part(commands, lathe(&[(r * 0.3, neck - 0.1), (r * 0.3, neck + 0.35)], 24), &dark, Transform::default(), meshes);
-            let c2 = p0;
-            part(commands, lathe(&ball(c2, r2, 0.0, FRAC_PI_2, 16), 48), &paint, Transform::default(), meshes);
-        }
-        Cabin::Sphere => {
-            // a big ball, a row of round windows across its front, a band
-            // round its middle; the port section on a drum behind it
-            let c = z0 + r;
-            let back = (sr / r).asin();
-            part(commands, lathe(&ball(c, r, 0.0, pi - back, 32), 64), &paint, Transform::default(), meshes);
-            band(commands, meshes, &accent, r, c, 0.24 * k);
-            for i in 0..5 {
-                let x = (i as f32 - 2.0) * 0.17;
-                let dir = Vec3::new(x, -0.28, -1.0).normalize();
-                porthole(commands, meshes, Vec3::Z * c + dir * (r - 0.01), dir, 0.2 * k);
-            }
+            band(commands, meshes, &accent, r, c1 - 0.12, 0.2 * k);
         }
         Cabin::Ogive => {
-            // a pointed nose (a tangent ogive), slit windows high on it, an
-            // armour band where it meets the drum
-            let len = 1.7 * r;
-            let ogive: Vec<(f32, f32)> = (0..=16)
+            // a pointed nose (a tangent ogive), a long thin probe at its
+            // tip, slit windows high on it, an armour band where it ends
+            let len = c1 - z0;
+            let mut ogive: Vec<(f32, f32)> = (0..=16)
                 .map(|i| {
                     let t = i as f32 / 16.0;
                     (r * (1.0 - (1.0 - t) * (1.0 - t)).sqrt().max(0.0), z0 + len * t)
                 })
                 .collect();
-            let mut ogive = ogive;
             ogive[0].0 = 0.0;
             part(commands, lathe(&ogive, 48), &paint, Transform::default(), meshes);
             for a in [FRAC_PI_2 - 0.3, FRAC_PI_2 + 0.3] {
@@ -805,121 +810,330 @@ fn build_modular(
                 let tr = Transform::from_translation(out * rad + Vec3::Z * z).with_rotation(Quat::from_rotation_arc(Vec3::Y, (out - Vec3::Z * 0.35).normalize()));
                 part(commands, Mesh::from(Cuboid::new(0.5 * k, 0.04, 0.16 * k)), &glass, tr, meshes);
             }
-            band(commands, meshes, &accent, r, p0 - 0.1, 0.3 * k);
+            band(commands, meshes, &accent, r, c1 - 0.15, 0.3 * k);
+            let (m, t) = beam(Vec3::new(0.0, 0.0, z0 - 0.9), Vec3::new(0.0, 0.0, z0 + 0.3), 0.05 * k);
+            part(commands, m, &metal, t, meshes);
+            part(commands, lathe(&[(0.0, z0 - 0.9), (0.09 * k, z0 - 0.82), (0.05 * k, z0 - 0.7)], 12), &accent, Transform::default(), meshes);
+        }
+        Cabin::TwinBall => {
+            // a small docking ball at the nose (a hatch ring on its tip),
+            // a neck, the cabin a half ball the hull's width
+            let r1 = 0.4 * r;
+            let cb = z0 + r1;
+            part(commands, lathe(&ball(cb, r1, 0.0, pi, 20), 32), &paint, Transform::default(), meshes);
+            part(commands, Mesh::from(Torus::new(r1 * 0.35, r1 * 0.5)), &dark, Transform::from_xyz(0.0, 0.0, z0 + 0.03).with_rotation(along), meshes);
+            band(commands, meshes, &accent, r1, cb, 0.18 * k);
+            let neck = cb + r1;
+            part(commands, lathe(&[(r * 0.25, neck - 0.1), (r * 0.25, c1 - r + 0.05)], 20), &dark, Transform::default(), meshes);
+            part(commands, lathe(&ball(c1, r, 0.0, FRAC_PI_2, 18), 48), &paint, Transform::default(), meshes);
+            for a in [FRAC_PI_2 - 0.5, FRAC_PI_2, FRAC_PI_2 + 0.5] {
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                let dir = (out * 0.7 - Vec3::Z * 0.71).normalize();
+                porthole(commands, meshes, Vec3::Z * c1 + dir * (r - 0.02), dir, 0.15 * k);
+            }
+        }
+        Cabin::Faceted => {
+            // eight-sided: a square docking adapter at the nose, then a
+            // faceted frustum out to the hull, flat window panels on top
+            let ad = r * 0.3;
+            part(commands, Mesh::from(Cuboid::new(r * 0.75, r * 0.75, ad)), &dark, Transform::from_xyz(0.0, 0.0, z0 + ad * 0.5), meshes);
+            part(commands, Mesh::from(Torus::new(r * 0.24, r * 0.32)), &metal, Transform::from_xyz(0.0, 0.0, z0 - 0.01).with_rotation(along), meshes);
+            let zf = z0 + ad;
+            let fr = [(0.0, zf), (r * 0.55, zf), (r * 0.85, zf + (c1 - zf) * 0.55), (r, c1)];
+            part(commands, lathe_flat(&fr, 8), &paint, Transform::from_rotation(Quat::from_rotation_z(TAU / 16.0)), meshes);
+            for a in [FRAC_PI_2 - TAU / 8.0, FRAC_PI_2, FRAC_PI_2 + TAU / 8.0] {
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                let z = zf + (c1 - zf) * 0.3;
+                let rad = r * 0.55 + (r * 0.3) * 0.55 * 0.95;
+                let slope = (r * 0.3) / ((c1 - zf) * 0.55);
+                let n = (out - Vec3::Z * slope).normalize();
+                let tr = Transform::from_translation(out * rad + Vec3::Z * z).with_rotation(Quat::from_rotation_arc(Vec3::Y, n));
+                part(commands, Mesh::from(Cuboid::new(0.42 * r, 0.03, 0.35 * r)), &glass, tr, meshes);
+            }
+            band(commands, meshes, &accent, r, c1 - 0.12, 0.2 * k);
+        }
+        Cabin::Blunt => {
+            // a blunt capsule: a drogue (a cone the probe goes into) in a
+            // ring at its flat nose, a rounded shoulder, a band of windows
+            part(commands, Mesh::from(Torus::new(r * 0.28, r * 0.4)), &metal, Transform::from_xyz(0.0, 0.0, z0 + 0.04).with_rotation(along), meshes);
+            part(commands, lathe(&[(r * 0.34, z0), (0.0, z0 + r * 0.25)], 24), &dark, Transform::default(), meshes);
+            let zs = z0 + r * 0.12;
+            let mut cap: Vec<(f32, f32)> = vec![(r * 0.34, z0 + 0.02), (r * 0.55, zs)];
+            cap.extend((1..=10).map(|i| {
+                let a = i as f32 / 10.0 * FRAC_PI_2;
+                (r * 0.55 + r * 0.45 * a.sin(), zs + r * 0.45 * (1.0 - a.cos()))
+            }));
+            cap.push((r, c1));
+            part(commands, lathe(&cap, 48), &paint, Transform::default(), meshes);
+            let zw = zs + r * 0.7;
+            part(commands, lathe(&[(r + 0.01, zw - 0.12 * r), (r + 0.01, zw + 0.12 * r)], 48), &glass, Transform::default(), meshes);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                part(commands, Mesh::from(Cuboid::new(0.05, 0.03, 0.26 * r)), &dark, Transform::from_translation(out * (r + 0.02) + Vec3::Z * zw).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+            }
         }
     }
-    // the docking probe at the nose
-    let (m, t) = beam(Vec3::new(0.0, 0.0, z0 - 0.5), Vec3::new(0.0, 0.0, z0 + 0.2), 0.16 * k);
-    part(commands, m, &metal, t, meshes);
+    // antennas: masts out to the cabin's sides (and one up), swept back,
+    // each with a foot and a tip
+    let az = c1 - 0.35 * r;
+    let spots: [f32; 3] = [0.25, pi - 0.25, FRAC_PI_2 + 0.5];
+    for (i, &a) in spots.iter().take(f.antennas).enumerate() {
+        let out = Vec3::new(a.cos(), a.sin(), 0.0);
+        let len = (1.4 + 0.6 * (i % 2) as f32) * g;
+        let foot = out * (r * 0.92) + Vec3::Z * az;
+        let tip = foot + (out + Vec3::Z * 0.3).normalize() * len;
+        part(commands, Mesh::from(Cylinder::new(0.07 * k, 0.16)), &dark, Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+        let (m, t) = beam(foot, tip, 0.025 * k.max(0.8));
+        part(commands, m, &metal, t, meshes);
+        part(commands, Sphere::new(0.05 * k.max(0.8)).mesh().uv(8, 6), &accent, Transform::from_translation(tip), meshes);
+    }
 
-    // ---- the port section: a drum, banded between its rows of ports, a
-    // port's frame round each; thruster quads at its front; its aft dome
-    // down to the rod
-    part(commands, lathe(&[(sr, p0), (sr, p1)], 48), &paint, Transform::default(), meshes);
-    for row in 0..=f.port_rows() {
-        let z = p0 + PORT_MARGIN_AT + row as f32 * PORT_PITCH;
-        band(commands, meshes, &dark, sr, z, 0.1);
+    // ---- 2. the retro ring: a short collar, its retro thrusters firing
+    // forward
+    let (q0, q1) = (c1, lay.retro_end);
+    let qm = (q0 + q1) * 0.5;
+    let col = r * 1.05;
+    match f.retro {
+        0 => part(commands, lathe(&[(r, q0), (col, q0 + 0.06), (col, q1 - 0.06), (r, q1)], 48), &dark, Transform::default(), meshes),
+        1 => part(commands, lathe(&[(r, q0), (col, q0 + (q1 - q0) * 0.5), (r, q1)], 48), &metal, Transform::default(), meshes),
+        2 => {
+            part(commands, lathe(&[(r, q0), (r, q1)], 48), &paint, Transform::default(), meshes);
+            for z in [q0 + 0.12, q1 - 0.12] {
+                band(commands, meshes, &dark, r + 0.02, z, 0.12);
+            }
+        }
+        3 => part(commands, lathe(&[(r, q0), (col, q0 + 0.04), (col, q1 - 0.04), (r, q1)], 48), &accent, Transform::default(), meshes),
+        4 => part(commands, lathe_flat(&[(r, q0), (col * 1.02, q0 + 0.08), (col * 1.02, q1 - 0.08), (r, q1)], 8), &dark, Transform::default(), meshes),
+        _ => {
+            part(commands, lathe(&[(r, q0), (r, q1)], 48), &dark, Transform::default(), meshes);
+            for i in 0..4 {
+                band(commands, meshes, &metal, r + 0.02, q0 + (q1 - q0) * (i as f32 + 0.5) / 4.0, 0.05);
+            }
+        }
+    }
+    let retro_n = [4, 4, 6, 4, 8, 6][f.retro as usize % 6];
+    let retro_off = if retro_n == 4 && f.retro % 2 == 1 { 0.0 } else { std::f32::consts::FRAC_PI_4 };
+    for i in 0..retro_n {
+        let a = i as f32 / retro_n as f32 * TAU + retro_off;
+        let out = Vec3::new(a.cos(), a.sin(), 0.0);
+        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (col + 0.12 * k) + Vec3::Z * qm, out, k * 0.85, &quads, Nozzles::Retro);
+    }
+
+    // ---- 3. the body: a drum, its ports along it (a frame round each),
+    // dressed by its design
+    let (p0, p1) = (lay.ports_from, lay.ports_to);
+    if f.body == 4 {
+        part(commands, lathe_flat(&[(r, p0), (r, p1)], 8), &paint, Transform::from_rotation(Quat::from_rotation_z(TAU / 16.0)), meshes);
+    } else {
+        part(commands, lathe(&[(r, p0), (r, p1)], 48), &paint, Transform::default(), meshes);
+    }
+    let rows: Vec<f32> = (0..=f.port_rows()).map(|row| p0 + PORT_MARGIN_AT + row as f32 * PORT_PITCH).filter(|&z| z < p1 - 0.1).collect();
+    match f.body {
+        0 => {
+            for &z in &rows {
+                band(commands, meshes, &dark, r, z, 0.1);
+            }
+        }
+        1 => {
+            // ribbed
+            let n = ((p1 - p0) / 0.7).floor() as usize;
+            for i in 1..n {
+                band(commands, meshes, &metal, r + 0.01, p0 + (p1 - p0) * i as f32 / n as f32, 0.05);
+            }
+        }
+        2 => {
+            // stringers along it, between the ports
+            for i in 0..4 {
+                let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0) * (r + 0.03);
+                let (m, t) = beam(out + Vec3::Z * (p0 + 0.1), out + Vec3::Z * (p1 - 0.1), 0.05);
+                part(commands, m, &metal, t, meshes);
+            }
+            for &z in &rows {
+                band(commands, meshes, &dark, r, z, 0.08);
+            }
+        }
+        3 => {
+            // a stripe of the trim along its back, bands at its ends
+            let (m, t) = beam(Vec3::new(0.0, r + 0.01, p0 + 0.2), Vec3::new(0.0, r + 0.01, p1 - 0.2), 0.12 * k);
+            part(commands, m, &accent, t, meshes);
+            for z in [p0 + 0.15, p1 - 0.15] {
+                band(commands, meshes, &accent, r, z, 0.2 * k);
+            }
+        }
+        4 => {
+            for &z in &rows {
+                part(commands, lathe_flat(&[(r + 0.02, z - 0.06), (r + 0.02, z + 0.06)], 8), &dark, Transform::from_rotation(Quat::from_rotation_z(TAU / 16.0)), meshes);
+            }
+        }
+        _ => {
+            // armoured: raised belts between the rows of ports
+            for &z in &rows {
+                part(commands, lathe(&[(r, z - 0.32), (r + 0.06, z - 0.26), (r + 0.06, z + 0.26), (r, z + 0.32)], 48), &dark, Transform::default(), meshes);
+            }
+            let (m, t) = beam(Vec3::new(0.0, r + 0.03, p0 + 0.4), Vec3::new(0.0, r + 0.03, p1 - 0.4), 0.18);
+            part(commands, m, &accent, t, meshes);
+        }
+    }
+    // a hold's hatch on its back (a ship with no containers)
+    if f.hold_t() > 0 {
+        let hz = p1 - 0.9 * g;
+        part(commands, Mesh::from(Cuboid::new(0.9 * r, 0.04, 1.0 * g)), &dark, Transform::from_xyz(0.0, r * 0.985, hz), meshes);
+        part(commands, Mesh::from(Cuboid::new(0.8 * r, 0.05, 0.9 * g)), &metal, Transform::from_xyz(0.0, r * 0.99, hz), meshes);
     }
     for kp in 0..f.ports.min(MAX_PORTS) {
         let (at, out) = hardpoint(f, kp);
         let frame = Quat::from_rotation_arc(Vec3::Y, out);
-        part(commands, Mesh::from(Cuboid::new(1.1, 0.05, 1.1)), &accent, Transform::from_translation(at + out * 0.01).with_rotation(frame), meshes);
-        part(commands, Mesh::from(Cuboid::new(0.9, 0.06, 0.9)), &dark, Transform::from_translation(at + out * 0.015).with_rotation(frame), meshes);
+        part(commands, Mesh::from(Cuboid::new(1.1, 0.05, 1.1)), &accent, Transform::from_translation(at + out * 0.06).with_rotation(frame), meshes);
+        part(commands, Mesh::from(Cuboid::new(0.9, 0.06, 0.9)), &dark, Transform::from_translation(at + out * 0.065).with_rotation(frame), meshes);
     }
-    for i in 0..4 {
-        let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (sr + 0.12 * k) + Vec3::Z * (p0 + 0.25), out, k, &quads);
-    }
-    let aft: Vec<(f32, f32)> = (0..=10)
-        .map(|i| {
-            let a = i as f32 / 10.0 * FRAC_PI_2;
-            ((sr * a.cos()).max(f.rod_r + 0.05), p1 + (lay.capsule_end - p1) * a.sin())
-        })
-        .collect();
-    part(commands, lathe(&aft, 48), &paint, Transform::default(), meshes);
-    band(commands, meshes, &accent, sr, p1 - 0.2, 0.25 * k);
 
-    // ---- the rod: a row of segments, each a barrel of its own with
-    // bevelled ends and a band round its middle, necked down thin at the
-    // joints between them, where a narrow coupling ring holds them
-    let (s0, s1) = (lay.capsule_end - 0.1, lay.spine_end + 0.1);
-    // (a warship: no racks; its spine one armoured hull, thick, banded,
-    // nothing like a freighter's rod)
-    if f.per_segment() == 0 && f.role == crate::ships::Role::Military {
-        let r = f.cabin_r * 0.6;
-        part(commands, lathe(&[(r * 0.7, s0), (r, s0 + 0.5), (r, s1 - 0.5), (r * 0.75, s1)], 32), &paint, Transform::default(), meshes);
-        let n = (((s1 - s0) / SEGMENT).round() as usize).max(1);
-        for k in 0..=n {
-            let z = s0 + 0.5 + (s1 - s0 - 1.0) * k as f32 / n as f32;
-            part(commands, lathe(&[(r + 0.03, z - 0.1), (r + 0.03, z + 0.1)], 32), &metal, Transform::default(), meshes);
-        }
-        // armour plates along its back and belly
-        for side in [1.0f32, -1.0] {
-            let (m, t) = beam(Vec3::new(0.0, side * (r + 0.02), s0 + 0.6), Vec3::new(0.0, side * (r + 0.02), s1 - 0.6), 0.12);
-            part(commands, m, &accent, t, meshes);
-        }
-    }
-    let r = f.rod_r;
-    let neck = r * 0.45;
-    let warship_spine = f.per_segment() == 0 && f.role == crate::ships::Role::Military;
-    let segs: Vec<(f32, f32)> = if warship_spine {
-        Vec::new()
-    } else if f.segments() == 0 {
-        vec![(s0, s1)]
-    } else {
-        (0..f.segments()).map(|k| (lay.capsule_end + 0.2 + k as f32 * SEGMENT, lay.capsule_end + 0.2 + (k + 1) as f32 * SEGMENT)).collect()
+    // ---- 4. the side thrusters' ring, then the hull narrowing aft (to
+    // the rod, or the reactor)
+    let (t0, t1) = (p1, lay.capsule_end);
+    let narrow = t1 - 0.35 * g;
+    let tm = (t0 + narrow) * 0.5;
+    let col = r * 1.06;
+    let aft = |m: &Handle<StandardMaterial>, commands: &mut Commands, meshes: &mut Assets<Mesh>| {
+        let prof: Vec<(f32, f32)> = (0..=8)
+            .map(|i| {
+                let a = i as f32 / 8.0 * FRAC_PI_2;
+                (waist + (r - waist) * a.cos(), narrow + (t1 - narrow) * a.sin())
+            })
+            .collect();
+        part(commands, lathe(&prof, 48), m, Transform::default(), meshes);
     };
-    // the thin core through it all, seen at the joints
-    if !warship_spine {
+    match f.side {
+        0 => part(commands, lathe(&[(r, t0), (col, t0 + 0.08), (col, narrow - 0.08), (r, narrow)], 48), &dark, Transform::default(), meshes),
+        1 => {
+            part(commands, lathe(&[(r, t0), (r, narrow)], 48), &metal, Transform::default(), meshes);
+            band(commands, meshes, &accent, r + 0.02, tm, 0.25 * g);
+        }
+        2 => part(commands, lathe(&[(r, t0), (col, tm), (r, narrow)], 48), &dark, Transform::default(), meshes),
+        3 => {
+            part(commands, lathe(&[(r, t0), (r, narrow)], 48), &paint, Transform::default(), meshes);
+            for z in [t0 + 0.1, narrow - 0.1] {
+                band(commands, meshes, &dark, r + 0.02, z, 0.1);
+            }
+        }
+        4 => part(commands, lathe_flat(&[(r, t0), (col * 1.02, t0 + 0.1), (col * 1.02, narrow - 0.1), (r, narrow)], 6), &dark, Transform::default(), meshes),
+        _ => part(commands, lathe(&[(r, t0), (col, t0 + 0.05), (col, tm - 0.05), (r, tm), (col, tm + 0.05), (col, narrow - 0.05), (r, narrow)], 48), &metal, Transform::default(), meshes),
+    }
+    aft(&paint, commands, meshes);
+    let side_n = [4, 4, 4, 6, 6, 4][f.side as usize % 6];
+    for i in 0..side_n {
+        let a = i as f32 / side_n as f32 * TAU + std::f32::consts::FRAC_PI_4;
+        let out = Vec3::new(a.cos(), a.sin(), 0.0);
+        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (col + 0.12 * k) + Vec3::Z * tm, out, k, &quads, Nozzles::Side);
+    }
+
+    // ---- 5. a freighter's container rod: a row of segments, a container
+    // long, of the rod's design; the containers on their cradles
+    if f.segments() > 0 {
+        let (s0, s1) = (lay.capsule_end - 0.1, lay.spine_end + 0.15);
+        let rr = f.rod_r;
+        let neck = rr * 0.45;
+        let segs: Vec<(f32, f32)> = (0..f.segments()).map(|s| (lay.capsule_end + 0.2 + s as f32 * SEGMENT, lay.capsule_end + 0.2 + (s + 1) as f32 * SEGMENT)).collect();
         part(commands, lathe(&[(neck, s0), (neck, s1)], 16), &dark, Transform::default(), meshes);
-    }
-    let bevel = (r * 0.8).min(0.35);
-    for (k, &(a, b)) in segs.iter().enumerate() {
-        let (a, b) = (a + 0.12, b - 0.12);
-        let barrel = lathe(&[(neck, a), (r, a + bevel), (r, b - bevel), (neck, b)], 24);
-        // (every other one a shade darker, so the segments read)
-        part(commands, barrel, if k % 2 == 0 { &metal } else { &paint }, Transform::default(), meshes);
-        part(commands, lathe(&[(r + 0.02, (a + b) * 0.5 - 0.12), (r + 0.02, (a + b) * 0.5 + 0.12)], 24), &accent, Transform::default(), meshes);
-    }
-    for k in 1..segs.len() {
-        let z = segs[k].0;
-        part(commands, lathe(&[(neck * 1.35, z - 0.07), (neck * 1.35, z + 0.07)], 16), &accent, Transform::default(), meshes);
-    }
-    if f.segments() > 0 && f.per_segment() > 0 {
+        match f.rod {
+            1 => {
+                // a square truss: four longerons, a frame at every joint,
+                // braces across each bay
+                let corners: Vec<Vec3> = (0..4).map(|i| {
+                    let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
+                    Vec3::new(a.cos(), a.sin(), 0.0) * rr
+                }).collect();
+                for c in &corners {
+                    let (m, t) = beam(*c + Vec3::Z * s0, *c + Vec3::Z * s1, 0.06);
+                    part(commands, m, &metal, t, meshes);
+                }
+                for (si, &(a, b)) in segs.iter().enumerate() {
+                    for z in [a, b] {
+                        for i in 0..4 {
+                            let (m, t) = beam(corners[i] + Vec3::Z * z, corners[(i + 1) % 4] + Vec3::Z * z, 0.05);
+                            part(commands, m, &accent, t, meshes);
+                        }
+                    }
+                    for i in 0..4 {
+                        let (p, q) = if (i + si) % 2 == 0 { (a, b) } else { (b, a) };
+                        let (m, t) = beam(corners[i] + Vec3::Z * p, corners[(i + 1) % 4] + Vec3::Z * q, 0.03);
+                        part(commands, m, &dark, t, meshes);
+                    }
+                }
+            }
+            2 => {
+                // a smooth tube, collars at the joints
+                part(commands, lathe(&[(rr * 0.85, s0), (rr * 0.85, s1)], 24), &paint, Transform::default(), meshes);
+                for &(a, _) in &segs {
+                    part(commands, lathe(&[(rr * 0.85, a - 0.1), (rr * 1.05, a - 0.05), (rr * 1.05, a + 0.05), (rr * 0.85, a + 0.1)], 24), &accent, Transform::default(), meshes);
+                }
+            }
+            3 => {
+                // hexagonal segments, dark joints
+                for &(a, b) in &segs {
+                    part(commands, lathe_flat(&[(neck, a + 0.1), (rr, a + 0.2), (rr, b - 0.2), (neck, b - 0.1)], 6), &paint, Transform::default(), meshes);
+                }
+            }
+            4 => {
+                // barrels with a pair of bands each
+                for &(a, b) in &segs {
+                    part(commands, lathe(&[(neck, a + 0.12), (rr, a + 0.3), (rr, b - 0.3), (neck, b - 0.12)], 24), &metal, Transform::default(), meshes);
+                    for z in [a + 0.7, b - 0.7] {
+                        band(commands, meshes, &accent, rr, z, 0.12);
+                    }
+                }
+            }
+            5 => {
+                // an open lattice: three longerons, ring frames
+                for i in 0..3 {
+                    let a = i as f32 / 3.0 * TAU + FRAC_PI_2;
+                    let c = Vec3::new(a.cos(), a.sin(), 0.0) * rr;
+                    let (m, t) = beam(c + Vec3::Z * s0, c + Vec3::Z * s1, 0.05);
+                    part(commands, m, &metal, t, meshes);
+                }
+                for &(a, b) in &segs {
+                    for z in [a, (a + b) * 0.5] {
+                        part(commands, Mesh::from(Torus::new(rr - 0.04, rr + 0.04)), &accent, Transform::from_xyz(0.0, 0.0, z).with_rotation(along), meshes);
+                    }
+                }
+            }
+            _ => {
+                // barrels, bevelled, every other a shade darker, banded
+                let bevel = (rr * 0.8).min(0.35);
+                for (s, &(a, b)) in segs.iter().enumerate() {
+                    let (a, b) = (a + 0.12, b - 0.12);
+                    part(commands, lathe(&[(neck, a), (rr, a + bevel), (rr, b - bevel), (neck, b)], 24), if s % 2 == 0 { &metal } else { &paint }, Transform::default(), meshes);
+                    part(commands, lathe(&[(rr + 0.02, (a + b) * 0.5 - 0.12), (rr + 0.02, (a + b) * 0.5 + 0.12)], 24), &accent, Transform::default(), meshes);
+                }
+            }
+        }
         let places = f.racks.places(f.rod_r);
         let sides_mesh = meshes.add(container_sides());
         let doors_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
         let front_mesh = meshes.add(Rectangle::new(CONTAINER_W - 0.02, CONTAINER_W - 0.02));
         let steel_mesh = meshes.add(container_hardware());
         // as many containers as the load needs, in the order racks fill;
-        // a container's cradle (arms out from the segment to it) only
-        // where one sits
+        // a container's cradle (arms out from the rod to it) only where one
+        // sits
         let loaded: std::collections::HashSet<(usize, usize)> = f.fill_order().into_iter().take(shown).collect();
-        for s in 0..f.segments() {
-            for (j, &(a, b)) in places.iter().enumerate() {
-                if !loaded.contains(&(s, j)) {
-                    continue;
-                }
-                let out = Vec3::new(a, b, 0.0);
-                for z in [f.segment_z(s) - CONTAINER_L * 0.5 + 0.2, f.segment_z(s) + CONTAINER_L * 0.5 - 0.2] {
-                    let foot = out.normalize_or(Vec3::X) * f.rod_r;
-                    let (m, t) = beam(foot + Vec3::Z * z, out + Vec3::Z * z, 0.08);
-                    part(commands, m, &metal, t, meshes);
-                }
-            }
-        }
         for s in 0..f.segments() {
             let zc = f.segment_z(s);
             for (j, &(a, b)) in places.iter().enumerate() {
                 if !loaded.contains(&(s, j)) {
                     continue;
                 }
+                let out = Vec3::new(a, b, 0.0);
+                for z in [zc - CONTAINER_L * 0.5 + 0.2, zc + CONTAINER_L * 0.5 - 0.2] {
+                    let foot = out.normalize_or(Vec3::X) * rr;
+                    let (m, t) = beam(foot + Vec3::Z * z, out + Vec3::Z * z, 0.08);
+                    part(commands, m, &metal, t, meshes);
+                }
                 // mostly two colours per ship, odd ones in between
                 let h = (s as u32).wrapping_mul(2_654_435_761) ^ (j as u32).wrapping_mul(40_503) ^ (f.segments() as u32 * 977 + f.tanks as u32 * 31);
                 let h = h ^ (h >> 13);
                 let main = (f.segments() * 3 + f.tanks) % CONTAINER_COLOURS.len();
-                let second = (main + 2 + f.clusters) % CONTAINER_COLOURS.len();
+                let second = (main + 2 + f.rod as usize) % CONTAINER_COLOURS.len();
                 let colour = match h % 10 {
                     0..=4 => main,
                     5..=7 => second,
@@ -940,85 +1154,143 @@ fn build_modular(
         }
     }
 
-    // ---- the engine section: a core (foil-wrapped), the tanks round it,
-    // radiators, the thrust plate
-    let (e0, e1) = (lay.spine_end + 0.1, lay.prop_end);
-    let core_r = lay.core_r;
-    part(commands, lathe(&[(f.rod_r * 1.4, e0 - 0.2), (core_r, e0 + 0.3), (core_r, e1)], 40), &foil, Transform::default(), meshes);
-    band(commands, meshes, &accent, core_r, e0 + 0.5, 0.25 * k);
-    let ring_r = core_r + lay.tank_r + 0.25;
-    for i in 0..f.tanks {
-        let a = (i as f32 + 0.5) / f.tanks as f32 * TAU;
-        let c = Vec3::new(a.cos(), a.sin(), 0.0) * ring_r;
-        if f.spherical {
-            part(commands, Sphere::new(lay.tank_r).mesh().uv(32, 16), &paint, Transform::from_translation(c + Vec3::Z * (e0 + e1) * 0.5), meshes);
-        } else {
-            let tr = lay.tank_r;
-            let (a0, a1) = (e0 + 0.3, e1 - 0.6);
-            let tank = lathe(&[(0.0, a0), (tr * 0.7, a0 + tr * 0.1), (tr, a0 + tr * 0.5), (tr, a1 - tr * 0.5), (tr * 0.7, a1 - tr * 0.1), (0.0, a1)], 32);
-            part(commands, tank, &paint, Transform::from_translation(c), meshes);
+    // the core, from the rod (or the side thrusters) to the stern: foil
+    let (r0, r1) = (lay.spine_end, lay.reactor_end);
+    part(commands, lathe(&[(waist, lay.spine_end - 0.15), (core_r, lay.spine_end + 0.1), (core_r, lay.prop_end)], 32), &foil, Transform::default(), meshes);
+
+    // ---- 6. the reactor: short, by design
+    let rm = (r0 + r1) * 0.5;
+    let rx = r * 0.8;
+    let (ra, rb) = (r0 + 0.15 * g, r1 - 0.15 * g);
+    match f.reactor {
+        0 => {
+            // a drum, a band of glowing blue slits round its middle
+            part(commands, lathe(&[(core_r, ra), (rx, ra + 0.15), (rx, rb - 0.15), (core_r, rb)], 40), &dark, Transform::default(), meshes);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                part(commands, Mesh::from(Cuboid::new(0.08, 0.03, (rb - ra) * 0.5)), &glow_blue, Transform::from_translation(out * (rx + 0.005) + Vec3::Z * rm).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+            }
         }
-        let (m, t) = beam(Vec3::new(c.x, c.y, 0.0) * (core_r / ring_r) + Vec3::Z * ((e0 + e1) * 0.5), c + Vec3::Z * ((e0 + e1) * 0.5), 0.1);
-        part(commands, m, &metal, t, meshes);
-    }
-    if f.radiators {
-        for i in 0..2 {
-            let a = i as f32 * pi + if f.tanks % 2 == 0 { 0.0 } else { FRAC_PI_2 };
-            let out = Vec3::new(a.cos(), a.sin(), 0.0);
-            let reach = (lay.half_width - core_r).max(1.5 * k);
-            let fin = Mesh::from(Cuboid::new(0.06, reach, (e1 - e0) * 0.8));
-            part(commands, fin, &radiator, Transform::from_translation(out * (core_r + reach * 0.5) + Vec3::Z * (e0 + e1) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
+        1 => {
+            // a drum with a pair of radiator wings
+            part(commands, lathe(&[(core_r, ra), (rx, ra + 0.1), (rx, rb - 0.1), (core_r, rb)], 40), &metal, Transform::default(), meshes);
+            for s in [1.0f32, -1.0] {
+                let reach = r * 1.0;
+                part(commands, Mesh::from(Cuboid::new(reach, 0.05, (rb - ra) * 0.85)), &white, Transform::from_xyz(s * (rx + reach * 0.5), 0.0, rm), meshes);
+                for i in 1..4 {
+                    let x = s * (rx + reach * i as f32 / 4.0);
+                    part(commands, Mesh::from(Cuboid::new(0.03, 0.07, (rb - ra) * 0.85)), &dark, Transform::from_xyz(x, 0.0, rm), meshes);
+                }
+            }
+            band(commands, meshes, &glow_blue, rx, rm, 0.06);
         }
-    }
-    // (as wide as the tanks' ring, or with none the core; and the clusters)
-    let plate_r = if f.tanks > 0 { ring_r + lay.tank_r * 0.3 } else { core_r * 1.04 }.max(lay.cluster_ring + lay.bell_r * 1.05);
-    part(commands, lathe_flat(&[(0.0, e1 - 0.35), (plate_r, e1 - 0.35), (plate_r, e1), (0.0, e1)], 12), &dark, Transform::default(), meshes);
-    for i in 0..4 {
-        let a = i as f32 * FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        add_quad(commands, root, meshes, &dark, &dark, &flame_mat, &flame_mesh, out * (plate_r + 0.2 * k) + Vec3::Z * (e1 - 0.6), out, k, &quads);
+        2 => {
+            // a ball core in a cage of six struts and two rings
+            let br = (rb - ra) * 0.45;
+            part(commands, Sphere::new(br.min(rx * 0.9)).mesh().uv(32, 16), &foil, Transform::from_xyz(0.0, 0.0, rm), meshes);
+            band(commands, meshes, &glow_amber, br.min(rx * 0.9), rm, 0.05);
+            for i in 0..6 {
+                let a = i as f32 / 6.0 * TAU;
+                let c = Vec3::new(a.cos(), a.sin(), 0.0) * rx;
+                let (m, t) = beam(c + Vec3::Z * ra, c + Vec3::Z * rb, 0.05);
+                part(commands, m, &dark, t, meshes);
+            }
+            for z in [ra, rb] {
+                part(commands, Mesh::from(Torus::new(rx - 0.05, rx + 0.05)), &accent, Transform::from_xyz(0.0, 0.0, z).with_rotation(along), meshes);
+            }
+        }
+        3 => {
+            // cooling fins: a stack of thin discs
+            let n = 7;
+            for i in 0..n {
+                let z = ra + (rb - ra) * (i as f32 + 0.5) / n as f32;
+                part(commands, Mesh::from(Cylinder::new(rx, 0.05)), if i % 3 == 1 { &accent } else { &metal }, Transform::from_xyz(0.0, 0.0, z).with_rotation(along), meshes);
+            }
+            part(commands, lathe(&[(core_r * 1.1, ra), (core_r * 1.1, rb)], 24), &glow_blue, Transform::default(), meshes);
+        }
+        4 => {
+            // six-sided, amber seams glowing between its plates
+            part(commands, lathe_flat(&[(core_r, ra), (rx, ra + 0.12), (rx, rb - 0.12), (core_r, rb)], 6), &dark, Transform::default(), meshes);
+            for i in 0..6 {
+                let a = i as f32 / 6.0 * TAU;
+                let c = Vec3::new(a.cos(), a.sin(), 0.0) * (rx + 0.01);
+                let (m, t) = beam(c + Vec3::Z * (ra + 0.2), c + Vec3::Z * (rb - 0.2), 0.025);
+                part(commands, m, &glow_amber, t, meshes);
+            }
+            band(commands, meshes, &accent, rx * 0.97, rm, 0.15);
+        }
+        _ => {
+            // a torus round the core, glowing inside, on spokes
+            let tr = ((rb - ra) * 0.4).min(rx * 0.35);
+            part(commands, Mesh::from(Torus::new(rx - 2.0 * tr, rx)), &paint, Transform::from_xyz(0.0, 0.0, rm).with_rotation(along), meshes);
+            part(commands, Mesh::from(Torus::new(rx - 2.0 * tr - 0.02, rx - 2.0 * tr + 0.06)), &glow_blue, Transform::from_xyz(0.0, 0.0, rm).with_rotation(along), meshes);
+            for i in 0..4 {
+                let a = i as f32 / 4.0 * TAU + std::f32::consts::FRAC_PI_4;
+                let out = Vec3::new(a.cos(), a.sin(), 0.0);
+                let (m, t) = beam(out * core_r + Vec3::Z * rm, out * (rx - tr) + Vec3::Z * rm, 0.05);
+                part(commands, m, &metal, t, meshes);
+            }
+        }
     }
 
-    // ---- the engines fitted: each cluster one big bell for Mk1s, two for
-    // Mk2s, three for Mk3s round a turbopump, on a thrust frame heavier
-    // with the mark; better bells banded, a stripe of the mark's colour at
-    // the throat
-    // (Meridian's Tradewind: two long bells; Lantern's Sprint: four
-    // small ones)
-    let raw = marks.engines.max(1);
-    let mk = match raw {
-        4 => 2,
-        5 => 3,
-        m => m.clamp(1, 3),
-    } as usize;
-    let (bell_r, bell_len) = match raw {
-        1 => (lay.bell_r, lay.bell_len),
-        2 => (lay.bell_r * 0.64, lay.bell_len * 0.88),
-        4 => (lay.bell_r * 0.62, lay.bell_len * 1.2),
-        5 => (lay.bell_r * 0.46, lay.bell_len * 0.76),
-        _ => (lay.bell_r * 0.54, lay.bell_len * 0.82),
-    };
-    let cluster_spots: Vec<Vec2> = (0..f.clusters.max(1))
-        .map(|i| {
-            if f.clusters <= 1 {
-                Vec2::ZERO
-            } else {
-                let a = i as f32 / f.clusters as f32 * TAU + 0.3;
-                Vec2::new(a.cos(), a.sin()) * lay.cluster_ring
+    // ---- 7. the fuel tanks: rings of them round the core, as many as it
+    // carries
+    let (e0, e1) = (lay.reactor_end, lay.prop_end);
+    let per = f.tanks_per_ring();
+    let ring_len = (e1 - e0 - 0.3) / f.tanks.div_ceil(per).max(1) as f32;
+    let tr = if f.tank_design == 5 { lay.tank_r * 0.75 } else { lay.tank_r };
+    let ring_r = core_r + tr + 0.08;
+    for ring in 0..f.tanks.div_ceil(per) {
+        let n = (f.tanks - ring * per).min(per);
+        let (a0, a1) = (e0 + ring as f32 * ring_len + 0.15, e0 + (ring + 1) as f32 * ring_len - 0.1);
+        let zc = (a0 + a1) * 0.5;
+        for i in 0..n {
+            let a = (i as f32 + 0.5) / per as f32 * TAU + std::f32::consts::FRAC_PI_4 * (ring % 2) as f32;
+            let out = Vec3::new(a.cos(), a.sin(), 0.0);
+            let c = out * ring_r;
+            let drum = |rad: f32, a0: f32, a1: f32| lathe(&[(0.0, a0), (rad * 0.7, a0 + rad * 0.1), (rad, a0 + rad * 0.5), (rad, a1 - rad * 0.5), (rad * 0.7, a1 - rad * 0.1), (0.0, a1)], 28);
+            match f.tank_design {
+                1 => part(commands, Sphere::new(tr).mesh().uv(28, 14), &white, Transform::from_translation(c + Vec3::Z * zc), meshes),
+                2 => part(commands, drum(tr, a0, a1), &foil, Transform::from_translation(c), meshes),
+                3 => {
+                    part(commands, drum(tr, a0, a1), &paint, Transform::from_translation(c), meshes);
+                    for z in [a0 + (a1 - a0) * 0.3, a0 + (a1 - a0) * 0.7] {
+                        part(commands, lathe(&[(tr + 0.015, z - 0.06), (tr + 0.015, z + 0.06)], 28), &accent, Transform::from_translation(c), meshes);
+                    }
+                }
+                4 => {
+                    part(commands, Sphere::new(tr).mesh().uv(28, 14), &paint, Transform::from_translation(c + Vec3::Z * zc), meshes);
+                    for z in [zc - tr, zc + tr] {
+                        let side = out.cross(Vec3::Z) * tr;
+                        let (m, t) = beam(c + side + Vec3::Z * z, c - side + Vec3::Z * z, 0.03);
+                        part(commands, m, &dark, t, meshes);
+                    }
+                    part(commands, Mesh::from(Torus::new(tr * 0.98, tr * 1.06)), &accent, Transform::from_translation(c + Vec3::Z * zc).with_rotation(along), meshes);
+                }
+                5 => part(commands, drum(tr, a0, a1), &white, Transform::from_translation(c), meshes),
+                _ => part(commands, drum(tr, a0, a1), &paint, Transform::from_translation(c), meshes),
             }
-        })
-        .collect();
-    let in_cluster: Vec<Vec2> = match raw {
-        1 => vec![Vec2::ZERO],
-        2 | 4 => vec![Vec2::new(-1.0, 0.0) * lay.bell_r * 0.68, Vec2::new(1.0, 0.0) * lay.bell_r * 0.68],
-        5 => (0..4).map(|i| {
-            let a = i as f32 / 4.0 * TAU + FRAC_PI_2 * 0.5;
-            Vec2::new(a.cos(), a.sin()) * lay.bell_r * 0.68
-        }).collect(),
-        _ => (0..3).map(|i| {
-            let a = i as f32 / 3.0 * TAU + FRAC_PI_2;
-            Vec2::new(a.cos(), a.sin()) * lay.bell_r * 0.66
-        }).collect(),
+            let (m, t) = beam(out * core_r + Vec3::Z * zc, c + Vec3::Z * zc, 0.07);
+            part(commands, m, &metal, t, meshes);
+        }
+        band(commands, meshes, &accent, core_r, a1 + 0.05, 0.1);
+    }
+    // the thrust plate
+    let plate_r = r * 0.78;
+    part(commands, lathe_flat(&[(0.0, e1 - 0.3), (plate_r, e1 - 0.3), (plate_r, e1), (0.0, e1)], 12), &dark, Transform::default(), meshes);
+
+    // ---- 8. the engine: one, as fitted, its look by its model: Mk1 a
+    // plain bell; Mk2 banded, struts round its throat; Mk3 bigger, ribbed
+    // with cooling bands, a turbopump; Meridian's Tradewind long and slim
+    // in a gimbal ring; Lantern's Sprint short and wide round a plug
+    let raw = marks.engines.max(1);
+    let (bell_r, bell_len) = match raw {
+        1 => (lay.bell_r * 0.9, lay.bell_len * 0.9),
+        2 => (lay.bell_r * 0.95, lay.bell_len),
+        4 => (lay.bell_r * 0.75, lay.bell_len * 1.2),
+        5 => (lay.bell_r * 1.05, lay.bell_len * 0.65),
+        _ => (lay.bell_r, lay.bell_len * 1.05),
     };
     let bell_at = |s: f32| bell_r * (0.3 + 0.7 * s.powf(0.6));
     let bell_profile: Vec<(f32, f32)> = (0..=16)
@@ -1027,64 +1299,46 @@ fn build_modular(
             (bell_at(s), e1 + bell_len * s)
         })
         .collect();
-    let bell = meshes.add(lathe(&bell_profile, 32));
-    let bands: &[f32] = match mk {
+    let e = commands.spawn((Mesh3d(meshes.add(lathe(&bell_profile, 40))), MeshMaterial3d(bell_mat.clone()), Transform::default(), NotShadowCaster)).id();
+    commands.entity(root).add_child(e);
+    let ring = |rad: f32, t: f32| Mesh::from(Torus::new(rad - t * 0.3, rad + t));
+    let bands: &[f32] = match raw {
         1 => &[],
         2 => &[0.35, 0.7],
-        _ => &[0.25, 0.5, 0.75, 0.97],
+        4 => &[0.2, 0.97],
+        5 => &[0.97],
+        _ => &[0.15, 0.3, 0.45, 0.6, 0.75, 0.97],
     };
-    let stripe = (raw >= 2).then(|| mark_material(materials, Kind::Engines, raw));
-    for c in &cluster_spots {
-        // the thrust frame: a disc; Mk2 on, a ring of struts round it;
-        // Mk3, a turbopump in the middle of the bells
-        part(commands, Mesh::from(Cylinder::new(lay.bell_r * 1.05, 0.12)), &dark, Transform::from_xyz(c.x, c.y, e1 + 0.06).with_rotation(along), meshes);
-        if mk >= 2 {
-            for s in 0..6 {
-                let a = s as f32 / 6.0 * TAU;
-                let p = *c + Vec2::new(a.cos(), a.sin()) * lay.bell_r * 0.95;
-                let (m, t) = beam(Vec3::new(p.x, p.y, e1 - 0.3), Vec3::new(c.x, c.y, e1 + 0.35), 0.06 * k);
-                part(commands, m, &metal, t, meshes);
-            }
-        }
-        if mk >= 3 {
-            part(commands, Mesh::from(Cylinder::new(lay.bell_r * 0.22, bell_len * 0.35)), &metal, Transform::from_xyz(c.x, c.y, e1 + bell_len * 0.18).with_rotation(along), meshes);
-        }
-        for o in &in_cluster {
-            let p = *c + *o;
-            let e = commands.spawn((Mesh3d(bell.clone()), MeshMaterial3d(bell_mat.clone()), Transform::from_xyz(p.x, p.y, 0.0), NotShadowCaster)).id();
-            commands.entity(root).add_child(e);
-            let ring = |r: f32, t: f32| Mesh::from(Torus::new(r - t * 0.3, r + t));
-            for &b in bands {
-                part(commands, ring(bell_at(b), 0.025 * bell_r), &metal, Transform::from_xyz(p.x, p.y, e1 + bell_len * b).with_rotation(along), meshes);
-            }
-            if let Some(stripe) = &stripe {
-                part(commands, ring(bell_at(0.08), 0.04 * bell_r), stripe, Transform::from_xyz(p.x, p.y, e1 + bell_len * 0.08).with_rotation(along), meshes);
-            }
-            add_drive_glow(commands, root, meshes, materials, images, p.extend(e1 + bell_len), bell_r);
+    for &b in bands {
+        part(commands, ring(bell_at(b), 0.025 * bell_r), &metal, Transform::from_xyz(0.0, 0.0, e1 + bell_len * b).with_rotation(along), meshes);
+    }
+    if raw >= 2 {
+        let stripe = mark_material(materials, Kind::Engines, raw);
+        part(commands, ring(bell_at(0.08), 0.04 * bell_r), &stripe, Transform::from_xyz(0.0, 0.0, e1 + bell_len * 0.08).with_rotation(along), meshes);
+    }
+    // the throat's mount: struts from the plate (Mk2 on), a turbopump
+    // beside it (Mk3), a gimbal ring (Tradewind), a plug (Sprint)
+    if raw >= 2 {
+        let n = if raw == 3 { 8 } else { 6 };
+        for s in 0..n {
+            let a = s as f32 / n as f32 * TAU;
+            let p = Vec2::new(a.cos(), a.sin());
+            let (m, t) = beam((p * plate_r * 0.85).extend(e1 - 0.05), (p * bell_at(0.25)).extend(e1 + bell_len * 0.25), 0.05 * k);
+            part(commands, m, &metal, t, meshes);
         }
     }
-
-    // ---- antennas: straight masts sticking out, each with a tip and a
-    // foot; on the cabin's top quarters and the engine section's
-    let spots: [(f32, f32); 6] = [
-        (FRAC_PI_2 - 0.7, (p0 + p1) * 0.5),
-        (FRAC_PI_2 + 0.7, p1 - 0.6),
-        (pi + 0.75, (e0 + e1) * 0.5),
-        (-0.75, (e0 + e1) * 0.5),
-        (FRAC_PI_2 + 0.7, p0 + 0.9),
-        (FRAC_PI_2 - 0.7, p1 - 0.6),
-    ];
-    for (i, &(a, z)) in spots.iter().take(f.antennas).enumerate() {
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let base_r = if z < lay.capsule_end { sr } else { core_r.max(ring_r * 0.6) };
-        let len = (1.6 + 0.9 * (i % 3) as f32) * k.max(0.8);
-        let foot = out * base_r + Vec3::Z * z;
-        let tip = foot + out * len;
-        part(commands, Mesh::from(Cylinder::new(0.06 * k, 0.12)), &dark, Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), meshes);
-        let (m, t) = beam(foot, tip, 0.03 * k.max(0.8));
-        part(commands, m, &metal, t, meshes);
-        part(commands, Sphere::new(0.05 * k.max(0.8)).mesh().uv(8, 6), &accent, Transform::from_translation(tip), meshes);
+    if raw == 3 {
+        for s in [1.0f32, -1.0] {
+            part(commands, Mesh::from(Cylinder::new(bell_r * 0.16, bell_len * 0.3)), &metal, Transform::from_xyz(s * bell_r * 0.55, 0.0, e1 + bell_len * 0.15).with_rotation(along), meshes);
+        }
     }
+    if raw == 4 {
+        part(commands, Mesh::from(Torus::new(bell_at(0.12) + 0.05, bell_at(0.12) + 0.12)), &accent, Transform::from_xyz(0.0, 0.0, e1 + bell_len * 0.12).with_rotation(along), meshes);
+    }
+    if raw == 5 {
+        part(commands, lathe(&[(bell_r * 0.25, e1), (bell_r * 0.3, e1 + bell_len * 0.5), (0.0, e1 + bell_len * 1.05)], 24), &metal, Transform::default(), meshes);
+    }
+    add_drive_glow(commands, root, meshes, materials, images, Vec3::Z * (e1 + bell_len), bell_r);
 
     // ---- missile bays: racks in their ports, their rockets lying along
     // the hull (thrown out sideways when they fire)

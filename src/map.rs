@@ -30,7 +30,6 @@ use bevy::ui::IsDefaultUiCamera;
 use bevy::window::PrimaryWindow;
 
 /// tonnes of fuel per light year (as in player.rs)
-const FUEL_PER_LY: f64 = 0.45;
 const BG: Color = Color::srgb(0.01, 0.015, 0.03);
 const GRID: Color = Color::srgba(0.3, 0.6, 0.45, 0.18);
 const GRID_TEXT: Color = Color::srgba(0.45, 0.8, 0.6, 0.6);
@@ -442,7 +441,7 @@ fn is_satellite(b: &crate::world::Body) -> bool {
 
 /// how far the ship can jump now: the drive's range, or the fuel's
 fn reach(ship: &Ship) -> f64 {
-    ship.jump_range().min(ship.fuel as f64 / FUEL_PER_LY)
+    ship.jump_range().min(ship.fuel_reach())
 }
 
 /// M opens and closes the map, F2-F4 pick a view; the pointer pans, zooms
@@ -1012,7 +1011,7 @@ pub fn draw(
                 if i == model.index {
                     d += "\nyou are here";
                 } else {
-                    d += &format!("\n{ly:.1} ly away, {:.1} t of fuel\n", ly * FUEL_PER_LY);
+                    d += &format!("\n{ly:.1} ly away, {:.1} t of fuel\n", ship.jump_fuel(ly));
                     d += if ly <= reach {
                         if Some(i) == ship.jump_dest { "jump destination: J to jump" } else { "in reach" }
                     } else if ly <= ship.jump_range() {

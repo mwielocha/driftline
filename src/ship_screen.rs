@@ -8,7 +8,7 @@
 
 use crate::market;
 use crate::modules::{Kind, MODULES};
-use crate::player::{FUEL_CAPACITY, FUEL_PER_LY, Ship};
+use crate::player::Ship;
 use crate::ships::CLASSES;
 use crate::station_ui::{OWN_VIEW, OwnImage, Preview, StationScreen, button, heading, left, spawn_view_node, text};
 use bevy::picking::events::PointerClick;
@@ -164,8 +164,11 @@ pub fn update(
     }
     let c = &CLASSES[ship.class];
     let load = ship.cargo_used();
-    let perf = |t: u32| ship.fit.apply(c.perf(t));
-    let (now, empty, full) = (perf(load), perf(0), perf(c.capacity));
+    // (its mass as fitted: empty with a full tank, now, and full)
+    let rigged = c.dry_t + ship.fit.mass();
+    let perf = |m: f64| ship.fit.apply(c.perf_at(m));
+    let (m_empty, m_now, m_full) = (rigged + ship.fuel_cap() as f64, ship.mass(), rigged + c.capacity as f64 + ship.fuel_cap() as f64);
+    let (now, empty, full) = (perf(m_now), perf(m_empty), perf(m_full));
     let g = |a: f64| a / 9.81;
     let mut cargo = String::new();
     for (i, &n) in ship.cargo.iter().enumerate() {
@@ -176,22 +179,23 @@ pub fn update(
     if cargo.is_empty() {
         cargo = "\n  empty".to_string();
     }
-    let reach = (ship.fuel as f64 / FUEL_PER_LY).min(ship.jump_range());
+    let reach = ship.fuel_reach().min(ship.jump_range());
     let figures = format!(
-        "{}, {}\nlength {:.0} m\nhull {:.0}%, strength {:.0}\n\nMASS\nempty {:.0} t, now {:.0} t\nfull {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
+        "{}, {}\nlength {:.0} m\nhull {:.0}%, strength {:.0}\n\nMASS now {:.0} t\nhull {:.0} t, fitted {:.1} t\nfull (fuel, cargo) {:.0} t\n\nHOLD {} / {} t{}\n\nFUEL {:.1} / {:.0} t\n{}\n\nMAIN ENGINE\nnow {:.2} g\nempty {:.2} g, full {:.2} g\nretros {:.2} g\n\nTURNING\nnow {:.0} deg/s\nempty {:.0}, full {:.0} deg/s\nside push {:.2} m/s2\n\ncredits {} cr\nthe yard gives {} cr for her",
         c.name,
         c.kind,
         c.length,
         ship.hull * 100.0,
         c.hull_strength(),
+        m_now,
         c.dry_t,
-        c.mass(load),
-        c.mass(c.capacity),
+        ship.fit.mass(),
+        m_full,
         load,
         c.capacity,
         cargo,
         ship.fuel,
-        FUEL_CAPACITY,
+        ship.fuel_cap(),
         if ship.fit.has(Kind::JumpDrive) { format!("jumps up to {reach:.1} ly on it") } else { "no jump drive".to_string() },
         g(now.main),
         g(empty.main),

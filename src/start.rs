@@ -103,6 +103,7 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
     ship.fit = fit;
     ship.bays = bays;
     ship.hull = 1.0;
+    ship.fuel = ship.fuel_cap();
 }
 
 /// Where the app is: the start screen (no game loaded), or a run.
