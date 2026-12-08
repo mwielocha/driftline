@@ -26,8 +26,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let core = pow(f, 8.0);
     let sheath = pow(f, 2.0) * 0.35;
     let u = in.uv.x;
-    // bright at the star, a long fade out
-    let fade = pow(1.0 - u, 2.0) * (0.35 + 0.65 * exp(-u * 12.0));
+    // blazing at the star, falling off fast, then a long fade out
+    let fade = pow(1.0 - u, 2.0) * (0.35 + 0.65 * exp(-u * 12.0) + 4.0 * exp(-u * 400.0) + 2.0 * exp(-u * 60.0));
     // pulses running outward, and a slow shimmer
     let t = beam.camera.w;
     let pulse = 0.7 + 0.3 * sin(u * 140.0 - t * 9.0) * sin(u * 37.0 - t * 2.3);

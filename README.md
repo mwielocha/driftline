@@ -71,6 +71,7 @@ behind (no target picked, no camera turned).
 | C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
+| (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes a screen first, if one is up: the station screen, the ship screen, the map, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
@@ -670,8 +671,8 @@ the outer worlds it shines. About one system in ten is a pulsar: a neutron
 star 12 km across, too small to see from afar but for a bright point, its
 light faint and blue, in a tight hot blue-white glow, sweeping two
 beams of light round the sky (glowing shafts, a hot core and a soft
-sheath, fading out along their length, pulses of light running out
-along them)
+sheath, blazing white close to the star and fading out along their length,
+pulses of light running out along them)
 as it spins (once a second or two). Its worlds are barren, their oceans
 long since stripped away. Its gravity is crushing close in, so jumps
 end, the autopilot stops and jumps are allowed as if it were a small

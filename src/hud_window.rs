@@ -309,6 +309,14 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
                 }
             });
             t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
+            // every window closed: the view clear
+            button(t, "Clear", ()).observe(|ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
+                if left(ev.button) {
+                    for mut w in q.iter_mut() {
+                        w.open = false;
+                    }
+                }
+            });
             for id in Win::ALL {
                 button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
                     if left(ev.button) {
