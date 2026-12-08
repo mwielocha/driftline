@@ -126,8 +126,10 @@ Every section is closed, and joined to the next by a narrower collar.
    to eight blocks) firing forward, as the fitted thrusters' mark.
 3. **The body**: a section to each row of ports, every other one a little
    thicker with its ports turned 45 degrees up (starboard and port high,
-   and the back), so a gun behind another sits clear of it; a small round
-   marker on each port. A longer body has more sections, and more
+   and the back), so a gun behind another sits clear of it; the ports of
+   a row spread along its section, one ahead of another (front, middle,
+   back; the other way round on the next row); a small round marker on
+   each port. A longer body has more sections, and more
    external slots (three or six). Plain, ribbed, with stringers, banded,
    eight-sided or armour-belted. A ship with no containers has a hold in
    it, by its length and girth: 4 t in a Skiff, 18 t in a Dominion
@@ -137,9 +139,11 @@ Every section is closed, and joined to the next by a narrower collar.
 5. **The container rod**, a freighter's only: segments a container
    long (barrels, a square truss, a smooth tube, hexagonal, banded
    barrels, an open lattice), each carrying two containers (on the
-   sides), four (sides, top and bottom), eight (a ring), or a square
-   block stacked round the rod (12, 24 or 32), so even the biggest
-   freighters stay short (a Colossus under 50 m). Every container
+   sides), four (sides, top and bottom), eight (a ring), a wider ring of
+   twelve, or on the biggest a ring of eight inside a ring of fourteen
+   (the wide rings' containers facing out from the rod), round and slim
+   seen down the rod, so even the biggest freighters stay fairly short
+   (a Colossus some 60 m). Every container
    (1.25 x 1.25 x 3 m) carries 2 t, and a freighter carries all its load
    in them: its most load sets how many, a whole number of full
    segments. The containers aboard follow the load, one for every 2 t:
@@ -173,7 +177,7 @@ courier).
 There are twenty classes. Couriers with a hold in the body: the Skiff
 (a runner), the Wren (a scout), the Sokol (a courier, where a new game
 starts) and the Albatross (a long-range courier, a 30 t tank).
-Freighters, from 12 t to 384 t: the Mule, the Dart (a fast courier), the
+Freighters, from 12 t to 396 t: the Mule, the Dart (a fast courier), the
 Tanker (long range), the Mayak, the Drayman, the Ox (a long rod of
 pairs), the Odyssey, the Carrack, the Barge, the Hauler, the Leviathan
 and the Colossus. And warships, armoured (1.6 to 3 times a freighter's
