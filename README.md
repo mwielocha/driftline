@@ -99,14 +99,19 @@ orbit, at a station to dock, or by a ship it intercepts).
 Turning works through attitude thrusters: the ship takes a moment to
 start and stop turning, and the thrusters stop the spin when you let go.
 
-Ships fly by their mass. Each class has an empty mass (from about 19 t for
-the smallest to some 430 t for the biggest) and engines and thrusters of
-fixed strength, so what you feel is force over mass: empty, the smallest
-pulls about 3 g and turns 70 degrees a second, the biggest under 1.5 g and
-a few times slower. Cargo adds its tonnes, and everything goes slower in
-proportion: accelerating, braking, starting a turn and stopping it, and
-the docking computer's moves. The Ship window shows the ship's mass, its
-acceleration and its turn rate. The autopilot plans for its ship's
+Ships fly by their mass. Each class has engines and thrusters sized to
+its empty mass (bigger ships' stronger, but not in proportion: to the 0.8
+power; warships' stronger still), and what you feel is force over the
+mass as it is now: the hull, what is fitted outside, the cargo and the
+fuel. The main engine's thrust and the side push go over the mass; the
+thrusters' torque over the moment of inertia, the mass spread along the
+ship's length (a rod's, m L^2 / 12), so a longer, heavier ship turns far
+more slowly. Empty with a full tank, a Skiff pulls 2.3 g and turns at the
+70-degree-a-second limit; a Colossus pulls 1.6 g and turns 33 degrees a
+second, and fully laden 0.3 g and 15. Everything follows: accelerating,
+braking, starting a turn and stopping it, and the docking computer's
+moves. The Ship window shows the ship's mass, its acceleration and its
+turn rate. The autopilot plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
 Ships are modular (original designs in the manner of real spacecraft),

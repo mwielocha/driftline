@@ -52,6 +52,13 @@ pub fn jump_fuel(ly: f64, mass_t: f64) -> f64 {
     ly * FUEL_PER_LY * fuel_mass_k(mass_t)
 }
 
+/// the standard engines' thrust, the side push and the thrusters' torque,
+/// per (dry tonne)^0.8 (and the torque per metre of length): what gives a
+/// Skiff 3 g, 0.25 g sideways and some 3.5 rad/s^2 empty
+const THRUST_K: f64 = 52.0;
+const SIDE_K: f64 = 4.35;
+const TORQUE_K: f64 = 7.8;
+
 /// the share of its price the shipyard gives for a ship in part exchange
 const TRADE_IN: f64 = 0.8;
 /// along the body: a row of ports every this many m (a missile rack is
@@ -482,9 +489,12 @@ pub struct ShipClass {
     pub dry_t: f64,
     /// fuel its tanks hold, t
     pub fuel_cap: f32,
-    /// what the engines and thrusters do for the ship empty; the forces are
-    /// fixed, so with cargo aboard it all goes in proportion slower
-    empty: Perf,
+    /// its standard engines' and thrusters' forces: the main engine's
+    /// thrust and the side push, kN (t m/s^2), and the thrusters' torque,
+    /// kN m; how the ship flies is these against its mass as it is
+    thrust: f64,
+    side: f64,
+    torque: f64,
 }
 
 /// How a ship flies: its accelerations at its present mass.
@@ -514,24 +524,24 @@ impl ShipClass {
     }
 
     /// How the ship flies with `cargo_t` tonnes aboard (and nothing else
-    /// added to its dry mass). Force over mass: thrust and the thrusters'
-    /// torque are fixed, the mass grows with the load.
+    /// added to its dry mass).
     pub fn perf(&self, cargo_t: u32) -> Perf {
         self.perf_at(self.dry_t + cargo_t as f64)
     }
 
-    /// How the ship flies at a total mass of `mass_t`.
+    /// How the ship flies at a total mass of `mass_t` (hull, fittings,
+    /// cargo, fuel): force over mass. The engine's thrust and the side
+    /// push over the mass; the thrusters' torque over the moment of
+    /// inertia, the mass spread along the ship's length (a rod's,
+    /// m L^2 / 12): a heavier ship turns slower, a longer one slower still.
     pub fn perf_at(&self, mass_t: f64) -> Perf {
-        let k = self.dry_t / mass_t.max(1.0);
-        let ang = self.empty.ang * k;
-        Perf {
-            main: self.empty.main * k,
-            retro: self.empty.retro * k,
-            rcs: self.empty.rcs * k,
-            ang,
-            turn_rate: turn_rate(ang, 1.0),
-        }
+        let m = mass_t.max(1.0);
+        let l = self.length as f64;
+        let ang = self.torque / (m * l * l / 12.0);
+        let main = self.thrust / m;
+        Perf { main, retro: main * 0.1, rcs: self.side / m, ang, turn_rate: turn_rate(ang, 1.0) }
     }
+
 
     /// what the shipyard asks for it, cr: by its hold and its size, and
     /// for a warship its armour and ports, rounded to a hundred
@@ -588,27 +598,26 @@ fn class(name: &'static str, kind: &'static str, mut s: ShipSpec) -> ShipClass {
             (z as f64, r)
         })
         .collect();
-    // Bigger ships have bigger engines and thrusters, but not quite in
-    // proportion: empty, the smallest pulls 3 g, the biggest a bit under
-    // 1.5 g, and turns five times more slowly. Warships' engines and
-    // thrusters are stronger for their size.
-    let hull = (lay.length - lay.bell_len) as f64;
-    let k = ((hull - 14.0) / 60.0).clamp(0.0, 1.0);
+    // Bigger ships have bigger engines and thrusters, but not in
+    // proportion to their mass (to the 0.8 power): empty, a Skiff pulls
+    // 3 g and a Colossus some 2; and the thrusters' torque grows with the
+    // length they act along, while the inertia grows with its square, so
+    // a big ship turns far more slowly, and slower still laden. Warships'
+    // engines and thrusters are stronger for their size.
+    let dry = s.dry_mass();
     let punch = if s.role == Role::Military { 1.35 } else { 1.0 };
-    let main = (30.0 - 16.0 * k) * punch;
-    let empty = Perf {
-        main,
-        retro: main * 0.1,
-        rcs: (2.5 - 1.3 * k) * punch,
-        ang: 3.5 * (1.0 - 0.8 * k) * punch,
-        turn_rate: 1.2,
-    };
+    let size = dry.powf(0.8);
+    let thrust = THRUST_K * size * punch;
+    let side = SIDE_K * size * punch;
+    let torque = TORQUE_K * size * lay.length as f64 * punch;
     ShipClass {
         name,
         kind,
         dry_t: s.dry_mass(),
         fuel_cap: s.fuel_capacity(),
-        empty,
+        thrust,
+        side,
+        torque,
         capacity: s.capacity(),
         nose: (lay.length * 0.5 + probe) as f64,
         spheres,
@@ -741,7 +750,9 @@ mod tests {
     fn dump_classes() {
         for (i, c) in CLASSES.iter().enumerate() {
             let s = c.spec();
-            println!("{i:2} {:10} cap {:3} t  dry {:4.0} t  fuel {:4.1} t  len {:5.1} m  wide {:4.1} m  ports {}  segs {}  price {}", c.name, c.capacity, c.dry_t, c.fuel_cap, c.length, s.layout().half_width * 2.0, s.ports, s.segments(), c.price());
+            let (e, f) = (c.perf_at(c.dry_t + c.fuel_cap as f64), c.perf_at(c.dry_t + c.fuel_cap as f64 + c.capacity as f64));
+            println!("{i:2} {:10} cap {:3} t  dry {:4.0} t  len {:5.1} m  empty {:4.2} g {:4.2} rad/s2 {:3.0} deg/s  full {:4.2} g {:4.2} rad/s2 {:3.0} deg/s", c.name, c.capacity, c.dry_t, c.length, e.main / 9.81, e.ang, e.turn_rate.to_degrees(), f.main / 9.81, f.ang, f.turn_rate.to_degrees());
+            let _ = s;
         }
     }
 }
