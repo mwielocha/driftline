@@ -522,11 +522,15 @@ pub fn input(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            // left drag turns the view, right drag slides it across the
-            // plane, the wheel zooms
-            map.g_yaw -= drag.x as f64 * 0.006;
-            map.g_pitch = (map.g_pitch + drag.y as f64 * 0.006).clamp(0.08, 1.55);
-            if mouse.pressed(MouseButton::Right) {
+            // left drag turns the view; right drag, middle drag or shift and
+            // a left drag slide it across the plane; the wheel zooms
+            let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+            if !shift {
+                map.g_yaw -= drag.x as f64 * 0.006;
+                map.g_pitch = (map.g_pitch + drag.y as f64 * 0.006).clamp(0.08, 1.55);
+            }
+            let sliding = mouse.pressed(MouseButton::Right) || mouse.pressed(MouseButton::Middle) || (shift && mouse.pressed(MouseButton::Left));
+            if sliding && !over_ui {
                 let d = motion.delta.as_dvec2() * map.g_dist * 0.0016;
                 let (sy, cy) = map.g_yaw.sin_cos();
                 let right = DVec3::new(cy, -sy, 0.0);
@@ -863,7 +867,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "left drag: turn   right drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
+            help.0 = "left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -999,9 +1003,9 @@ pub fn draw(
                             "{} economy, {} people\n{}",
                             h.economy.label(),
                             galaxy::fmt_population(h.population),
-                            info.stations.iter().map(|st| format!("  {} ({})\n", st.name, station_kind(st))).collect::<String>()
+                            info.stations.iter().map(|st| format!("  {} ({}, {}){}\n", st.name, station_kind(st), crate::factions::station_owner(st).map_or("independent", |f| crate::factions::FACTIONS[f as usize].name), if crate::factions::shuts_out(&ship.standing, crate::factions::station_owner(st)) { ": NO DOCKING" } else { "" })).collect::<String>()
                         ),
-                        None if !info.stations.is_empty() => format!("no world station\n{}", info.stations.iter().map(|st| format!("  {} ({})\n", st.name, station_kind(st))).collect::<String>()),
+                        None if !info.stations.is_empty() => format!("no world station\n{}", info.stations.iter().map(|st| format!("  {} ({}, {}){}\n", st.name, station_kind(st), crate::factions::station_owner(st).map_or("independent", |f| crate::factions::FACTIONS[f as usize].name), if crate::factions::shuts_out(&ship.standing, crate::factions::station_owner(st)) { ": NO DOCKING" } else { "" })).collect::<String>()),
                         None => "no stations\n".to_string(),
                     }
                 );
@@ -1067,7 +1071,8 @@ pub fn draw(
                         Color::srgb(c[0], c[1], c[2])
                     }
                     BodyKind::Planet | BodyKind::Moon | BodyKind::Asteroid => look_colour(b.look),
-                    BodyKind::Station => Color::srgb(0.6, 0.95, 1.0),
+                    // a station in its owner's colour
+                    BodyKind::Station => crate::factions::colour_of(crate::factions::station_owner(shown.station_info(i))),
                 };
                 // rings: two circles at their edges (seen from above)
                 if let Some(rg) = b.rings {
@@ -1083,6 +1088,13 @@ pub fn draw(
                 if b.kind == BodyKind::Station {
                     gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(6.0), col);
                     gizmos.rect_2d(to_gizmo(s, size), Vec2::splat(3.0), col);
+                    // one that would turn you away: crossed out in red
+                    if crate::factions::shuts_out(&ship.standing, crate::factions::station_owner(shown.station_info(i))) {
+                        let red = Color::srgb(1.0, 0.3, 0.25);
+                        let c = to_gizmo(s, size);
+                        gizmos.line_2d(c + Vec2::new(-6.0, -6.0), c + Vec2::new(6.0, 6.0), red);
+                        gizmos.line_2d(c + Vec2::new(-6.0, 6.0), c + Vec2::new(6.0, -6.0), red);
+                    }
                 } else {
                     let rings = (r.min(40.0) as i32).max(1);
                     for k in 0..rings {
@@ -1092,8 +1104,13 @@ pub fn draw(
                 if Some(i) == picked {
                     gizmos.circle_2d(to_gizmo(s, size), r + 6.0, AMBER);
                 }
-                let color = if Some(i) == picked { AMBER } else { Color::srgb(0.85, 0.95, 0.9) };
-                label(&mut commands, s + Vec2::new(r + 5.0, -7.0), b.name.clone(), 12.0, color);
+                let color = if Some(i) == picked { AMBER } else if b.kind == BodyKind::Station { col } else { Color::srgb(0.85, 0.95, 0.9) };
+                // (a station's owner's tag after its name)
+                let owner = (b.kind == BodyKind::Station).then(|| crate::factions::station_owner(shown.station_info(i))).flatten();
+                let shut = b.kind == BodyKind::Station && crate::factions::shuts_out(&ship.standing, owner);
+                let name = if b.kind == BodyKind::Station { format!("{} ({}){}", b.name, crate::factions::tag_of(owner), if shut { "  NO DOCKING" } else { "" }) } else { b.name.clone() };
+                let color = if shut && Some(i) != picked { Color::srgb(1.0, 0.3, 0.25) } else { color };
+                label(&mut commands, s + Vec2::new(r + 5.0, -7.0), name, 12.0, color);
             }
             // the ship, and a line to its target
             if remote.is_none() && map.sim_ahead < 1.0 {
@@ -1130,7 +1147,7 @@ pub fn draw(
                 away
             );
             if map.profile_for != Some(shown.index) {
-                build_profile(&mut commands, row.0, shown);
+                build_profile(&mut commands, row.0, shown, &ship.standing);
                 map.profile_for = Some(shown.index);
             }
             for (b, mut border) in profile_bodies.iter_mut() {
@@ -1173,7 +1190,7 @@ fn nice_length(m: f64) -> f64 {
 
 /// The profile row: the star at the left edge, then each planet (with its
 /// station beside it) in order of distance, sized on a compressed scale.
-fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
+fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel, standing: &[f32; crate::factions::N_FACTIONS]) {
     commands.entity(row).despawn_related::<Children>();
     let size_px = |r: f64| -> f32 { (6.0 * (r / 1.0e6).max(0.3).powf(0.45)).clamp(10.0, 120.0) as f32 };
     let star = model.info.star.color;
@@ -1198,10 +1215,16 @@ fn build_profile(commands: &mut Commands, row: Entity, model: &SystemModel) {
         .observe(pick_body(s))
         .with_children(|st| {
             let info = model.station_info(s);
+            let owner = crate::factions::station_owner(info);
+            let col = crate::factions::colour_of(owner);
             let w = if info.shipyard { 11.0 } else if info.produce.is_some() { 6.0 } else { 8.0 };
-            st.spawn((Node { width: Val::Px(w), height: Val::Px(w), ..default() }, BackgroundColor(Color::srgb(0.6, 0.95, 1.0))));
+            st.spawn((Node { width: Val::Px(w), height: Val::Px(w), ..default() }, BackgroundColor(col)));
             let tag = if info.shipyard { " (shipyard)" } else if info.produce.is_some() { " (mining)" } else { "" };
-            st.spawn((Text::new(format!("{}{tag}", model.bodies[s].name)), text(10.0, Color::srgb(0.6, 0.95, 1.0))));
+            st.spawn((Text::new(format!("{}{tag} {}", model.bodies[s].name, crate::factions::tag_of(owner))), text(10.0, col)));
+            // (it would turn you away)
+            if crate::factions::shuts_out(standing, owner) {
+                st.spawn((Text::new("NO DOCKING"), text(10.0, Color::srgb(1.0, 0.3, 0.25))));
+            }
         });
     };
     let column = |c: &mut ChildSpawnerCommands, i: usize, disc: f32, colour: Color, under: String, stations: Vec<usize>, moons: Vec<usize>| {
@@ -1362,10 +1385,15 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
             let parent = &model.bodies[o.parent];
             let ports = if here { format!("{} docking ports", model.dock(i).ports.len()) } else { "docking ports: go and see".into() };
             s += &format!(
-                "{}, {} economy{}\n{}\norbits {} at {:.0} km\n{} people {}\n",
+                "{}, {} economy{}\nrun by {}\n{}\norbits {} at {:.0} km\n{} people {}\n",
                 if st.produce.is_some() { "mining station" } else { "station" },
                 st.economy.label(),
                 if st.shipyard { ", shipyard" } else { "" },
+                match crate::factions::station_owner(st) {
+                    None => "no one (independent)".to_string(),
+                    Some(f) if crate::factions::shuts_out(&ship.standing, Some(f)) => format!("{}: NO DOCKING for you (standing {:+.0})", crate::factions::FACTIONS[f as usize].name, ship.standing[f as usize]),
+                    Some(f) => crate::factions::FACTIONS[f as usize].name.to_string(),
+                },
                 ports,
                 parent.name,
                 (o.radius - parent.radius) / 1000.0,

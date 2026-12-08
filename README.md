@@ -952,7 +952,14 @@ The star map (M) has three views. The galaxy view is 3D: systems lie up
 to 4 ly above or below the galactic plane, each on a stalk down to a grid
 on the plane numbered in light years, and a sphere shows how far the ship
 can jump (the drive's range, or less if fuel is short); systems inside it
-are named. Left drag turns the view, right drag moves it, the wheel zooms.
+are named. Left drag turns the view; right drag, middle drag or shift
+and a left drag moves it across the galaxy; the wheel zooms.
+
+The maps show whose each station is: in the system view a station's
+marker and name in its owner's colour, its tag after its name; in the
+profile its tag; in its details (and the galaxy view's) who runs it.
+One that would turn you away (your standing with its owner at -40 or
+below) is marked NO DOCKING in red, its marker crossed out.
 Click a system for its details; one in reach becomes the jump destination.
 The system and profile views show the system picked in the galaxy
 view (or the ship's own, until another is picked); for a system the ship

@@ -113,6 +113,24 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
     },
 ];
 
+/// a faction's colour (none: the maps' station cyan)
+pub fn colour_of(f: Option<u8>) -> Color {
+    f.map_or(Color::srgb(0.6, 0.95, 1.0), |f| {
+        let c = FACTIONS[f as usize].colour;
+        Color::srgb(c[0], c[1], c[2])
+    })
+}
+
+/// whether a station of `owner`'s turns a pilot of these standings away
+pub fn shuts_out(standing: &[f32; N_FACTIONS], owner: Option<u8>) -> bool {
+    owner.is_some_and(|f| standing[f as usize] <= REFUSE)
+}
+
+/// a faction's tag, or "IND" (independent)
+pub fn tag_of(f: Option<u8>) -> &'static str {
+    f.map_or("IND", |f| FACTIONS[f as usize].tag)
+}
+
 /// A faction's name, or "unaffiliated".
 pub fn name(f: Option<u8>) -> &'static str {
     f.map_or("unaffiliated", |f| FACTIONS[f as usize].name)
