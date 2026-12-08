@@ -80,6 +80,7 @@ behind (no target picked, no camera turned).
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
 | I | the ship screen |
+| Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
 | Space | fire the railguns that are on and charged (click a gun's picture in the Weapon control window, or All on) |
@@ -1170,6 +1171,44 @@ freighter only when hated (below -60); one that does comes for you as
 if fired on ("... is coming for you!"). At -40 or below, a faction's
 stations turn you away: no docking, by hand, with L or the autopilot.
 
+## Missions
+
+The factions give out work at their stations: the station screen's
+Missions tab is the board, drawn up afresh every week (game time). Every
+ship of the traffic has a registration after its name (its faction's tag
+and a number, like LFL-4821, IND for an independent), so the one meant is
+plain.
+
+- **Bounty hunts**, at the police's stations (Aegis, Vanguard): hunt down
+  a pirate, a real raider of the traffic, wherever it flies, and destroy
+  it.
+- **Cargo runs**, at the trading houses' (Meridian, Lantern): take a load
+  to a station one to five jumps off before the time is up. It is loaded
+  on accepting (the hold must have the room), against a deposit of its
+  value, paid back on delivery; it isn't yours to sell. Docked at the
+  destination station with it aboard, it is delivered.
+- **Raids**, at the pirates' havens: bring down a freighter of the
+  traffic, a real one, wherever it flies (if the pirates will have you
+  dock).
+
+Each offer says who gives it, what it is, where (a target's system as
+last seen, its ship, its arms), what it pays and the time allowed. The
+harder (more cargo, further, a better armed target), the more it pays,
+in credits and in standing with the faction (+2 to +8). The time allowed
+is what the trip takes, with a margin for refuelling: some 16 hours, and
+ten more for every jump (a hunt or a raid two days more, the target
+moving). Done, it pays; the time up, it fails, and the standing it would
+have given is lost; a target lost to someone else voids it, no harm
+done. Up to eight at once.
+
+The missions on are on a screen of their own (Y, or Missions on the
+ship screen): each told in full with the time left (amber under half a
+day), a button to give it up (the standing lost as if failed), and how
+the last ones ended. The maps mark where each is to be done (a magenta
+diamond, M1 and what it is): on the galaxy map the destination's system,
+or the target's as it flies; on the system map the destination station,
+or the target ship itself.
+
 ## Saved games and versions
 
 The game menu (the taskbar's Main menu) saves the game, docked at a
@@ -1230,6 +1269,8 @@ title screen says which version wrote it.
 - `modules.rs`: the modules a ship is fitted with, their prices, and
   what engines and thrusters do to how it flies.
 - `module_model.rs`: the modules' 3D models, for the shipyard's tabs.
+- `missions.rs`: the mission boards (bounty hunts, cargo runs, raids),
+  the missions on, their screen and their marks on the maps.
 - `yard.rs`: the shipyard's Systems, Weapons & modules and Ordnance tabs:
   slots and racks picked on the ship, fitting slot by slot, missiles
   rack by rack, turrets' rounds.
