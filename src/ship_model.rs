@@ -844,15 +844,36 @@ fn build_modular(
     // bevelled ends and a band round its middle, necked down thin at the
     // joints between them, where a narrow coupling ring holds them
     let (s0, s1) = (lay.capsule_end - 0.1, lay.spine_end + 0.1);
+    // (a warship: no racks; its spine one armoured hull, thick, banded,
+    // nothing like a freighter's rod)
+    if f.per_segment() == 0 && f.role == crate::ships::Role::Military {
+        let r = f.cabin_r * 0.6;
+        part(commands, lathe(&[(r * 0.7, s0), (r, s0 + 0.5), (r, s1 - 0.5), (r * 0.75, s1)], 32), &paint, Transform::default(), meshes);
+        let n = (((s1 - s0) / SEGMENT).round() as usize).max(1);
+        for k in 0..=n {
+            let z = s0 + 0.5 + (s1 - s0 - 1.0) * k as f32 / n as f32;
+            part(commands, lathe(&[(r + 0.03, z - 0.1), (r + 0.03, z + 0.1)], 32), &metal, Transform::default(), meshes);
+        }
+        // armour plates along its back and belly
+        for side in [1.0f32, -1.0] {
+            let (m, t) = beam(Vec3::new(0.0, side * (r + 0.02), s0 + 0.6), Vec3::new(0.0, side * (r + 0.02), s1 - 0.6), 0.12);
+            part(commands, m, &accent, t, meshes);
+        }
+    }
     let r = f.rod_r;
     let neck = r * 0.45;
-    let segs: Vec<(f32, f32)> = if f.segments() == 0 {
+    let warship_spine = f.per_segment() == 0 && f.role == crate::ships::Role::Military;
+    let segs: Vec<(f32, f32)> = if warship_spine {
+        Vec::new()
+    } else if f.segments() == 0 {
         vec![(s0, s1)]
     } else {
         (0..f.segments()).map(|k| (lay.capsule_end + 0.2 + k as f32 * SEGMENT, lay.capsule_end + 0.2 + (k + 1) as f32 * SEGMENT)).collect()
     };
     // the thin core through it all, seen at the joints
-    part(commands, lathe(&[(neck, s0), (neck, s1)], 16), &dark, Transform::default(), meshes);
+    if !warship_spine {
+        part(commands, lathe(&[(neck, s0), (neck, s1)], 16), &dark, Transform::default(), meshes);
+    }
     let bevel = (r * 0.8).min(0.35);
     for (k, &(a, b)) in segs.iter().enumerate() {
         let (a, b) = (a + 0.12, b - 0.12);

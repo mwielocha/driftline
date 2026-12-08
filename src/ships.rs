@@ -32,7 +32,11 @@ pub const SEGMENT: f32 = CONTAINER_L + 0.6;
 /// tonnes a container carries (every one the same), and the cabin's own
 /// hold
 pub const CONTAINER_T: u32 = 2;
-const CABIN_T: u32 = 4;
+/// a capsule's own hold, t: a freighter's none (it carries all in its
+/// containers); a warship's (it has no racks) by the capsule's size
+fn cabin_t(s: &ShipSpec) -> u32 {
+    if s.role == Role::Cargo { 0 } else { (1.5 * s.cabin_r * s.cabin_r).round() as u32 }
+}
 /// the share of its price the shipyard gives for a ship in part exchange
 const TRADE_IN: f64 = 0.8;
 /// along the cabin's port section: a row of ports every this many m (a
@@ -96,7 +100,6 @@ impl Cabin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Racks {
     None,
-    #[allow(dead_code)]
     Pair,
     Cross,
     Grid(usize, usize),
@@ -200,20 +203,21 @@ impl ShipSpec {
         self.racks.places(self.rod_r).len()
     }
 
-    /// containers it carries: as many as its load takes
+    /// containers it carries: as many as its load takes, every segment
+    /// of the rod full (none left with gaps in its racks)
     pub fn containers(&self) -> usize {
-        if self.per_segment() == 0 {
-            return 0;
+        match self.per_segment() {
+            0 => 0,
+            n => (self.load.div_ceil(CONTAINER_T) as usize).div_ceil(n) * n,
         }
-        self.load.saturating_sub(CABIN_T).div_ceil(CONTAINER_T) as usize
     }
 
-    /// the rod's segments: as many as its containers fill (the last
-    /// perhaps part full); a warship's, bare, as built
+    /// the rod's segments: as many as its containers fill; a warship's
+    /// spine, as long as built
     pub fn segments(&self) -> usize {
         match self.per_segment() {
             0 => self.segments,
-            n => self.containers().div_ceil(n),
+            n => self.containers() / n,
         }
     }
 
@@ -451,7 +455,7 @@ fn class(name: &'static str, kind: &'static str, s: ShipSpec) -> ShipClass {
         kind,
         dry_t,
         empty,
-        capacity: CABIN_T + s.containers() as u32 * CONTAINER_T,
+        capacity: cabin_t(&s) + s.containers() as u32 * CONTAINER_T,
         nose: (lay.length * 0.5 + probe) as f64,
         spheres,
         length: lay.length,
@@ -478,7 +482,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         cabin: Cabin::Pill,
         cabin_r: 1.8,
         ports: 3,
-        load: CABIN_T,
+        load: 4,
         segments: 0,
         racks: Racks::None,
         rod_r: 0.35,
@@ -496,8 +500,8 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
     let military = ShipSpec { role: Role::Military, cabin: Cabin::Ogive, ports: 4, antennas: 4, paint: navy_grey, accent: [0.15, 0.16, 0.17], stock_engines: 2, ..base.clone() };
     let mut classes = vec![
         // ---- cargo
-        class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.6, ..base.clone() }),
-        class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.6, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
+        class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.6, racks: Racks::Pair, ..base.clone() }),
+        class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.6, racks: Racks::Pair, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
         class("Mule", "small freighter", ShipSpec { cabin: Cabin::Pill, cabin_r: 1.8, ports: 4, load: 12, racks: Racks::Cross, tanks: 2, accent: [0.85, 0.45, 0.12], ..base.clone() }),
         class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.8, ports: 4, load: 28, racks: Racks::Grid(3, 1), tanks: 4, spherical: true, clusters: 2, paint: olive, accent: [0.85, 0.85, 0.82], ..base.clone() }),
         class("Dart", "fast courier", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.7, ports: 4, load: 12, racks: Racks::Grid(3, 1), rod_r: 0.4, tanks: 4, clusters: 2, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, ..base.clone() }),
