@@ -351,6 +351,13 @@ enum Mode {
     Fleeing { until: f64 },
 }
 
+/// a distress call is heard this far off, m (ten million km: a run there
+/// still worth making)
+const DISTRESS_RANGE: f64 = 1.0e10;
+/// others' fights are reported this near the player, m (its sensors'
+/// reach)
+pub const NEWS_RANGE: f64 = SENSOR_RANGE;
+
 /// raiders see a ship this far off, m
 const RAID_SEE: f64 = 60_000.0;
 /// raiders off a station: how far off they wait, m, and they fall on a
@@ -1752,7 +1759,10 @@ impl Fleet {
                     }
                 }
             }
-            self.news.push(format!("DISTRESS: {} attacked by raiders off {}!", self.npcs[self.live[k].idx].name, model.bodies[st].name));
+            // (a call heard within reach of a run to it)
+            if (self.live[k].pos - self.player.0).length() < DISTRESS_RANGE {
+                self.news.push(format!("DISTRESS: {} attacked by raiders off {}!", self.npcs[self.live[k].idx].name, model.bodies[st].name));
+            }
             return;
         }
     }
@@ -1784,7 +1794,9 @@ impl Fleet {
                 }
             }
         }
-        self.news.push(format!("DISTRESS: {} ambushed by raiders by the star!", self.npcs[i].name));
+        if self.live.iter().find(|l| l.idx == i).is_some_and(|l| (l.pos - self.player.0).length() < DISTRESS_RANGE) {
+            self.news.push(format!("DISTRESS: {} ambushed by raiders by the star!", self.npcs[i].name));
+        }
     }
 
     /// the raider `id` is after a ship of the traffic: which
