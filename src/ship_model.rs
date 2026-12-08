@@ -1039,11 +1039,13 @@ fn build_modular(
                 };
                 let [side_m, door_m, front_m, steel_m] = &containers[colour];
                 let at = Vec3::new(a, b, zc);
+                // (the wide rings' containers turned to face out)
+                let q = Quat::from_rotation_z(f.racks.turn(a, b));
                 for (mesh, m, tr) in [
-                    (&sides_mesh, side_m, Transform::from_translation(at)),
-                    (&doors_mesh, door_m, Transform::from_translation(at + Vec3::Z * (CONTAINER_L * 0.5 + 0.005))),
-                    (&front_mesh, front_m, Transform::from_translation(at - Vec3::Z * (CONTAINER_L * 0.5 + 0.005)).with_rotation(Quat::from_rotation_y(pi))),
-                    (&steel_mesh, steel_m, Transform::from_translation(at)),
+                    (&sides_mesh, side_m, Transform::from_translation(at).with_rotation(q)),
+                    (&doors_mesh, door_m, Transform::from_translation(at + Vec3::Z * (CONTAINER_L * 0.5 + 0.005)).with_rotation(q)),
+                    (&front_mesh, front_m, Transform::from_translation(at - Vec3::Z * (CONTAINER_L * 0.5 + 0.005)).with_rotation(q * Quat::from_rotation_y(pi))),
+                    (&steel_mesh, steel_m, Transform::from_translation(at).with_rotation(q)),
                 ] {
                     let e = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
                     commands.entity(root).add_child(e);
@@ -1520,9 +1522,13 @@ pub fn hardpoint(f: &ShipSpec, k: usize) -> (Vec3, Vec3) {
     let (row, side) = (k / 3, k % 3);
     let (a, b, rad) = f.body_seg(row.min(f.body_rows() - 1));
     let a_ = slot_angle(k);
-    let _ = side;
     let out = Vec3::new(a_.cos(), a_.sin(), 0.0);
-    (out * rad + Vec3::Z * (a + b) * 0.5, out)
+    // spread along the section: the row's ports one ahead of another
+    // (front, middle, back; the other way round on the next row), each
+    // clear of the section's ends by half a rack
+    let t = [0.0, 0.5, 1.0][if row % 2 == 0 { side } else { 2 - side }];
+    let room = (b - a - 3.5).max(0.0);
+    (out * rad + Vec3::Z * (a + 1.75 + room * t), out)
 }
 
 /// which way external slot `k` faces, round the hull (rad, from
