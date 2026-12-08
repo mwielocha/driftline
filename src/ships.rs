@@ -119,15 +119,35 @@ impl Cabin {
 }
 
 /// How the containers sit round each rod segment, seen down the rod: two
-/// on the sides; four (sides, top and bottom); eight (a ring); a square
-/// block stacked round the rod (n x n, less the middle m x m); or none.
+/// on the sides; four (sides, top and bottom); eight (a ring); a wider
+/// ring of twelve; a ring of eight inside a ring of fourteen; or none.
+/// (The wide rings' containers face out from the rod.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Racks {
     None,
     Pair,
     Cross,
     Ring,
-    Grid(usize, usize),
+    Wide,
+    Double,
+}
+
+/// the radius of a ring of `n` containers facing out, side by side with a
+/// little room between them
+fn ring_radius(n: usize) -> f32 {
+    CONTAINER_W * 0.5 + (CONTAINER_W + 0.12) / (2.0 * (std::f32::consts::PI / n as f32).sin())
+}
+
+/// `n` places evenly round a ring of radius `d` (snapped, so opposite
+/// places match exactly)
+fn ring(n: usize, d: f32) -> Vec<(f32, f32)> {
+    let snap = |v: f32| (v * 1e4).round() / 1e4;
+    (0..n)
+        .map(|k| {
+            let a = k as f32 / n as f32 * std::f32::consts::TAU;
+            (snap(a.cos() * d), snap(a.sin() * d))
+        })
+        .collect()
 }
 
 impl Racks {
@@ -142,23 +162,31 @@ impl Racks {
                 let d = d.max(CONTAINER_W + 0.05);
                 vec![(d, 0.0), (0.0, d), (-d, 0.0), (0.0, -d)]
             }
-            Racks::Ring => {
-                // a ring of eight, far enough out that neighbours clear
-                let d = d.max((CONTAINER_W + 0.1) / (std::f32::consts::PI / 8.0).sin() * 0.5 + 0.1);
-                (0..8).map(|k| {
-                    let a = k as f32 / 8.0 * std::f32::consts::TAU;
-                    // (snapped, so opposite places match exactly)
-                    let snap = |v: f32| (v * 1e4).round() / 1e4;
-                    (snap(a.cos() * d), snap(a.sin() * d))
-                }).collect()
-            }
-            Racks::Grid(n, m) => {
-                let pitch = CONTAINER_W + 0.05;
-                let at = |i: usize| (i as f32 - (n as f32 - 1.0) * 0.5) * pitch;
-                let hole = |i: usize| m > 0 && i >= (n - m) / 2 && i < (n - m) / 2 + m;
-                (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).filter(|&(i, j)| !(hole(i) && hole(j))).map(|(i, j)| (at(i), at(j))).collect()
+            Racks::Ring => ring(8, Racks::ring8(d)),
+            Racks::Wide => ring(12, ring_radius(12).max(d)),
+            Racks::Double => {
+                let inner = Racks::ring8(d);
+                let mut v = ring(8, inner);
+                v.extend(ring(14, ring_radius(14).max(inner + CONTAINER_W + 0.3)));
+                v
             }
         }
+    }
+
+    /// a ring of eight's radius: far enough out that neighbours clear
+    fn ring8(d: f32) -> f32 {
+        d.max((CONTAINER_W + 0.1) / (std::f32::consts::PI / 8.0).sin() * 0.5 + 0.1)
+    }
+
+    /// how a container at (x, y) is turned round the rod: those of the
+    /// wide rings to face out from it, the rest square
+    pub fn turn(self, x: f32, y: f32) -> f32 {
+        let wide = match self {
+            Racks::Wide => true,
+            Racks::Double => x.hypot(y) > Racks::ring8(0.0) + 0.6,
+            _ => false,
+        };
+        if wide { y.atan2(x) } else { 0.0 }
     }
 }
 
@@ -613,7 +641,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         rod: 0,
         reactor: 0,
         tank_design: 0,
-        body_len: 4.6,
+        body_len: 5.6,
         ports: 3,
         load: 0,
         racks: Racks::None,
@@ -633,25 +661,25 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Dome, cabin_r: 1.3, retro: 1, body: 1, side: 1, reactor: 1, tank_design: 0, ..base.clone() }),
         class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.4, retro: 0, body: 0, side: 0, reactor: 0, tank_design: 1, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
         class("Wren", "scout", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.25, retro: 2, body: 2, side: 2, reactor: 2, tank_design: 4, paint: grey, accent: [0.2, 0.55, 0.85], tanks: 4, stock_engines: 2, ..base.clone() }),
-        class("Albatross", "long-range courier", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 1.5, retro: 3, body: 3, side: 3, reactor: 3, tank_design: 5, body_len: 8.6, paint: sand, accent: [0.3, 0.28, 0.24], tanks: 12, antennas: 3, ..base.clone() }),
+        class("Albatross", "long-range courier", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 1.5, retro: 3, body: 3, side: 3, reactor: 3, tank_design: 5, body_len: 10.8, paint: sand, accent: [0.3, 0.28, 0.24], tanks: 12, antennas: 3, ..base.clone() }),
         // ---- freighters: a container rod, all the load in containers
         class("Mule", "small freighter", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 4, side: 4, rod: 1, reactor: 4, tank_design: 2, accent: [0.85, 0.45, 0.12], ..freighter(Racks::Pair, 12) }),
         class("Dart", "fast courier", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 5, side: 5, rod: 2, reactor: 5, tank_design: 3, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, tanks: 4, ..freighter(Racks::Pair, 12) }),
         class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Dome, retro: 1, body: 2, side: 1, rod: 3, reactor: 2, tank_design: 5, cabin_r: 1.5, tanks: 12, accent: [0.8, 0.55, 0.1], ..freighter(Racks::Cross, 24) }),
         class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 0, body: 0, side: 0, rod: 0, reactor: 1, tank_design: 1, cabin_r: 1.5, tanks: 4, paint: olive, accent: [0.85, 0.85, 0.82], ..freighter(Racks::Cross, 32) }),
         class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, retro: 3, body: 3, side: 3, rod: 4, reactor: 3, tank_design: 0, cabin_r: 1.5, tanks: 4, paint: sage, ..freighter(Racks::Ring, 48) }),
-        class("Ox", "hauler", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 1, side: 4, rod: 5, reactor: 0, tank_design: 2, cabin_r: 1.5, tanks: 4, paint: sand, accent: [0.45, 0.3, 0.15], ..freighter(Racks::Grid(4, 2), 48) }),
+        class("Ox", "hauler", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 1, side: 4, rod: 5, reactor: 0, tank_design: 2, cabin_r: 1.5, tanks: 4, paint: sand, accent: [0.45, 0.3, 0.15], ..freighter(Racks::Ring, 48) }),
         class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Dome, retro: 2, body: 0, side: 2, rod: 0, reactor: 5, tank_design: 1, cabin_r: 1.6, tanks: 8, antennas: 3, accent: [0.2, 0.2, 0.22], ..freighter(Racks::Ring, 64) }),
-        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 5, body: 4, side: 5, rod: 1, reactor: 4, tank_design: 3, cabin_r: 1.6, tanks: 8, body_len: 8.6, paint: ivory, ..freighter(Racks::Grid(4, 2), 72) }),
-        class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Bullet, retro: 1, body: 5, side: 1, rod: 4, reactor: 2, tank_design: 0, cabin_r: 1.6, tanks: 8, body_len: 8.6, paint: sand, accent: [0.3, 0.28, 0.24], ..freighter(Racks::Grid(5, 1), 144) }),
-        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 3, side: 3, rod: 2, reactor: 3, tank_design: 4, cabin_r: 1.6, tanks: 12, body_len: 8.6, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..freighter(Racks::Grid(5, 1), 192) }),
-        class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::TwinBall, retro: 0, body: 2, side: 0, rod: 3, reactor: 5, tank_design: 5, cabin_r: 1.7, tanks: 12, body_len: 8.6, paint: grey, stock_engines: 2, ..freighter(Racks::Grid(6, 2), 256) }),
-        class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Dome, retro: 4, body: 4, side: 4, rod: 5, reactor: 1, tank_design: 2, cabin_r: 1.7, tanks: 12, body_len: 8.6, antennas: 3, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..freighter(Racks::Grid(6, 2), 384) }),
+        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 5, body: 4, side: 5, rod: 1, reactor: 4, tank_design: 3, cabin_r: 1.6, tanks: 8, body_len: 10.8, paint: ivory, ..freighter(Racks::Ring, 80) }),
+        class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Bullet, retro: 1, body: 5, side: 1, rod: 4, reactor: 2, tank_design: 0, cabin_r: 1.6, tanks: 8, body_len: 10.8, paint: sand, accent: [0.3, 0.28, 0.24], ..freighter(Racks::Wide, 144) }),
+        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 3, side: 3, rod: 2, reactor: 3, tank_design: 4, cabin_r: 1.6, tanks: 12, body_len: 10.8, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..freighter(Racks::Double, 220) }),
+        class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::TwinBall, retro: 0, body: 2, side: 0, rod: 3, reactor: 5, tank_design: 5, cabin_r: 1.7, tanks: 12, body_len: 10.8, paint: grey, stock_engines: 2, ..freighter(Racks::Double, 264) }),
+        class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Dome, retro: 4, body: 4, side: 4, rod: 5, reactor: 1, tank_design: 2, cabin_r: 1.7, tanks: 12, body_len: 10.8, antennas: 3, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..freighter(Racks::Double, 396) }),
         // ---- warships: no rod, an armoured body, a small hold in it
-        class("Kestrel", "patrol boat", ShipSpec { cabin: Cabin::Ogive, retro: 2, body: 2, side: 2, reactor: 3, tank_design: 4, cabin_r: 1.35, body_len: 8.2, tanks: 4, armour: 1.6, ..military.clone() }),
-        class("Lancer", "gunboat", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 3, side: 5, reactor: 5, tank_design: 3, cabin_r: 1.5, body_len: 8.6, tanks: 4, armour: 2.0, paint: field, ..military.clone() }),
-        class("Vanguard", "frigate", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 5, side: 3, reactor: 2, tank_design: 0, cabin_r: 1.7, body_len: 12.0, tanks: 8, armour: 2.4, antennas: 3, stock_engines: 3, ..military.clone() }),
-        class("Dominion", "cruiser", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 5, side: 4, reactor: 4, tank_design: 2, cabin_r: 1.8, body_len: 16.0, tanks: 12, armour: 3.0, antennas: 3, paint: grey, stock_engines: 3, ..military.clone() }),
+        class("Kestrel", "patrol boat", ShipSpec { cabin: Cabin::Ogive, retro: 2, body: 2, side: 2, reactor: 3, tank_design: 4, cabin_r: 1.35, body_len: 10.4, tanks: 4, armour: 1.6, ..military.clone() }),
+        class("Lancer", "gunboat", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 3, side: 5, reactor: 5, tank_design: 3, cabin_r: 1.5, body_len: 10.8, tanks: 4, armour: 2.0, paint: field, ..military.clone() }),
+        class("Vanguard", "frigate", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 5, side: 3, reactor: 2, tank_design: 0, cabin_r: 1.7, body_len: 14.4, tanks: 8, armour: 2.4, antennas: 3, stock_engines: 3, ..military.clone() }),
+        class("Dominion", "cruiser", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 5, side: 4, reactor: 4, tank_design: 2, cabin_r: 1.8, body_len: 18.4, tanks: 12, armour: 3.0, antennas: 3, paint: grey, stock_engines: 3, ..military.clone() }),
     ];
     // smallest first: the traffic picks by size
     classes.sort_by_key(|c| c.capacity);
@@ -686,7 +714,10 @@ mod tests {
             for (i, a) in places.iter().enumerate() {
                 assert!(a.0.abs().max(a.1.abs()) - CONTAINER_W * 0.5 >= s.rod_r * 0.7, "{}: on the rod", c.name);
                 for b in &places[i + 1..] {
-                    assert!((a.0 - b.0).abs().max((a.1 - b.1).abs()) >= CONTAINER_W, "{}: containers overlap", c.name);
+                    // (turned ones: by their distance apart)
+                    let turned = s.racks.turn(a.0, a.1) != 0.0 || s.racks.turn(b.0, b.1) != 0.0;
+                    let apart = if turned { (a.0 - b.0).hypot(a.1 - b.1) } else { (a.0 - b.0).abs().max((a.1 - b.1).abs()) };
+                    assert!(apart >= CONTAINER_W, "{}: containers overlap", c.name);
                 }
             }
         }
