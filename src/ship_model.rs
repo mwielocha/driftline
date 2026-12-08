@@ -245,33 +245,23 @@ pub fn spawn(mut commands: Commands) {
     ));
 }
 
-/// The marks of the engines and thrusters a model is built with: they
-/// show (modules.rs).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a model is built with: its engines' and thrusters' marks (they
+/// show, modules.rs), and what sits in its external slots.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Marks {
     pub engines: u8,
     pub thrusters: u8,
-    /// drones, missile bays and point defence turrets round the
-    /// capsule, in its external slots in that order
-    pub bays: u8,
-    pub drones: u8,
-    /// point defence turrets, in the external slots after the bays
-    pub pds: u8,
-    /// the rockets in the bays' racks: their marks + 1 (0: empty)
+    /// drones, missile bays, point defence turrets and railguns, each in
+    /// its slot (drones are drawn by drone.rs)
+    pub slots: crate::modules::Slots,
+    /// the rockets in the bays' racks, bay by bay: their marks + 1 (0:
+    /// empty)
     pub loaded: [[u8; crate::weapons::SLOTS]; 6],
-    /// a railgun's mark (0: none), in the slot after the turrets
-    pub railgun: u8,
-    /// each point defence turret's mark (its barrels: more for better)
-    pub pds_mk: [u8; 6],
-    /// each missile bay's model (its rack's covers, its band)
-    pub bays_mk: [u8; 6],
-    /// each drone's model
-    pub drones_mk: [u8; 6],
 }
 
 impl Marks {
-    /// the standard fit, Mk1s
-    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, bays: 0, drones: 0, pds: 0, loaded: [[0; crate::weapons::SLOTS]; 6], railgun: 0, pds_mk: [1; 6], bays_mk: [1; 6], drones_mk: [1; 6] };
+    /// the standard fit, Mk1s, nothing outside
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, slots: crate::modules::Slots([None; crate::modules::SLOTS]), loaded: [[0; crate::weapons::SLOTS]; 6] };
 
     /// the player's ship as it is: its modules, and the rockets in its racks
     pub fn of_ship(ship: &Ship) -> Marks {
@@ -285,19 +275,7 @@ impl Marks {
     }
 
     pub fn of(fit: &crate::modules::Fit) -> Marks {
-        let mut pds_mk = [1u8; 6];
-        for (k, &m) in fit.turrets().iter().enumerate().take(6) {
-            pds_mk[k] = m.clamp(1, 4);
-        }
-        let mut bays_mk = [1u8; 6];
-        for (k, &m) in fit.marks(Kind::MissileBay).iter().enumerate().take(6) {
-            bays_mk[k] = m.clamp(1, 5);
-        }
-        let mut drones_mk = [1u8; 6];
-        for (k, &m) in fit.drone_marks().iter().enumerate().take(6) {
-            drones_mk[k] = m.clamp(1, 5);
-        }
-        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), bays: fit.mk(Kind::MissileBay), drones: fit.mk(Kind::Drone), pds: fit.mk(Kind::Pds), loaded: [[0; crate::weapons::SLOTS]; 6], railgun: fit.mk(Kind::Railgun), pds_mk, bays_mk, drones_mk }
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), slots: *fit.slots(), loaded: [[0; crate::weapons::SLOTS]; 6] }
     }
 }
 
@@ -1340,51 +1318,52 @@ fn build_modular(
     }
     add_drive_glow(commands, root, meshes, materials, images, Vec3::Z * (e1 + bell_len), bell_r);
 
-    // ---- missile bays: racks in their ports, their rockets lying along
-    // the hull (thrown out sideways when they fire)
-    for b in 0..marks.bays as usize {
-        let (centre, out) = bay_pod(f, b, marks.drones as usize);
-        let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)), Visibility::Inherited)).id();
-        commands.entity(root).add_child(rack);
-        build_rack(commands, rack, meshes, materials, marks.loaded[b], marks.bays_mk[b.min(5)]);
-    }
-
-    // ---- a railgun, on the cabin's top
-    if marks.railgun > 0 {
-        let (at, out) = railgun_mount(f, marks.railgun);
-        // (its up out from the hull, its barrel forward along -Z: out is
-        // across the hull's axis, so turning Y onto it leaves Z alone)
-        let gun = commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
-        commands.entity(root).add_child(gun);
-        build_railgun(commands, gun, meshes, materials, marks.railgun);
-    }
-
-    // ---- point defence turrets, in the ports after the bays
-    for p in 0..marks.pds as usize {
-        let (pivot, out) = turret_mount(f, p, marks.bays as usize, marks.drones as usize);
-        // raised on its mount off the hull, clear of it
-        let mount = commands.spawn((Transform::from_translation(pivot - out * TURRET_RISE).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
-        commands.entity(root).add_child(mount);
-        build_turret_mount(commands, mount, meshes, materials);
-        let head = commands.spawn((Transform::from_translation(pivot).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, out)), Visibility::Inherited, TurretHead(p))).id();
-        commands.entity(root).add_child(head);
-        build_turret(commands, head, meshes, materials, marks.pds_mk[p.min(5)]);
+    // ---- what sits in the external slots: missile bays (racks, their
+    // rockets lying along the hull, thrown out sideways when they fire),
+    // railguns, point defence turrets (drones: drone.rs)
+    for slot in 0..crate::modules::SLOTS {
+        let Some((kind, mk)) = marks.slots.0[slot] else { continue };
+        let i = marks.slots.index(slot).unwrap_or(0);
+        match kind {
+            Kind::MissileBay => {
+                let (centre, out) = bay_pod(f, slot);
+                let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)), Visibility::Inherited)).id();
+                commands.entity(root).add_child(rack);
+                build_rack(commands, rack, meshes, materials, marks.loaded[i.min(5)], mk.clamp(1, 5));
+            }
+            Kind::Railgun => {
+                let (at, out) = railgun_mount(f, slot, mk);
+                // (its up out from the hull, its barrel forward along -Z: out
+                // is across the hull's axis, so turning Y onto it leaves Z
+                // alone)
+                let gun = commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
+                commands.entity(root).add_child(gun);
+                build_railgun(commands, gun, meshes, materials, mk);
+            }
+            Kind::Pds => {
+                let (pivot, out) = turret_mount(f, slot);
+                // raised on its mount off the hull, clear of it
+                let mount = commands.spawn((Transform::from_translation(pivot - out * TURRET_RISE).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
+                commands.entity(root).add_child(mount);
+                build_turret_mount(commands, mount, meshes, materials);
+                let head = commands.spawn((Transform::from_translation(pivot).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, out)), Visibility::Inherited, TurretHead(i))).id();
+                commands.entity(root).add_child(head);
+                build_turret(commands, head, meshes, materials, mk.clamp(1, 4));
+            }
+            _ => {}
+        }
     }
 }
 
 /// where the first row of ports starts along the port section, m
 const PORT_MARGIN_AT: f32 = 0.5;
 
-/// A railgun's mount on ship spec `f`, for a gun of mark `mk`: on top of
-/// the cabin's port section (its first row), right over the ship's axis
-/// (so from the cockpit its shot runs straight out ahead, under the
-/// crosshair), clear of the ports round the sides and keel; its
-/// trunnions' middle and the way up.
-pub fn railgun_mount(f: &ShipSpec, mk: u8) -> (Vec3, Vec3) {
-    let lay = f.layout();
-    let r = f.cabin.section_r(f.cabin_r);
-    let z = lay.ports_from + PORT_MARGIN_AT + PORT_PITCH * 0.5;
-    (Vec3::Y * (r + RAIL_PYLON * rail_scale(mk)) + Vec3::Z * z, Vec3::Y)
+/// A railgun's mount on ship spec `f`, in external slot `slot`, for a gun
+/// of mark `mk`: on its pylon over the port; its trunnions' middle and
+/// the way up (out from the hull).
+pub fn railgun_mount(f: &ShipSpec, slot: usize, mk: u8) -> (Vec3, Vec3) {
+    let (at, out) = hardpoint(f, slot);
+    (at + out * RAIL_PYLON * rail_scale(mk), out)
 }
 
 /// how high a railgun's mount holds its trunnions over the hull, m, for
@@ -1661,9 +1640,8 @@ pub fn build_turret(commands: &mut Commands, head: Entity, meshes: &mut Assets<M
     }
 }
 
-/// External slot `k` (the drones' first, then the bays', then the
-/// turrets') on ship spec `f`: a port on its cabin's port section, in rows
-/// of three (starboard, port, keel) from the front; where it sits on the
+/// External slot `k` on ship spec `f`: a port on its body, in rows of
+/// three (starboard, port, keel) from the front; where it sits on the
 /// hull, and which way is out.
 pub fn hardpoint(f: &ShipSpec, k: usize) -> (Vec3, Vec3) {
     let lay = f.layout();
@@ -1674,10 +1652,10 @@ pub fn hardpoint(f: &ShipSpec, k: usize) -> (Vec3, Vec3) {
     (out * f.cabin.section_r(f.cabin_r) + Vec3::Z * z, out)
 }
 
-/// Point defence turret `p` on ship design `f` with `bays` missile bays:
+/// A point defence turret in external slot `slot` on ship design `f`:
 /// the pivot of its head, and which way is out.
-pub fn turret_mount(f: &ShipSpec, p: usize, bays: usize, drones: usize) -> (Vec3, Vec3) {
-    let (at, out) = hardpoint(f, drones + bays + p);
+pub fn turret_mount(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
+    let (at, out) = hardpoint(f, slot);
     (at + out * TURRET_RISE, out)
 }
 
@@ -1773,11 +1751,10 @@ pub fn rack_turn(out: Vec3) -> Quat {
     Quat::from_rotation_z(out.y.atan2(out.x))
 }
 
-/// Missile bay pod `b` on ship design `f` with `drones` drones: its
-/// middle, and the way its tubes face (out from the capsule). The bays
-/// take the external slots after the drones'.
-pub fn bay_pod(f: &ShipSpec, b: usize, drones: usize) -> (Vec3, Vec3) {
-    let (at, out) = hardpoint(f, drones + b);
+/// A missile bay's pod in external slot `slot` on ship design `f`: its
+/// middle, and the way its tubes face (out from the hull).
+pub fn bay_pod(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
+    let (at, out) = hardpoint(f, slot);
     // (the rack's back against the hull)
     (at + out * (RACK.0 + 0.02), out)
 }

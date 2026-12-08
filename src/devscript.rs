@@ -621,7 +621,13 @@ fn run(
                         ship.fit.set(Kind::Pds, k);
                     }
                     ship.fit.set(Kind::Railgun, n.min(3));
-                    extra.2.on = true;
+                    extra.2.on = [true; crate::railgun::GUNS];
+                }
+            }
+            // every turret's magazine at N rounds
+            "ammo" => {
+                if let Ok(n) = arg.trim().parse::<u32>() {
+                    ship.pds_ammo = [n; 6];
                 }
             }
             // a cargo container D m ahead

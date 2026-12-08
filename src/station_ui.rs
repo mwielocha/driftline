@@ -38,20 +38,20 @@ const STATION_VIEW: Vec2 = Vec2::new(560.0, 360.0);
 const SHIP_VIEW: Vec2 = Vec2::new(440.0, 300.0);
 const MODULE_VIEW: Vec2 = Vec2::new(480.0, 300.0);
 pub(crate) const OWN_VIEW: Vec2 = Vec2::new(600.0, 560.0);
-const VIEW_FOV: f32 = 0.6;
+pub(crate) const VIEW_FOV: f32 = 0.6;
 /// drag: radians per pixel
-const DRAG_TURN: f32 = 0.008;
+pub(crate) const DRAG_TURN: f32 = 0.008;
 /// after a drag, the view stands still this long before it turns by
 /// itself again, s
 const IDLE_SECS: f32 = 4.0;
 
-const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
-const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
-const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+pub(crate) const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+pub(crate) const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
+pub(crate) const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 pub(crate) const PANEL: Color = Color::srgba(0.02, 0.06, 0.04, 0.9);
 const BUTTON: Color = Color::srgba(0.05, 0.16, 0.1, 1.0);
 const BUTTON_HOVER: Color = Color::srgba(0.1, 0.3, 0.18, 1.0);
-const SELECTED: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
+pub(crate) const SELECTED: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -63,17 +63,22 @@ pub enum Tab {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Yard {
     Ships,
-    Upgrades,
+    /// the modules inside
+    Systems,
+    /// what sits in the external slots
+    Weapons,
+    /// the missile racks
+    Ordnance,
 }
 
 /// A 3D view's orbit round its model.
 #[derive(Clone, Copy)]
 pub struct Orbit {
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
+    pub(crate) zoom: f32,
     /// seconds since it was last dragged
-    idle: f32,
+    pub(crate) idle: f32,
 }
 
 impl Default for Orbit {
@@ -88,11 +93,21 @@ pub struct StationScreen {
     /// the ship screen (ship_screen.rs), open instead
     pub ship_open: bool,
     tab: Tab,
-    yard: Yard,
+    pub(crate) yard: Yard,
     /// the ship class picked in the shipyard
     pick: usize,
-    /// the module picked in the upgrades list (modules.rs)
-    module: usize,
+    /// the module picked on the Systems tab (modules.rs)
+    pub(crate) module: usize,
+    /// the Weapons & modules tab's slot picked, and the module picked for it
+    pub(crate) slot: usize,
+    pub(crate) ext: usize,
+    /// the Ordnance tab's rack picked, and the missile type
+    pub(crate) rack: usize,
+    pub(crate) missile: usize,
+    /// a point defence turret picked instead (its magazine to refill), and
+    /// its module, to show
+    pub(crate) turret: Option<usize>,
+    pub(crate) turret_module: usize,
     station_orbit: Orbit,
     ship_orbit: Orbit,
     module_orbit: Orbit,
@@ -102,11 +117,40 @@ pub struct StationScreen {
 
 impl StationScreen {
     /// (dev) open on page `k`: the station, the market, the shipyard's
-    /// ships, its upgrades
+    /// ships, systems, weapons & modules, ordnance
     pub fn dev_page(&mut self, k: usize) {
         self.open = true;
-        self.tab = [Tab::Station, Tab::Market, Tab::Shipyard, Tab::Shipyard][k.min(3)];
-        self.yard = if k == 3 { Yard::Upgrades } else { Yard::Ships };
+        self.tab = [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)];
+        self.yard = [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)];
+    }
+
+    /// on a tab of the shipyard's past its ships
+    pub(crate) fn on_yard_tabs(&self) -> bool {
+        self.tab == Tab::Shipyard && self.yard != Yard::Ships
+    }
+
+    /// item `k` of tab `yard`'s list picked
+    pub(crate) fn pick_item(&mut self, yard: Yard, k: usize) {
+        match yard {
+            Yard::Systems => self.module = k,
+            Yard::Weapons => self.ext = k,
+            Yard::Ordnance => {
+                self.missile = k;
+                self.turret = None;
+            }
+            Yard::Ships => self.pick = k,
+        }
+    }
+
+    /// what the item view shows: the module (or past them, the missile)
+    /// picked on the tab open
+    fn module_shown(&self) -> usize {
+        match self.yard {
+            Yard::Weapons => self.ext,
+            Yard::Ordnance if self.turret.is_some() => self.turret_module,
+            Yard::Ordnance => MODULES.len() + self.missile,
+            _ => self.module,
+        }
     }
 
     /// (dev) open on the shipyard's ships, class `k` picked
@@ -117,12 +161,16 @@ impl StationScreen {
         self.pick = k;
     }
 
-    /// (dev) open on the shipyard's upgrades, item `k` picked
+    /// (dev) open on the shipyard's item `k` (a module on its tab, or past
+    /// them a missile)
     pub fn dev_upgrades(&mut self, k: usize) {
         self.open = true;
         self.tab = Tab::Shipyard;
-        self.yard = Yard::Upgrades;
-        self.module = k;
+        match MODULES.get(k) {
+            Some(m) if m.kind.external() => (self.yard, self.ext) = (Yard::Weapons, k),
+            Some(_) => (self.yard, self.module) = (Yard::Systems, k),
+            None => (self.yard, self.missile) = (Yard::Ordnance, k - MODULES.len()),
+        }
     }
 }
 
@@ -135,6 +183,12 @@ impl Default for StationScreen {
             yard: Yard::Ships,
             pick: 0,
             module: 0,
+            slot: 0,
+            ext: MODULES.iter().position(|m| m.kind.external()).unwrap_or(0),
+            rack: 0,
+            missile: 0,
+            turret: None,
+            turret_module: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -157,7 +211,7 @@ pub struct YardButton(Yard);
 #[derive(Component)]
 pub struct Page(Tab);
 #[derive(Component)]
-pub struct YardPage(Yard);
+pub struct YardPage(pub Yard);
 #[derive(Component)]
 pub struct TitleText;
 #[derive(Component)]
@@ -258,7 +312,7 @@ pub enum Preview {
     Own,
 }
 #[derive(Component)]
-pub struct PreviewCamera(Preview);
+pub struct PreviewCamera(pub(crate) Preview);
 #[derive(Component)]
 pub struct PreviewLight(Preview, Vec3);
 /// a 3D view's model, and the thing it was built for (system or class)
@@ -302,9 +356,21 @@ pub enum Gate {
     MarketSell(usize),
     /// the ship picked in the shipyard, bought
     Ship,
-    /// the module (or missile) picked in the upgrades list, bought or sold
+    /// the module picked on the Systems tab, bought or sold
     ModuleBuy,
     ModuleSell,
+    /// the Weapons & modules tab: the module picked fitted in the slot
+    /// picked; what is there taken off
+    SlotFit,
+    SlotClear,
+    /// the Ordnance tab: a missile of the type picked bought into the
+    /// rack picked; the rack filled; one sold
+    RackBuy,
+    RackFill,
+    RackSell,
+    /// the turret picked's magazine filled; every turret's
+    AmmoFill,
+    AmmoAll,
     Repair,
     /// the tank filled from the market
     Refuel,
@@ -402,6 +468,7 @@ pub fn gate_buttons(
                 let cost = repair_cost(&ship);
                 cost > 0 && ship.credits >= cost
             }
+            Gate::SlotFit | Gate::SlotClear | Gate::RackBuy | Gate::RackFill | Gate::RackSell | Gate::AmmoFill | Gate::AmmoAll => crate::yard::gate(&ship, &screen, *gate),
             Gate::Refuel => {
                 let here = ship.station;
                 let price = market::station_prices(model.station_info(here))[market::FUEL];
@@ -546,7 +613,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     spawn_view(&mut commands, Preview::Module, MODULE_LAYER, module_image.clone(), -4);
     let own_image = view_image(&mut images, OWN_VIEW);
     spawn_view(&mut commands, Preview::Own, OWN_LAYER, own_image.clone(), -5);
-    commands.insert_resource(OwnImage(own_image));
+    commands.insert_resource(OwnImage(own_image.clone()));
 
     let root = commands
         .spawn((
@@ -608,7 +675,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         r.spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
             station_page(pages, station_image);
             market_page(pages);
-            shipyard_page(pages, ship_image, module_image);
+            shipyard_page(pages, ship_image, module_image, own_image);
         });
         r.spawn(Node { column_gap: Val::Px(20.0), ..default() }).with_children(|f| {
             f.spawn((Text::new("left drag on a view: turn it   scroll: zoom   O: close   L: undock"), text(13.0, DIM)));
@@ -650,7 +717,7 @@ pub(crate) fn spawn_view_node(parent: &mut ChildSpawnerCommands, which: Preview,
 }
 
 impl StationScreen {
-    fn orbit_mut(&mut self, which: Preview) -> &mut Orbit {
+    pub(crate) fn orbit_mut(&mut self, which: Preview) -> &mut Orbit {
         match which {
             Preview::Station => &mut self.station_orbit,
             Preview::Ship => &mut self.ship_orbit,
@@ -811,12 +878,12 @@ const SHIP_COLUMNS: [(f32, &str); 9] = [
     (80.0, "price, cr"),
 ];
 
-fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_image: Handle<Image>) {
+fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_image: Handle<Image>, own_image: Handle<Image>) {
     pages
         .spawn((Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
         .with_children(|p| {
             p.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|t| {
-                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Upgrades, "Upgrades")] {
+                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Systems, "Systems"), (Yard::Weapons, "Weapons & modules"), (Yard::Ordnance, "Ordnance")] {
                     button(t, label, YardButton(yard)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                         if left(&ev) {
                             screen.yard = yard;
@@ -891,54 +958,13 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                         });
                 });
             });
-            // upgrades: the modules, and the one picked in 3D
-            p.spawn((Node { display: Display::None, column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, YardPage(Yard::Upgrades))).with_children(|row| {
-                row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..default() }))
-                    .with_children(|list| {
-                        list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
-                            for (w, s) in MODULE_COLUMNS {
-                                h.spawn(cell(w, s, 13.0, DIM));
-                            }
-                        });
-                        crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
-                        // the modules, then the missiles
-                        let items = MODULES.iter().map(|m| (m.name, m.price)).chain(crate::weapons::MISSILES.iter().map(|m| (m.name, m.price)));
-                        for (k, (name, price)) in items.enumerate() {
-                            list.spawn((
-                                Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(1.5)), ..default() },
-                                BackgroundColor(Color::NONE),
-                                ModuleRow(k),
-                            ))
-                            .with_children(|r| {
-                                let name = if k >= MODULES.len() { format!("{name} missile") } else { name.to_string() };
-                                // (a faction's own make: in its colour)
-                                let colour = MODULES.get(k).and_then(|m| m.faction).map_or(GREEN, |f| {
-                                    let c = crate::factions::FACTIONS[f as usize].colour;
-                                    Color::srgb(c[0], c[1], c[2])
-                                });
-                                r.spawn(cell(MODULE_COLUMNS[0].0, &name, 13.0, colour));
-                                r.spawn(cell(MODULE_COLUMNS[1].0, &price.to_string(), 13.0, GREEN));
-                                r.spawn((cell(MODULE_COLUMNS[2].0, "", 13.0, AMBER), ModuleFitted(k)));
-                            })
-                            .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
-                                if left(&ev) {
-                                    screen.module = k;
-                                }
-                            });
-                        }
-                        });
-                        list.spawn((
-                            Text::new("Engines and thrusters can only be exchanged for\nanother mark. The yard buys modules back for half,\nand they move to any ship you change to."),
-                            text(13.0, DIM),
-                            Node { margin: UiRect::top(Val::Px(10.0)), ..default() },
-                        ));
-                    });
-                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(MODULE_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|side| {
-                    spawn_view_node(side, Preview::Module, module_image, MODULE_VIEW);
-                    side.spawn(panel(Node { padding: UiRect::all(Val::Px(12.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }))
-                        .with_children(|i| {
-                            i.spawn(Node { column_gap: Val::Px(10.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
-                                button(r, "", (DynLabel::ModuleBuy, Gate::ModuleBuy)).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
+            crate::yard::pages(p, module_image, own_image);
+        });
+}
+
+/// The Systems tab's buy and sell buttons, for the module picked.
+pub(crate) fn module_buttons(r: &mut ChildSpawnerCommands) {
+    button(r, "", (DynLabel::ModuleBuy, Gate::ModuleBuy)).observe(|ev: On<PointerClick>, screen: Res<StationScreen>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
                                     if left(&ev) && ship.docked {
                                         let ship = &mut *ship;
                                         match MODULES.get(screen.module) {
@@ -991,29 +1017,8 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                                         }
                                     }
                                 });
-                            });
-                            // (under the buttons, so they stay put from one module to the next)
-                            crate::scroll::scroll_box(i, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, ..default() }, (), |t| {
-                                t.spawn((Text::new(""), text(14.0, GREEN), ModuleInfoText));
-                            });
-                        });
-                });
-                // the systems' repairs, in a column of their own
-                crate::scroll::scroll_box(row, Node { flex_grow: 1.0, min_width: Val::Px(260.0), padding: UiRect::all(Val::Px(10.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, (), crate::status::spawn_repairs);
-            });
-        });
 }
 
-const MODULE_COLUMNS: [(f32, &str); 3] = [(220.0, "module"), (90.0, "price, cr"), (50.0, "")];
-
-/// a row of the upgrades list: module
-#[derive(Component)]
-pub struct ModuleRow(usize);
-/// a row's "fitted" mark
-#[derive(Component)]
-pub struct ModuleFitted(usize);
-#[derive(Component)]
-pub struct ModuleInfoText;
 /// a button whose label follows the ship and the pick
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum DynLabel {
@@ -1022,6 +1027,13 @@ pub enum DynLabel {
     Refuel,
     ModuleBuy,
     ModuleSell,
+    SlotFit,
+    SlotClear,
+    RackBuy,
+    RackFill,
+    RackSell,
+    AmmoFill,
+    AmmoAll,
 }
 
 
@@ -1185,8 +1197,9 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
     } else {
         ship.credits -= cost;
         ship.class = class;
-        // (its tank may be smaller)
+        // (its tank may be smaller; and its slots fewer)
         ship.fuel = ship.fuel.min(c.fuel_cap);
+        ship.fit.compact(c.external_slots());
         // (a new hull: its systems as good as new)
         ship.health = Default::default();
         msg.show(if cost >= 0 {
@@ -1261,7 +1274,6 @@ pub struct ScreenUi<'w, 's> {
     tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<YardButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<TabButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
-    module_rows: Query<'w, 's, (&'static ModuleRow, &'static mut BackgroundColor, &'static mut Node), (Without<TabButton>, Without<YardButton>, Without<ShipRow>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     texts: Query<
         'w,
         's,
@@ -1272,8 +1284,6 @@ pub struct ScreenUi<'w, 's> {
             Option<&'static StationInfoText>,
             Option<&'static ShipInfoText>,
             Option<&'static MarketCell>,
-            Option<&'static ModuleInfoText>,
-            Option<&'static ModuleFitted>,
         ),
         Without<DockedCell>,
     >,
@@ -1319,16 +1329,25 @@ pub fn update(
     // only the big stations have shipyards; a mining corporation's
     // stations an outfitter (its drones)
     let here = ship.docked.then(|| model.station_info(ship.station));
-    let yard = here.is_some_and(|st| st.shipyard || outfitter(st));
-    let full_yard = here.is_some_and(|st| st.shipyard);
-    if !full_yard && screen.yard == Yard::Ships {
-        screen.yard = Yard::Upgrades;
+    let dev = DEV_ALL.load(std::sync::atomic::Ordering::Relaxed);
+    let yard = here.is_some_and(|st| st.shipyard || outfitter(st) || dev);
+    let full_yard = here.is_some_and(|st| st.shipyard || dev);
+    // (an outfitter: its drones only, on the Weapons & modules tab)
+    if !full_yard && screen.yard != Yard::Weapons {
+        screen.yard = Yard::Weapons;
     }
-    // (what is on sale here: the module picked one of them)
+    // (what is on sale here: each tab's pick one of them)
     let sells = |k: usize| here.is_some_and(|st| on_sale(k, st));
-    if yard && !sells(screen.module) {
-        if let Some(k) = (0..MODULES.len() + crate::weapons::MISSILES.len()).find(|&k| sells(k)) {
-            screen.module = k;
+    if yard {
+        if !(sells(screen.module) && crate::yard::is_system(screen.module)) {
+            if let Some(k) = (0..MODULES.len()).find(|&k| sells(k) && crate::yard::is_system(k)) {
+                screen.module = k;
+            }
+        }
+        if !(sells(screen.ext) && crate::yard::is_external(screen.ext)) {
+            if let Some(k) = (0..MODULES.len()).find(|&k| sells(k) && crate::yard::is_external(k)) {
+                screen.ext = k;
+            }
         }
     }
     if !yard && screen.tab == Tab::Shipyard {
@@ -1340,7 +1359,9 @@ pub fn update(
             node.display = want;
         }
     }
-    let own = ship_shown.then(|| OwnShip::of(&ship));
+    // (your ship: on the ship screen, and on the shipyard's slots' and
+    // racks' tabs)
+    let own = (ship_shown || shown && screen.tab == Tab::Shipyard && matches!(screen.yard, Yard::Weapons | Yard::Ordnance)).then(|| OwnShip::of(&ship));
     previews.update(&mut commands, &mut screen, &model, ship.station, shown, own, time.delta_secs());
     if !shown {
         return;
@@ -1359,7 +1380,7 @@ pub fn update(
         }
     }
     for (b, mut bg, mut c, mut node) in ui.yard_tabs.iter_mut() {
-        let show = if b.0 == Yard::Ships && !full_yard { Display::None } else { Display::Flex };
+        let show = if b.0 != Yard::Weapons && !full_yard { Display::None } else { Display::Flex };
         if node.display != show {
             node.display = show;
         }
@@ -1368,19 +1389,6 @@ pub fn update(
             c.0 = want;
             bg.0 = want;
         }
-    }
-    for (r, mut bg, mut node) in ui.module_rows.iter_mut() {
-        let show = if sells(r.0) { Display::Flex } else { Display::None };
-        if node.display != show {
-            node.display = show;
-        }
-        bg.0 = if r.0 == screen.module {
-            SELECTED
-        } else if MODULES.get(r.0).map_or_else(|| crate::weapons::count(&ship, r.0 - MODULES.len()) > 0, |m| ship.fit.fitted(m)) {
-            Color::srgba(0.1, 0.18, 0.12, 1.0)
-        } else {
-            Color::NONE
-        };
     }
     for (r, mut bg) in ui.rows.iter_mut() {
         bg.0 = if r.0 == screen.pick {
@@ -1477,29 +1485,14 @@ pub fn update(
         c => format!("Repair hull: {:.0}% now, {c} cr", ship.hull * 100.0),
     };
 
-    // the module picked: what it does, and what it would do for this ship
-    let (module_info, module_buy, module_sell) = match MODULES.get(screen.module) {
-        Some(m) => module_texts(&ship, m),
-        None => {
-            let k = screen.module - MODULES.len();
-            let ty = &crate::weapons::MISSILES[k];
-            (crate::weapons::missile_info(&ship, k), format!("Buy one for {} cr", ty.price), format!("Sell one for {} cr", ty.price / 2))
-        }
+    // the Systems tab's module picked: its buttons' labels
+    let (module_buy, module_sell) = match MODULES.get(screen.module) {
+        Some(m) => module_labels(&ship, m),
+        None => (String::new(), String::new()),
     };
 
-    for (mut t, title_m, status_m, info_m, ship_m, market_m, module_m, fitted_m) in ui.texts.iter_mut() {
-        let s = if module_m.is_some() {
-            module_info.clone()
-        } else if let Some(f) = fitted_m {
-            match MODULES.get(f.0) {
-                Some(m) if m.kind.counted() && ship.fit.fitted(m) => format!("x{}", ship.fit.count(m)),
-                Some(m) => if ship.fit.fitted(m) { "fitted".to_string() } else { String::new() },
-                None => match crate::weapons::count(&ship, f.0 - MODULES.len()) {
-                    0 => String::new(),
-                    n => format!("x{n}"),
-                },
-            }
-        } else if title_m.is_some() {
+    for (mut t, title_m, status_m, info_m, ship_m, market_m) in ui.texts.iter_mut() {
+        let s = if title_m.is_some() {
             title.clone()
         } else if status_m.is_some() {
             status.clone()
@@ -1521,13 +1514,14 @@ pub fn update(
         .iter()
         .filter_map(|(ch, which)| {
             let s = match which {
-                DynLabel::Ship => &buy_label,
-                DynLabel::Repair => &repair_label,
-                DynLabel::Refuel => &refuel_label,
-                DynLabel::ModuleBuy => &module_buy,
-                DynLabel::ModuleSell => &module_sell,
+                DynLabel::Ship => buy_label.clone(),
+                DynLabel::Repair => repair_label.clone(),
+                DynLabel::Refuel => refuel_label.clone(),
+                DynLabel::ModuleBuy => module_buy.clone(),
+                DynLabel::ModuleSell => module_sell.clone(),
+                &w => crate::yard::label(&ship, &screen, w),
             };
-            ch.first().map(|&e| (e, s.clone()))
+            ch.first().map(|&e| (e, s))
         })
         .collect();
     for (e, s) in labels {
@@ -1594,7 +1588,7 @@ pub static DEV_ALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// modules, then the missiles): a shipyard all the standard ones, and its
 /// owner's own makes; a mining corporation's outfitter its drones and its
 /// own makes.
-fn on_sale(k: usize, st: &crate::galaxy::StationInfo) -> bool {
+pub(crate) fn on_sale(k: usize, st: &crate::galaxy::StationInfo) -> bool {
     if DEV_ALL.load(std::sync::atomic::Ordering::Relaxed) {
         return true;
     }
@@ -1613,74 +1607,9 @@ fn outfitter(st: &crate::galaxy::StationInfo) -> bool {
     crate::factions::station_owner(st).is_some_and(|f| crate::factions::FACTIONS[f as usize].kind == crate::factions::Kind::Mining)
 }
 
-/// a module's figures, for the shipyard: what it reaches, how fast it
-/// works, what it hits for
-fn module_figures(m: &modules::Module) -> String {
-    use modules::Kind;
-    match m.kind {
-        Kind::Drone => format!("\nreach {}, mines a load in {:.0} s\n", crate::hud::fmt_dist(crate::drone::drone_range(m.mk)), crate::drone::drone_mine_secs(m.mk)),
-        Kind::Pds => {
-            let g = crate::pds::spec(m.mk);
-            format!("\n{:.0} rounds/s, {:.2} warhead points a round, a close round downs a missile {:.0}% of the time\n", g.rate, g.points, crate::pds::kill_chance(g.tracking) * 100.0)
-        }
-        Kind::MissileBay => format!("\nreleases in {:.2} s, warheads x{:.2}\n", crate::weapons::bay_delay(m.mk), crate::weapons::bay_punch(m.mk)),
-        Kind::Railgun => format!("\n{:.0} warhead points a hit, charges in {:.0} s\n", crate::railgun::slug_points(m.mk), crate::railgun::recycle(m.mk)),
-        Kind::Engines => format!("\nthrust x{:.2}, fuel x{:.2}\n", modules::engine_k(m.mk), modules::engine_fuel_k(m.mk)),
-        Kind::JumpDrive => format!("\njumps up to {:.0} ly, warms up in {} s\n", crate::galaxy::drive_range(m.mk), modules::drive_warmup(m.mk)),
-        Kind::Thrusters => {
-            let (t, p) = modules::thruster_k(m.mk);
-            format!("\nturning x{t:.1}, side push x{p:.1}\n")
-        }
-        _ => String::new(),
-    }
-}
-
-/// What the shipyard says of module `m`: what it does (and would do for
-/// this ship), and its buy and sell buttons' labels.
-fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
-    let c = &CLASSES[ship.class];
-    // (its lines run on, to wrap as the panel is wide)
-    let mut module_info = format!("{}\n{}\n", m.name.to_uppercase(), m.about.replace('\n', " "));
-    if let Some(f) = m.faction {
-        let fac = &crate::factions::FACTIONS[f as usize];
-        let s = ship.standing[f as usize];
-        module_info += &format!(
-            "\n{}'s own make: sold to pilots standing {:+.0} or better with them; yours {:+.0}{}\n",
-            fac.name,
-            modules::SPECIAL_STANDING,
-            s,
-            if s >= modules::SPECIAL_STANDING { "" } else { ": NOT ENOUGH" }
-        );
-    }
-    module_info += &module_figures(m);
-    if matches!(m.kind, modules::Kind::Engines | modules::Kind::Thrusters) {
-        let base = c.perf(ship.cargo_used());
-        let mut with = ship.fit;
-        with.set(m.kind, m.mk);
-        let (now, then) = (ship.fit.apply(base), with.apply(base));
-        module_info += &format!(
-            "\nyour {} as laden: {:.2} g, turns {:.0} deg/s\nwith this: {:.2} g, turns {:.0} deg/s\n",
-            c.name,
-            now.main / 9.81,
-            now.turn_rate.to_degrees(),
-            then.main / 9.81,
-            then.turn_rate.to_degrees()
-        );
-    }
-    module_info += &match ship.fit.current(m.kind) {
-        Some(cur) if cur.mk == m.mk => "\nFITTED".to_string(),
-        Some(cur) => format!("\nfitted now: {} (part exchange {} cr)", cur.name, cur.resale()),
-        None => "\nnot fitted".to_string(),
-    };
-    if m.kind.external() {
-        module_info += &format!("\nexternal slots: {} of {} taken", ship.fit.externals(), c.external_slots());
-    }
-    if m.kind.counted() {
-        module_info += &format!("\n{}s fitted: {}", m.kind.label(), ship.fit.mk(m.kind));
-    }
-    let module_buy = if m.kind.counted() {
-        format!("Add one for {} cr", m.price)
-    } else if ship.fit.fitted(m) {
+/// The Systems tab's buy and sell buttons' labels, for module `m`.
+fn module_labels(ship: &Ship, m: &modules::Module) -> (String, String) {
+    let module_buy = if ship.fit.fitted(m) {
         "Fitted".to_string()
     } else {
         let cost = modules::exchange_cost(&ship.fit, m);
@@ -1690,13 +1619,10 @@ fn module_texts(ship: &Ship, m: &modules::Module) -> (String, String, String) {
         "Sell".to_string()
     } else if m.kind.required() {
         "Exchange only".to_string()
-    } else if m.kind.counted() {
-        format!("Sell one for {} cr", m.resale())
     } else {
         format!("Sell for {} cr", m.resale())
     };
-
-    (module_info, module_buy, module_sell)
+    (module_buy, module_sell)
 }
 
 /// A cell of the market: good `g` (fuel past the goods), column `col`.
@@ -1740,7 +1666,10 @@ impl OwnShip {
 
     /// what the model was built for, to tell when it must be built again
     fn key(&self) -> usize {
-        self.class * 10_000_000_000 + self.shown * 1_000_000 + self.marks.engines as usize * 100_000 + self.marks.thrusters as usize * 10_000 + (self.marks.bays as usize * 7 + self.marks.pds as usize) * 10 + self.marks.drones as usize + self.drone as usize * 0
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.class, self.shown, self.marks, self.drone).hash(&mut h);
+        h.finish() as usize
     }
 }
 
@@ -1760,7 +1689,7 @@ impl Previews<'_, '_> {
     fn update(&mut self, commands: &mut Commands, screen: &mut StationScreen, model: &SystemModel, ship_station: usize, shown: bool, own: Option<OwnShip>, dt: f32) {
         let want_station = shown && screen.tab == Tab::Station;
         let want_ship = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Ships;
-        let want_module = shown && screen.tab == Tab::Shipyard && screen.yard == Yard::Upgrades;
+        let want_module = shown && screen.on_yard_tabs();
         let wants = |w: Preview| match w {
             Preview::Station => want_station,
             Preview::Ship => want_ship,
@@ -1790,7 +1719,7 @@ impl Previews<'_, '_> {
             let of = match m.which {
                 Preview::Station => model.index * 64 + ship_station,
                 Preview::Ship => screen.pick,
-                Preview::Module => screen.module,
+                Preview::Module => screen.module_shown(),
                 Preview::Own => own.map_or(m.of, |o| o.key()),
             };
             if m.of != of {
@@ -1835,8 +1764,8 @@ impl Previews<'_, '_> {
         }
         if want_module && !have.2 {
             let root = commands.spawn((Transform::default(), Visibility::Hidden, Propagate(RenderLayers::layer(MODULE_LAYER)))).id();
-            let size = crate::module_model::build(commands, root, &mut self.meshes, &mut self.materials, screen.module);
-            commands.entity(root).insert(PreviewModel { which: Preview::Module, of: screen.module, size, fresh: true });
+            let size = crate::module_model::build(commands, root, &mut self.meshes, &mut self.materials, screen.module_shown());
+            commands.entity(root).insert(PreviewModel { which: Preview::Module, of: screen.module_shown(), size, fresh: true });
         }
 
         if let Some(o) = own.filter(|_| !have.3) {
@@ -1850,11 +1779,12 @@ impl Previews<'_, '_> {
                 ))
                 .id();
             crate::ship_model::build_ship(commands, root, &mut self.meshes, &mut self.materials, &mut self.images, o.class, o.shown, o.marks);
-            for i in 0..o.marks.drones as usize {
-                let (at, r) = crate::drone::mount(o.class, i);
+            for (slot, item) in o.marks.slots.0.iter().enumerate() {
+                let Some((modules::Kind::Drone, mk)) = *item else { continue };
+                let (at, r) = crate::drone::mount(o.class, slot);
                 let bay = commands.spawn((Transform::from_translation(at).with_rotation(r), Visibility::Inherited)).id();
                 commands.entity(root).add_child(bay);
-                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still, o.marks.drones_mk[i.min(5)]);
+                crate::drone::build_pod(commands, bay, &mut self.meshes, &mut self.materials, crate::drone::PodUse::Still, mk.clamp(1, 5));
             }
         }
 
@@ -1891,7 +1821,8 @@ impl Previews<'_, '_> {
             let fill = match pc.0 {
                 Preview::Station => 0.75,
                 Preview::Ship => 0.9,
-                Preview::Own => 1.15,
+                // (closer in the shipyard, where its slots are picked)
+                Preview::Own => if shown { 0.72 } else { 1.15 },
                 // sized by eye, a margin round them
                 Preview::Module => 1.3,
             };

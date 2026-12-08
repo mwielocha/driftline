@@ -307,12 +307,12 @@ fn fmt_secs(s: f64) -> String {
     if s < 60 { format!("{s} s") } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
-/// Where drone `i` sits on ship class `class`: in external slot `i` on the
-/// capsule's side, docked by its flat top, its engine out (ship frame: the
-/// drone's middle, and its attitude).
-pub fn mount(class: usize, i: usize) -> (Vec3, Quat) {
+/// Where a drone in external slot `slot` sits on ship class `class`: on
+/// the body's side, docked by its flat top, its engine out (ship frame:
+/// the drone's middle, and its attitude).
+pub fn mount(class: usize, slot: usize) -> (Vec3, Quat) {
     let Design::Modular(f) = &CLASSES[class].design;
-    let (at, out) = crate::ship_model::hardpoint(f, i);
+    let (at, out) = crate::ship_model::hardpoint(f, slot);
     (at + out * (TOP_Z + 0.04), Quat::from_rotation_arc(Vec3::NEG_Z, -out))
 }
 
@@ -498,7 +498,7 @@ pub fn fly(
     let t = clock.t;
     let class = ship.class;
     let mount_at = |i: usize, ship: &Ship| {
-        let (at, _) = mount(class, i);
+        let (at, _) = mount(class, ship.fit.slot_of(crate::modules::Kind::Drone, i));
         ship.pos + ship.rot * at.as_dvec3()
     };
     // room in the hold, less what the drones out will bring
@@ -799,7 +799,7 @@ pub fn fly(
         // round coming in)
         let (pos, face) = if matches!(was, Phase::Outbound | Phase::Returning) {
             let q = ship.rot;
-            let hull = q * (mount(ship.class, i).1 * Vec3::NEG_Z).as_dvec3();
+            let hull = q * (mount(ship.class, ship.fit.slot_of(crate::modules::Kind::Drone, i)).1 * Vec3::NEG_Z).as_dvec3();
             let (w, turn) = if was == Phase::Outbound { (smooth(k / SLOT_SHARE), smooth(k / SLOT_SHARE)) } else { (smooth((1.0 - k) / SLOT_SHARE), smooth((1.0 - k) / SLOT_SHARE)) };
             let mut p = pos;
             for _ in 0..2 {
@@ -902,7 +902,7 @@ pub fn place(
             tr.translation = (u.pos - ship.pos).as_vec3();
             tr.rotation = u.rot;
         } else {
-            let (at, r) = mount(ship.class, m.0);
+            let (at, r) = mount(ship.class, ship.fit.slot_of(crate::modules::Kind::Drone, m.0));
             let q = ship.rot.as_quat();
             tr.translation = q * at;
             tr.rotation = q * r;
