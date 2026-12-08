@@ -129,10 +129,14 @@ its figures are built from, to be tinkered with:
   long, necked at its joints, carrying its containers (1.25 x 1.25 x
   3 m) on cradles round it: a pair, a cross, a ring of eight, a 4 x 4
   or 5 x 5 or 6 x 6 grid with its middle left for the rod. Every
-  container carries the same, 2 t, and the cabin 4 t more: a class's
-  most load sets how many containers it carries, and those how many
-  segments its rod has (the last perhaps part full), so a long rod
-  always means a big hold (a warship's bare rod is only structure).
+  container carries the same, 2 t; a freighter's capsule carries
+  nothing, all its load in its containers: a class's most load sets
+  how many containers it carries, a whole number of full segments, and
+  those how many segments its rod has, so a long rod always means a big
+  hold. A warship has no racks: its spine is one thick armoured hull,
+  banded, plated along its back and belly, and it carries what it does
+  in its capsule, by the capsule's size (some 3 t in a Kestrel, 14 t in
+  a Dominion).
   The containers aboard follow the load, one for every 2 t:
   front segment first, close to the rod first, each one balanced by one
   on the opposite side; sell it and the rod empties.

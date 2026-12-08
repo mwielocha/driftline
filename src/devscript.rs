@@ -523,6 +523,12 @@ fn run(
             }
             // a raider after another ship brought down, as if by the player
             "killraider" => extra.5.0 = Some(u32::MAX),
+            // the shipyard's ships, class N picked
+            "pick" => {
+                if let Ok(k) = arg.trim().parse::<usize>() {
+                    extra.3.dev_ship(k);
+                }
+            }
             // every station sells everything
             "yardall" => crate::station_ui::DEV_ALL.store(true, std::sync::atomic::Ordering::Relaxed),
             // a faction's standing set: "F S"

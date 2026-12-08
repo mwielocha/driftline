@@ -109,6 +109,14 @@ impl StationScreen {
         self.yard = if k == 3 { Yard::Upgrades } else { Yard::Ships };
     }
 
+    /// (dev) open on the shipyard's ships, class `k` picked
+    pub fn dev_ship(&mut self, k: usize) {
+        self.open = true;
+        self.tab = Tab::Shipyard;
+        self.yard = Yard::Ships;
+        self.pick = k;
+    }
+
     /// (dev) open on the shipyard's upgrades, item `k` picked
     pub fn dev_upgrades(&mut self, k: usize) {
         self.open = true;
