@@ -479,6 +479,16 @@ fn run(
                 }
             }
             // undocked, D m off the station's truss centre, facing it
+            // docked at the system's world station, there and then
+            "dockhub" => {
+                if let Some(h) = model.hub {
+                    ship.station = h;
+                    ship.docked = true;
+                    ship.port = Some(0);
+                    ship.target = Some(h);
+                    ship.vel = model.station_frame(h, clock.t).1;
+                }
+            }
             "nearstation" => {
                 if let Ok(d) = arg.trim().parse::<f64>() {
                     let (sp, sv, sq) = model.station_frame(ship.station, clock.t);

@@ -304,7 +304,7 @@ impl Missions {
                     m.secs = 2.0 * 86_400.0 + trip_secs(j + 1);
                     if pirate {
                         m.task = Task::Bounty { target: n.id };
-                        m.reward = ((4000.0 + 3200.0 * th) / 100.0).round() as i64 * 100 + n.bounty;
+                        m.reward = ((3000.0 + 2400.0 * th) / 100.0).round() as i64 * 100 + n.bounty;
                     } else {
                         // a raid pays by the ship's guns and what it carries
                         let value: i64 = (0..market::N_GOODS).map(|g| n.cargo[g] as i64 * 80).sum();
@@ -766,5 +766,34 @@ pub fn screen_ui(
         if col.0 != c {
             col.0 = c;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (lists systems whose world station a police or pirate faction owns,
+    /// to look at their boards)
+    #[test]
+    #[ignore]
+    fn dump_boards() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        for (i, s) in g.systems.iter().enumerate() {
+            let info = crate::galaxy::generate_system(s);
+            if let Some(f) = info.hub().and_then(crate::factions::station_owner) {
+                if matches!(FACTIONS[f as usize].kind, crate::factions::Kind::Police | crate::factions::Kind::Pirate) {
+                    println!("{i} {} {} {:?}", s.name, FACTIONS[f as usize].tag, jumps(&g, g.start, i));
+                }
+            }
+        }
+    }
+
+    /// Trips take longer the more jumps, and always some time.
+    #[test]
+    fn trips_allow_time() {
+        assert!(trip_secs(0) >= 16.0 * HOUR);
+        assert!(trip_secs(3) > trip_secs(1));
+        assert_eq!(span(26.0 * HOUR), "1 d 2 h");
     }
 }
