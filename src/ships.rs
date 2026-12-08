@@ -35,6 +35,23 @@ pub const SEGMENT: f32 = CONTAINER_L + 0.6;
 pub const CONTAINER_T: u32 = 2;
 /// tonnes of fuel a tank holds
 pub const TANK_T: f32 = 2.5;
+/// fuel a jump burns, t per ly, for a ship of `REF_MASS` t
+pub const FUEL_PER_LY: f64 = 0.45;
+/// the mass the fuel figures are for, t (a courier, laden): heavier
+/// ships burn more, lighter ones less, for a jump and under way alike
+pub const REF_MASS: f64 = 30.0;
+
+/// how much more fuel a ship of `mass_t` burns than one of `REF_MASS`
+/// (not quite in proportion: bigger ships' engines are better made)
+pub fn fuel_mass_k(mass_t: f64) -> f64 {
+    (mass_t.max(1.0) / REF_MASS).powf(0.75)
+}
+
+/// fuel a jump of `ly` burns for a ship of `mass_t`, t
+pub fn jump_fuel(ly: f64, mass_t: f64) -> f64 {
+    ly * FUEL_PER_LY * fuel_mass_k(mass_t)
+}
+
 /// the share of its price the shipyard gives for a ship in part exchange
 const TRADE_IN: f64 = 0.8;
 /// along the body: a row of ports every this many m (a missile rack is
