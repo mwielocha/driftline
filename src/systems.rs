@@ -61,6 +61,8 @@ impl Sys {
             Kind::MissileBay => format!("Missile bay {n}"),
             Kind::Pds => format!("Point defence {n}"),
             Kind::Railgun => format!("Railgun {n}"),
+            Kind::FuelPump => "Fuel pump".into(),
+            Kind::FuelTank => format!("Fuel tank {n}"),
         }
     }
 }

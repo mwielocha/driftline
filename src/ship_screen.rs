@@ -127,6 +127,8 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
         Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
+        Kind::FuelPump => "pumps fuel from the hold into the tank".to_string(),
+        Kind::FuelTank => format!("{:.0} t more fuel in its tanks", ship.fit.extra_fuel()),
     };
     if mk > 0 {
         (name, what, true)
@@ -157,7 +159,7 @@ pub fn update(
         return;
     }
     // (whenever there is fuel in the hold: a full tank says so)
-    let can = ship.cargo[crate::market::FUEL] > 0;
+    let can = ship.cargo[crate::market::FUEL] > 0 && ship.fit.has(Kind::FuelPump);
     let want = if can { Display::Flex } else { Display::None };
     if refuel.display != want {
         refuel.display = want;

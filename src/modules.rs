@@ -25,20 +25,29 @@ pub enum Kind {
     Pds,
     /// a railgun, firing straight ahead
     Railgun,
+    /// the pump that moves fuel from the hold into the tank
+    FuelPump,
+    /// an extra fuel tank, in an external slot: 2, 4 or 6 t by its mark
+    FuelTank,
 }
 
-const N_KINDS: usize = 9;
+const N_KINDS: usize = 11;
+
+/// what an extra fuel tank of mark `mk` holds, t
+pub fn tank_t(mk: u8) -> f32 {
+    2.0 * mk.clamp(1, 3) as f32
+}
 
 impl Kind {
     /// missile bays: a ship has as many as it buys (the count is kept
     /// where other kinds keep their mark)
     pub fn counted(self) -> bool {
-        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun)
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun | Kind::FuelTank)
     }
 
     /// takes one of the ship's external slots (the drone, missile bays)
     pub fn external(self) -> bool {
-        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun)
+        matches!(self, Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun | Kind::FuelTank)
     }
 
     /// engines and thrusters: every ship has one mark or another
@@ -57,6 +66,8 @@ impl Kind {
             Kind::MissileBay => "missile bay",
             Kind::Pds => "point defence turret",
             Kind::Railgun => "railgun",
+            Kind::FuelPump => "fuel pump",
+            Kind::FuelTank => "fuel tank",
         }
     }
 }
@@ -155,7 +166,7 @@ pub fn mark_label(kind: Kind, mk: u8) -> String {
     }
 }
 
-pub const MODULES: [Module; 36] = [
+pub const MODULES: [Module; 40] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -202,6 +213,38 @@ pub const MODULES: [Module; 36] = [
         name: "Thrusters Mk3",
         price: 14_000,
         about: "Four quad clusters fed from three tanks.\nTwice the turning torque and side push, and a little more.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::FuelPump,
+        mk: 1,
+        name: "Fuel pump",
+        price: 3_500,
+        about: "A transfer pump and its lines between the hold and the tank.\nWithout one, fuel carried as cargo stays in the hold: with it\nthe ship screen's Refuel from hold pumps it into the tank.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::FuelTank,
+        mk: 1,
+        name: "Fuel tank 2 t",
+        price: 4_000,
+        about: "An extra propellant tank strapped into an external slot,\npiped to the main tanks: 2 t more fuel. Takes a slot.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::FuelTank,
+        mk: 2,
+        name: "Fuel tank 4 t",
+        price: 7_000,
+        about: "An extra propellant tank strapped into an external slot,\npiped to the main tanks: 4 t more fuel. Takes a slot.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::FuelTank,
+        mk: 3,
+        name: "Fuel tank 6 t",
+        price: 11_000,
+        about: "A long extra propellant tank strapped into an external slot,\npiped to the main tanks: 6 t more fuel. Takes a slot.",
         faction: None,
     },
     Module {
@@ -497,12 +540,13 @@ pub struct Fit {
     bays: [u8; 6],
     drones: [u8; 6],
     rails: [u8; 6],
+    tanks: [u8; 6],
 }
 
 impl Default for Fit {
     /// a new ship: Mk1 engines and thrusters, and nothing more
     fn default() -> Self {
-        let mut f = Fit { k: [0; N_KINDS], slots: Slots::default(), turrets: [0; 6], bays: [0; 6], drones: [0; 6], rails: [0; 6] };
+        let mut f = Fit { k: [0; N_KINDS], slots: Slots::default(), turrets: [0; 6], bays: [0; 6], drones: [0; 6], rails: [0; 6], tanks: [0; 6] };
         f.k[Kind::Engines as usize] = 1;
         f.k[Kind::Thrusters as usize] = 1;
         f
@@ -537,7 +581,7 @@ impl Fit {
 
     /// the caches and counts again, from the slots
     fn sync(&mut self) {
-        for kind in [Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun] {
+        for kind in [Kind::Drone, Kind::MissileBay, Kind::Pds, Kind::Railgun, Kind::FuelTank] {
             let mut a = [0u8; 6];
             let mut n = 0;
             for (i, m) in self.slots.marks(kind).enumerate() {
@@ -548,6 +592,7 @@ impl Fit {
                 Kind::Drone => self.drones = a,
                 Kind::MissileBay => self.bays = a,
                 Kind::Pds => self.turrets = a,
+                Kind::FuelTank => self.tanks = a,
                 _ => self.rails = a,
             }
             self.k[kind as usize] = n as u8;
@@ -598,6 +643,7 @@ impl Fit {
             Kind::Pds => &self.turrets[..n],
             Kind::Drone => &self.drones[..n],
             Kind::Railgun => &self.rails[..n],
+            Kind::FuelTank => &self.tanks[..n],
             _ => &self.bays[..n],
         }
     }
@@ -605,6 +651,11 @@ impl Fit {
     /// the drones' marks, in their slots' order
     pub fn drone_marks(&self) -> &[u8] {
         self.marks(Kind::Drone)
+    }
+
+    /// fuel the extra tanks hold, t
+    pub fn extra_fuel(&self) -> f32 {
+        self.marks(Kind::FuelTank).iter().map(|&m| tank_t(m)).sum()
     }
 
     /// the engines' fuel burn, against the standard engines'
@@ -702,6 +753,8 @@ pub fn item_mass(kind: Kind, mk: u8) -> f64 {
         Kind::MissileBay => (1.5, 0.3),
         Kind::Pds => (0.8, 0.2),
         Kind::Railgun => (3.0, 0.8),
+        // (an empty tank's shell and straps)
+        Kind::FuelTank => (0.1, 0.5),
         _ => (0.0, 0.0),
     };
     base + per * mk as f64
@@ -809,6 +862,20 @@ mod tests {
         sell(&mut fit, &mut cr, drive);
         assert!(!fit.has(Kind::JumpDrive));
         assert_eq!(cr, 88_000 - drive.price + drive.resale());
+    }
+
+    /// Extra tanks take slots and add their fuel; the pump is a system.
+    #[test]
+    fn fuel_tanks_add_fuel() {
+        let mut fit = Fit::default();
+        fit.put(0, Kind::FuelTank, 1);
+        fit.put(2, Kind::FuelTank, 3);
+        assert_eq!(fit.extra_fuel(), 8.0);
+        assert_eq!(fit.externals(), 2);
+        assert!(fit.mass() > 0.0);
+        fit.take(0);
+        assert_eq!(fit.extra_fuel(), 6.0);
+        assert!(!Kind::FuelPump.external() && Kind::FuelTank.external());
     }
 
     #[test]
