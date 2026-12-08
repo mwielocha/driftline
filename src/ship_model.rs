@@ -488,14 +488,11 @@ struct QuadLook {
     tank: Handle<StandardMaterial>,
 }
 
-/// A glowing band of the trim colour of model `mk` of `kind`.
+/// A band painted in the trim colour of model `mk` of `kind` (paint, not
+/// light: nothing glows but the drives).
 fn mark_material(materials: &mut Assets<StandardMaterial>, kind: Kind, mk: u8) -> Handle<StandardMaterial> {
     let c = crate::modules::trim(kind, mk);
-    materials.add(StandardMaterial {
-        base_color: Color::srgb(c[0], c[1], c[2]),
-        emissive: LinearRgba::rgb(c[0] * 1.2, c[1] * 1.2, c[2] * 1.2),
-        ..default()
-    })
+    materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.55, ..default() })
 }
 
 
@@ -1204,7 +1201,7 @@ fn build_modular(
         match kind {
             Kind::MissileBay => {
                 let (centre, out) = bay_pod(f, slot);
-                let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)), Visibility::Inherited)).id();
+                let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)).with_scale(Vec3::splat(RACK_SCALE)), Visibility::Inherited)).id();
                 commands.entity(root).add_child(rack);
                 build_rack(commands, rack, meshes, materials, marks.loaded[i.min(5)], mk.clamp(1, 5));
             }
@@ -1251,10 +1248,10 @@ pub const RAIL_MUZZLE: f32 = 3.0;
 /// how big a railgun of mark `mk` is, against a Mk1
 pub fn rail_scale(mk: u8) -> f32 {
     match mk {
-        0 | 1 => 1.0,
-        2 => 1.18,
-        4 => 1.5,
-        _ => 1.36,
+        0 | 1 => 0.75,
+        2 => 0.85,
+        4 => 1.05,
+        _ => 0.95,
     }
 }
 
@@ -1274,8 +1271,8 @@ pub fn rail_muzzle(mk: u8) -> f32 {
 /// Mk3's; a Mk1's capacitors in a plain box beside the breech, a Mk2's and
 /// Mk3's banks of drums, a Mk3's with power conduits to the barrel; a
 /// Mk2's cooling fins along the barrel, a Mk3's augmenter rails down its
-/// sides on standoffs; Vanguard's Lance a Mk3 ringed with field coils in
-/// the faction's colour. Its mark as bands on the side plates.
+/// sides on standoffs; Vanguard's Lance a Mk3 with copper field coils
+/// wound round the barrel. Its mark as bands on the side plates.
 pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, raw: u8) {
     // (Vanguard's Lance: a Mk3's three barrels, bigger, ringed with field
     // coils in the faction's colour)
@@ -1294,7 +1291,10 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.45);
     let barrel_m = mat(materials, [0.22, 0.23, 0.24], 0.8, 0.38);
     let glass = mat(materials, [0.02, 0.03, 0.05], 0.9, 0.05);
-    let stripe = mark_material(materials, Kind::Railgun, raw);
+    // (its mark's colour, painted on: nothing on it glows)
+    let tc = crate::modules::trim(Kind::Railgun, raw);
+    let stripe = mat(materials, tc, 0.3, 0.5);
+    let copper = mat(materials, [0.62, 0.38, 0.2], 0.9, 0.4);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(g).add_child(e);
@@ -1365,7 +1365,7 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let n = [2usize, 4, 6, 6][(raw.min(4) - 1) as usize];
     for k in 0..n {
         let z = b0 + 0.25 + (blen - 0.5) * k as f32 / (n - 1) as f32;
-        add(commands, Mesh::from(Cuboid::new(bw + 0.06, bh + 0.06, 0.07)), if raw > 3 { &stripe } else { &dark }, Transform::from_xyz(0.0, 0.0, z));
+        add(commands, Mesh::from(Cuboid::new(bw + 0.06, bh + 0.06, 0.07)), &dark, Transform::from_xyz(0.0, 0.0, z));
     }
     // Mk2 on: cooling fins along its top
     if mk >= 2 {
@@ -1394,12 +1394,13 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
             add(commands, Mesh::from(Cuboid::new(0.01, bh - 0.04, 0.04)), &barrel_m, Transform::from_xyz(side * (sw * 0.5 + 0.004), 0.0, z));
         }
     }
-    // Vanguard's Lance: field coils round the barrel, in the faction's
-    // colour, ahead of the housing
+    // Vanguard's Lance: copper field coils wound round the barrel, ahead
+    // of the housing, each in a dark clamp
     if raw > 3 {
         for k in 0..5 {
             let z = -0.95 - k as f32 * 0.32;
-            add(commands, Mesh::from(Torus::new(0.2, 0.26)), &stripe, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
+            add(commands, Mesh::from(Torus::new(0.17, 0.25)), &copper, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
+            add(commands, Mesh::from(Cuboid::new(0.08, 0.5, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, z));
         }
     }
 }
@@ -1415,7 +1416,16 @@ const RACK_ENDS: [f32; 2] = [-0.78, 0.78];
 /// where a rack's tube `k` holds its rocket, in the rack's frame (out +X,
 /// across Y, along the hull Z): eight, two side by side in two layers
 /// out from the hull at either end, the inner layer first
+/// how big a missile rack is on the hull, against its model
+pub const RACK_SCALE: f32 = 0.7;
+
+/// where a rack's tube `k` holds its rocket, on the hull (the rack's
+/// frame, as `rack_slot_raw`, at its size there)
 pub fn rack_slot(k: usize) -> Vec3 {
+    rack_slot_raw(k) * RACK_SCALE
+}
+
+fn rack_slot_raw(k: usize) -> Vec3 {
     let (col, layer, end) = ((k % 2) as f32, ((k / 2) % 2) as f32, (k / 4).min(1));
     Vec3::new((layer - 0.5) * RACK_LAYER, (col - 0.5) * RACK_COL, RACK_ENDS[end])
 }
@@ -1483,7 +1493,7 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
     }
     // a launch rail for each rocket, struts from the frames
     for k in 0..crate::weapons::SLOTS {
-        let at = rack_slot(k);
+        let at = rack_slot_raw(k);
         let rail = at + Vec3::new(-0.09, 0.0, 0.0);
         add(commands, Mesh::from(Cuboid::new(0.03, 0.04, 1.3)), &steel, Transform::from_translation(rail));
         for dz in [-0.5f32, 0.5] {
@@ -1499,7 +1509,7 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
         if m == 0 {
             continue;
         }
-        let e = commands.spawn((Transform::from_translation(rack_slot(k)).with_scale(Vec3::splat(0.62)), Visibility::Inherited)).id();
+        let e = commands.spawn((Transform::from_translation(rack_slot_raw(k)).with_scale(Vec3::splat(0.62)), Visibility::Inherited)).id();
         commands.entity(parent).add_child(e);
         crate::weapons::build_missile(commands, e, meshes, materials, (m - 1) as usize, false);
     }
@@ -1689,7 +1699,7 @@ pub fn rack_turn(out: Vec3) -> Quat {
 pub fn bay_pod(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
     let (at, out) = hardpoint(f, slot);
     // (the rack's back against the hull)
-    (at + out * (RACK.0 + 0.02), out)
+    (at + out * (RACK.0 * RACK_SCALE + 0.02), out)
 }
 
 /// The player's model follows the ship's attitude and engines.

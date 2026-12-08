@@ -893,8 +893,10 @@ are bigger and have more to them: two clamps on a Mk1's barrel, four on
 a Mk2's, six on a Mk3's; a Mk1's capacitors in a plain box beside the
 breech, a Mk2's and a Mk3's banks of drums (a Mk3's with power conduits
 to the barrel); a Mk2's cooling fins along the barrel, a Mk3's augmenter
-rails down its sides on standoffs; Vanguard's Lance ringed with field
-coils in its colour. The mark shows as bands on the housing's sides.
+rails down its sides on standoffs; Vanguard's Lance with copper field
+coils wound round its barrel. The mark shows as bands painted on the
+housing's sides (marks are paint everywhere: nothing glows but the
+drives and the reactor's lights).
 It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the autopilot's Face

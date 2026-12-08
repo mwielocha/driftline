@@ -139,7 +139,7 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
     let copper = p.mat([0.72, 0.42, 0.24], 0.95, 0.3);
     let bell = p.mat2([0.22, 0.2, 0.2], 0.8, 0.45);
     let hot = p.glow([1.0, 0.45, 0.15], 2.5);
-    let stripe = p.glow(crate::modules::trim(Kind::Engines, mk), 1.2);
+    let stripe = p.mat(crate::modules::trim(Kind::Engines, mk), 0.2, 0.55);
 
     // (Meridian's Tradewind: two long bells; Lantern's Sprint: four)
     let n = match mk {
@@ -208,7 +208,7 @@ fn thrusters(p: &mut Parts, mk: u8) -> f32 {
     let dark = p.mat([0.2, 0.21, 0.23], 0.5, 0.5);
     let nozzle = p.mat2([0.3, 0.27, 0.25], 0.8, 0.4);
     let tank = p.mat([0.86, 0.86, 0.84], 0.3, 0.4);
-    let stripe = p.glow(crate::modules::trim(Kind::Thrusters, mk), 1.2);
+    let stripe = p.mat(crate::modules::trim(Kind::Thrusters, mk), 0.2, 0.55);
 
     // the mount: a hub with a stripe per mark
     p.add(Cylinder::new(0.4, 0.5).mesh().resolution(6).build(), &steel, Transform::default());
