@@ -154,8 +154,8 @@ Every section is closed, and joined to the next by a narrower collar.
    segments. The containers aboard follow the load, one for every 2 t:
    front segment first, each balanced by one on the opposite side.
 6. **The reactor**: a short section of the hull (for now for the look):
-   glowing slits, a glowing band, ribs, trim bands, glowing seams on six
-   sides, or two glowing rings.
+   coolant panels round it, a coolant band, ribs, trim bands, seams on
+   six sides, or two coolant rings (painted, not lit).
 7. **The fuel section**: a slim core with its tanks round it, banded
    drums, 2.5 t each, in full rings, evenly spaced (two, four or six a
    ring): as many as the tank holds (5 t in a Skiff or a Sokol, 30 t in
@@ -895,8 +895,8 @@ breech, a Mk2's and a Mk3's banks of drums (a Mk3's with power conduits
 to the barrel); a Mk2's cooling fins along the barrel, a Mk3's augmenter
 rails down its sides on standoffs; Vanguard's Lance with copper field
 coils wound round its barrel. The mark shows as bands painted on the
-housing's sides (marks are paint everywhere: nothing glows but the
-drives and the reactor's lights).
+housing's sides (marks are paint everywhere: nothing glows but a firing
+engine's exhaust; screens and status lamps only faintly).
 It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the autopilot's Face

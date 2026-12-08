@@ -675,9 +675,10 @@ fn build_modular(
     };
     let pi = std::f32::consts::PI;
 
-    // glowing trims: the reactor's
-    let glow_blue = materials.add(StandardMaterial { base_color: Color::srgb(0.4, 0.75, 1.0), emissive: LinearRgba::rgb(1.2, 3.0, 6.0), ..default() });
-    let glow_amber = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.6, 0.2), emissive: LinearRgba::rgb(5.0, 2.2, 0.5), ..default() });
+    // the reactor's trims: coolant panels, a blue-grey and a dull amber
+    // (painted, not lit)
+    let glow_blue = mat(materials, [0.24, 0.34, 0.44], 0.5, 0.4);
+    let glow_amber = mat(materials, [0.55, 0.38, 0.16], 0.6, 0.45);
     let g = r / 1.5;
     // a profile closed at both ends (a flat cap wherever it doesn't come
     // to the axis), so no section is ever open to see through
