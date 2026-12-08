@@ -138,7 +138,8 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
     let dark = p.mat([0.16, 0.16, 0.17], 0.6, 0.5);
     let copper = p.mat([0.72, 0.42, 0.24], 0.95, 0.3);
     let bell = p.mat2([0.22, 0.2, 0.2], 0.8, 0.45);
-    let hot = p.glow([1.0, 0.45, 0.15], 2.5);
+    // (the throat's heat-tinted metal: cold, it doesn't glow)
+    let hot = p.mat([0.42, 0.26, 0.18], 0.85, 0.4);
     let stripe = p.mat(crate::modules::trim(Kind::Engines, mk), 0.2, 0.55);
 
     // (Meridian's Tradewind: two long bells; Lantern's Sprint: four)
@@ -257,8 +258,9 @@ fn targeting(p: &mut Parts) -> f32 {
     let fin = p.mat([0.55, 0.56, 0.58], 0.9, 0.3);
     let dark = p.mat([0.08, 0.08, 0.09], 0.3, 0.4);
     let lens = p.materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.1, 0.2), perceptual_roughness: 0.05, reflectance: 1.0, metallic: 0.2, ..default() });
-    let screen = p.glow([0.3, 1.0, 0.45], 1.6);
-    let red = p.glow([1.0, 0.25, 0.15], 3.0);
+    // (a screen's and a lamp's faint light, no more)
+    let screen = p.glow([0.3, 1.0, 0.45], 0.25);
+    let red = p.glow([1.0, 0.25, 0.15], 0.5);
 
     // the box, fins down both sides
     p.add(Cuboid::new(1.6, 0.8, 1.1), &body, Transform::from_xyz(0.0, -0.5, 0.0));
@@ -301,9 +303,9 @@ fn autopilot(p: &mut Parts) -> f32 {
     let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);
     let gold = p.mat([0.85, 0.65, 0.3], 0.95, 0.3);
     let dark = p.mat([0.07, 0.07, 0.08], 0.3, 0.4);
-    let green = p.glow([0.3, 1.0, 0.45], 3.0);
-    let amber = p.glow([1.0, 0.7, 0.2], 3.0);
-    let blue = p.glow([0.3, 0.6, 1.0], 2.0);
+    let green = p.glow([0.3, 1.0, 0.45], 0.5);
+    let amber = p.glow([1.0, 0.7, 0.2], 0.5);
+    let blue = p.glow([0.3, 0.6, 1.0], 0.4);
 
     // the rack: a base and three computer cards standing in it, handles
     // and status lamps on their fronts
@@ -353,14 +355,7 @@ fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
     let cap = p.mat([0.25, 0.3, 0.45], 0.4, 0.5);
     let radiator = p.mat([0.82, 0.83, 0.85], 0.3, 0.45);
     let field = if raw > 3 { crate::modules::trim(Kind::JumpDrive, raw) } else { [[0.55, 0.35, 1.0], [0.3, 0.75, 1.0], [1.0, 0.6, 0.25]][(mk - 1) as usize] };
-    let core = p.glow(field, 6.0);
-    let halo = p.materials.add(StandardMaterial {
-        base_color: Color::srgba(field[0], field[1], field[2], 0.25),
-        emissive: LinearRgba::rgb(field[0] * 1.6, field[1] * 1.6, field[2] * 1.6),
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        ..default()
-    });
+    let core = p.glow(field, 0.8);
     let along = Quat::from_rotation_z(FRAC_PI_2); // Y to X: the drive lies along X
     let (len, coils, cores, k): (f32, usize, &[f32], f32) = match mk {
         1 => (2.4, 3, &[0.0], 1.0),
@@ -368,9 +363,8 @@ fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
         _ => (3.6, 7, &[-0.62, 0.62], 0.72),
     };
     for &z in cores {
-        // the core and its glow
+        // the core, faintly lit
         p.add(Cylinder::new(0.18 * k, len), &core, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
-        p.add(Cylinder::new(0.3 * k, len * 0.92), &halo, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
         // end caps, the field glowing through a ring of windows in each,
         // and rods between them
         for x in [-len * 0.5, len * 0.5] {
