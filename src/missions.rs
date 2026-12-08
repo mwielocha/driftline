@@ -665,6 +665,7 @@ pub fn page(pages: &mut ChildSpawnerCommands) {
 /// ones taken on marked), the one picked told.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn board_ui(
+    mut commands: Commands,
     mut screen: ResMut<StationScreen>,
     keys: Res<ButtonInput<KeyCode>>,
     map: Res<crate::map::MapState>,
@@ -675,7 +676,7 @@ pub fn board_ui(
     ship: Res<Ship>,
     clock: Res<SimClock>,
     deposits: Res<crate::drone::Deposits>,
-    mut rows: Query<(&OfferRow, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
+    mut rows: Query<(Entity, &OfferRow, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<(&mut Text, &mut TextColor, Option<&OfferText>, Has<OfferDetails>, Has<BoardHeading>)>,
 ) {
     if !screen.shown(&map) || !screen.on_missions() || !ship.docked {
@@ -693,12 +694,16 @@ pub fn board_ui(
         screen.mission = 0;
     }
     let taken = |m: &Mission| missions.active.iter().any(|a| a.id == m.id);
-    for (r, mut node, mut bg, mut border) in rows.iter_mut() {
+    for (e, r, mut node, mut bg, mut border) in rows.iter_mut() {
         let want = if r.0 < offers.len() { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;
         }
         let picked = r.0 == screen.mission;
+        // (the board scrolled to the one the keys picked)
+        if picked && by != 0 {
+            commands.entity(e).insert(crate::scroll::ScrollTo);
+        }
         let c = if picked { crate::station_ui::SELECTED } else { Color::NONE };
         if bg.0 != c {
             bg.0 = c;
@@ -752,6 +757,8 @@ pub fn board_ui(
 #[derive(Resource, Default)]
 pub struct MissionScreen {
     pub open: bool,
+    /// the card picked (with the arrow keys)
+    pub at: usize,
 }
 
 #[derive(Component)]
@@ -787,7 +794,7 @@ pub fn spawn_screen(mut commands: Commands) {
                     }
                 });
             });
-            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M). Green: easy, amber: harder, red: hard. Abandoning one costs a little standing; failing it, more."), text(13.0, DIM)));
+            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M). Green: easy, amber: harder, red: hard. Abandoning one costs a little standing; failing it, more. Arrows: up and down the list."), text(13.0, DIM)));
             crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |l| {
                 for k in 0..MAX_ACTIVE {
                     l.spawn((
@@ -796,6 +803,11 @@ pub fn spawn_screen(mut commands: Commands) {
                         BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
                         ActiveCard(k),
                     ))
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<MissionScreen>| {
+                        if left(&ev) {
+                            screen.at = k;
+                        }
+                    })
                     .with_children(|c| {
                         c.spawn((Text::new(""), text(14.0, GREEN), Node { flex_grow: 1.0, ..default() }, ActiveText(k)));
                         button(c, "Abandon", ()).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, mut msg: ResMut<Message>| {
@@ -822,7 +834,8 @@ pub fn screen_ui(
     ship: Res<Ship>,
     clock: Res<SimClock>,
     mut root: Single<&mut Node, (With<MissionRoot>, Without<ActiveCard>)>,
-    mut cards: Query<(&ActiveCard, &mut Node), Without<MissionRoot>>,
+    mut commands: Commands,
+    mut cards: Query<(Entity, &ActiveCard, &mut Node, &mut BorderColor), Without<MissionRoot>>,
     mut texts: Query<(&mut Text, &mut TextColor, Option<&ActiveText>, Has<DoneText>, Has<ActiveHeading>)>,
 ) {
     if keys.just_pressed(KeyCode::KeyY) {
@@ -839,10 +852,26 @@ pub fn screen_ui(
         return;
     }
     let n = missions.active.len();
-    for (c, mut node) in cards.iter_mut() {
+    // (up and down the cards with the arrow keys)
+    let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
+    if by != 0 && n > 0 {
+        screen.at = (screen.at as i32 + by).clamp(0, n as i32 - 1) as usize;
+    }
+    if screen.at >= n {
+        screen.at = n.saturating_sub(1);
+    }
+    for (e, c, mut node, mut border) in cards.iter_mut() {
         let want = if c.0 < n { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;
+        }
+        let picked = c.0 == screen.at;
+        let b = BorderColor::all(if picked { AMBER } else { GREEN.with_alpha(0.4) });
+        if *border != b {
+            *border = b;
+        }
+        if picked && by != 0 {
+            commands.entity(e).insert(crate::scroll::ScrollTo);
         }
     }
     for (mut t, mut col, card, done, head) in texts.iter_mut() {

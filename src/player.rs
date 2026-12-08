@@ -584,8 +584,11 @@ pub fn controls(
     mut msg: ResMut<Message>,
     map: Res<crate::map::MapState>,
     fleet: Res<Fleet>,
+    missions: Option<Res<crate::missions::MissionScreen>>,
 ) {
     let dt = time.delta_secs();
+    // (the missions screen up, the arrow keys go up and down its list)
+    let arrows = !missions.is_some_and(|m| m.open);
     if ship.wrecked.is_some() {
         return;
     }
@@ -734,10 +737,11 @@ pub fn controls(
     let mut want = DVec3::ZERO;
     let perf = ship.perf();
     let axis_key = |neg: bool, pos: bool| (pos as i32 - neg as i32) as f64 * perf.turn_rate;
-    want.x = axis_key(keys.pressed(KeyCode::ArrowUp), keys.pressed(KeyCode::ArrowDown));
+    let arrow = |k: KeyCode| arrows && keys.pressed(k);
+    want.x = axis_key(arrow(KeyCode::ArrowUp), arrow(KeyCode::ArrowDown));
     want.y = axis_key(
-        keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
-        keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
+        arrow(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
+        arrow(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
     );
     want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
     if mouse.pressed(MouseButton::Right) && steer_mouse && dt > 0.0 {

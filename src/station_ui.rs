@@ -114,6 +114,8 @@ pub struct StationScreen {
     pub(crate) turret_module: usize,
     /// the mission board's offer picked
     pub(crate) mission: usize,
+    /// the good picked on the market (with the arrow keys, or the pointer)
+    pub(crate) good: usize,
     /// the last click on a slot, rack or turret: when (real time) and on
     /// what, to tell a double click
     pub(crate) last_click: (f64, usize),
@@ -210,6 +212,7 @@ impl Default for StationScreen {
             turret_module: 0,
             last_click: (0.0, usize::MAX),
             mission: 0,
+            good: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -314,6 +317,9 @@ pub struct DockedCell(usize, usize);
 /// a cell of the market: good (4 is fuel), column
 #[derive(Component)]
 pub struct MarketCell(usize, usize);
+/// a good's line on the market
+#[derive(Component)]
+pub struct MarketRow(usize);
 /// a row of the shipyard's list: ship class
 #[derive(Component)]
 pub struct ShipRow(pub(crate) usize);
@@ -843,11 +849,16 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
             });
             crate::scroll::scroll_box(p, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |p| {
             for g in 0..market::GOODS.len() {
-                p.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() })
+                p.spawn((Node { column_gap: Val::Px(8.0), align_items: AlignItems::Center, padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)), ..default() }, BackgroundColor(Color::NONE), MarketRow(g)))
                     // (the pointer over it: what the good is, where it runs)
                     .observe(move |_: On<bevy::picking::events::PointerOver>, mut about: Query<&mut Text, With<MarketAbout>>| {
                         for mut t in about.iter_mut() {
                             t.0 = format!("{}: {}", market::GOODS[g], market::ABOUT[g]);
+                        }
+                    })
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                        if left(&ev) {
+                            screen.good = g;
                         }
                     })
                     .with_children(|row| {
@@ -889,7 +900,7 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
                     }
                 });
             });
-            p.spawn((Text::new("shift-click: 10 t at a time.  Refuel tank fills the tank from the station's fuel; fuel bought (Buy) goes into the hold, to pump into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
+            p.spawn((Text::new("shift-click: 10 t at a time.  Arrows: up and down the goods, right buys, left sells (with shift, 10 t).  Refuel tank fills the tank from the station's fuel; fuel bought (Buy) goes into the hold, to pump into the tank on the ship screen (I).  Stations sell what their economy makes cheaply, and pay well for what it needs."), text(13.0, DIM)));
         });
 }
 
@@ -1239,6 +1250,48 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
         } else {
             format!("Changed to a {}; the yard paid you {} cr.", c.name, -cost)
         });
+    }
+}
+
+/// The market by the keys: up and down the goods (the line picked lit,
+/// told about, scrolled to), right buys a tonne, left sells one (with
+/// shift, 10).
+#[allow(clippy::too_many_arguments)]
+pub fn market_keys(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut screen: ResMut<StationScreen>,
+    map: Res<crate::map::MapState>,
+    mut t: Trade,
+    mut rows: Query<(Entity, &MarketRow, &mut BackgroundColor)>,
+    mut about: Query<&mut Text, With<MarketAbout>>,
+) {
+    if !screen.shown(&map) || !t.ship.docked || screen.tab != Tab::Market {
+        return;
+    }
+    let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
+    if by != 0 {
+        screen.good = (screen.good as i32 + by).clamp(0, market::GOODS.len() as i32 - 1) as usize;
+        for mut a in about.iter_mut() {
+            a.0 = format!("{}: {}", market::GOODS[screen.good], market::ABOUT[screen.good]);
+        }
+    }
+    let n = if shift(&keys) { 10 } else { 1 };
+    if keys.just_pressed(KeyCode::ArrowRight) {
+        t.buy(screen.good, n);
+    }
+    if keys.just_pressed(KeyCode::ArrowLeft) {
+        t.sell(screen.good, n);
+    }
+    for (e, r, mut bg) in rows.iter_mut() {
+        let picked = r.0 == screen.good;
+        let c = if picked { SELECTED } else { Color::NONE };
+        if bg.0 != c {
+            bg.0 = c;
+        }
+        if picked && by != 0 {
+            commands.entity(e).insert(crate::scroll::ScrollTo);
+        }
     }
 }
 

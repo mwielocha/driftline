@@ -367,7 +367,10 @@ change.
 
 The lists go with the arrow keys too: up and down the list on each tab
 (the ships, what is for sale), left and right through the slots (or the
-racks and then the turrets), the row picked scrolling into view. A double
+racks and then the turrets), the row picked scrolling into view. So do
+the game's other lists: the market (up and down the goods, right buys a
+tonne and left sells one, 10 with shift), the mission board, and the
+missions screen (Y; while it is up the arrows move in it, not the ship). A double
 click on a slot, a rack or a turret (its line, or its marker) centres the
 ship's view on it, close and facing it; a click on the view goes back to
 the whole ship. Markers on the far side of the hull hide.
