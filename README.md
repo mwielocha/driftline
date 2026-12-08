@@ -115,46 +115,47 @@ and each class is a spec in code (`ShipSpec` in ships.rs) mixing its
 modules, nose to stern; its model and its figures are built from it, to
 be tinkered with. There are six designs of each module:
 
-1. **The cabin**, the ship's brains: short, antennas sticking out to its
-   sides, its docking gear at the nose: Soyuz-like (a round orbital
-   module, its probe at the tip, then a bell-shaped descent module), a
-   dome under an androgynous docking ring with three guide petals, a
-   pointed ogive with a long thin probe and slit windows, a small
-   docking ball on a neck before a half ball, an eight-sided frustum
-   behind a square adapter with flat window panels, or a blunt capsule
-   with a drogue in its nose and a band of windows.
-2. **The retro ring**: very short, a collar of retro thrusters (four to
-   eight blocks) firing forward, as the fitted thrusters' mark.
-3. **The body**: as long as the class is built; its upgrade ports in
-   rows of three (starboard, port, keel) a rack's length apart, so a
-   longer body has more external slots (three or six). Plain, ribbed,
-   with stringers, striped, eight-sided or armour-belted. A ship with
-   no containers has a hold in it (a hatch on its back), by its length
-   and girth: 4 t in a Skiff, 22 t in a Dominion (warships' less, their
-   armour taking room).
-4. **The side thrusters' ring**: short, the attitude thruster blocks
-   (firing across and out), as the fitted thrusters' mark; behind it
-   the hull narrows to the rod, or the reactor.
+Every section is closed, and joined to the next by a narrower collar.
+
+1. **The cabin**, the ship's brains: short, antennas of all lengths
+   sticking out to its sides: Soyuz-like (a round orbital module on a
+   short neck, then a bell-shaped descent module), a squat dome, a pointed
+   ogive, a small ball sunk into a half ball, a long bullet nose, or a
+   slender ogive with a ball at its tip.
+2. **The retro ring**: a short section, a collar of retro thrusters (four
+   to eight blocks) firing forward, as the fitted thrusters' mark.
+3. **The body**: a section to each row of ports, every other one a little
+   thicker with its ports turned 45 degrees up (starboard and port high,
+   and the back), so a gun behind another sits clear of it; a small round
+   marker on each port. A longer body has more sections, and more
+   external slots (three or six). Plain, ribbed, with stringers, banded,
+   eight-sided or armour-belted. A ship with no containers has a hold in
+   it, by its length and girth: 4 t in a Skiff, 18 t in a Dominion
+   (warships' less, their armour taking room).
+4. **The side thrusters' ring**: a short section, the attitude thruster
+   blocks (firing across and out), as the fitted thrusters' mark.
 5. **The container rod**, a freighter's only: segments a container
    long (barrels, a square truss, a smooth tube, hexagonal, banded
    barrels, an open lattice), each carrying two containers (on the
-   sides), four (sides, top and bottom) or eight (a ring) on cradles.
-   Every container (1.25 x 1.25 x 3 m) carries 2 t, and a freighter
-   carries all its load in them: its most load sets how many, a whole
-   number of full segments, and those how long the rod is. The
-   containers aboard follow the load, one for every 2 t: front segment
-   first, each balanced by one on the opposite side.
-6. **The reactor**: short (for now for the look): a drum with glowing
-   slits, radiator wings, a ball core in a cage, cooling fins, a
-   six-sided drum with glowing seams, or a torus on spokes.
-7. **The fuel tanks**, in rings round a foil-wrapped core, 2.5 t each:
-   as many as the tank holds (5 t in a Skiff or a Sokol, 40 t in a
-   Colossus). Drums, spheres, foil capsules, banded drums, caged
-   spheres or six slim drums a ring.
-8. **The engine**: one, as fitted: a plain bell (Mk1), banded on
-   struts (Mk2), ribbed with cooling bands and a turbopump (Mk3),
-   Meridian's Tradewind long and slim in a gimbal ring, Lantern's
-   Sprint short and wide round a plug.
+   sides), four (sides, top and bottom), eight (a ring), or a square
+   block stacked round the rod (12, 24 or 32), so even the biggest
+   freighters stay short (a Colossus under 50 m). Every container
+   (1.25 x 1.25 x 3 m) carries 2 t, and a freighter carries all its load
+   in them: its most load sets how many, a whole number of full
+   segments. The containers aboard follow the load, one for every 2 t:
+   front segment first, each balanced by one on the opposite side.
+6. **The reactor**: a short section of the hull (for now for the look):
+   glowing slits, a glowing band, ribs, trim bands, glowing seams on six
+   sides, or two glowing rings.
+7. **The fuel section**: a slim core with its tanks round it, banded
+   drums, 2.5 t each, in full rings, evenly spaced (two, four or six a
+   ring): as many as the tank holds (5 t in a Skiff or a Sokol, 30 t in
+   the long-range ships).
+8. **The engine section**: a short section of the hull, and out of its
+   back the one engine, as fitted: a plain bell (Mk1), banded on struts
+   (Mk2), ribbed with cooling bands and a turbopump (Mk3), Meridian's
+   Tradewind long and slim in a gimbal ring, Lantern's Sprint short and
+   wide round a plug.
 
 Hulls come in colours that look right in space: whites, ivory, greys,
 olive and sage greens, sand, a pale blue-grey, a warship's navy grey or
@@ -172,7 +173,7 @@ courier).
 There are twenty classes. Couriers with a hold in the body: the Skiff
 (a runner), the Wren (a scout), the Sokol (a courier, where a new game
 starts) and the Albatross (a long-range courier, a 30 t tank).
-Freighters, from 12 t to 336 t: the Mule, the Dart (a fast courier), the
+Freighters, from 12 t to 384 t: the Mule, the Dart (a fast courier), the
 Tanker (long range), the Mayak, the Drayman, the Ox (a long rod of
 pairs), the Odyssey, the Carrack, the Barge, the Hauler, the Leviathan
 and the Colossus. And warships, armoured (1.6 to 3 times a freighter's
@@ -352,6 +353,13 @@ change.
   picked and a missile type: Buy one into that rack, Fill rack (its empty
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
+
+The lists go with the arrow keys too: up and down the list on each tab
+(the ships, what is for sale), left and right through the slots (or the
+racks and then the turrets), the row picked scrolling into view. A double
+click on a slot, a rack or a turret (its line, or its marker) centres the
+ship's view on it, close and facing it; a click on the view goes back to
+the whole ship. Markers on the far side of the hull hide.
 
 The yard buys a module back for half its price, and modules move across
 to any ship you change to (moved up into its slots, if it has fewer).
