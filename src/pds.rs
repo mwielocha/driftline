@@ -25,6 +25,12 @@ use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 use std::collections::HashMap;
 
+/// rounds a turret's magazine holds (a Mk1 firing flat out empties it in
+/// ten minutes: a few fights), and what one costs to buy, cr
+pub const MAGAZINE: u32 = 6_000;
+pub const ROUND_CR: f64 = 0.4;
+
+
 /// rounds' speed off the barrel, m/s, and how long they fly, s
 const MUZZLE: f64 = 1_400.0;
 const ROUND_SECS: f64 = 2.5;
@@ -332,6 +338,8 @@ struct Shooter {
     marks: Vec<u8>,
     health: Vec<f32>,
     targets: Vec<Aim>,
+    /// rounds left in each turret's magazine (the traffic's: no end)
+    ammo: Vec<u32>,
 }
 
 /// Something a turret may shoot at: where, how fast, and how much it
@@ -415,6 +423,7 @@ pub fn guns(
             marks: ship.fit.turrets().to_vec(),
             health: (0..pds).map(|k| ship.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
+            ammo: ship.pds_ammo[..pds.min(6)].to_vec(),
         });
     } else {
         guns.doing = if pds == 0 { String::new() } else if ship.docked { "off (docked)".into() } else { "off".into() };
@@ -451,6 +460,7 @@ pub fn guns(
             marks: n.arms.turrets.clone(),
             health: (0..n.arms.turrets.len()).map(|k| n.health.of(crate::modules::Kind::Pds, k)).collect(),
             targets,
+            ammo: vec![u32::MAX; n.arms.turrets.len()],
         });
     }
 
@@ -465,7 +475,8 @@ pub fn guns(
     let mut fired: Vec<Round> = Vec::new();
     let mut seen = Vec::new();
     let mut player_blocked = false;
-    for s in &shooters {
+    let mut player_dry = false;
+    for s in shooters.iter_mut() {
         seen.push(s.side);
         let shade = hull(s.class);
         let mut any_shot = false;
@@ -513,6 +524,12 @@ pub fn guns(
                 gun.owed = 0.0;
                 continue;
             }
+            // its magazine empty: silent
+            if s.ammo.get(k).is_some_and(|&a| a == 0) {
+                gun.owed = 0.0;
+                player_dry |= s.side == Side::Player;
+                continue;
+            }
             gun.firing = true;
             let rate = sp.rate * heat_rate(gun.heat);
             gun.owed += rate * dt;
@@ -526,6 +543,13 @@ pub fn guns(
             let point = muzzle + dir * rel.length();
             let (side_a, side_b) = (los.any_orthonormal_vector(), los.cross(los.any_orthonormal_vector()));
             while gun.owed >= 1.0 {
+                if let Some(a) = s.ammo.get_mut(k) {
+                    if *a == 0 {
+                        gun.owed = 0.0;
+                        break;
+                    }
+                    *a -= 1;
+                }
                 gun.owed -= 1.0;
                 let (x, y, u) = (rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.f64());
                 let (ex, ey, eu) = (rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.f64());
@@ -553,6 +577,15 @@ pub fn guns(
     }
     if player_blocked && guns.mode != PdsMode::Off {
         guns.doing = "target behind the hull: turn the ship".into();
+    }
+    // what the player's turrets fired, out of their magazines
+    if let Some(s) = shooters.iter().find(|s| s.side == Side::Player) {
+        for (k, &a) in s.ammo.iter().enumerate() {
+            ship.pds_ammo[k] = a;
+        }
+        if player_dry {
+            guns.doing = if s.ammo.iter().all(|&a| a == 0) { "OUT OF ROUNDS: refill at a shipyard".into() } else { "a turret is out of rounds".into() };
+        }
     }
     // cooling, all the time
     for g in guns.turrets.values_mut() {

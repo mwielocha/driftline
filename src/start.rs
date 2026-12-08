@@ -102,6 +102,7 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
     }
     ship.fit = fit;
     ship.bays = bays;
+    ship.pds_ammo = [crate::pds::MAGAZINE; 6];
     ship.hull = 1.0;
     ship.fuel = ship.fuel_cap();
 }

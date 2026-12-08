@@ -104,6 +104,10 @@ pub struct StationScreen {
     /// the Ordnance tab's rack picked, and the missile type
     pub(crate) rack: usize,
     pub(crate) missile: usize,
+    /// a point defence turret picked instead (its magazine to refill), and
+    /// its module, to show
+    pub(crate) turret: Option<usize>,
+    pub(crate) turret_module: usize,
     station_orbit: Orbit,
     ship_orbit: Orbit,
     module_orbit: Orbit,
@@ -130,7 +134,10 @@ impl StationScreen {
         match yard {
             Yard::Systems => self.module = k,
             Yard::Weapons => self.ext = k,
-            Yard::Ordnance => self.missile = k,
+            Yard::Ordnance => {
+                self.missile = k;
+                self.turret = None;
+            }
             Yard::Ships => self.pick = k,
         }
     }
@@ -140,6 +147,7 @@ impl StationScreen {
     fn module_shown(&self) -> usize {
         match self.yard {
             Yard::Weapons => self.ext,
+            Yard::Ordnance if self.turret.is_some() => self.turret_module,
             Yard::Ordnance => MODULES.len() + self.missile,
             _ => self.module,
         }
@@ -179,6 +187,8 @@ impl Default for StationScreen {
             ext: MODULES.iter().position(|m| m.kind.external()).unwrap_or(0),
             rack: 0,
             missile: 0,
+            turret: None,
+            turret_module: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -358,6 +368,9 @@ pub enum Gate {
     RackBuy,
     RackFill,
     RackSell,
+    /// the turret picked's magazine filled; every turret's
+    AmmoFill,
+    AmmoAll,
     Repair,
     /// the tank filled from the market
     Refuel,
@@ -455,7 +468,7 @@ pub fn gate_buttons(
                 let cost = repair_cost(&ship);
                 cost > 0 && ship.credits >= cost
             }
-            Gate::SlotFit | Gate::SlotClear | Gate::RackBuy | Gate::RackFill | Gate::RackSell => crate::yard::gate(&ship, &screen, *gate),
+            Gate::SlotFit | Gate::SlotClear | Gate::RackBuy | Gate::RackFill | Gate::RackSell | Gate::AmmoFill | Gate::AmmoAll => crate::yard::gate(&ship, &screen, *gate),
             Gate::Refuel => {
                 let here = ship.station;
                 let price = market::station_prices(model.station_info(here))[market::FUEL];
@@ -1019,6 +1032,8 @@ pub enum DynLabel {
     RackBuy,
     RackFill,
     RackSell,
+    AmmoFill,
+    AmmoAll,
 }
 
 

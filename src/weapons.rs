@@ -1593,6 +1593,23 @@ pub struct TurretIcon(usize);
 pub struct TurretPicture(usize);
 #[derive(Component)]
 pub struct TurretHeat(usize);
+/// a turret's magazine: its bar's fill, and the rounds left as a share
+#[derive(Component)]
+pub struct AmmoFill(usize);
+#[derive(Component)]
+pub struct AmmoPct(usize);
+
+/// the colour of a magazine with `k` of its rounds left: green, then
+/// amber, then red
+pub fn ammo_colour(k: f32) -> Color {
+    if k > 0.5 {
+        Color::srgb(0.3, 1.0, 0.4)
+    } else if k > 0.2 {
+        Color::srgb(1.0, 0.8, 0.25)
+    } else {
+        Color::srgb(1.0, 0.3, 0.25)
+    }
+}
 
 /// a point defence mode's button
 #[derive(Component)]
@@ -1679,15 +1696,31 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
         // its rate of fire under it
         r.spawn(Node { column_gap: Val::Px(6.0), row_gap: Val::Px(4.0), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
             for k in 0..6 {
-                row.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }, TurretIcon(k))).with_children(|t| {
-                    t.spawn((
-                        ImageNode::new(icons.turrets[0].clone()),
-                        Node { width: Val::Px(crate::wire::TURRET.0 as f32 + 6.0), height: Val::Px(crate::wire::TURRET.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
-                        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
-                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
-                        TurretPicture(k),
-                    ));
-                    t.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TurretHeat(k)));
+                row.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(2.0), ..default() }, TurretIcon(k))).with_children(|t| {
+                    // the picture, and beside it its magazine: a bar,
+                    // green to amber to red as it empties
+                    t.spawn(Node { column_gap: Val::Px(3.0), ..default() }).with_children(|pic| {
+                        pic.spawn((
+                            ImageNode::new(icons.turrets[0].clone()),
+                            Node { width: Val::Px(crate::wire::TURRET.0 as f32 + 6.0), height: Val::Px(crate::wire::TURRET.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
+                            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                            TurretPicture(k),
+                        ));
+                        pic.spawn((
+                            Node { width: Val::Px(7.0), height: Val::Px(crate::wire::TURRET.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
+                            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Px(0.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::srgb(0.3, 1.0, 0.4)), AmmoFill(k)));
+                        });
+                    });
+                    // its rate of fire, and the rounds left
+                    t.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|l| {
+                        l.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TurretHeat(k)));
+                        l.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), AmmoPct(k)));
+                    });
                 });
             }
         });
@@ -1834,8 +1867,33 @@ pub fn turret_icons(
     time: Res<Time>,
     mut turret_icons: Query<(&TurretIcon, &mut Node)>,
     mut turret_pictures: Query<(&TurretPicture, &mut ImageNode)>,
-    mut turret_heat: Query<(&TurretHeat, &mut Text, &mut TextColor)>,
+    mut turret_heat: Query<(&TurretHeat, &mut Text, &mut TextColor), Without<AmmoPct>>,
+    mut ammo_fill: Query<(&AmmoFill, &mut Node, &mut BackgroundColor), Without<TurretIcon>>,
+    mut ammo_pct: Query<(&AmmoPct, &mut Text, &mut TextColor), Without<TurretHeat>>,
 ) {
+    // each magazine: its bar, and the share left
+    for (a, mut node, mut bg) in ammo_fill.iter_mut() {
+        let k = ship.pds_ammo[a.0.min(5)] as f32 / crate::pds::MAGAZINE as f32;
+        let h = Val::Percent(k * 100.0);
+        if node.height != h {
+            node.height = h;
+        }
+        let c = ammo_colour(k);
+        if bg.0 != c {
+            bg.0 = c;
+        }
+    }
+    for (a, mut t, mut c) in ammo_pct.iter_mut() {
+        let k = ship.pds_ammo[a.0.min(5)] as f32 / crate::pds::MAGAZINE as f32;
+        let s = format!("{:>3.0}%", k * 100.0);
+        if t.0 != s {
+            t.0 = s;
+        }
+        let col = ammo_colour(k);
+        if c.0 != col {
+            c.0 = col;
+        }
+    }
     // the turrets: each drawn by its mark, red while it fires, flashing
     // slowly while it cools from overheating
     let marks = ship.fit.turrets();

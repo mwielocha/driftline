@@ -624,6 +624,12 @@ fn run(
                     extra.2.on = [true; crate::railgun::GUNS];
                 }
             }
+            // every turret's magazine at N rounds
+            "ammo" => {
+                if let Ok(n) = arg.trim().parse::<u32>() {
+                    ship.pds_ammo = [n; 6];
+                }
+            }
             // a cargo container D m ahead
             "crate" => {
                 if let Ok(d) = arg.trim().parse::<f64>() {

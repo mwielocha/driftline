@@ -39,9 +39,10 @@ pub enum YardText {
     Keys(Yard),
     Vals(Yard),
     Status(Yard),
-    /// a slot's line, a rack's line
+    /// a slot's line, a rack's line, a turret's
     Slot(usize),
     Rack(usize),
+    Turret(usize),
     /// an item's note in a list ("fitted", "x2")
     Note(Yard, usize),
     /// the racks' list's word when there are none
@@ -54,6 +55,7 @@ pub enum YardRow {
     Item(Yard, usize),
     Slot(usize),
     Rack(usize),
+    Turret(usize),
 }
 
 /// a slot's marker over the ship's view (on the Weapons & modules tab,
@@ -171,6 +173,7 @@ fn refit(ship: &mut Ship, slot: usize, new: Option<(Kind, u8)>) {
     let old = ship.fit.slots().0[slot];
     let n = ship.fit.mk(Kind::MissileBay) as usize;
     let racks: Vec<(usize, [Option<u8>; TUBES])> = (0..n.min(MAX_BAYS)).map(|b| (ship.fit.slot_of(Kind::MissileBay, b), ship.bays[b])).collect();
+    let mags: Vec<(usize, u32)> = (0..(ship.fit.mk(Kind::Pds) as usize).min(6)).map(|p| (ship.fit.slot_of(Kind::Pds, p), ship.pds_ammo[p])).collect();
     match new {
         Some((k, mk)) => {
             ship.fit.put(slot, k, mk);
@@ -189,6 +192,17 @@ fn refit(ship: &mut Ship, slot: usize, new: Option<(Kind, u8)>) {
         }
     }
     ship.bays = bays;
+    // (a turret new to its slot comes with its magazine full)
+    let mut ammo = [crate::pds::MAGAZINE; 6];
+    for (p, a) in ammo.iter_mut().enumerate().take((ship.fit.mk(Kind::Pds) as usize).min(6)) {
+        let s = ship.fit.slot_of(Kind::Pds, p);
+        if s != slot {
+            if let Some(m) = mags.iter().find(|m| m.0 == s) {
+                *a = m.1;
+            }
+        }
+    }
+    ship.pds_ammo = ammo;
     for k in [old.map(|o| o.0), new.map(|o| o.0)].into_iter().flatten() {
         ship.health.forget(k);
     }
@@ -287,14 +301,63 @@ pub fn rack_sell(ship: &mut Ship, b: usize, k: usize, msg: &mut Message) {
     }
 }
 
+/// the turrets fitted
+fn turrets(ship: &Ship) -> usize {
+    (ship.fit.mk(Kind::Pds) as usize).min(6)
+}
+
+/// What filling turret `p`'s magazine takes: rounds (as many as the
+/// credits run to), and what they cost; or why it can't.
+pub fn ammo_room(ship: &Ship, p: usize) -> Result<(u32, i64), String> {
+    if p >= turrets(ship) {
+        return Err("No point defence turret fitted.".into());
+    }
+    let lack = crate::pds::MAGAZINE - ship.pds_ammo[p].min(crate::pds::MAGAZINE);
+    if lack == 0 {
+        return Err(format!("Turret {}'s magazine is full.", p + 1));
+    }
+    let afford = (ship.credits.max(0) as f64 / crate::pds::ROUND_CR) as u32;
+    let n = lack.min(afford);
+    if n == 0 {
+        return Err("Not enough credits.".into());
+    }
+    Ok((n, (n as f64 * crate::pds::ROUND_CR).ceil() as i64))
+}
+
+/// Fill turret `p`'s magazine (or, `p` None, every turret's), as far as
+/// the credits run to.
+pub fn refill(ship: &mut Ship, p: Option<usize>, msg: &mut Message) {
+    let which: Vec<usize> = p.map_or_else(|| (0..turrets(ship)).collect(), |p| vec![p]);
+    let (mut rounds, mut cost) = (0u32, 0i64);
+    let mut why = None;
+    for p in which {
+        match ammo_room(ship, p) {
+            Ok((n, c)) => {
+                ship.pds_ammo[p] += n;
+                ship.credits -= c;
+                rounds += n;
+                cost += c;
+            }
+            Err(e) => why = Some(e),
+        }
+    }
+    if rounds == 0 {
+        msg.show(why.unwrap_or_else(|| "Nothing to refill.".into()));
+    } else {
+        msg.show(format!("{rounds} rounds loaded for {}.", cr(cost)));
+    }
+}
+
 /// whether a button of these tabs can work now
 pub fn gate(ship: &Ship, screen: &StationScreen, g: Gate) -> bool {
     let ext = MODULES.get(screen.ext);
     match g {
         Gate::SlotFit => ext.is_some_and(|m| fit_cost(ship, screen.slot, m).is_ok()),
         Gate::SlotClear => clear_refund(ship, screen.slot).is_ok(),
-        Gate::RackBuy | Gate::RackFill => rack_room(ship, screen.rack, screen.missile).is_ok(),
-        Gate::RackSell => screen.rack < MAX_BAYS && ship.bays[screen.rack].contains(&Some(screen.missile as u8)),
+        Gate::RackBuy | Gate::RackFill => screen.turret.is_none() && rack_room(ship, screen.rack, screen.missile).is_ok(),
+        Gate::RackSell => screen.turret.is_none() && screen.rack < MAX_BAYS && ship.bays[screen.rack].contains(&Some(screen.missile as u8)),
+        Gate::AmmoFill => screen.turret.is_some_and(|p| ammo_room(ship, p).is_ok()),
+        Gate::AmmoAll => (0..turrets(ship)).any(|p| ammo_room(ship, p).is_ok()),
         _ => true,
     }
 }
@@ -321,6 +384,15 @@ pub fn label(ship: &Ship, screen: &StationScreen, which: DynLabel) -> String {
             Err(_) => format!("Fill rack {}", screen.rack + 1),
         },
         DynLabel::RackSell => format!("Sell one: {}", cr(MISSILES[screen.missile].price / 2)),
+        DynLabel::AmmoFill => match screen.turret.map(|p| (p, ammo_room(ship, p))) {
+            Some((p, Ok((_, c)))) => format!("Refill turret {}: {}", p + 1, cr(c)),
+            Some((p, Err(_))) => format!("Refill turret {}", p + 1),
+            None => "Refill turret".into(),
+        },
+        DynLabel::AmmoAll => {
+            let c: i64 = (0..turrets(ship)).filter_map(|p| ammo_room(ship, p).ok()).map(|r| r.1).sum();
+            if c > 0 { format!("Refill all turrets: {}", cr(c)) } else { "Refill all turrets".into() }
+        }
         _ => String::new(),
     }
 }
@@ -403,6 +475,26 @@ fn external_details(ship: &Ship, m: &Module, slot: usize) -> Details {
         _ => ("not fitted".into(), false),
     };
     Details { title: m.name.to_uppercase(), colour: if m.faction.is_some() { item_colour(m) } else { AMBER }, about: m.about.replace('\n', " "), rows, status, warn }
+}
+
+fn ammo_details(ship: &Ship, p: usize) -> Details {
+    let mk = ship.fit.turrets().get(p).copied().unwrap_or(1);
+    let g = crate::pds::spec(mk);
+    let left = ship.pds_ammo[p];
+    let k = left as f64 / crate::pds::MAGAZINE as f64;
+    let rows = vec![
+        ("turret".to_string(), format!("{}, slot {}", modules::module(Kind::Pds, mk).map_or("point defence", |m| m.name), ship.fit.slot_of(Kind::Pds, p) + 1)),
+        ("magazine".into(), format!("{} rounds", crate::pds::MAGAZINE)),
+        ("left".into(), format!("{left} rounds, {:.0}%", k * 100.0)),
+        ("firing flat out".into(), format!("{:.0} s of fire left", left as f64 / g.rate)),
+        ("a round".into(), format!("{} cr", crate::pds::ROUND_CR)),
+        ("a full magazine".into(), cr((crate::pds::MAGAZINE as f64 * crate::pds::ROUND_CR) as i64)),
+    ];
+    let (status, warn) = match ammo_room(ship, p) {
+        Ok((n, c)) => (format!("{n} rounds to fill it: {}", cr(c)), k < 0.2),
+        Err(e) => (e, false),
+    };
+    Details { title: format!("TURRET {} ROUNDS", p + 1), colour: AMBER, about: "Rounds for the point defence turret's gatling, belted in its magazine. A turret firing flat out goes through its rate of fire a second; with its magazine empty it falls silent.".into(), rows, status, warn }
 }
 
 fn missile_details(ship: &Ship, k: usize, rack: usize) -> Details {
@@ -508,11 +600,14 @@ fn ship_view(p: &mut ChildSpawnerCommands, yard: Yard, image: Handle<Image>) {
             .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>| {
                 if left(&ev) {
                     match yard {
-                        Yard::Ordnance => {
-                            if let Some(b) = ship.fit.slots().index(slot).filter(|_| matches!(ship.fit.slots().0[slot], Some((Kind::MissileBay, _)))) {
+                        Yard::Ordnance => match (ship.fit.slots().0[slot], ship.fit.slots().index(slot)) {
+                            (Some((Kind::MissileBay, _)), Some(b)) => {
                                 screen.rack = b;
+                                screen.turret = None;
                             }
-                        }
+                            (Some((Kind::Pds, _)), Some(p)) => screen.turret = Some(p),
+                            _ => {}
+                        },
                         _ => screen.slot = slot,
                     }
                 }
@@ -555,6 +650,8 @@ fn buttons(p: &mut ChildSpawnerCommands, list: &[(DynLabel, Gate)], width: f32) 
                     Gate::RackBuy => rack_load(ship, screen.rack, screen.missile, 1, &mut msg),
                     Gate::RackFill => rack_load(ship, screen.rack, screen.missile, TUBES, &mut msg),
                     Gate::RackSell => rack_sell(ship, screen.rack, screen.missile, &mut msg),
+                    Gate::AmmoFill => refill(ship, screen.turret, &mut msg),
+                    Gate::AmmoAll => refill(ship, None, &mut msg),
                     _ => {}
                 }
             });
@@ -623,11 +720,24 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
                     .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                         if left(&ev) {
                             screen.rack = b;
+                            screen.turret = None;
                         }
                     });
             }
             l.spawn((Text::new(""), text(13.0, AMBER), YardText::NoRacks));
-            l.spawn((Text::new("Pick a rack here or on the ship, and a missile: buy them into that rack one by one, or fill its empty tubes."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+            l.spawn((Text::new("POINT DEFENCE"), text(13.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+            for p in 0..6 {
+                l.spawn((Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), YardRow::Turret(p)))
+                    .with_children(|r| {
+                        r.spawn((Text::new(""), text(13.0, GREEN), Pickable::IGNORE, YardText::Turret(p)));
+                    })
+                    .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
+                        if left(&ev) {
+                            screen.turret = Some(p);
+                        }
+                    });
+            }
+            l.spawn((Text::new("Pick a rack here or on the ship, and a missile: buy them into that rack one by one, or fill its empty tubes. Pick a turret to refill its magazine."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
         });
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(OWN_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|mid| {
             ship_view(mid, Yard::Ordnance, own_image.clone());
@@ -637,6 +747,7 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), flex_grow: 1.0, min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }).with_children(|side| {
             crate::station_ui::spawn_view_node(side, Preview::Module, module_image.clone(), ITEM_VIEW);
             buttons(side, &[(DynLabel::RackBuy, Gate::RackBuy), (DynLabel::RackFill, Gate::RackFill), (DynLabel::RackSell, Gate::RackSell)], 166.0);
+            buttons(side, &[(DynLabel::AmmoFill, Gate::AmmoFill), (DynLabel::AmmoAll, Gate::AmmoAll)], 255.0);
             details_panel(side, Yard::Ordnance);
         });
     });
@@ -666,11 +777,21 @@ pub fn update(
     let n_racks = racks(&ship);
     screen.slot = screen.slot.min(n_slots.saturating_sub(1));
     screen.rack = screen.rack.min(n_racks.saturating_sub(1));
+    if screen.turret.is_some_and(|p| p >= turrets(&ship)) {
+        screen.turret = None;
+    }
+    if let Some(p) = screen.turret {
+        let mk = ship.fit.turrets()[p];
+        screen.turret_module = MODULES.iter().position(|m| m.kind == Kind::Pds && m.mk == mk).unwrap_or(0);
+    }
     let yard = screen.yard;
     let details = match yard {
         Yard::Systems => MODULES.get(screen.module).map(|m| system_details(&ship, m)),
         Yard::Weapons => MODULES.get(screen.ext).map(|m| external_details(&ship, m, screen.slot)),
-        Yard::Ordnance => Some(missile_details(&ship, screen.missile, screen.rack)),
+        Yard::Ordnance => Some(match screen.turret {
+            Some(p) => ammo_details(&ship, p),
+            None => missile_details(&ship, screen.missile, screen.rack),
+        }),
         Yard::Ships => None,
     };
     for (which, mut t, mut colour) in texts.iter_mut() {
@@ -695,6 +816,11 @@ pub fn update(
                 let mk = ship.fit.marks(Kind::MissileBay)[b];
                 let full = ship.bays[b].iter().filter(|t| t.is_some()).count();
                 (format!("RACK {}  in slot {}\n  {} bay: {full} / {TUBES} loaded", b + 1, slot + 1, modules::mark_label(Kind::MissileBay, mk)), GREEN)
+            }
+            YardText::Turret(p) if p < turrets(&ship) => {
+                let mk = ship.fit.turrets()[p];
+                let k = ship.pds_ammo[p] as f32 / crate::pds::MAGAZINE as f32;
+                (format!("TURRET {}  in slot {}\n  {}: {:.0}% of its rounds", p + 1, ship.fit.slot_of(Kind::Pds, p) + 1, modules::mark_label(Kind::Pds, mk), k * 100.0), crate::weapons::ammo_colour(k))
             }
             YardText::NoRacks => (if n_racks == 0 { "No missile bay fitted: fit one in Weapons & modules.".into() } else { String::new() }, AMBER),
             YardText::Note(y, k) if y == yard => {
@@ -737,7 +863,8 @@ pub fn update(
                 },
             ),
             YardRow::Slot(s) => (s == screen.slot, s < n_slots, false),
-            YardRow::Rack(b) => (b == screen.rack, b < n_racks, false),
+            YardRow::Rack(b) => (b == screen.rack && screen.turret.is_none(), b < n_racks, false),
+            YardRow::Turret(p) => (screen.turret == Some(p), p < turrets(&ship), false),
         };
         let want = if show { Display::Flex } else { Display::None };
         if node.display != want {
@@ -770,9 +897,11 @@ pub fn update(
     for (m, mut node, mut border) in markers.iter_mut() {
         let slot = m.1;
         let item = ship.fit.slots().0.get(slot).copied().flatten();
-        let shown_here = slot < n_slots && m.0 == yard && (yard == Yard::Weapons || matches!(item, Some((Kind::MissileBay, _))));
-        let picked = match yard {
-            Yard::Ordnance => ship.fit.slots().index(slot) == Some(screen.rack) && shown_here,
+        let shown_here = slot < n_slots && m.0 == yard && (yard == Yard::Weapons || matches!(item, Some((Kind::MissileBay | Kind::Pds, _))));
+        let picked = match (yard, item) {
+            (Yard::Ordnance, Some((Kind::MissileBay, _))) => screen.turret.is_none() && ship.fit.slots().index(slot) == Some(screen.rack),
+            (Yard::Ordnance, Some((Kind::Pds, _))) => screen.turret.is_some() && ship.fit.slots().index(slot) == screen.turret,
+            (Yard::Ordnance, _) => false,
             _ => slot == screen.slot,
         };
         let (at, out) = crate::ship_model::hardpoint(f, slot);
