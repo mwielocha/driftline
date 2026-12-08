@@ -221,6 +221,9 @@ pub struct Ship {
     /// the ships it brought down lately, for the missions to see (not
     /// saved: seen to every frame)
     pub killed: Vec<u32>,
+    /// the drones' loads brought aboard lately: system, rock, tonnes (the
+    /// same: seen to every frame)
+    pub mined: Vec<(usize, usize, u32)>,
     /// the missiles in flight, as the targeting computer sees them
     pub tracks: Vec<crate::weapons::Track>,
     /// the ship the missiles are locked on (an NPC's id), and how far the
@@ -518,6 +521,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],
         killed: Vec::new(),
+        mined: Vec::new(),
         tracks: Vec::new(),
         lock: None,
         lock_t: 0.0,

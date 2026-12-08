@@ -108,7 +108,7 @@ pub const FACTIONS: [Faction; N_FACTIONS] = [
         kind: Kind::Pirate,
         colour: [0.7, 0.3, 0.95],
         about: "Pirates: raiders who take what they want from freighters and miners alike, and see a lone ship as cargo with a crew.",
-        start: -60.0,
+        start: 0.0,
         raids: true,
     },
 ];

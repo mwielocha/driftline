@@ -479,6 +479,17 @@ fn run(
                 }
             }
             // undocked, D m off the station's truss centre, facing it
+            // docked at the system's Kth station, there and then
+            "dockst" => {
+                let k: usize = arg.trim().parse().unwrap_or(0);
+                if let Some(h) = (0..model.bodies.len()).filter(|&i| model.bodies[i].kind == crate::world::BodyKind::Station).nth(k) {
+                    ship.station = h;
+                    ship.docked = true;
+                    ship.port = Some(0);
+                    ship.target = Some(h);
+                    ship.vel = model.station_frame(h, clock.t).1;
+                }
+            }
             // docked at the system's world station, there and then
             "dockhub" => {
                 if let Some(h) = model.hub {

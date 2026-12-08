@@ -785,6 +785,12 @@ pub fn fly(
             if let Some(g) = u.carrying.take() {
                 let n = LOAD_T.min(ship.capacity().saturating_sub(ship.cargo_used()));
                 ship.bought(g, n, 0);
+                // (for the missions: what came off which rock)
+                if let Job::Mine(b) = u.job {
+                    if n > 0 {
+                        ship.mined.push((model.index, b, n));
+                    }
+                }
                 msg.show(if n > 0 {
                     format!("Drone {} aboard with {n} t of {}.", i + 1, market::GOODS[g].to_lowercase())
                 } else {

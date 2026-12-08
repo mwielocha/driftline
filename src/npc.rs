@@ -443,6 +443,11 @@ pub struct Fleet {
     player: (DVec3, DVec3, f64),
     /// news for the message log (warships taking up the hunt)
     pub news: Vec<String>,
+    /// the player's standing with each faction (the raiders weigh it up
+    /// before they come for it), and the packs that let it pass lately
+    /// (their first raider's id, until when)
+    pub standing: [f32; crate::factions::N_FACTIONS],
+    spared: Vec<(u32, f64)>,
     /// goods the ships flying in the player's system have unloaded at its
     /// station (positive) or loaded there (negative), not yet put to the
     /// station's stock
@@ -765,7 +770,13 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     for n in npcs.iter_mut() {
         n.name = format!("{} {}", n.name, registration(n.id, n.faction));
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), news: Vec::new(), traded: [0; market::N_GOODS] }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new() }
+}
+
+/// How likely raiders of a faction the player stands at `s` with are to
+/// come for it: even at 0, always at -20 or worse, never at +20 or better.
+pub fn raid_chance(s: f32) -> f64 {
+    ((20.0 - s as f64) / 40.0).clamp(0.0, 1.0)
 }
 
 /// A ship's registration: its faction's tag and a four-figure number,
@@ -1720,18 +1731,46 @@ impl Fleet {
         self.npcs.get(id as usize).filter(|n| n.id == id)
     }
 
+    /// Whether the pack whose first raider is `key` (of faction `f`) comes
+    /// for the player: it weighs up the player's standing with it, once
+    /// (a pack that lets it pass leaves it be a while).
+    fn will_raid(&mut self, key: u32, f: Option<u8>, t: f64) -> bool {
+        self.spared.retain(|s| s.1 > t);
+        if self.spared.iter().any(|s| s.0 == key) {
+            return false;
+        }
+        let s = f.map_or(-100.0, |f| self.standing[f as usize]);
+        if crate::systems::roll() < raid_chance(s) {
+            return true;
+        }
+        self.spared.push((key, t + ALERT_SECS * 3.0));
+        let name = self.npcs.get(key as usize).map_or(String::new(), |n| n.name.clone());
+        self.news.push(format!("{name} ({}) lets you pass: your standing with them ({s:+.0}) holds them off.", crate::factions::name(f)));
+        false
+    }
+
     /// Raiders lying in wait here see the player near: the pack of them
-    /// (of its faction, waiting here) comes for it.
+    /// (of its faction, waiting here) comes for it, unless the player's
+    /// standing with it holds it off.
     fn raiders_watch(&mut self, model: &SystemModel, t: f64) {
         let (pp, _, _) = self.player;
         let _ = model;
-        let seen: Vec<Option<u8>> = self
+        let seen: Vec<(u32, Option<u8>)> = self
             .live
             .iter()
-            .filter(|l| matches!(l.mode, Mode::Lurking { .. }) && (l.pos - pp).length() < RAID_SEE)
-            .map(|l| self.npcs[l.idx].faction)
+            .filter(|l| matches!(l.mode, Mode::Lurking { .. }) && (l.pos - pp).length() < RAID_SEE && self.npcs[l.idx].alert_until < t)
+            .map(|l| (self.npcs[l.idx].id, self.npcs[l.idx].faction))
             .collect();
-        for f in seen {
+        let mut packs: Vec<(u32, Option<u8>)> = Vec::new();
+        for (id, f) in seen {
+            if !packs.iter().any(|p| p.1 == f) {
+                packs.push((id, f));
+            }
+        }
+        for (key, f) in packs {
+            if !self.will_raid(key, f, t) {
+                continue;
+            }
             let mut names = Vec::new();
             for l in self.live.iter().filter(|l| matches!(l.mode, Mode::Lurking { .. })) {
                 let n = &mut self.npcs[l.idx];
@@ -1767,7 +1806,8 @@ impl Fleet {
         // the player, out past the station's reach
         let (pp, _, _) = self.player;
         if (pp - sp).length() > WATCH_SAFE {
-            if let Some(&(_, _, f)) = watchers.iter().find(|w| (w.1 - pp).length() < WATCH_SEE) {
+            let near = watchers.iter().find(|w| (w.1 - pp).length() < WATCH_SEE && self.npcs[self.live[w.0].idx].alert_until < t).map(|w| (self.npcs[self.live[w.0].idx].id, w.2));
+            if let Some((_, f)) = near.filter(|&(key, f)| self.will_raid(key, f, t)) {
                 let mut names = Vec::new();
                 for &(k, _, wf) in &watchers {
                     let n = &mut self.npcs[self.live[k].idx];
@@ -2127,6 +2167,7 @@ pub fn simulate(
 ) {
     let targeted = ship.target_ship.filter(|&id| fleet.state(id).is_some());
     fleet.player = (ship.pos, ship.vel, clock.t);
+    fleet.standing = ship.standing;
     for news in std::mem::take(&mut fleet.news) {
         msg.show(news);
     }
