@@ -139,7 +139,11 @@ impl Mission {
             Task::Cargo { tonnes, deposit, to, .. } => {
                 let j = jumps(galaxy, self.from, *to).unwrap_or(0);
                 s += &format!("\nwhere: {} ({j} jump{} from {})\n", galaxy.systems[*to].name, if j == 1 { "" } else { "s" }, galaxy.systems[self.from].name);
-                s += &format!("hold needed: {tonnes} t (yours: {} t free)\n", ship.capacity().saturating_sub(ship.cargo_used()));
+                if taken {
+                    s += &format!("cargo: {tonnes} t aboard\n");
+                } else {
+                    s += &format!("hold needed: {tonnes} t (yours: {} t free)\n", ship.capacity().saturating_sub(ship.cargo_used()));
+                }
                 s += &format!("deposit: {deposit} cr, paid back on delivery\n");
             }
             Task::Bounty { target } | Task::Raid { target } => match fleet.npc(*target) {
@@ -633,6 +637,134 @@ pub fn board_ui(
         }
         if c.0 != col {
             c.0 = col;
+        }
+    }
+}
+
+// ------------------------------------------------ the missions on (Y)
+
+/// the missions screen: open
+#[derive(Resource, Default)]
+pub struct MissionScreen {
+    pub open: bool,
+}
+
+#[derive(Component)]
+pub struct MissionRoot;
+/// a mission's card (the `k`th on), its text
+#[derive(Component)]
+pub struct ActiveCard(usize);
+#[derive(Component)]
+pub struct ActiveText(usize);
+/// how the last ones ended; the heading
+#[derive(Component)]
+pub struct DoneText;
+#[derive(Component)]
+pub struct ActiveHeading;
+
+/// The missions screen: each mission on, told in full with the time
+/// left, a button to give it up; how the last ones ended.
+pub fn spawn_screen(mut commands: Commands) {
+    commands.insert_resource(MissionScreen::default());
+    commands
+        .spawn((
+            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(18.0)), row_gap: Val::Px(8.0), display: Display::None, ..default() },
+            BackgroundColor(Color::srgb(0.0, 0.02, 0.03)),
+            GlobalZIndex(30),
+            MissionRoot,
+        ))
+        .with_children(|r| {
+            r.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
+                h.spawn((Text::new(""), text(22.0, AMBER), ActiveHeading));
+                button(h, "Close (Y)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<MissionScreen>| {
+                    if left(&ev) {
+                        screen.open = false;
+                    }
+                });
+            });
+            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M)."), text(13.0, DIM)));
+            crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |l| {
+                for k in 0..MAX_ACTIVE {
+                    l.spawn((
+                        Node { column_gap: Val::Px(14.0), padding: UiRect::all(Val::Px(10.0)), border: UiRect::all(Val::Px(1.0)), align_items: AlignItems::FlexStart, ..default() },
+                        BorderColor::all(GREEN.with_alpha(0.4)),
+                        BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
+                        ActiveCard(k),
+                    ))
+                    .with_children(|c| {
+                        c.spawn((Text::new(""), text(14.0, GREEN), Node { flex_grow: 1.0, ..default() }, ActiveText(k)));
+                        button(c, "Give up", ()).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, mut msg: ResMut<Message>| {
+                            if left(&ev) {
+                                let s = missions.abandon(k, &mut ship, &galaxy);
+                                msg.show(s);
+                            }
+                        });
+                    });
+                }
+                l.spawn((Text::new(""), text(13.0, DIM), Node { margin: UiRect::top(Val::Px(10.0)), ..default() }, DoneText));
+            });
+        });
+}
+
+/// Y opens and closes the missions screen (Esc closes it); its cards.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn screen_ui(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut screen: ResMut<MissionScreen>,
+    missions: Res<Missions>,
+    galaxy: Res<Galaxy>,
+    fleet: Res<Fleet>,
+    ship: Res<Ship>,
+    clock: Res<SimClock>,
+    mut root: Single<&mut Node, (With<MissionRoot>, Without<ActiveCard>)>,
+    mut cards: Query<(&ActiveCard, &mut Node), Without<MissionRoot>>,
+    mut texts: Query<(&mut Text, &mut TextColor, Option<&ActiveText>, Has<DoneText>, Has<ActiveHeading>)>,
+) {
+    if keys.just_pressed(KeyCode::KeyY) {
+        screen.open = !screen.open;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        screen.open = false;
+    }
+    let want = if screen.open { Display::Flex } else { Display::None };
+    if root.display != want {
+        root.display = want;
+    }
+    if !screen.open {
+        return;
+    }
+    let n = missions.active.len();
+    for (c, mut node) in cards.iter_mut() {
+        let want = if c.0 < n { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    for (mut t, mut col, card, done, head) in texts.iter_mut() {
+        let (s, c) = if head {
+            (format!("MISSIONS ON   {n} of {MAX_ACTIVE}"), AMBER)
+        } else if done {
+            let mut s = if missions.done.is_empty() { String::new() } else { "LATELY\n".to_string() };
+            for o in &missions.done {
+                s += &format!("{} {}\n", if o.good { "+" } else { "-" }, o.text);
+            }
+            if n == 0 {
+                s.insert_str(0, "No missions on.\n\n");
+            }
+            (s, DIM)
+        } else if let Some(a) = card {
+            let Some(m) = missions.active.get(a.0) else { continue };
+            let left = m.deadline - clock.t;
+            let s = format!("M{}  {}", a.0 + 1, m.details(&galaxy, &fleet, &ship, clock.t, true));
+            (s, if left < 12.0 * HOUR { Color::srgb(1.0, 0.8, 0.35) } else { GREEN })
+        } else {
+            continue;
+        };
+        if t.0 != s {
+            t.0 = s;
+        }
+        if col.0 != c {
+            col.0 = c;
         }
     }
 }
