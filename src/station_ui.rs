@@ -440,6 +440,21 @@ fn button_node(colour: Color) -> impl Bundle {
     )
 }
 
+/// A button of a set width (`width`, or the row's whole width for None),
+/// so a column of them lines up whatever their labels.
+pub(crate) fn button_sized<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, width: Option<f32>, extra: impl Bundle) -> EntityCommands<'a> {
+    let mut e = button(parent, label, extra);
+    e.insert(Node {
+        padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)),
+        border: UiRect::all(Val::Px(1.0)),
+        justify_content: JustifyContent::Center,
+        width: width.map_or(Val::Percent(100.0), Val::Px),
+        flex_shrink: 0.0,
+        ..default()
+    });
+    e
+}
+
 /// Spawn a button labelled `label`; the caller adds what a click does.
 pub(crate) fn button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle) -> EntityCommands<'a> {
     let mut e = parent.spawn((button_node(BUTTON), extra));

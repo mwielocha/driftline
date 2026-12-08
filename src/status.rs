@@ -387,15 +387,17 @@ pub fn repairs(mut commands: Commands, ship: Res<Ship>, list: Query<(Entity, Opt
         }
         for &(s, cost) in &damaged {
             let h = ship.health.get(s);
+            // (the name taking what is left of the row; the buttons all one
+            // width, lined up)
             l.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
-                r.spawn((Text::new(s.name()), text(13.0, systems::colour(h)), Node { width: Val::Px(135.0), ..default() }));
-                r.spawn((Text::new(if h <= 0.0 { "wrecked".to_string() } else { format!("{:.0}%", h * 100.0) }), text(13.0, systems::colour(h)), Node { width: Val::Px(52.0), ..default() }));
-                crate::station_ui::button(r, &format!("{cost} cr"), RepairButton).observe(click(Some(s)));
+                r.spawn((Text::new(s.name()), text(13.0, systems::colour(h)), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }));
+                r.spawn((Text::new(if h <= 0.0 { "wrecked".to_string() } else { format!("{:.0}%", h * 100.0) }), text(13.0, systems::colour(h)), Node { width: Val::Px(56.0), flex_shrink: 0.0, ..default() }));
+                crate::station_ui::button_sized(r, &format!("{cost} cr"), Some(96.0), RepairButton).observe(click(Some(s)));
             });
         }
         let total: i64 = damaged.iter().map(|d| d.1).sum();
         l.spawn(Node { margin: UiRect::top(Val::Px(4.0)), ..default() }).with_children(|r| {
-            crate::station_ui::button(r, &format!("Repair all: {total} cr"), RepairButton).observe(click(None));
+            crate::station_ui::button_sized(r, &format!("Repair all: {total} cr"), None, RepairButton).observe(click(None));
         });
     });
 }
