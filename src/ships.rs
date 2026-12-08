@@ -64,12 +64,12 @@ pub const MAX_PORTS: usize = 6;
 /// it): the retro ring, the side thrusters' ring, the reactor
 const RETRO_LEN: f32 = 0.7;
 const SIDE_LEN: f32 = 1.1;
-const REACTOR_LEN: f32 = 2.0;
+const REACTOR_LEN: f32 = 1.5;
 /// a ring of tanks' length, m (for a hull radius of 1.5)
-const TANK_LEN: f32 = 2.4;
+const TANK_LEN: f32 = 2.1;
 /// the engine section's length, and the joints' between the sections, m
 /// (for a hull radius of 1.5); a joint's radius, of the hull's
-const ENGINE_LEN: f32 = 1.3;
+const ENGINE_LEN: f32 = 1.0;
 const JOINT: f32 = 0.4;
 pub const JOINT_R: f32 = 0.78;
 /// every other body section a little thicker (its ports turned up 45
@@ -641,7 +641,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         rod: 0,
         reactor: 0,
         tank_design: 0,
-        body_len: 5.6,
+        body_len: 4.2,
         ports: 3,
         load: 0,
         racks: Racks::None,
@@ -661,7 +661,7 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Dome, cabin_r: 1.3, retro: 1, body: 1, side: 1, reactor: 1, tank_design: 0, ..base.clone() }),
         class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.4, retro: 0, body: 0, side: 0, reactor: 0, tank_design: 1, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
         class("Wren", "scout", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.25, retro: 2, body: 2, side: 2, reactor: 2, tank_design: 4, paint: grey, accent: [0.2, 0.55, 0.85], tanks: 4, stock_engines: 2, ..base.clone() }),
-        class("Albatross", "long-range courier", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 1.5, retro: 3, body: 3, side: 3, reactor: 3, tank_design: 5, body_len: 10.8, paint: sand, accent: [0.3, 0.28, 0.24], tanks: 12, antennas: 3, ..base.clone() }),
+        class("Albatross", "long-range courier", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 1.5, retro: 3, body: 3, side: 3, reactor: 3, tank_design: 5, body_len: 8.4, paint: sand, accent: [0.3, 0.28, 0.24], tanks: 12, antennas: 3, ..base.clone() }),
         // ---- freighters: a container rod, all the load in containers
         class("Mule", "small freighter", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 4, side: 4, rod: 1, reactor: 4, tank_design: 2, accent: [0.85, 0.45, 0.12], ..freighter(Racks::Pair, 12) }),
         class("Dart", "fast courier", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 5, side: 5, rod: 2, reactor: 5, tank_design: 3, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, tanks: 4, ..freighter(Racks::Pair, 12) }),
@@ -676,8 +676,8 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::TwinBall, retro: 0, body: 2, side: 0, rod: 3, reactor: 5, tank_design: 5, cabin_r: 1.7, tanks: 12, body_len: 10.8, paint: grey, stock_engines: 2, ..freighter(Racks::Double, 264) }),
         class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Dome, retro: 4, body: 4, side: 4, rod: 5, reactor: 1, tank_design: 2, cabin_r: 1.7, tanks: 12, body_len: 10.8, antennas: 3, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..freighter(Racks::Double, 396) }),
         // ---- warships: no rod, an armoured body, a small hold in it
-        class("Kestrel", "patrol boat", ShipSpec { cabin: Cabin::Ogive, retro: 2, body: 2, side: 2, reactor: 3, tank_design: 4, cabin_r: 1.35, body_len: 10.4, tanks: 4, armour: 1.6, ..military.clone() }),
-        class("Lancer", "gunboat", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 3, side: 5, reactor: 5, tank_design: 3, cabin_r: 1.5, body_len: 10.8, tanks: 4, armour: 2.0, paint: field, ..military.clone() }),
+        class("Kestrel", "patrol boat", ShipSpec { cabin: Cabin::Ogive, retro: 2, body: 2, side: 2, reactor: 3, tank_design: 4, cabin_r: 1.35, body_len: 8.4, tanks: 4, armour: 1.6, ..military.clone() }),
+        class("Lancer", "gunboat", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 3, side: 5, reactor: 5, tank_design: 3, cabin_r: 1.5, body_len: 8.4, tanks: 4, armour: 2.0, paint: field, ..military.clone() }),
         class("Vanguard", "frigate", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 5, side: 3, reactor: 2, tank_design: 0, cabin_r: 1.7, body_len: 14.4, tanks: 8, armour: 2.4, antennas: 3, stock_engines: 3, ..military.clone() }),
         class("Dominion", "cruiser", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 5, side: 4, reactor: 4, tank_design: 2, cabin_r: 1.8, body_len: 18.4, tanks: 12, armour: 3.0, antennas: 3, paint: grey, stock_engines: 3, ..military.clone() }),
     ];

@@ -132,7 +132,7 @@ Every section is closed, and joined to the next by a narrower collar.
    each port. A longer body has more sections, and more
    external slots (three or six). Plain, ribbed, with stringers, banded,
    eight-sided or armour-belted. A ship with no containers has a hold in
-   it, by its length and girth: 4 t in a Skiff, 18 t in a Dominion
+   it, by its length and girth: 4 t in a Skiff, 21 t in a Dominion
    (warships' less, their armour taking room).
 4. **The side thrusters' ring**: a short section, the attitude thruster
    blocks (firing across and out), as the fitted thrusters' mark.
