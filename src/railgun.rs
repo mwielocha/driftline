@@ -505,6 +505,8 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
     let ships: Vec<(u32, DVec3, DVec3, f64)> = fleet
         .live_states()
         .map(|(id, p, v, ..)| (id, p - v * dt, p, fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35)))
+        // (and the objects in space)
+        .chain(ship.objects.iter().map(|o| (o.id, o.pos - o.vel * dt, o.pos, o.kind.size() as f64 * 0.35)))
         .collect();
     let in_flight: Vec<(u32, DVec3, DVec3, Side)> = missiles.states().map(|m| (m.0, m.1, m.2, m.4)).collect();
     let mut hits: Vec<(Option<u32>, Option<u32>, DVec3, DVec3, f64)> = Vec::new();

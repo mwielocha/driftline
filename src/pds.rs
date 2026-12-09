@@ -397,9 +397,11 @@ pub fn guns(
         near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let mut targets: Vec<Aim> = near.into_iter().map(|t| t.1).collect();
         let missile_threats = targets.len();
-        if let Some((id, (p, v, q))) = ship.lock.filter(|_| mode.attacks() && ship.lock_t >= crate::weapons::LOCK_SECS).and_then(|id| fleet.state(id).map(|s| (id, s))) {
+        if let Some((id, (p, v, q))) = ship.lock.filter(|_| mode.attacks() && ship.lock_t >= crate::weapons::LOCK_SECS).and_then(|id| crate::weapons::target_of(&fleet, &ship, id).map(|s| (id, s))) {
             if (p - ship.pos).length() < PDS_RANGE {
-                targets.push(Aim { pos: aim_point(&fleet, id, p, q, guns.aim, ship.pos), vel: v, weave: 0.0 });
+                // (an object in space: its middle)
+                let aim = if crate::objects::is_object(id) { p } else { aim_point(&fleet, id, p, q, guns.aim, ship.pos) };
+                targets.push(Aim { pos: aim, vel: v, weave: 0.0 });
             }
         }
         guns.doing = if missile_threats > 0 {
@@ -611,6 +613,8 @@ pub fn guns(
     let ships: Vec<(u32, DVec3, DVec3, f64)> = fleet
         .live_states()
         .map(|(id, p, v, ..)| (id, p - v * dt, p, fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35)))
+        // (and the objects in space)
+        .chain(ship.objects.iter().map(|o| (o.id, o.pos - o.vel * dt, o.pos, o.kind.size() as f64 * 0.35)))
         .collect();
     // missiles brought down, and by whom
     let mut downed: Vec<u32> = Vec::new();

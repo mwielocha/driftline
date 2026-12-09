@@ -707,6 +707,32 @@ fn launch_point(class: usize, slot: usize, tube: usize) -> (DVec3, DVec3) {
     ((centre + rack * crate::ship_model::rack_slot(tube) + out * 0.2).as_dvec3(), out.as_dvec3())
 }
 
+/// Where a weapons target is (a ship of the traffic, or an object in
+/// space): position, velocity, attitude; None when it isn't here.
+pub fn target_of(fleet: &crate::npc::Fleet, ship: &Ship, id: u32) -> Option<(DVec3, DVec3, DQuat)> {
+    if crate::objects::is_object(id) {
+        ship.objects.iter().find(|o| o.id == id).map(|o| (o.pos, o.vel, o.rot))
+    } else {
+        fleet.state(id)
+    }
+}
+
+/// a weapons target's name
+pub fn name_of(fleet: &crate::npc::Fleet, ship: &Ship, id: u32) -> String {
+    match ship.objects.iter().find(|o| o.id == id) {
+        Some(o) => o.name.clone(),
+        None => fleet.npc(id).map_or(String::new(), |n| n.name.clone()),
+    }
+}
+
+/// how long a weapons target is, m
+pub fn length_of(fleet: &crate::npc::Fleet, ship: &Ship, id: u32) -> f64 {
+    match ship.objects.iter().find(|o| o.id == id) {
+        Some(o) => o.kind.size() as f64,
+        None => fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64),
+    }
+}
+
 /// Why the ship can't lock its target now, if it can't.
 fn can_lock(ship: &Ship, fleet: &crate::npc::Fleet) -> Result<u32, String> {
     use crate::modules::Kind;
@@ -720,7 +746,7 @@ fn can_lock(ship: &Ship, fleet: &crate::npc::Fleet) -> Result<u32, String> {
         // (nothing to say: no hint in the window)
         return Err(String::new());
     };
-    let Some((p, ..)) = fleet.state(id) else {
+    let Some((p, ..)) = target_of(fleet, ship, id) else {
         return Err("That ship is not in range.".into());
     };
     if (p - ship.pos).length() > LOCK_RANGE {
@@ -748,13 +774,13 @@ pub fn input(
     // (it holds on its ship whatever else is targeted, a missile in
     // flight say, until that ship goes out of range)
     if let Some(id) = ship.lock {
-        let in_range = fleet.state(id).is_some_and(|(p, ..)| (p - ship.pos).length() <= LOCK_RANGE) && armed(&ship) && ship.fit.has(crate::modules::Kind::Targeting);
+        let in_range = target_of(&fleet, &ship, id).is_some_and(|(p, ..)| (p - ship.pos).length() <= LOCK_RANGE) && armed(&ship) && ship.fit.has(crate::modules::Kind::Targeting);
         match in_range {
             true => {
                 let was = ship.lock_t < LOCK_SECS;
                 ship.lock_t += dt;
                 if was && ship.lock_t >= LOCK_SECS {
-                    let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+                    let name = name_of(&fleet, &ship, id);
                     // a damaged targeting computer may lose it
                     let h = ship.health.of(crate::modules::Kind::Targeting, 0);
                     if crate::systems::fails(h, crate::systems::roll()) {
@@ -783,7 +809,7 @@ pub fn input(
                 Ok(id) => {
                     ship.lock = Some(id);
                     ship.lock_t = 0.0;
-                    let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+                    let name = name_of(&fleet, &ship, id);
                     msg.show(format!("Locking on {name}..."));
                 }
                 Err(why) if why.is_empty() => msg.show("Target a ship to lock on (Tab, ctrl: ships)."),
@@ -802,7 +828,7 @@ pub fn input(
             continue;
         }
         missiles.pending.remove(k);
-        if ship.docked || fleet.state(id).is_none() {
+        if ship.docked || target_of(&fleet, &ship, id).is_none() {
             msg.show(format!("Bay {}: launch aborted.", b + 1));
             continue;
         }
@@ -812,11 +838,11 @@ pub fn input(
         // thrown out of its bay sideways, aiming off the target's middle by
         // its accuracy; the ship fired on fights back
         let (at, out) = launch_point(ship.class, ship.fit.slot_of(crate::modules::Kind::MissileBay, b), tube);
-        let size = fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64);
+        let size = length_of(&fleet, &ship, id);
         let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(b).copied().unwrap_or(1);
         launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, t, bay_punch(mk));
         alert(&mut fleet, id, t);
-        let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
+        let name = name_of(&fleet, &ship, id);
         msg.show(format!("{} away from bay {}, tube {}, at {name}.", MISSILES[pick].name, b + 1, tube + 1));
     }
     // Enter: a missile from the next bay round with one loaded (and not
@@ -1016,6 +1042,15 @@ impl Fx<'_, '_> {
 /// player fights back. True if it was destroyed.
 #[allow(clippy::too_many_arguments)]
 pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemModel, ship: &mut Ship, msg: &mut Message, rng: &mut Rng, id: u32, points: f64, at: DVec3, t: f64, by: Side, quiet: bool) -> bool {
+    // an object in space: the damage left for objects.rs to take off it
+    if let Some(o) = ship.objects.iter().find(|o| o.id == id) {
+        let (vel, share) = (o.vel, (points / o.kind.strength() as f64) as f32);
+        if !quiet {
+            fx.blast(at, vel, t, 4.0, 0.3);
+        }
+        ship.object_hits.push((id, share, by == Side::Player));
+        return false;
+    }
     let Some(n) = fleet.npc(id) else { return false };
     let (name, class, faction, calm) = (n.name.clone(), n.class, n.faction, n.alert_until < t);
     if by == Side::Player {
@@ -1250,7 +1285,7 @@ pub fn fly(
         // the target's state at the end of the frame (none: gone, or the
         // player docked, under the station's protection)
         let (state, size) = match target {
-            Side::Npc(id) => (fleet.state(id), fleet.npc(id).map_or(30.0, |n| CLASSES[n.class].length as f64)),
+            Side::Npc(id) => (target_of(&fleet, &ship, id), length_of(&fleet, &ship, id)),
             Side::Player => ((!ship.docked).then_some((ship.pos, ship.vel, ship.rot)), player_size),
         };
         // where the target was during the frame: back along its velocity
@@ -2095,8 +2130,8 @@ pub fn status(
     }
     let s = match ship.lock {
         Some(id) => {
-            let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
-            let d = fleet.state(id).map_or(0.0, |(p, ..)| (p - ship.pos).length());
+            let name = name_of(&fleet, &ship, id);
+            let d = target_of(&fleet, &ship, id).map_or(0.0, |(p, ..)| (p - ship.pos).length());
             if locked {
                 format!("LOCKED: {name}, {}{}", crate::hud::fmt_dist(d), if n > 0 { "\nEnter or click fires; click again cancels" } else { "" })
             } else {

@@ -19,6 +19,7 @@ mod market;
 mod module_model;
 mod modules;
 mod npc;
+mod objects;
 mod npc_drones;
 mod pds;
 mod player;
@@ -71,6 +72,8 @@ fn main() {
         .init_resource::<market::Stocks>()
         .init_resource::<drone::Drones>()
         .init_resource::<drone::Deposits>()
+        .init_resource::<objects::Objects>()
+        .init_resource::<objects::Here>()
         .init_resource::<npc_drones::MinerDrones>()
         .init_resource::<npc_drones::SalvageDrones>()
         .init_resource::<weapons::Missiles>()
@@ -89,6 +92,10 @@ fn main() {
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
+        // the loading screen, while the game is built
+        .add_systems(OnEnter(start::AppState::Loading), start::spawn_loading)
+        .add_systems(Update, start::loading.run_if(in_state(start::AppState::Loading)))
+        .add_systems(OnExit(start::AppState::Loading), start::despawn_loading)
         // the game, built once a loadout is picked, and torn down when the
         // run ends
         .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, missions::spawn_screen, gamemenu::spawn, factions::spawn_screen, start::begin_run).chain())
@@ -129,10 +136,12 @@ fn main() {
                 .chain()
                 .run_if(in_state(start::AppState::Game)),
         )
+        // the objects in space: tracked, drawn, labelled
+        .add_systems(Update, (objects::track, objects::place).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input).before(drone::keep))
         // the drone: launched, flown, drawn, reported
         .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::cradles, drone::dust, drone::status, drone::auto_button).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
-        .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::weapons_line, weapons::cards, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
+        .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::weapons_line, weapons::cards, weapons::turret_icons, objects::damage, objects::services, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (missions::track, missions::screen_ui, station_ui::input, station_ui::update, missions::board_ui, station_ui::market_keys, status::repair_keys, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, ship_screen::update).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
         .add_systems(Update, (timebar::update, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))

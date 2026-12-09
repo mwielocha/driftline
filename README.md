@@ -31,7 +31,7 @@ the title and a choice of how to start (click one, or 1 to 4):
   drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters.
 
-The title screen also has a Quit button. Game time stands still until you pick. (A dev script skips the screen,
+The title screen also has a Quit button. Game time stands still until you pick. Between it and the game a loading screen says what is being made ready (the galaxy, the system, the traffic, the markets, your ship) while the game is built, a second or so. (A dev script skips the screen,
 starting as before, unless DRIFTLINE_START is set.)
 
 You start docked at the start system's station with 100,000 credits
@@ -62,7 +62,7 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | strafe left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
+| A / D | thrust left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
 | 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
@@ -711,6 +711,15 @@ when it can't be given now (clicking one then says why):
 - **Recall**: it comes straight back from wherever it is (and switches
   Auto off).
 
+**Objects in space**: with one targeted, a row of three orders shows
+under Auto, each sending a drone that is free (aboard, with no order or
+between mining trips) and reaches it: **Repair** (only a damaged one:
+its hull made good), **Hack** (it goes over to the faction a mission of
+yours is for) and **Download** (its data copied, for a mission). The
+drone flies out to its docking port, comes round to face it, docks plate
+first, stays docked for a minute or so (repair 60 s, download 75, hack
+90, game time) and comes home.
+
 **Auto** (the switch over the drones' cards): the drones aboard go for
 the containers in their reach on their own, the nearest first, each
 drone to its own container, while the hold has room for the loads; the
@@ -1213,6 +1222,32 @@ freighter only when hated (below -60); one that does comes for you as
 if fired on ("... is coming for you!"). At -40 or below, a faction's
 stations turn you away: no docking, by hand, with L or the autopilot.
 
+## Objects in space
+
+Most systems have a few man-made objects in orbit round their moons and
+asteroids, low over them (a moon's some hundreds of km up, an
+asteroid's a few km), each built and held by a faction (mostly those
+with stations there; never the pirates):
+
+- **surveillance satellites**: a camera on a small foil-wrapped bus,
+  looking down at what it orbits, two solar wings;
+- **long-distance communication arrays**: a big dish on a long truss,
+  turned out to the other systems, smaller dishes at the truss ends;
+- **spy telescopes**: a long tube looking down, its sunshade cut aslant.
+
+Each blinks a red light, carries a drone docking port, and can be
+targeted (Tab, the Objects filter, or a click on it or its label,
+lilac, its name and its faction's tag): the Target window gives its
+kind, its owner, its hull and what it orbits. They can be locked on (K)
+and fired on like ships: missiles, the railgun, point defence on
+Offence. A surveillance satellite takes about one missile, a telescope
+two, a communication array three (by their warhead points: 40, 75, 110).
+Firing on one costs standing with the faction holding it; destroying
+it costs more (as a ship of theirs would); it breaks up in a blast and
+is gone for good. Every system's objects are
+the same each game; what becomes of them (their hulls, who holds them,
+which are gone) is saved.
+
 ## Missions
 
 The factions give out work at their stations: the station screen's
@@ -1238,6 +1273,34 @@ plain.
   that gave the work. Well paid: 3,000 cr and, a tonne, three times what
   the ore sells for there and 150 more. Not without a drone, nor without
   the room in the hold.
+
+Every faction but the pirates also gives out work with the objects in
+space within three jumps, one to three offers a week:
+
+- **Repair** (REPAIR): one of its own objects, damaged as you take the
+  work on (its hull down to 65%); send a drone to repair it (Drone
+  control, Repair) and you are paid the moment it is done.
+- **Hack** (HACK): another faction's object, to go over to the giver;
+  a drone docks and hacks it (Drone control, Hack, with the object
+  targeted). Paid at once; the old owners think the less of you (-6).
+- **Data theft** (DATA THEFT): a drone downloads another faction's
+  object's data (Drone control, Download); bring it back to the station
+  that gave the work to be paid (the old owners -4).
+- **Sabotage** (SABOTAGE): destroy another faction's object, by any
+  weapon; paid at once.
+
+The last three may be guarded by a defence force of up to five warships
+of the object's owners (posted round it as you take the work on: they
+got wind of it), each armed its own way, holding a few km off it and
+moving with it until the work's time is up; come within 12 km and they
+come for you (a defence force only flies in a system with a station);
+the more guards, the more they pay (some 3,000 cr a warship), and the
+further, the more too: a repair 2,000 cr and 700 a jump, a hack 6,500 and
+900 a jump, data theft 4,500 and 1,300 a jump (the trip back as well),
+sabotage 4,000, 800 a jump and the object's strength. The object gone
+before it is done voids the work; destroying it yourself (other than for
+sabotage) fails it. Repairs, hacks and downloads take a drone. Their
+places are marked on the maps by the body the object orbits.
 
 Each offer says who gives it, (coloured by how hard it is: green easy,
 amber harder, red hard) what it is, where (a target's system as
@@ -1317,6 +1380,8 @@ title screen says which version wrote it.
   of space so nothing overlaps.
 - `hud.rs`: what the HUD windows show, and the markers and labels in the
   view.
+- `objects.rs`: the objects in space (satellites, communication arrays,
+  telescopes): generated per system, tracked, drawn, labelled.
 - `hud_window.rs`: the windows, the taskbar, and the buttons that press
   the game's keys.
 - `target_view.rs`: the Target window's picture: its camera: an orbit round the

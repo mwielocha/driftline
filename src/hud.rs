@@ -36,7 +36,7 @@ pub fn lock_marker(
     mut square: Single<&mut Node, With<LockSquare>>,
 ) {
     square.display = Display::None;
-    let Some((p, ..)) = ship.lock.and_then(|id| fleet.state(id)) else { return };
+    let Some((p, ..)) = ship.lock.and_then(|id| crate::weapons::target_of(&fleet, &ship, id)) else { return };
     // flashing while the lock is coming
     if ship.lock_t < crate::weapons::LOCK_SECS && (time.elapsed_secs() * 6.0) as i32 % 2 == 1 {
         return;
@@ -168,7 +168,7 @@ pub fn gate_avail(
             Avail::Face => pilot && (target || ship.face),
             Avail::FaceAway => pilot && (target || ship.face_away),
             Avail::Hold => pilot && (target || ship.hold.is_some()),
-            Avail::LockedShip => ship.lock.is_some_and(|id| fleet.state(id).is_some()),
+            Avail::LockedShip => ship.lock.is_some_and(|id| crate::weapons::target_of(&fleet, &ship, id).is_some()),
         };
         if on && off {
             commands.entity(e).remove::<win::Disabled>();
@@ -234,6 +234,7 @@ pub fn autopilot_window(
         Some(id) if crate::weapons::is_missile(id) => "the missile".to_string(),
         Some(id) if crate::player::is_drone(id) => format!("drone {}", crate::player::drone_index(id) + 1),
         Some(id) if crate::weapons::is_crate(id) => "the container".to_string(),
+        Some(id) if crate::objects::is_object(id) => crate::objects::name(id),
         Some(id) => fleet.npc(id).map_or("the target".to_string(), |n| n.name.clone()),
         None => ship.target.map_or("no target".to_string(), |i| model.bodies[i].name.clone()),
     };
@@ -512,7 +513,7 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
-FLIGHT    W thrust   S retro   A D: strafe left / right   0: main engine off / on
+FLIGHT    W thrust   S retro   A D: thrust left / right   0: main engine off / on
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
@@ -589,9 +590,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             // the thrusters by hand: sideways (held), the main engine off
             // and on
             win::button_row(b, |r| {
-                win::key_button_with(r, "< Strafe (A)", &[KeyCode::KeyA], true, ());
+                win::key_button_with(r, "< Thrust (A)", &[KeyCode::KeyA], true, ());
                 win::key_button_with(r, "Engine (0)", &[KeyCode::Digit0], false, EngineButton);
-                win::key_button_with(r, "Strafe (D) >", &[KeyCode::KeyD], true, ());
+                win::key_button_with(r, "Thrust (D) >", &[KeyCode::KeyD], true, ());
             });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
@@ -1066,6 +1067,16 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         title = "CARGO CONTAINER".to_string();
         sub = "from a wreck, adrift".to_string();
         s = format!("{} t of {}\na drone ordered to Collect brings it in\n", crate::ships::CONTAINER_T, market::GOODS[c.good].to_lowercase());
+    } else if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
+        title = format!("{}{}", o.name, if ship.lock == Some(o.id) { "  LOCKED" } else { "" });
+        sub = format!("{}, {}", o.kind.name(), crate::factions::FACTIONS[o.owner as usize].name);
+        bars.push(("HULL", o.hull, format!("{:.0}%", o.hull * 100.0)));
+        s = format!(
+            "in orbit round {}\nmass {:.0} t, {:.0} m across\na drone docking port: a drone can repair it, hack it or download its data\n",
+            model.bodies.get(o.parent).map_or("?", |b| b.name.as_str()),
+            o.kind.size() * 0.6,
+            o.kind.size()
+        );
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
         title = format!("{} MISSILE", ty.name.to_uppercase());
@@ -1568,6 +1579,7 @@ pub fn click_select(
         .map(|m| (m.id, m.pos))
         .chain(ship.drones_out.iter().map(|d| (d.0, d.1)))
         .chain(ship.crates.iter().map(|c| (c.id, c.pos)))
+        .chain(ship.objects.iter().map(|o| (o.id, o.pos)))
         .collect();
     for (id, p) in fleet.positions().chain(tracks) {
         let rel = p - ship.pos;

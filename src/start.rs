@@ -114,6 +114,8 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
 pub enum AppState {
     #[default]
     Start,
+    /// the loading screen, up while the game is built
+    Loading,
     Game,
 }
 
@@ -158,7 +160,7 @@ pub fn update(
     mut next: ResMut<NextState<AppState>>,
 ) {
     if pending.is_some() {
-        next.set(AppState::Game);
+        next.set(AppState::Loading);
         return;
     }
     let t = time.elapsed_secs();
@@ -179,7 +181,7 @@ pub fn update(
             } else if let Some(k) = digits.iter().take(crate::savegame::SLOTS).position(|&d| keys.just_pressed(d)) {
                 if let Ok(save) = crate::savegame::read(k) {
                     commands.insert_resource(crate::savegame::PendingLoad(save));
-                    next.set(AppState::Game);
+                    next.set(AppState::Loading);
                 }
             }
             return;
@@ -195,7 +197,7 @@ pub fn update(
     if keys.just_pressed(KeyCode::KeyC) {
         if let Some(save) = crate::savegame::latest().and_then(|(k, _)| crate::savegame::read(k).ok()) {
             commands.insert_resource(crate::savegame::PendingLoad(save));
-            next.set(AppState::Game);
+            next.set(AppState::Loading);
             return;
         }
     }
@@ -215,7 +217,59 @@ pub fn update(
 /// the ship).
 fn pick(commands: &mut Commands, next: &mut NextState<AppState>, l: Loadout) {
     commands.insert_resource(Chosen(l));
-    next.set(AppState::Game);
+    next.set(AppState::Loading);
+}
+
+/// the loading screen's parts
+#[derive(Component)]
+pub struct LoadingPart;
+
+/// The loading screen: what is being made ready (building the game takes
+/// a moment, the screen standing still meanwhile).
+pub fn spawn_loading(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: Option<Res<crate::savegame::PendingLoad>>) {
+    commands.spawn((Camera2d, LoadingPart));
+    let what = match (&pending, &chosen) {
+        (Some(_), _) => "Restoring your saved game".to_string(),
+        (None, Some(c)) => format!("A new run: the {} start", c.0.title().to_lowercase()),
+        _ => "A new run".to_string(),
+    };
+    let steps = [
+        "charting the galaxy: its stars, and the jump routes between them",
+        "building the system: its star, its worlds and moons, the asteroids",
+        "raising the stations, and the objects in orbit",
+        "putting the traffic on its routes: freighters, miners, patrols, raiders",
+        "drawing up the markets and the mission boards",
+        "fuelling your ship and warming her systems",
+    ];
+    commands
+        .spawn((
+            Node { width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(Val::Percent(12.0)), row_gap: Val::Px(10.0), ..default() },
+            BackgroundColor(Color::srgb(0.0, 0.02, 0.03)),
+            LoadingPart,
+        ))
+        .with_children(|r| {
+            r.spawn((Text::new("DRIFTLINE"), TextFont::from_font_size(40.0), TextColor(GREEN)));
+            r.spawn((Text::new(format!("{what}...")), TextFont::from_font_size(20.0), TextColor(Color::srgb(1.0, 0.8, 0.4)), Node { margin: UiRect::bottom(Val::Px(14.0)), ..default() }));
+            for s in steps {
+                r.spawn((Text::new(format!("-  {s}")), TextFont::from_font_size(15.0), TextColor(Color::srgb(0.6, 0.75, 0.66))));
+            }
+        });
+}
+
+/// Show the loading screen for a few frames (so it is on screen), then on
+/// to the game, which is built in one go.
+pub fn loading(mut frames: Local<u32>, mut next: ResMut<NextState<AppState>>) {
+    *frames += 1;
+    if *frames >= 3 {
+        *frames = 0;
+        next.set(AppState::Game);
+    }
+}
+
+pub fn despawn_loading(mut commands: Commands, parts: Query<Entity, With<LoadingPart>>) {
+    for e in parts.iter() {
+        commands.entity(e).despawn();
+    }
 }
 
 /// The game has just been built: fit the ship as picked (a dev script's
@@ -226,6 +280,7 @@ pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: O
         commands.insert_resource(p.0.stocks.clone());
         commands.insert_resource(p.0.deposits.clone());
         commands.insert_resource(p.0.missions.clone());
+        commands.insert_resource(p.0.objects.clone());
         commands.remove_resource::<crate::savegame::PendingLoad>();
         msg.log.clear();
         msg.show(format!("Game loaded: docked at {}.", model.bodies[ship.station].name));
@@ -269,6 +324,8 @@ pub fn teardown(world: &mut World) {
     reset::<crate::market::Stocks>(world);
     reset::<crate::drone::Drones>(world);
     reset::<crate::drone::Deposits>(world);
+    reset::<crate::objects::Objects>(world);
+    reset::<crate::objects::Here>(world);
     reset::<crate::weapons::Missiles>(world);
     reset::<crate::weapons::FireRequest>(world);
     reset::<crate::pds::Guns>(world);
@@ -449,7 +506,7 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {
                                 if let Ok(save) = crate::savegame::read(k) {
                                     commands.insert_resource(crate::savegame::PendingLoad(save));
-                                    next.set(AppState::Game);
+                                    next.set(AppState::Loading);
                                 }
                             }
                         });

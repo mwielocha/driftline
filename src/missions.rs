@@ -50,6 +50,37 @@ pub enum Task {
     /// station's system) and bring it to that station (body `station`);
     /// `got` the tonnes mined off it so far
     Mine { rock: usize, good: usize, tonnes: u32, got: u32, station: usize },
+    /// repair an object of the giver's (damaged on taking it on: `primed`)
+    Repair { o: ObjRef, primed: bool },
+    /// hack another faction's object: it goes over to the giver's
+    Hack { o: ObjRef, guards: u8, primed: bool },
+    /// download another faction's object's data (`got`), and bring it back
+    /// to the giving station
+    Download { o: ObjRef, guards: u8, got: bool, home: usize, primed: bool },
+    /// destroy another faction's object
+    Destroy { o: ObjRef, guards: u8, primed: bool },
+}
+
+/// An object in space a mission is about: which, where (its system, the
+/// body it orbits, by index and name), what, whose (when offered).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ObjRef {
+    pub id: u32,
+    pub sys: usize,
+    pub parent: usize,
+    pub near: String,
+    pub kind: crate::objects::ObjKind,
+    pub owner: u8,
+}
+
+impl ObjRef {
+    /// a defence force: how many warships guard it (0: none)
+    fn guards(task: &Task) -> u8 {
+        match task {
+            Task::Hack { guards, .. } | Task::Download { guards, .. } | Task::Destroy { guards, .. } => *guards,
+            _ => 0,
+        }
+    }
 }
 
 /// A mission, on a board or taken on.
@@ -138,24 +169,43 @@ impl Mission {
             Task::Cargo { .. } => "CARGO RUN",
             Task::Raid { .. } => "RAID",
             Task::Mine { .. } => "MINING",
+            Task::Repair { .. } => "REPAIR",
+            Task::Hack { .. } => "HACK",
+            Task::Download { .. } => "DATA THEFT",
+            Task::Destroy { .. } => "SABOTAGE",
         }
+    }
+
+    /// the object in space it is about, if any
+    pub fn obj(&self) -> Option<&ObjRef> {
+        match &self.task {
+            Task::Repair { o, .. } | Task::Hack { o, .. } | Task::Download { o, .. } | Task::Destroy { o, .. } => Some(o),
+            _ => None,
+        }
+    }
+
+    /// the object in space it is about, if any (its id)
+    pub fn object(&self) -> Option<u32> {
+        self.obj().map(|o| o.id)
     }
 
     /// the target ship, if it has one
     pub fn target(&self) -> Option<u32> {
         match self.task {
             Task::Bounty { target } | Task::Raid { target } => Some(target),
-            Task::Cargo { .. } | Task::Mine { .. } => None,
+            _ => None,
         }
     }
 
     /// Where it is to be done: the destination, or where the target is
     /// now (None: lost).
     pub fn place(&self, fleet: &Fleet) -> Option<usize> {
-        match self.task {
-            Task::Cargo { to, .. } => Some(to),
+        match &self.task {
+            Task::Cargo { to, .. } => Some(*to),
             Task::Mine { .. } => Some(self.from),
-            Task::Bounty { target } | Task::Raid { target } => fleet.npc(target).map(|n| n.leg.sys()).filter(|&s| s != usize::MAX),
+            Task::Download { got: true, .. } => Some(self.from),
+            Task::Repair { o, .. } | Task::Hack { o, .. } | Task::Download { o, .. } | Task::Destroy { o, .. } => Some(o.sys),
+            Task::Bounty { target } | Task::Raid { target } => fleet.npc(*target).map(|n| n.leg.sys()).filter(|&s| s != usize::MAX),
         }
     }
 
@@ -166,6 +216,10 @@ impl Mission {
             Task::Cargo { good, tonnes, to, .. } => format!("deliver {tonnes} t of {} to {}, {} system", market::GOODS[*good], self.name, galaxy.systems[*to].name),
             Task::Raid { .. } => format!("bring down the freighter {}", self.name),
             Task::Mine { good, tonnes, .. } => format!("mine {tonnes} t of {} off the asteroid {} and bring it back to {}", market::GOODS[*good].to_lowercase(), self.name, self.station),
+            Task::Repair { o, .. } => format!("repair {} (a {}) round {}, {} system", self.name, o.kind.name(), o.near, galaxy.systems[o.sys].name),
+            Task::Hack { o, .. } => format!("hack {}, {}'s {} round {}, {} system", self.name, FACTIONS[o.owner as usize].tag, o.kind.name(), o.near, galaxy.systems[o.sys].name),
+            Task::Download { o, .. } => format!("download the data of {}, {}'s {} round {}, {} system, and bring it back to {}", self.name, FACTIONS[o.owner as usize].tag, o.kind.name(), o.near, galaxy.systems[o.sys].name, self.station),
+            Task::Destroy { o, .. } => format!("destroy {}, {}'s {} round {}, {} system", self.name, FACTIONS[o.owner as usize].tag, o.kind.name(), o.near, galaxy.systems[o.sys].name),
         }
     }
 
@@ -192,6 +246,27 @@ impl Mission {
                     s += &format!("mined: {} of {tonnes} t\n", (*got).min(*tonnes));
                 } else {
                     s += &format!("needs: a drone, and {tonnes} t of hold (yours: {} t free{})\n", ship.capacity().saturating_sub(ship.cargo_used()), if ship.fit.has(crate::modules::Kind::Drone) { "" } else { ", no drone" });
+                }
+            }
+            Task::Repair { o, .. } | Task::Hack { o, .. } | Task::Download { o, .. } | Task::Destroy { o, .. } => {
+                let j = jumps(galaxy, self.from, o.sys).unwrap_or(0);
+                s += &format!("\nwhere: round {}, {} system ({j} jump{} from {})\n", o.near, galaxy.systems[o.sys].name, if j == 1 { "" } else { "s" }, galaxy.systems[self.from].name);
+                s += &format!("the object: a {}, {}'s\n", o.kind.name(), FACTIONS[o.owner as usize].name);
+                let g = ObjRef::guards(&self.task);
+                s += &match g {
+                    0 => "guarded: no word of a defence force\n".to_string(),
+                    1 => "guarded: a warship stands by it\n".to_string(),
+                    n => format!("guarded: a defence force of {n} warships stands by it\n"),
+                };
+                s += match &self.task {
+                    Task::Repair { .. } => "needs: a drone, to dock and repair it\n",
+                    Task::Hack { .. } => "needs: a drone, to dock and hack it (it goes over to us)\n",
+                    Task::Download { got: true, .. } => "the data: aboard\n",
+                    Task::Download { .. } => "needs: a drone, to dock and copy its data; then back here\n",
+                    _ => "needs: weapons enough to bring it down\n",
+                };
+                if !taken && !matches!(self.task, Task::Destroy { .. }) && !ship.fit.has(crate::modules::Kind::Drone) {
+                    s += "(you have no drone)\n";
                 }
             }
             Task::Bounty { target } | Task::Raid { target } => match fleet.npc(*target) {
@@ -296,14 +371,17 @@ impl Missions {
 
     /// the board of the station the ship is docked at (drawn up afresh if
     /// it is a new week); None for a station that gives no work
-    pub fn board(&mut self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, ship: &Ship, deposits: &crate::drone::Deposits, t: f64) -> Option<&Board> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn board(&mut self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, ship: &Ship, deposits: &crate::drone::Deposits, objects: &crate::objects::Objects, t: f64) -> Option<&Board> {
         let st = model.station_info(ship.station);
         let owner = crate::factions::station_owner(st)?;
         let week = Missions::week(t);
         let sys = model.index;
         let at = self.boards.iter().position(|b| b.sys == sys && b.station == st.name);
         if at.is_none_or(|i| self.boards[i].week != week) {
-            let offers = self.draw_up(galaxy, model, fleet, deposits, owner, ship.station, st, t, week);
+            let mut offers = self.draw_up(galaxy, model, fleet, deposits, owner, ship.station, st, t, week);
+            offers.extend(self.object_offers(galaxy, model, objects, owner, ship.station, st, week));
+            offers.truncate(MAX_OFFERS);
             let b = Board { sys, station: st.name.clone(), week, offers };
             match at {
                 Some(i) => self.boards[i] = b,
@@ -313,6 +391,71 @@ impl Missions {
             self.boards.retain(|b| b.week == week);
         }
         self.boards.iter().find(|b| b.sys == sys && b.station == st.name)
+    }
+
+    /// The work with the objects in space faction `owner`'s station `st`
+    /// offers this week (any faction but the pirates): its own to repair,
+    /// others' to hack, steal the data of or destroy, within three jumps.
+    /// The harder (further, a defence force), the better paid.
+    #[allow(clippy::too_many_arguments)]
+    fn object_offers(&self, galaxy: &Galaxy, model: &SystemModel, objects: &crate::objects::Objects, owner: u8, station: usize, st: &crate::galaxy::StationInfo, week: u64) -> Vec<Mission> {
+        if owner == PIRATES {
+            return Vec::new();
+        }
+        let sys = model.index;
+        let mut rng = Rng::new(hash(hash(sys as u64 ^ 0x0B1E, week), st.seed));
+        let d = hops(galaxy, sys);
+        let taken: Vec<u32> = self.active.iter().filter_map(|m| m.object()).collect();
+        // the objects near: how far, which, whose now, round what
+        let mut near: Vec<(usize, crate::objects::Spec, u8, String)> = Vec::new();
+        for (i, j) in d.iter().enumerate().filter_map(|(i, j)| j.filter(|&j| j <= 3).map(|j| (i, j))) {
+            let other = (i != sys).then(|| SystemModel::new(galaxy, i));
+            let m = other.as_ref().unwrap_or(model);
+            for s in crate::objects::generate(m) {
+                if objects.get(s.id).destroyed || taken.contains(&s.id) {
+                    continue;
+                }
+                let whose = objects.owner(&s);
+                let round = m.bodies[s.parent].name.clone();
+                near.push((j, s, whose, round));
+            }
+        }
+        near.sort_by_key(|(j, s, ..)| (*j, s.id));
+        let mut out = Vec::new();
+        let level = |x: f64| if x < 1.0 { 1 } else if x < 3.0 { 2 } else { 3 };
+        for k in 0..rng.int(1, 3) as usize {
+            // what: a repair of its own, or a blow at another faction's
+            let what = rng.int(0, 3);
+            let pool: Vec<usize> = (0..near.len()).filter(|&i| if what == 0 { near[i].2 == owner } else { near[i].2 != owner && near[i].2 != PIRATES }).collect();
+            if pool.is_empty() {
+                continue;
+            }
+            let (j, s, whose, round) = near.remove(pool[rng.int(0, pool.len() as i64 - 1) as usize]);
+            let o = ObjRef { id: s.id, sys: s.id_system(), parent: s.parent, near: round, kind: s.kind, owner: whose };
+            let guards = if what == 0 { 0 } else { *rng.pick(&[0u8, 0, 1, 1, 2, 3, 4, 5]) };
+            let (jf, g) = (j as f64, guards as f64);
+            let (task, reward, secs) = match what {
+                0 => (Task::Repair { o, primed: false }, 2000.0 + 700.0 * jf, 86_400.0 + trip_secs(j)),
+                1 => (Task::Hack { o, guards, primed: false }, 6500.0 + 900.0 * jf + 3200.0 * g, 86_400.0 + trip_secs(j)),
+                2 => (Task::Download { o, guards, got: false, home: station, primed: false }, 4500.0 + 1300.0 * jf + 2800.0 * g, 86_400.0 + 2.0 * trip_secs(j)),
+                _ => (Task::Destroy { o, guards, primed: false }, 4000.0 + 800.0 * jf + 2800.0 * g + s.kind.strength() as f64 * 20.0, 86_400.0 + trip_secs(j)),
+            };
+            let lv = level(g + jf * 0.5);
+            out.push(Mission {
+                id: hash(hash(st.seed, week), 0x0B1E_0000 + k as u64),
+                task,
+                faction: owner,
+                from: sys,
+                station: st.name.clone(),
+                reward: (reward / 100.0).round() as i64 * 100,
+                standing: if what == 0 { [0.0, 2.0, 3.0, 5.0][lv as usize] } else { [0.0, 3.0, 5.0, 8.0][lv as usize] },
+                level: lv,
+                secs,
+                deadline: 0.0,
+                name: s.name.clone(),
+            });
+        }
+        out
     }
 
     /// What faction `owner`'s station `st` offers this week.
@@ -441,6 +584,9 @@ impl Missions {
                 return Some(format!("Not enough room in the hold: {tonnes} t needed, {free} t free."));
             }
         }
+        if matches!(m.task, Task::Repair { .. } | Task::Hack { .. } | Task::Download { .. }) && !ship.fit.has(crate::modules::Kind::Drone) {
+            return Some("This work takes a drone, to dock at the object: fit one first (shipyard).".into());
+        }
         if let Task::Cargo { tonnes, deposit, .. } = m.task {
             let free = ship.capacity().saturating_sub(ship.cargo_used());
             if free < tonnes {
@@ -474,6 +620,17 @@ impl Missions {
     /// week's, as drawn up)
     pub fn offer(&self, sys: usize, station: &str, k: usize) -> Option<&Mission> {
         self.boards.iter().find(|b| b.sys == sys && b.station == station)?.offers.get(k)
+    }
+
+    /// A mission on to hack object `id`: for whom (the faction it is to go
+    /// over to).
+    pub fn hack_for(&self, id: u32) -> Option<u8> {
+        self.active.iter().find(|m| matches!(&m.task, Task::Hack { o, .. } if o.id == id)).map(|m| m.faction)
+    }
+
+    /// a mission on to download object `id`'s data (not yet aboard)
+    pub fn download_for(&self, id: u32) -> bool {
+        self.active.iter().any(|m| matches!(&m.task, Task::Download { o, got: false, .. } if o.id == id))
     }
 
     /// cargo held for the missions on: tonnes of good `g`
@@ -528,17 +685,48 @@ fn bump(ship: &mut Ship, f: u8, by: f32) {
 /// lost to someone else (void); a cargo run's load delivered (docked at
 /// the destination station with it aboard); the time running out
 /// (failed).
+#[allow(clippy::too_many_arguments)]
 pub fn track(
     clock: Res<SimClock>,
     galaxy: Res<Galaxy>,
-    model: Res<SystemModel>,
-    fleet: Res<Fleet>,
+    mut model: ResMut<SystemModel>,
+    mut fleet: ResMut<Fleet>,
     mut ship: ResMut<Ship>,
     mut missions: ResMut<Missions>,
     mut msg: ResMut<Message>,
+    mut objects: ResMut<crate::objects::Objects>,
 ) {
     let t = clock.t;
     let killed = std::mem::take(&mut ship.killed);
+    let destroyed = std::mem::take(&mut ship.objects_destroyed);
+    let done = std::mem::take(&mut ship.object_done);
+    use crate::drone::Service;
+    // the objects to repair damaged as the missions are taken on; the
+    // data downloaded aboard
+    for m in missions.active.iter_mut() {
+        match &mut m.task {
+            Task::Repair { o, primed } if !*primed => {
+                *primed = true;
+                let st = objects.get_mut(o.id);
+                st.hull = st.hull.min(0.65);
+            }
+            Task::Download { o, got, .. } if !*got && done.contains(&(o.id, Service::Download)) => {
+                *got = true;
+                msg.mission(format!("Data of {} aboard: bring it back to {}.", m.name, m.station));
+            }
+            _ => {}
+        }
+        // the defence force posted round the object, as the work is taken
+        // on (its owners got wind of it)
+        if let Task::Hack { o, guards, primed } | Task::Download { o, guards, primed, .. } | Task::Destroy { o, guards, primed } = &mut m.task {
+            if !*primed {
+                *primed = true;
+                if *guards > 0 {
+                    fleet.post_guards(&mut model, o.sys, o.id, o.owner, *guards, m.deadline, t, m.id);
+                }
+            }
+        }
+    }
     // the drones' loads off the rocks named
     for (sys, rock, n) in std::mem::take(&mut ship.mined) {
         for m in missions.active.iter_mut() {
@@ -574,6 +762,39 @@ pub fn track(
                     end = Some((format!("MISSION DONE: {} destroyed. {} pay {} cr (standing {:+.0}).", m.name, f.name, m.reward, m.standing), End::Done));
                 } else if fleet.npc(target).is_none_or(|n| n.leg.sys() == usize::MAX) {
                     end = Some((format!("Mission void: {} was lost to someone else. No harm done.", m.name), End::Void));
+                }
+            }
+            Task::Repair { ref o, .. } | Task::Hack { ref o, .. } | Task::Destroy { ref o, .. } | Task::Download { ref o, .. } => {
+                let gone = objects.get(o.id).destroyed;
+                let pay = |ship: &mut Ship, what: &str| {
+                    ship.credits += m.reward;
+                    bump(ship, m.faction, m.standing);
+                    format!("MISSION DONE: {} {what}. {} pay {} cr (standing {:+.0}).", m.name, f.name, m.reward, m.standing)
+                };
+                match &m.task {
+                    Task::Repair { .. } if done.contains(&(o.id, Service::Repair)) => end = Some((pay(&mut ship, "repaired"), End::Done)),
+                    Task::Hack { .. } if done.contains(&(o.id, Service::Hack(m.faction))) => {
+                        // (its old owners take it ill)
+                        bump(&mut ship, o.owner, -6.0);
+                        end = Some((pay(&mut ship, &format!("hacked: it is {}'s now", f.tag)), End::Done));
+                    }
+                    Task::Destroy { .. } if destroyed.contains(&o.id) => end = Some((pay(&mut ship, "destroyed"), End::Done)),
+                    Task::Download { got: true, .. } => {
+                        let here = ship.docked && model.index == m.from && model.station_info(ship.station).name == m.station;
+                        if here {
+                            bump(&mut ship, o.owner, -4.0);
+                            end = Some((pay(&mut ship, "data handed over"), End::Done));
+                        }
+                    }
+                    _ if gone && destroyed.contains(&o.id) => {
+                        bump(&mut ship, m.faction, -m.standing);
+                        end = Some((format!("MISSION FAILED: you destroyed {}. {} think the less of you ({:+.0}).", m.name, f.name, -m.standing), End::Failed));
+                    }
+                    _ if gone => end = Some((format!("Mission void: {} is gone. No harm done.", m.name), End::Void)),
+                    // (hacked over to the giver some other way: nothing
+                    // left to hack)
+                    Task::Hack { .. } if objects.get(o.id).owner == Some(m.faction) => end = Some((format!("Mission void: {} is {}'s already.", m.name, f.tag), End::Void)),
+                    _ => {}
                 }
             }
             Task::Cargo { good, tonnes, to, deposit } => {
@@ -621,15 +842,17 @@ pub fn markers(missions: &Missions, fleet: &Fleet) -> Vec<(usize, Spot, String)>
         .enumerate()
         .filter_map(|(k, m)| {
             let sys = m.place(fleet)?;
-            let (spot, label) = match m.task {
+            let (spot, label) = match &m.task {
+                Task::Download { got: true, home, .. } => (Spot::Body(*home), format!("M{} bring the data back", k + 1)),
+                Task::Repair { o, .. } => (Spot::Body(o.parent), format!("M{} repair: {}", k + 1, m.name)),
+                Task::Hack { o, .. } => (Spot::Body(o.parent), format!("M{} hack: {}", k + 1, m.name)),
+                Task::Download { o, .. } => (Spot::Body(o.parent), format!("M{} data: {}", k + 1, m.name)),
+                Task::Destroy { o, .. } => (Spot::Body(o.parent), format!("M{} destroy: {}", k + 1, m.name)),
                 Task::Cargo { .. } => (Spot::Hub, format!("M{} deliver", k + 1)),
-                Task::Bounty { target } => (Spot::Ship(target), format!("M{} bounty: {}", k + 1, m.name)),
-                Task::Raid { target } => (Spot::Ship(target), format!("M{} raid: {}", k + 1, m.name)),
-                Task::Mine { rock, got, tonnes, station, .. } if got < tonnes => {
-                    let _ = station;
-                    (Spot::Body(rock), format!("M{} mine: {}", k + 1, m.name))
-                }
-                Task::Mine { station, .. } => (Spot::Body(station), format!("M{} bring the ore back", k + 1)),
+                Task::Bounty { target } => (Spot::Ship(*target), format!("M{} bounty: {}", k + 1, m.name)),
+                Task::Raid { target } => (Spot::Ship(*target), format!("M{} raid: {}", k + 1, m.name)),
+                Task::Mine { rock, got, tonnes, .. } if got < tonnes => (Spot::Body(*rock), format!("M{} mine: {}", k + 1, m.name)),
+                Task::Mine { station, .. } => (Spot::Body(*station), format!("M{} bring the ore back", k + 1)),
             };
             Some((sys, spot, label))
         })
@@ -713,6 +936,7 @@ pub fn board_ui(
     ship: Res<Ship>,
     clock: Res<SimClock>,
     deposits: Res<crate::drone::Deposits>,
+    objects: Res<crate::objects::Objects>,
     mut rows: Query<(Entity, &OfferRow, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<(&mut Text, &mut TextColor, Option<&OfferText>, Has<OfferDetails>, Has<BoardHeading>)>,
 ) {
@@ -721,7 +945,7 @@ pub fn board_ui(
     }
     let st = model.station_info(ship.station);
     let owner = crate::factions::station_owner(st);
-    let offers: Vec<Mission> = missions.board(&galaxy, &model, &fleet, &ship, &deposits, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+    let offers: Vec<Mission> = missions.board(&galaxy, &model, &fleet, &ship, &deposits, &objects, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
     // (up and down the board with the arrow keys)
     let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
     if by != 0 && !offers.is_empty() {
@@ -952,6 +1176,22 @@ impl Mission {
                 }
                 _ => v.push(("target", format!("{} (gone)", self.name))),
             },
+            Task::Repair { o, .. } | Task::Hack { o, .. } | Task::Download { o, .. } | Task::Destroy { o, .. } => {
+                let j = jumps(galaxy, self.from, o.sys).unwrap_or(0);
+                v.push(("object", format!("{}, a {}", self.name, o.kind.name())));
+                v.push(("whose", FACTIONS[o.owner as usize].name.to_string()));
+                v.push(("where", format!("round {}, {} system", o.near, sys(o.sys))));
+                v.push(("distance", format!("{j} jump{} from {}", if j == 1 { "" } else { "s" }, sys(self.from))));
+                let g = ObjRef::guards(&self.task);
+                if g > 0 {
+                    v.push(("guarded by", format!("{g} warship{}", if g == 1 { "" } else { "s" })));
+                }
+                match &self.task {
+                    Task::Download { got, .. } => v.push(("the data", if *got { format!("aboard: back to {}", self.station) } else { "not yet".into() })),
+                    Task::Repair { .. } | Task::Hack { .. } => v.push(("with", "a drone, docked at it".into())),
+                    _ => {}
+                }
+            }
         }
         v
     }
@@ -1136,6 +1376,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Boards offer work with the objects in space, quickly enough.
+    #[test]
+    fn object_offers() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let objects = crate::objects::Objects::default();
+        let m = Missions::default();
+        let t0 = std::time::Instant::now();
+        let mut n = 0;
+        for week in 0..10 {
+            let o = m.object_offers(&g, &model, &objects, 1, model.hub.unwrap(), &st, week);
+            n += o.len();
+            for x in &o {
+                println!("{} {} {} cr", x.kind_word(), x.name, x.reward);
+            }
+        }
+        println!("{:?} for 10 boards", t0.elapsed());
+        assert!(n > 5);
     }
 
     /// Trips take longer the more jumps, and always some time.

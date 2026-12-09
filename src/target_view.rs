@@ -120,6 +120,10 @@ fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(St
             let m = ship.tracks.iter().find(|m| m.id == id)?;
             Some((format!("{} missile", crate::weapons::MISSILES[m.kind].name), m.pos - ship.pos, Some(m.rot.as_quat()), 3.3))
         }
+        Some(id) if crate::objects::is_object(id) => {
+            let o = ship.objects.iter().find(|o| o.id == id)?;
+            Some((o.name.clone(), o.pos - ship.pos, Some(o.rot.as_quat()), o.kind.size()))
+        }
         Some(id) => {
             let (p, _, q) = fleet.state(id)?;
             let n = fleet.npc(id)?;
