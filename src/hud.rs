@@ -486,7 +486,7 @@ pub fn headlight_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mu
     }
 }
 
-/// the Ship Controls window's main engine switch (lit while the engine is
+/// the Controls window's main engine switch (lit while the engine is
 /// off), the line over it; the stick's gate and its grip
 #[derive(Component)]
 pub struct EngineButton;
@@ -506,7 +506,7 @@ pub struct LeverHandle;
 #[derive(Component)]
 pub struct RollYoke;
 
-/// the Ship Controls window's pictures
+/// the Controls window's pictures
 pub struct StickPics {
     pub gate: Handle<Image>,
     pub knob: Handle<Image>,
@@ -517,7 +517,7 @@ pub struct StickPics {
     pub yoke: Handle<Image>,
 }
 
-/// The flight stick and the thrust lever in the Ship Controls window: held
+/// The flight stick and the thrust lever in the Controls window: held
 /// (the left button down on them), and where they are pushed, -1..1 (the
 /// stick: x right, y up, the way the ship goes; the lever: ahead); back
 /// in the middle when let go.
@@ -731,7 +731,7 @@ FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thruster
           A D: left / right thruster (the ship goes right / left)
           Z X: bottom / top thruster (the ship goes up / down)
           (held, the thrusters build up to full thrust in about a second)
-          or the stick, the lever and the roll knob in the Ship Controls window: drag them
+          or the stick, the lever and the roll knob in the Controls window: drag them
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)

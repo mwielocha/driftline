@@ -59,7 +59,7 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Ship Controls (a flight stick drawn from above, a thrust lever and a roll
+Controls (a flight stick drawn from above, a thrust lever and a roll
 knob: press on one and move the mouse, the pointer held still and
 hidden meanwhile (the view doesn't turn). The stick pushes the ship any
 way across, as hard as it is pushed, the thrusters on the far side
@@ -96,9 +96,9 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Ship Controls window |
+| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Controls window |
 | Z / X | fire the bottom / top thruster: the ship goes up / down (held, each thruster on the keys builds up to full thrust in 1.2 s, and stops when let go) |
-| 0 | main engine off / on (or Main engine off / on in the Ship Controls window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
+| 0 | main engine off / on (or Main engine off / on in the Controls window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -124,7 +124,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or Headlights in the Ship Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set for how far off the nearest thing in the beam is (a station's hull close by lit as gently as a rock far off) |
+| 9 | the headlights on / off (or Headlights in the Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set for how far off the nearest thing in the beam is (a station's hull close by lit as gently as a rock far off) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
@@ -1460,13 +1460,13 @@ last seen, its ship, its arms), what it pays and the time allowed. The
 harder (more cargo, further, a better armed target), the more it pays,
 in credits and in standing with the faction (+2 to +8). The time allowed
 grows with how far the job is from where it is offered (where you are):
-a day to set out, twenty hours a jump, and a half-day stop every second
-jump to refuel and see to repairs on the way, all half as much again
-for what goes wrong (a job a jump away some three and a half days, five
-jumps ten); a cargo run a day more and twice that, to buy the cargo and
+two days to set out, thirty hours a jump, and a day's stop every
+second jump to refuel and see to repairs on the way, all half as much
+again for what goes wrong (a job a jump away some six and a half days,
+five jumps seventeen); a cargo run a day more and twice that, to buy the cargo and
 make room for it; a hunt or a raid two days more, the target moving;
 the objects in space a day more (a data theft twice the trip, there
-and back); a mining contract two days and two hours a tonne. Done, it
+and back); a mining contract three days and three hours a tonne. Done, it
 pays; the time up, it fails, and the standing it would have given is
 lost; abandoned, it costs a little standing (1 or 2); a target lost to
 someone else voids it, no harm done. Up to eight at once.

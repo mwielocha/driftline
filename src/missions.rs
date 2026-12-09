@@ -349,13 +349,13 @@ fn hops(galaxy: &Galaxy, a: usize) -> Vec<Option<usize>> {
 }
 
 /// the time a trip of `n` jumps takes, s, with room for the stops on the
-/// way: a day to set out; twenty hours a jump (crossing a system to its
-/// star, the drive warming, and in again); a stop every second jump, half
+/// way: two days to set out; thirty hours a jump (crossing a system to
+/// its star, the drive warming, and in again); a stop every second jump,
 /// a day, to refuel and see to repairs at a station on the way; and half
 /// as much again for what goes wrong. The farther, the more it allows.
 fn trip_secs(n: usize) -> f64 {
     let stops = n.div_ceil(2) as f64;
-    let h = (24.0 + 20.0 * n as f64 + 12.0 * stops) * 1.5;
+    let h = (48.0 + 30.0 * n as f64 + 24.0 * stops) * 1.5;
     h.ceil() * HOUR
 }
 
@@ -557,7 +557,7 @@ impl Missions {
                     m.level = level(tonnes as f64 / 8.0, 1.6, 3.0);
                     // (two days, and two hours a tonne: the drone's trips,
                     // and back to the station to unload when the hold fills)
-                    m.secs = 48.0 * HOUR + tonnes as f64 * 2.0 * HOUR;
+                    m.secs = 72.0 * HOUR + tonnes as f64 * 3.0 * HOUR;
                     // (well paid: a good deal more than the ore would sell
                     // for, the trips and the drone's time paid for)
                     m.reward = ((3000.0 + tonnes as f64 * (prices[good] as f64 * 3.0 + 150.0)) / 100.0).round() as i64 * 100;
@@ -1407,11 +1407,11 @@ mod tests {
     /// Trips take longer the more jumps, and always some time.
     #[test]
     fn trips_allow_time() {
-        assert!(trip_secs(0) >= 36.0 * HOUR);
+        assert!(trip_secs(0) >= 72.0 * HOUR);
         assert!(trip_secs(3) > trip_secs(1));
-        // a jump away: some three and a half days; five: ten
-        assert!((trip_secs(1) / 86_400.0 - 3.5).abs() < 0.1, "{}", trip_secs(1) / 86_400.0);
-        assert!((trip_secs(5) / 86_400.0 - 10.0).abs() < 0.1, "{}", trip_secs(5) / 86_400.0);
+        // a jump away: some six and a half days; five: seventeen
+        assert!((trip_secs(1) / 86_400.0 - 6.4).abs() < 0.1, "{}", trip_secs(1) / 86_400.0);
+        assert!((trip_secs(5) / 86_400.0 - 16.9).abs() < 0.1, "{}", trip_secs(5) / 86_400.0);
         assert_eq!(span(26.0 * HOUR), "1 d 2 h");
     }
 }
