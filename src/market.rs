@@ -347,14 +347,32 @@ mod tests {
     }
 
     /// Every good runs somewhere: made cheap at one kind of station, wanted
-    /// dear at another, enough to pay for the run.
+    /// dear at another, enough to pay for the run (the contraband's money
+    /// is in selling it where it is outlawed: below).
     #[test]
     fn every_good_has_a_run() {
-        for g in 0..N_GOODS {
+        for g in 0..CONTRABAND {
             let f = FACTORS[g];
             let lo = f.iter().cloned().fold(f64::MAX, f64::min);
             let hi = f.iter().cloned().fold(0.0, f64::max);
             assert!(hi * SELL_FACTOR > lo * 1.8, "{}: {f:?}", GOODS[g]);
         }
+    }
+
+    /// Each piece of contraband is outlawed somewhere and legal somewhere
+    /// (to buy it); the pirates outlaw nothing; and selling it where it is
+    /// outlawed pays for the run.
+    #[test]
+    fn contraband_runs_pay() {
+        for g in CONTRABAND..N_GOODS {
+            let owners: Vec<Option<u8>> = (0..crate::factions::N_FACTIONS as u8).map(Some).chain([None]).collect();
+            assert!(owners.iter().any(|&o| illegal(o, g)), "{}", GOODS[g]);
+            assert!(owners.iter().any(|&o| !illegal(o, g)), "{}", GOODS[g]);
+            assert!(!illegal(Some(crate::factions::PIRATES), g));
+            let f = FACTORS[g];
+            let lo = f.iter().cloned().fold(f64::MAX, f64::min);
+            assert!(lo * SMUGGLE_K * SELL_FACTOR > lo * 1.8);
+        }
+        assert!((0..CONTRABAND).all(|g| (0..7).all(|o| !illegal(Some(o), g))));
     }
 }
