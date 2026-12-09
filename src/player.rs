@@ -587,8 +587,8 @@ pub fn controls(
     missions: Option<Res<crate::missions::MissionScreen>>,
 ) {
     let dt = time.delta_secs();
-    // (the missions screen up, the arrow keys go up and down its list)
-    let arrows = !missions.is_some_and(|m| m.open);
+    // (the missions screen or the map up, the arrow keys are theirs)
+    let arrows = !missions.is_some_and(|m| m.open) && !map.open;
     if ship.wrecked.is_some() {
         return;
     }
