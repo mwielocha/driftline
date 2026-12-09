@@ -1247,8 +1247,8 @@ pub fn fly(
 /// and its cradle's side (its +Y: a drone docked turns its own to it,
 /// to sit in the cradle's arms as at home).
 fn port_of(o: &crate::objects::ObjTrack) -> (DVec3, DVec3, DVec3) {
-    let (at, out) = o.kind.port();
-    let frame = crate::objects::port_frame(o.kind).rotation.as_dquat();
+    let (at, out) = crate::objects::port(o.kind, o.id);
+    let frame = crate::objects::port_frame(o.kind, o.id).rotation.as_dquat();
     (o.pos + o.rot * at.as_dvec3(), o.rot * out.as_dvec3(), o.rot * frame * DVec3::Y)
 }
 
@@ -2238,7 +2238,7 @@ mod tests {
             let dock = pp + out * CRADLE_DROP as f64;
             let drone = pose(-out, Some(side));
             // the cradle, in the system's frame
-            let frame = port_frame(kind);
+            let frame = port_frame(kind, o.id);
             let cradle_at = o.pos + rot * frame.translation.as_dvec3();
             let cradle_rot = rot.as_quat() * frame.rotation;
             // as on a ship: the drone its CRADLE_DROP out from the cradle,

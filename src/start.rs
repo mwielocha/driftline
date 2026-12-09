@@ -553,6 +553,11 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
                             }
                         });
                     }
+                    title_button(row, "Gallery (G)").observe(|ev: On<PointerClick>, mut g: ResMut<crate::gallery::Gallery>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            g.open = true;
+                        }
+                    });
                     if any {
                         title_button(row, "Load game (L)").observe(|ev: On<PointerClick>, mut panel: Single<&mut Node, With<TitleSlots>>, mut list: Single<&mut crate::savegame::SlotList>| {
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {

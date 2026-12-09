@@ -13,6 +13,7 @@ mod death;
 mod gamemenu;
 mod docking;
 mod galaxy;
+mod gallery;
 mod hud;
 mod hud_window;
 mod jump_fx;
@@ -61,6 +62,9 @@ fn main() {
             ..default()
         }))
         .add_plugins(devscript::DevScriptPlugin)
+        .init_resource::<gallery::Gallery>()
+        .add_systems(PreUpdate, gallery::keys.after(bevy::input::InputSystems).after(devscript::ScriptSet).before(gamemenu::keys))
+        .add_systems(Update, (gallery::show, gallery::cold_engines).chain())
         .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
         .add_plugins(MaterialPlugin::<world::WorldMaterial>::default())
         .add_plugins(MaterialPlugin::<world::AtmosphereMaterial>::default())
