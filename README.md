@@ -126,8 +126,8 @@ behind (no target picked, no camera turned).
 | shift+K | target the locked ship again |
 | 9 | the headlights on / off (or Headlights in the Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set for how far off the nearest thing in the beam is (a station's hull close by lit as gently as a rock far off) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
-| Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
-| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
+| Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
+| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -910,8 +910,8 @@ bays two to a line, each a row of its tubes, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
-or disarm it, its missiles dimmed; Arm all (Disarm all once all are)
-does every bay, as the railguns' All on. Click a missile in an armed
+or disarm it, its missiles dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
+every railgun and the point defence (on Auto, if it was off) with them. Click a missile in an armed
 bay to fire it at the locked ship, and its tube shows empty. A missile is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume and its attitude jets
 showing: each moment it works out when it would meet the target burning
@@ -953,7 +953,9 @@ longer ones with short pauses. Each turret carries 6,000 rounds in its
 magazine (ten minutes of a Mk1 firing flat out: a few fights) and falls
 silent when it is empty; the Ordnance tab refills it, 0.4 cr a round (a
 turret new to a slot comes full). The traffic's never run out. The
-Weapon control window gives each turret a tile, the tiles sharing the
+Weapon control window (a full-width ARM ALL at its top: every railgun
+on, every bay armed, point defence on Auto if it was off; DISARM ALL,
+red, once they are) gives each turret a tile, the tiles sharing the
 card's width: its picture from above, in a box like a missile's tube,
 by its mark, flashing yellow while it fires and red while it pauses
 (the tile's border amber then); beside it its magazine as a bar, green,
@@ -1056,8 +1058,8 @@ when off, amber while it charges, green and pulsing when it is ready).
 With one or two guns the tiles are wide and give beside the picture its
 model and warhead points, READY or the seconds until it is, its health,
 and a charge bar; with more they are compact, the mark and charge under
-the picture. Click a tile to switch that gun on or off, or All on / All
-off for all of them. With one
+the picture. Click a tile to switch that gun on or off, or the window's
+ARM ALL for every weapon at once. With one
 on, a crosshair shows in the middle of the view, a ring with
 four ticks, red while the gun charges, turning through amber to green
 when it is ready, RAIL and the charge under it. With a working

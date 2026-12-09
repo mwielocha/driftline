@@ -483,15 +483,6 @@ impl Missiles {
         self.list.len()
     }
 
-    /// arm them all, or (all armed already) disarm them all: what it said
-    pub fn toggle_armed(&mut self, n: usize) -> String {
-        let n = n.min(MAX_BAYS);
-        let all = (0..n).all(|b| self.armed[b]);
-        for b in 0..n {
-            self.armed[b] = !all;
-        }
-        if all { "Missile bays disarmed.".into() } else { "Missile bays armed: Enter fires from them.".into() }
-    }
 
     /// arm or disarm bay `b`: what it said
     pub fn toggle_bay(&mut self, b: usize) -> String {
@@ -1771,6 +1762,22 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     b.spawn((Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }, WeaponsLine)).with_children(|h| {
         h.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), WeaponsText));
     });
+    // one switch over all of them, the window's width: every railgun on,
+    // every bay armed, point defence on (or all of it off)
+    b.spawn((
+        Node { justify_content: JustifyContent::Center, padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), margin: UiRect::top(Val::Px(5.0)), ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.7)),
+        BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
+        ArmAllButton,
+    ))
+    .with_children(|t| {
+        t.spawn((Text::new("ARM ALL"), text(15.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, ArmAllText));
+    })
+    .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut missiles: ResMut<Missiles>, mut rail: ResMut<crate::railgun::Rail>, mut guns: ResMut<crate::pds::Guns>, mut msg: ResMut<Message>| {
+        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+            arm_all(&ship, &mut missiles, &mut rail, &mut guns, &mut msg);
+        }
+    });
     // the railgun
     crate::railgun::window_row(b, icons);
     // point defence: what the turrets are doing, and their mode
@@ -1890,21 +1897,6 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     .with_children(|card| {
     card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(8.0), height: Val::Px(20.0), ..default() }).with_children(|t| {
         t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65)), TextLayout::no_wrap()));
-        // arm them all, or disarm them all (as the railguns' All on)
-        t.spawn((
-            Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
-            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
-            BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
-        ))
-        .with_children(|b| {
-            b.spawn((Text::new("Arm all"), text(12.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, ArmAllText));
-        })
-        .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut missiles: ResMut<Missiles>, mut msg: ResMut<Message>| {
-            if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                let s = missiles.toggle_armed(bays(&ship));
-                msg.show(s);
-            }
-        });
     });
     // what is loaded and flying
     card.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), BaysWord));
@@ -1984,10 +1976,23 @@ pub struct BayLabel(usize);
 pub struct BayArm(usize);
 #[derive(Component)]
 pub struct ArmAllText;
+/// the big Arm all button over the weapons
+#[derive(Component)]
+pub struct ArmAllButton;
 
 /// The bays' arming switches: lit red while armed; the "Arm all"
 /// button's word.
-pub fn bay_arms(ship: Res<Ship>, missiles: Res<Missiles>, mut boxes: Query<(&BayArm, &mut BorderColor, &mut BackgroundColor)>, mut labels: Query<(&BayLabel, &mut TextColor)>, mut all: Single<&mut Text, With<ArmAllText>>) {
+#[allow(clippy::type_complexity)]
+pub fn bay_arms(
+    ship: Res<Ship>,
+    missiles: Res<Missiles>,
+    rail: Res<crate::railgun::Rail>,
+    guns: Res<crate::pds::Guns>,
+    mut boxes: Query<(&BayArm, &mut BorderColor, &mut BackgroundColor), Without<ArmAllButton>>,
+    mut labels: Query<(&BayLabel, &mut TextColor)>,
+    mut all: Single<&mut Text, With<ArmAllText>>,
+    mut button: Single<(&mut BackgroundColor, &mut BorderColor, &mut Node), With<ArmAllButton>>,
+) {
     for (a, mut b, mut bg) in boxes.iter_mut() {
         let on = missiles.armed[a.0];
         let (c, fill) = if on { (Color::srgba(1.0, 0.35, 0.3, 0.9), Color::srgba(0.45, 0.08, 0.06, 1.0)) } else { (CARD_IDLE, Color::srgba(0.0, 0.0, 0.0, 0.25)) };
@@ -2004,11 +2009,54 @@ pub fn bay_arms(ship: Res<Ship>, missiles: Res<Missiles>, mut boxes: Query<(&Bay
             tc.0 = c;
         }
     }
-    let n = bays(&ship);
-    let s = if n > 0 && (0..n).all(|b| missiles.armed[b]) { "Disarm all" } else { "Arm all" };
+    // the big switch over them all: lit red while everything is armed
+    let armed = all_armed(&ship, &missiles, &rail, &guns);
+    let any = bays(&ship) > 0 || ship.fit.has(crate::modules::Kind::Railgun) || ship.fit.has(crate::modules::Kind::Pds);
+    let s = if armed { "DISARM ALL" } else { "ARM ALL" };
     if all.0 != s {
         all.0 = s.into();
     }
+    let (ref mut bg, ref mut border, ref mut node) = *button;
+    let (fill, edge) = if armed { (Color::srgba(0.45, 0.08, 0.06, 1.0), Color::srgba(1.0, 0.35, 0.3, 0.9)) } else { (Color::srgba(0.05, 0.16, 0.1, 1.0), Color::srgba(0.55, 1.0, 0.65, 0.7)) };
+    if bg.0 != fill {
+        bg.0 = fill;
+    }
+    if border.top != edge {
+        **border = BorderColor::all(edge);
+    }
+    let want = if any { Display::Flex } else { Display::None };
+    if node.display != want {
+        node.display = want;
+    }
+}
+
+/// every weapon armed: each railgun on, each bay armed, point defence on
+fn all_armed(ship: &Ship, missiles: &Missiles, rail: &crate::railgun::Rail, guns: &crate::pds::Guns) -> bool {
+    let rails = (ship.fit.mk(crate::modules::Kind::Railgun) as usize).min(crate::railgun::GUNS);
+    let n = bays(ship);
+    (0..rails).all(|i| rail.on[i]) && (0..n).all(|b| missiles.armed[b]) && (!ship.fit.has(crate::modules::Kind::Pds) || guns.mode != crate::pds::PdsMode::Off)
+}
+
+/// The big Arm all: every railgun on, every bay armed, point defence on
+/// Auto (if it was off); all armed already, all of it off.
+fn arm_all(ship: &Ship, missiles: &mut Missiles, rail: &mut crate::railgun::Rail, guns: &mut crate::pds::Guns, msg: &mut Message) {
+    let rails = (ship.fit.mk(crate::modules::Kind::Railgun) as usize).min(crate::railgun::GUNS);
+    let n = bays(ship);
+    let on = !all_armed(ship, missiles, rail, guns);
+    for i in 0..rails {
+        rail.on[i] = on;
+    }
+    for b in 0..n.min(MAX_BAYS) {
+        missiles.armed[b] = on;
+    }
+    if ship.fit.has(crate::modules::Kind::Pds) {
+        if on && guns.mode == crate::pds::PdsMode::Off {
+            guns.mode = crate::pds::PdsMode::Auto;
+        } else if !on {
+            guns.mode = crate::pds::PdsMode::Off;
+        }
+    }
+    msg.show(if on { "All weapons armed: railguns on, missile bays armed, point defence on." } else { "All weapons disarmed." });
 }
 
 /// a card's border at rest, and its background (as the Drone control's)
