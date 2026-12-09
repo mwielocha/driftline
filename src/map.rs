@@ -374,6 +374,28 @@ fn time_play(map: &mut MapState) {
     map.sim_running = !map.sim_running;
 }
 
+/// What the galaxy map's hover box tells of system `i`: the factions
+/// with stations there, then each station (its kind, whose).
+fn hover_text(galaxy: &Galaxy, i: usize) -> String {
+    let info = galaxy::generate_system(&galaxy.systems[i]);
+    if info.stations.is_empty() {
+        return "no stations".to_string();
+    }
+    let mut owners: Vec<&str> = Vec::new();
+    for st in &info.stations {
+        let o = crate::factions::station_owner(st).map_or("independent", |f| crate::factions::FACTIONS[f as usize].name);
+        if !owners.contains(&o) {
+            owners.push(o);
+        }
+    }
+    let mut s = format!("FACTIONS: {}\nSTATIONS", owners.join(", "));
+    for st in &info.stations {
+        let o = crate::factions::station_owner(st).map_or("independent", |f| crate::factions::FACTIONS[f as usize].name);
+        s += &format!("\n  {}  {} ({})", st.name, station_kind(st), o);
+    }
+    s
+}
+
 /// Keep `map.remote` in step with the system picked on the galaxy map.
 fn ensure_remote(map: &mut MapState, galaxy: &Galaxy, model: &SystemModel) {
     match map.g_pick.filter(|&i| i != model.index) {
@@ -782,6 +804,7 @@ pub fn draw(
     mut time_ui: TimeUi,
     ui: MapUi,
     mission_info: (Res<crate::missions::Missions>, Res<crate::npc::Fleet>),
+    mut hover_cache: Local<Option<(usize, String)>>,
 ) {
     // the missions on: where each is to be done, marked
     let (missions, fleet) = mission_info;
@@ -989,6 +1012,56 @@ pub fn draw(
                     };
                     let name = if i == model.index { format!("{} (here)", s.name) } else { s.name.clone() };
                     label(&mut commands, p + Vec2::new(r + 4.0, -7.0), name, 12.0, color);
+                }
+            }
+            // the star under the pointer: a box of who keeps stations
+            // there, and each station (what it is, whose, whether it lets
+            // the ship dock)
+            if let Some(cursor) = window.cursor_position() {
+                let over_ui = cursor.y < 44.0 || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
+                let near = galaxy
+                    .systems
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| view.project(s.pos).map(|(p, _)| (i, p.distance(cursor))))
+                    .filter(|(_, d)| *d < 14.0)
+                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                    .filter(|_| !over_ui);
+                if let Some((i, _)) = near {
+                    if hover_cache.as_ref().map(|c| c.0) != Some(i) {
+                        *hover_cache = Some((i, hover_text(&galaxy, i)));
+                    }
+                    let s = &galaxy.systems[i];
+                    let ly = s.pos.distance(here);
+                    let how_far = if i == model.index { "you are here".to_string() } else { format!("{ly:.1} ly{}", if ly <= reach { ", in reach" } else { "" }) };
+                    let mut body = hover_cache.as_ref().map_or(String::new(), |c| c.1.clone());
+                    // (the stations that shut the ship out, by its standing now)
+                    for st in galaxy::generate_system(s).stations.iter().filter(|st| crate::factions::shuts_out(&ship.standing, crate::factions::station_owner(st))) {
+                        body = body.replace(&format!("{}  ", st.name), &format!("{}  NO DOCKING  ", st.name));
+                    }
+                    let mut node = Node {
+                        position_type: PositionType::Absolute,
+                        top: Val::Px((cursor.y + 14.0).min(size.y - 220.0).max(48.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(3.0),
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(7.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        max_width: Val::Px(560.0),
+                        ..default()
+                    };
+                    if cursor.x > size.x * 0.6 {
+                        node.right = Val::Px(size.x - cursor.x + 14.0);
+                    } else {
+                        node.left = Val::Px(cursor.x + 16.0);
+                    }
+                    let b = commands
+                        .spawn((node, BackgroundColor(Color::srgba(0.0, 0.05, 0.04, 0.94)), BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)), GlobalZIndex(40), MapLabel))
+                        .with_children(|b| {
+                            b.spawn((Text::new(format!("{}   {how_far}", s.name)), text(14.0, AMBER)));
+                            b.spawn((Text::new(body), text(12.0, GREEN)));
+                        })
+                        .id();
+                    commands.entity(layer).add_child(b);
                 }
             }
             // the missions' places: a diamond round the star, their labels

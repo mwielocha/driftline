@@ -1041,7 +1041,10 @@ to 4 ly above or below the galactic plane, each on a stalk down to a grid
 on the plane numbered in light years, and a sphere shows how far the ship
 can jump (the drive's range, or less if fuel is short); systems inside it
 are named. Left drag turns the view; right drag, middle drag or shift
-and a left drag moves it across the galaxy; the wheel zooms.
+and a left drag moves it across the galaxy; the wheel zooms. The pointer
+over a star brings up a box: how far it is (and whether in reach), the
+factions with stations there, and every station, its kind and whose it
+is (NO DOCKING where your standing shuts you out).
 
 The maps show whose each station is: in the system view a station's
 marker and name in its owner's colour, its tag after its name; in the
