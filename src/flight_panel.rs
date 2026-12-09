@@ -114,7 +114,7 @@ pub fn update(
     let name = &model.bodies[near].name;
     let wanted = TIME_STEPS[clock.wanted];
     let time = if clock.paused {
-        "TIME  PAUSED".to_string()
+        "TIME  x0  (paused)".to_string()
     } else if clock.accel < wanted {
         let why = if clock.missile_cap { "fighting: real time" } else if clock.autopilot_cap { "autopilot turning" } else { "too close" };
         format!("TIME  x{:.0}  (x{wanted:.0}: {why})", clock.accel)

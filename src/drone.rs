@@ -32,13 +32,11 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 const LOAD_T: u32 = 2;
 /// the most drones a ship carries (its external slots)
 pub const MAX_DRONES: usize = 6;
-/// the capsule: from its middle, the heat shield's bottom (toward +Z) and
-/// the engine bell's rim below it, and its widest radius, m
-pub(crate) const SHIELD_Z: f32 = 0.41;
-const BELL_Z: f32 = 0.62;
-const POD_R: f32 = 0.76;
-/// a mining drone hovers this high over its spot (the heat shield's
-/// bottom over the ground), m
+/// from its middle to its underside, the docking plate (toward -Z), which
+/// it turns to the rock it mines, m
+pub(crate) const SHIELD_Z: f32 = TOP_Z;
+/// a mining drone hovers this high over its spot (its docking plate over
+/// the ground), m
 pub(crate) const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
 pub(crate) const MINE_SECS: f64 = 90.0;
@@ -642,7 +640,7 @@ pub fn fly(
                 let side = normal.cross(DVec3::Z).try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
                 let face = if vertical > 0.0 {
                     upright = Some(side);
-                    turn_toward(ahead.normalize_or(normal), normal, smooth(vertical / 0.3))
+                    turn_toward(ahead.normalize_or(-normal), -normal, smooth(vertical / 0.3))
                 } else {
                     ahead.normalize_or(-normal)
                 };
@@ -1185,14 +1183,14 @@ pub fn flames(
         let on = u.is_some_and(|u| u.out() && u.main > 0.0);
         *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
         let f = (0.6 + 0.4 * u.map_or(0.0, |u| u.main)) * flicker;
-        tr.scale = Vec3::new(0.32 * f, 0.32 * f, 0.22 * f);
+        tr.scale = Vec3::splat(0.3 * f);
     }
     for (p, mut tr, mut vis) in puffs.iter_mut() {
         let u = drones.units.get(p.0);
         let s = u.map_or(0.0, |u| (-p.1).dot(u.push).max(0.0));
         let on = u.is_some_and(|u| u.out()) && s > 0.3;
         *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
-        tr.scale = Vec3::splat(0.05 * s.sqrt() * flicker);
+        tr.scale = Vec3::splat(0.16 * s.sqrt() * flicker);
     }
 }
 
@@ -1205,176 +1203,290 @@ pub enum PodUse {
 }
 
 /// from the drone's middle to its flat top (the docking plate it pushes a
-/// container with), m
-const TOP_Z: f32 = 0.9;
+/// container with, and turns to the rock it mines), m
+const TOP_Z: f32 = 0.8;
 
-/// A drone under `root`: its middle at the origin, its flat top up -Z,
-/// its engine down +Z. Worked live, with its engine's and jets' flames
-/// (hidden until they fire).
+/// A drone under `root`: its middle at the origin, its docking plate at
+/// -Z, its arms up +Z, its eye looking out along -Y and a little down.
+/// Worked live, with its thrusters' flames (hidden until they fire).
 ///
-/// A capsule in the manner of the re-entry capsules of the late sixties:
-/// a white cone, a rounded heat shield under it, its shoulder banded, a
-/// docking tunnel at its top ending in a flat docking plate with its
-/// latches (what it pushes a container home with); four thruster pods on
-/// its sides, each with jets out, forward and aft; two straight antennas
-/// sticking out sideways and a short one up; and under the heat shield a
-/// small engine bell.
+/// A dark sphere with one dark red eye, caged in a steel wire twelve-sided
+/// die (a dodecahedron, its edges doubled, a node at each corner); a hub on
+/// top of the sphere, and from it four dark lattice arms, tapering, out
+/// through the die's four upper corners on the diagonals, each ending in a
+/// thruster block that fires every way (out, both sides, up and down: the
+/// up ones its main push, plate first); the docking plate under the die on
+/// a mast off the sphere; an antenna up off the hub. The eye looks out
+/// through the middle of one of the die's faces. The arms' trim is the
+/// model's colour.
 pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, use_: PodUse, mk: u8) {
+    use std::f32::consts::PI;
     let mk = mk.clamp(1, 5);
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
     // (a faction's own make in its colours: Deepcore's orange, Halvorsen's
-    // yellow; the band round the shoulder the model's trim)
+    // yellow, on the thruster blocks)
     let body = match mk {
         4 => [0.95, 0.62, 0.38],
         5 => [0.95, 0.88, 0.55],
-        _ => [0.9, 0.9, 0.88],
+        _ => [0.88, 0.88, 0.86],
     };
-    let white = mat(materials, body, 0.05, 0.6);
-    let shield = mat(materials, [0.42, 0.3, 0.2], 0.2, 0.8);
-    let band = {
+    let hull = mat(materials, body, 0.15, 0.55);
+    let trim = {
         let c = crate::modules::trim(crate::modules::Kind::Drone, mk);
-        materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), emissive: LinearRgba::rgb(c[0] * 0.8, c[1] * 0.8, c[2] * 0.8), metallic: 0.5, perceptual_roughness: 0.4, ..default() })
+        mat(materials, c, 0.4, 0.45)
     };
-    let dark = mat(materials, [0.08, 0.08, 0.09], 0.4, 0.5);
-    let steel = mat(materials, [0.62, 0.63, 0.66], 0.85, 0.35);
-    let orange = mat(materials, [0.9, 0.42, 0.1], 0.1, 0.6);
+    let graphite = mat(materials, [0.16, 0.17, 0.18], 0.75, 0.38);
+    let steel = mat(materials, [0.7, 0.71, 0.74], 0.45, 0.35);
+    let dark = mat(materials, [0.22, 0.23, 0.25], 0.5, 0.45);
+    let black = mat(materials, [0.04, 0.04, 0.05], 0.3, 0.6);
+    let arm_m = mat(materials, [0.05, 0.05, 0.06], 0.5, 0.45);
+    let brace_m = mat(materials, [0.03, 0.03, 0.035], 0.4, 0.5);
+    let eye_m = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.2, 0.01, 0.015),
+        emissive: LinearRgba::rgb(0.05, 0.0, 0.0),
+        metallic: 0.2,
+        perceptual_roughness: 0.1,
+        clearcoat: 1.0,
+        clearcoat_perceptual_roughness: 0.05,
+        ..default()
+    });
+    let pupil_m = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.0, 0.0), emissive: LinearRgba::rgb(0.18, 0.0, 0.0), perceptual_roughness: 0.2, ..default() });
     let mut add_to = |commands: &mut Commands, parent: Entity, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(parent).add_child(e);
     };
-    let strut = |a: Vec3, b: Vec3, rad: f32| {
+    // (designed Y up, the eye out along +Z; here up is +Z, the eye -Y)
+    let g = |v: Vec3| Vec3::new(v.x, -v.z, v.y);
+    let rod = |a: Vec3, b: Vec3, rad: f32| {
+        let (a, b) = (g(a), g(b));
         let d = b - a;
         (Mesh::from(Cylinder::new(rad, d.length())), Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize())))
     };
-    let along = Quat::from_rotation_x(FRAC_PI_2);
+    // a cylinder or ring standing on the design's Y (up)
+    let upright = Quat::from_rotation_x(FRAC_PI_2);
+    let at = |v: Vec3| Transform::from_translation(g(v));
 
-    // ---- the capsule: the cone (top to shoulder), the shoulder's band,
-    // the heat shield rounded under it
-    let r = POD_R;
-    let cone = crate::ship_model::lathe(&[(0.0, -0.8), (0.17, -0.8), (0.17, -0.7), (0.21, -0.68), (r - 0.02, 0.1), (r, 0.15)], 40);
-    add_to(commands, root, cone, &white, Transform::default());
-    add_to(commands, root, crate::ship_model::lathe(&[(r, 0.15), (r + 0.01, 0.2), (r - 0.02, 0.25)], 40), &band, Transform::default());
-    let heat: Vec<(f32, f32)> = (0..=10)
-        .map(|k| {
-            let a = k as f32 / 10.0 * FRAC_PI_2;
-            ((r - 0.02) * a.cos(), 0.25 + (SHIELD_Z - 0.25) * a.sin())
-        })
-        .collect();
-    add_to(commands, root, crate::ship_model::lathe(&heat, 40), &shield, Transform::default());
-    let cone_r = |z: f32| 0.21 + (r - 0.02 - 0.21) * (z + 0.68) / 0.78;
-    // panel lines round the cone, and a hatch
-    for z in [-0.4f32, -0.05] {
-        let rr = cone_r(z);
-        add_to(commands, root, Mesh::from(Torus::new(rr - 0.004, rr + 0.006)), &dark, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
-    }
-    add_to(commands, root, Mesh::from(Cuboid::new(0.26, 0.012, 0.3)), &band, Transform::from_xyz(0.0, 0.5, -0.25).with_rotation(Quat::from_rotation_x(-0.55)));
-
-    // ---- the flat top: the docking plate on the tunnel, its latches
-    add_to(commands, root, Mesh::from(Cylinder::new(0.26, 0.08)), &steel, Transform::from_xyz(0.0, 0.0, -0.84).with_rotation(along));
-    add_to(commands, root, Mesh::from(Torus::new(0.2, 0.25)), &dark, Transform::from_xyz(0.0, 0.0, -0.885).with_rotation(along));
-    for k in 0..3 {
-        let a = k as f32 / 3.0 * TAU;
-        add_to(commands, root, Mesh::from(Cuboid::new(0.07, 0.07, 0.05)), &orange, Transform::from_xyz(a.cos() * 0.2, a.sin() * 0.2, -TOP_Z + 0.01));
+    // ---- the sphere: a seam round its middle, panel rings
+    const R: f32 = 0.4;
+    add_to(commands, root, Sphere::new(R).mesh().uv(40, 24), &graphite, Transform::default());
+    add_to(commands, root, Mesh::from(Torus::new(R - 0.01, R + 0.012)), &black, Transform::default().with_rotation(upright));
+    for y in [-0.22f32, 0.22] {
+        let rr = (R * R - y * y).sqrt();
+        add_to(commands, root, Mesh::from(Torus::new(rr - 0.004, rr + 0.008)), &black, at(Vec3::new(0.0, y, 0.0)).with_rotation(upright));
     }
 
-    // ---- four thruster pods on its sides, each a block with jets out,
-    // forward (slowing it) and aft
-    let mut jets: Vec<(Vec3, Vec3)> = Vec::new();
-    let z = -0.15f32;
-    for q in 0..4 {
-        let a = q as f32 * FRAC_PI_2 + TAU / 8.0;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let at = out * (cone_r(z) + 0.1) + Vec3::Z * z;
-        add_to(commands, root, Mesh::from(Cuboid::new(0.16, 0.16, 0.22)), &dark, Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::X, out)));
-        let (m, tr) = strut(at - out * 0.12, out * (cone_r(z) - 0.02) + Vec3::Z * z, 0.03);
-        add_to(commands, root, m, &steel, tr);
-        for d in [out, Vec3::NEG_Z, Vec3::Z] {
-            let p = at + d * 0.1;
-            add_to(commands, root, crate::ship_model::lathe(&[(0.014, 0.0), (0.032, 0.06)], 10), &steel, Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)));
-            jets.push((p + d * 0.06, d));
+    // ---- the cage: the die's corners (turned so a face looks out the
+    // front, down at 32 degrees: the eye's window)
+    const PHI: f32 = 1.618_034;
+    const S: f32 = 0.44;
+    let turn = Quat::from_axis_angle(Vec3::Y, -FRAC_PI_2);
+    let mut die: Vec<Vec3> = Vec::new();
+    for a in [-1.0f32, 1.0] {
+        for b in [-1.0f32, 1.0] {
+            die.push(Vec3::new(0.0, a / PHI, b * PHI));
+            die.push(Vec3::new(a / PHI, b * PHI, 0.0));
+            die.push(Vec3::new(a * PHI, 0.0, b / PHI));
+            for c in [-1.0f32, 1.0] {
+                die.push(Vec3::new(a, b, c));
+            }
         }
     }
-
-    // ---- antennas: two long ones straight out to the sides, a short one
-    // up, each with a ball at its tip
-    let side = match mk {
-        2 => 1.5f32,
-        3 | 5 => 1.7,
-        _ => 1.3,
-    };
-    for (dir, len) in [(Vec3::X, side), (Vec3::NEG_X, side), (Vec3::Y, if mk == 5 { 2.2 } else { 0.5 })] {
-        let foot = dir * (cone_r(-0.45) - 0.02) + Vec3::Z * -0.45;
-        let tip = foot + dir * len;
-        let (m, tr) = strut(foot, tip, 0.008);
-        add_to(commands, root, m, &steel, tr);
-        add_to(commands, root, Sphere::new(0.025).mesh().uv(8, 6), &orange, Transform::from_translation(tip));
-        add_to(commands, root, Mesh::from(Cylinder::new(0.03, 0.05)), &dark, Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::Y, dir)));
-    }
-
-    // ---- by model: a Mk2 on, a dish on its side; a Mk3 twin drills under
-    // the heat shield; Deepcore's Excavator a cutting head ringed with
-    // teeth; Halvorsen's Longreach two drop tanks, and a dish up its mast
-    if mk >= 2 {
-        let foot = Vec3::Y * (cone_r(-0.3) + 0.02) + Vec3::Z * -0.3;
-        let (dish_at, dish_dir) = if mk == 5 { (Vec3::Y * 2.0 + Vec3::Z * -0.45, Vec3::Y) } else { (foot + Vec3::Y * 0.12, Vec3::new(0.0, 0.7, -0.7).normalize()) };
-        add_to(commands, root, crate::ship_model::lathe(&[(0.02, 0.0), (0.16, 0.05), (0.22, 0.1)], 20), &steel, Transform::from_translation(dish_at).with_rotation(Quat::from_rotation_arc(Vec3::Z, dish_dir)));
-        if mk != 5 {
-            let (m, tr) = strut(foot, dish_at, 0.02);
-            add_to(commands, root, m, &steel, tr);
+    let die: Vec<Vec3> = die.into_iter().map(|v| turn * (v * S)).collect();
+    let edge = 2.0 * S / PHI;
+    for i in 0..die.len() {
+        for j in i + 1..die.len() {
+            if (die[i].distance(die[j]) - edge).abs() < 1e-3 {
+                let (m, tr) = rod(die[i], die[j], 0.016);
+                add_to(commands, root, m, &steel, tr);
+                // a finer wire just inside, the edge doubled
+                let mid = (die[i] + die[j]) * 0.5;
+                let (m, tr) = rod(die[i].lerp(mid, 0.12) * 0.93, die[j].lerp(mid, 0.12) * 0.93, 0.007);
+                add_to(commands, root, m, &dark, tr);
+            }
         }
     }
-    if mk == 3 {
-        for x in [-0.36f32, 0.36] {
-            add_to(commands, root, Mesh::from(Cylinder::new(0.06, 0.12)), &dark, Transform::from_xyz(x, 0.0, SHIELD_Z - 0.02).with_rotation(along));
-            add_to(commands, root, crate::ship_model::lathe(&[(0.06, 0.0), (0.05, 0.18), (0.0, 0.3)], 12), &steel, Transform::from_xyz(x, 0.0, SHIELD_Z + 0.02));
-        }
-    }
-    if mk == 4 {
-        add_to(commands, root, Mesh::from(Torus::new(0.42, 0.5)), &band, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.04).with_rotation(along));
-        for k in 0..10 {
-            let a = k as f32 / 10.0 * TAU;
-            let at = Vec3::new(a.cos() * 0.46, a.sin() * 0.46, SHIELD_Z + 0.08);
-            add_to(commands, root, crate::ship_model::lathe(&[(0.04, 0.0), (0.0, 0.14)], 8), &steel, Transform::from_translation(at));
-        }
-        for q in 0..4 {
-            let a = q as f32 * FRAC_PI_2;
-            let out = Vec3::new(a.cos(), a.sin(), 0.0);
-            let (m, tr) = strut(out * (r - 0.05) + Vec3::Z * 0.15, out * 0.46 + Vec3::Z * (SHIELD_Z + 0.04), 0.03);
+    for &v in &die {
+        add_to(commands, root, Sphere::new(0.042).mesh().ico(0).unwrap(), &dark, at(v));
+        // (spokes from the corners round its waist to the sphere)
+        if v.y.abs() < 1e-3 {
+            let (m, tr) = rod(v.normalize() * (R - 0.01), v, 0.014);
             add_to(commands, root, m, &dark, tr);
         }
     }
-    if mk == 5 {
-        for x in [-1.0f32, 1.0] {
-            let at = Vec3::new(x * (r + 0.12), -0.15, 0.0);
-            add_to(commands, root, Mesh::from(Capsule3d::new(0.11, 0.5)), &white, Transform::from_translation(at).with_rotation(along));
-            add_to(commands, root, Mesh::from(Torus::new(0.105, 0.125)), &band, Transform::from_translation(at).with_rotation(along));
+    let low = PHI * S;
+
+    // ---- the eye: out through the middle of that face, a socket, the
+    // dark red lens, its pupil
+    {
+        let look = g(Vec3::new(0.0, -1.0, PHI).normalize());
+        let eye = commands.spawn((Transform::from_rotation(Quat::from_rotation_arc(Vec3::Z, look)), Visibility::Inherited)).id();
+        commands.entity(root).add_child(eye);
+        let flat = Quat::from_rotation_x(FRAC_PI_2);
+        add_to(commands, eye, crate::ship_model::lathe(&[(0.125, R - 0.06), (0.13, R + 0.02)], 32), &dark, Transform::default());
+        add_to(commands, eye, Mesh::from(Torus::new(0.112, 0.135)), &steel, Transform::from_xyz(0.0, 0.0, R + 0.02).with_rotation(flat));
+        add_to(commands, eye, Mesh::from(Cylinder::new(0.12, 0.01)), &black, Transform::from_xyz(0.0, 0.0, R - 0.03).with_rotation(flat));
+        add_to(commands, eye, Sphere::new(0.095).mesh().uv(24, 14), &eye_m, Transform::from_xyz(0.0, 0.0, R - 0.025).with_scale(Vec3::new(1.0, 1.0, 0.55)));
+        add_to(commands, eye, Sphere::new(0.032).mesh().uv(16, 10), &pupil_m, Transform::from_xyz(0.0, 0.0, R + 0.02).with_scale(Vec3::new(1.0, 1.0, 0.3)));
+        add_to(commands, eye, Mesh::from(Torus::new(0.048, 0.054)), &black, Transform::from_xyz(0.0, 0.0, R + 0.022).with_rotation(flat));
+    }
+
+    // ---- the docking plate under the die, on a mast off the sphere; its
+    // latches
+    {
+        let (m, tr) = rod(Vec3::new(0.0, -R + 0.02, 0.0), Vec3::new(0.0, -TOP_Z + 0.04, 0.0), 0.06);
+        add_to(commands, root, m, &dark, tr);
+        add_to(commands, root, Mesh::from(Cylinder::new(0.22, 0.05)), &steel, at(Vec3::new(0.0, -TOP_Z + 0.03, 0.0)).with_rotation(upright));
+        add_to(commands, root, Mesh::from(Torus::new(0.155, 0.185)), &black, at(Vec3::new(0.0, -TOP_Z + 0.005, 0.0)).with_rotation(upright));
+        for k in 0..3 {
+            let a = k as f32 / 3.0 * TAU;
+            add_to(commands, root, Mesh::from(Cuboid::new(0.05, 0.05, 0.035)), &trim, at(Vec3::new(a.cos() * 0.19, -TOP_Z + 0.01, a.sin() * 0.19)));
+        }
+        // (Deepcore's Excavator: a ring of cutting teeth round the mast)
+        if mk == 4 {
+            add_to(commands, root, Mesh::from(Torus::new(0.26, 0.3)), &trim, at(Vec3::new(0.0, -low + 0.02, 0.0)).with_rotation(upright));
+            for k in 0..10 {
+                let a = k as f32 / 10.0 * TAU;
+                let p = Vec3::new(a.cos() * 0.28, -low + 0.02, a.sin() * 0.28);
+                add_to(commands, root, crate::ship_model::lathe(&[(0.03, 0.0), (0.0, 0.1)], 8), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::NEG_Z)));
+            }
         }
     }
 
-    // ---- the engine under the heat shield: a mount, and a small bell
-    add_to(commands, root, Mesh::from(Cylinder::new(0.2, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, SHIELD_Z + 0.02).with_rotation(along));
-    add_to(commands, root, crate::ship_model::lathe(&[(0.09, SHIELD_Z + 0.03), (0.12, SHIELD_Z + 0.07), (0.27, BELL_Z)], 24), &steel, Transform::default());
-    add_to(commands, root, Mesh::from(Torus::new(0.26, 0.29)), &band, Transform::from_xyz(0.0, 0.0, BELL_Z - 0.01).with_rotation(along));
+    // ---- the hub on top of the sphere
+    const HUB: f32 = 0.17;
+    add_to(commands, root, Mesh::from(ConicalFrustum { radius_top: HUB, radius_bottom: HUB + 0.02, height: 0.13 }), &arm_m, at(Vec3::new(0.0, S - 0.005, 0.0)).with_rotation(upright));
+    add_to(commands, root, Mesh::from(Cylinder::new(HUB - 0.02, 0.03)), &dark, at(Vec3::new(0.0, S + 0.075, 0.0)).with_rotation(upright));
+    add_to(commands, root, Mesh::from(Cylinder::new(HUB + 0.005, 0.02)), &trim, at(Vec3::new(0.0, S - 0.03, 0.0)).with_rotation(upright));
+    {
+        let (m, tr) = rod(Vec3::new(0.0, R - 0.06, 0.0), Vec3::new(0.0, S - 0.05, 0.0), 0.11);
+        add_to(commands, root, m, &dark, tr);
+    }
+    // the antenna off it (longer, the better the model), a dish on a
+    // Longreach's
+    let ant = [0.0, 0.7, 0.85, 1.0, 0.85, 1.4][mk as usize];
+    {
+        let foot = Vec3::new(0.0, S + 0.09, -0.06);
+        let tip = foot + Vec3::new(0.0, ant, -0.15 * ant);
+        let (m, tr) = rod(foot, tip, 0.007);
+        add_to(commands, root, m, &steel, tr);
+        add_to(commands, root, Sphere::new(0.02).mesh().uv(8, 6), &trim, at(tip));
+        if mk == 5 {
+            add_to(commands, root, crate::ship_model::lathe(&[(0.02, 0.0), (0.14, 0.04), (0.2, 0.09)], 20), &steel, at(tip - Vec3::new(0.0, 0.25, -0.04)));
+        }
+        if mk >= 2 && mk != 5 {
+            // a small dish on the hub's side
+            let p = Vec3::new(0.0, S + 0.04, HUB + 0.05);
+            add_to(commands, root, crate::ship_model::lathe(&[(0.015, 0.0), (0.08, 0.025), (0.11, 0.055)], 16), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, g(Vec3::new(0.0, 0.6, 1.0).normalize()))));
+        }
+    }
+
+    // ---- the arms: out from the hub through the die's upper corners
+    let mut plumes: Vec<(Vec3, Vec3)> = Vec::new();
+    let mut jets: Vec<(Vec3, Vec3)> = Vec::new();
+    let reach = PHI * S + 0.8;
+    let up = Vec3::Y;
+    for &v in die.iter().filter(|v| (v.y - S).abs() < 1e-3) {
+        let out = Vec3::new(v.x, 0.0, v.z).normalize();
+        let side = Vec3::new(-out.z, 0.0, out.x);
+        let from = out * (HUB - 0.04) + up * S;
+        let to = out * reach + up * S;
+        let face = |p: Vec3| Transform::from_translation(g(p)).looking_to(g(out), g(up));
+        // the shoulder: a knuckle across, trim caps, cheek plates
+        {
+            let k = from + out * 0.05;
+            add_to(commands, root, Mesh::from(Cylinder::new(0.055, 0.17)), &dark, Transform::from_translation(g(k)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
+            for sgn in [-1.0f32, 1.0] {
+                add_to(commands, root, Mesh::from(Cylinder::new(0.035, 0.02)), &trim, Transform::from_translation(g(k + side * sgn * 0.09)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
+                add_to(commands, root, Mesh::from(Cuboid::new(0.018, 0.15, 0.2)), &arm_m, face(from + out * 0.11 + side * sgn * 0.072));
+            }
+        }
+        // the truss: three longerons, tapering, a frame at each bay, zigzag
+        // braces on its faces
+        let a0 = from + out * 0.16;
+        let a1 = to - out * 0.08;
+        let corner = |t: f32, c: usize| {
+            let w = 0.15 + (0.08 - 0.15) * t;
+            let p = a0.lerp(a1, t);
+            match c {
+                0 => p + side * (w / 2.0) + up * (w * 0.3),
+                1 => p - side * (w / 2.0) + up * (w * 0.3),
+                _ => p - up * (w * 0.6),
+            }
+        };
+        for c in 0..3 {
+            let (m, tr) = rod(corner(0.0, c), corner(1.0, c), 0.013);
+            add_to(commands, root, m, &arm_m, tr);
+        }
+        const BAYS: usize = 6;
+        for i in 0..=BAYS {
+            let t = i as f32 / BAYS as f32;
+            for c in 0..3 {
+                let (m, tr) = rod(corner(t, c), corner(t, (c + 1) % 3), 0.007);
+                add_to(commands, root, m, &black, tr);
+            }
+            if i < BAYS {
+                let t2 = (i + 1) as f32 / BAYS as f32;
+                for c in 0..3 {
+                    let (p, q) = if i % 2 == 1 { (c, (c + 1) % 3) } else { ((c + 1) % 3, c) };
+                    let (m, tr) = rod(corner(t, p), corner(t2, q), 0.006);
+                    add_to(commands, root, m, &brace_m, tr);
+                }
+            }
+        }
+        // its root faired, a trim stripe over it; a clamp where it runs
+        // through the die's corner; a feed line under it; the block's collar
+        let f = a0 + out * 0.04 - up * 0.02;
+        add_to(commands, root, Mesh::from(Cuboid::new(0.17, 0.16, 0.2)), &arm_m, face(f));
+        add_to(commands, root, Mesh::from(Cuboid::new(0.172, 0.03, 0.12)), &trim, face(f + up * 0.07));
+        {
+            let t = (v - a0).dot(out) / (a1 - a0).dot(out);
+            let w = 0.15 + (0.08 - 0.15) * t + 0.04;
+            add_to(commands, root, Mesh::from(Cuboid::new(w, w * 0.95, 0.06)), &dark, face(a0.lerp(a1, t) - up * (w * 0.12)));
+        }
+        let (m, tr) = rod(corner(0.0, 2) - up * 0.03, corner(1.0, 2) - up * 0.03, 0.011);
+        add_to(commands, root, m, &black, tr);
+        let (m, tr) = rod(to - out * 0.08, to, 0.065);
+        add_to(commands, root, m, &dark, tr);
+
+        // the block: its housing, a trim band round it, dark corner posts,
+        // and a thruster on each face but the arm's
+        let c = to + out * 0.08;
+        let block = commands.spawn((face(c).looking_to(g(-out), g(up)), Visibility::Inherited)).id();
+        commands.entity(root).add_child(block);
+        // (in the block's frame: +Z out, +Y up)
+        add_to(commands, block, Mesh::from(Cuboid::new(0.2, 0.2, 0.2)), &hull, Transform::default());
+        add_to(commands, block, Mesh::from(Cuboid::new(0.206, 0.04, 0.206)), &trim, Transform::default());
+        for (x, z) in [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            add_to(commands, block, Mesh::from(Cuboid::new(0.03, 0.21, 0.03)), &dark, Transform::from_xyz(x * 0.1, 0.0, z * 0.1));
+        }
+        let nozzle = crate::ship_model::lathe(&(0..=8).map(|i| { let t = i as f32 / 8.0; (0.016 + 0.026 * t * t, t * 0.07) }).collect::<Vec<_>>(), 16);
+        let block_rot = Transform::from_translation(g(c)).looking_to(g(-out), g(up)).rotation;
+        for d in [Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
+            let q = Quat::from_rotation_arc(Vec3::Z, d);
+            add_to(commands, block, Mesh::from(Cylinder::new(0.045, 0.02)), &dark, Transform::from_translation(d * 0.105).with_rotation(Quat::from_rotation_arc(Vec3::Y, d)));
+            add_to(commands, block, nozzle.clone(), &steel, Transform::from_translation(d * 0.11).with_rotation(q));
+            // (where its flame starts, and which way, in the drone's frame)
+            let tip = g(c) + block_rot * (d * 0.18);
+            let dir = block_rot * d;
+            if d == Vec3::Y { plumes.push((tip, dir)) } else { jets.push((tip, dir)) }
+        }
+    }
+    let _ = PI;
 
     let PodUse::Live(drone) = use_ else { return };
-    let flame_mesh = meshes.add(crate::ship_model::flame(true));
+    let puff = meshes.add(crate::ship_model::puff());
     let flame_mat = crate::ship_model::flame_material(materials);
-    let e = commands
-        .spawn((Mesh3d(flame_mesh.clone()), MeshMaterial3d(flame_mat.clone()), Transform::from_xyz(0.0, 0.0, BELL_Z + 0.02), Visibility::Hidden, NotShadowCaster, DronePlume(drone)))
-        .id();
-    commands.entity(root).add_child(e);
-    for (at, d) in jets {
+    for (p, d) in plumes {
         let e = commands
-            .spawn((
-                Mesh3d(flame_mesh.clone()),
-                MeshMaterial3d(flame_mat.clone()),
-                Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)),
-                Visibility::Hidden,
-                NotShadowCaster,
-                DronePuff(drone, d),
-            ))
+            .spawn((Mesh3d(puff.clone()), MeshMaterial3d(flame_mat.clone()), Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)), Visibility::Hidden, NotShadowCaster, DronePlume(drone)))
+            .id();
+        commands.entity(root).add_child(e);
+    }
+    for (p, d) in jets {
+        let e = commands
+            .spawn((Mesh3d(puff.clone()), MeshMaterial3d(flame_mat.clone()), Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)), Visibility::Hidden, NotShadowCaster, DronePuff(drone, d)))
             .id();
         commands.entity(root).add_child(e);
     }

@@ -75,7 +75,7 @@ behind (no target picked, no camera turned).
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes a screen first, if one is up: the station screen, the ship screen, the map, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
-| Z / X | time acceleration down / up (x1 to x10000, limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
+| Z / X | time acceleration down / up (x0, paused, then x1 to x10000: Z at x1 pauses, X un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
@@ -84,7 +84,7 @@ behind (no target picked, no camera turned).
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
 | Space | fire the railguns that are on and charged (click a gun's picture in the Weapon control window, or All on) |
-| Enter | fire a missile at the locked ship, from each bay in turn (it arms and goes after its bay's delay) |
+| Enter | fire a missile at the locked ship, from each bay in turn: the orders queue, each missile waiting its turn and then arming for its bay's delay (a click on a missile in the Weapon control window orders it the same way; a click on one waiting or arming calls it off, those behind it moving up) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -348,8 +348,7 @@ change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the autopilot, the jump drive, the fuel pump), one of each kind; for
-  engines and thrusters, how your ship would fly with it; the systems'
-  repairs beside.
+  engines and thrusters, how your ship would fly with it.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
@@ -364,6 +363,8 @@ change.
   picked and a missile type: Buy one into that rack, Fill rack (its empty
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
+- **Repairs**: the ship's profile and all that needs mending (the hull,
+  the damaged systems), each with its price, and Repair all.
 
 The lists go with the arrow keys too: up and down the list on each tab
 (the ships, what is for sale), left and right through the slots (or the
@@ -393,8 +394,8 @@ to any ship you change to (moved up into its slots, if it has fewer).
 Each model looks a little different: stripes and bands in its mark's
 colour (green Mk1, amber Mk2, red Mk3); turrets with four, six or eight
 barrels; railguns bigger with each mark; racks open at Mk1, covered on
-top at Mk2 and top and bottom at Mk3; drones with a dish from Mk2 on,
-longer antennas, and at Mk3 twin drills under the heat shield.
+top at Mk2 and top and bottom at Mk3; drones with a dish on the hub
+from Mk2 on and longer antennas.
 
 The corporations sell their own makes, better than any mark and dearer,
 each only at that faction's stations and only to a pilot standing +30
@@ -655,17 +656,19 @@ what the tank takes (with the tank full, it says so).
 
 Drones take external slots, as many as a ship has free, each its own
 mark:
-small capsules in the manner of the re-entry capsules of the late
-sixties, with no windows (they fly themselves): a white cone over a
-rounded brown heat shield, its shoulder banded, panel lines round the
-cone and a hatch; on its top the docking tunnel, ending in a flat
-docking plate with orange latches; four thruster pods on its sides,
-each with jets out, forward and aft; two long straight antennas
-sticking out sideways and a short one up; and under the heat shield a
-wide engine bell. It flies top first, its engine speeding it up and
-its pods' forward jets slowing it down,
-the flames and puffs showing. Each rides in its slot on the capsule,
-docked by its flat top, its engine out. Going out it backs straight
+a dark sphere with one dark red eye, caged in a steel wire twelve-sided
+die (its edges doubled, a node at each corner), the eye looking down
+and out through the middle of one of the die's faces. On top of the
+sphere a hub, and from it four dark tapering lattice arms, each out
+through one of the die's upper corners (clamped there) to a white
+thruster block that fires every way: out, both sides, up and down;
+under the die, on a mast off the sphere, a flat docking plate with
+latches; an antenna up off the hub. The trim is the model's colour
+(Deepcore's Excavator has a ring of cutting teeth round the mast,
+Halvorsen's Longreach a long mast with a dish). It flies plate first,
+its blocks' upward thrusters pushing it and their downward ones
+slowing it, the side ones steering, the puffs showing. Each rides in
+its slot, docked by its plate, its arms out. Going out it backs straight
 out of its slot and turns round once clear, and it never flies through
 the ship: out and back it keeps clear of the hull, going round it if
 its way lies on the far side (coming in, the other way round).
@@ -711,9 +714,9 @@ denser kinds weigh more for their size (metal some 5.3 t a cubic metre,
 stone 2.7, ice 1.8, the porous C-types 1.7). The Target window says
 which kind a rock is and what it holds. Get into orbit round one (the autopilot parks
 there) and order drones to Mine: each flies down to a spot on the
-surface below the ship, turning engine down as it comes, and hovers
-over the ground as drawn (the rock's facets, not the smooth shape they
-approximate), its heat shield four metres up, locked to the rock and
+surface below the ship, plate (and eye) down, and hovers over the
+ground as drawn (the rock's facets, not the smooth shape they
+approximate), its plate four metres up, locked to the rock and
 riding round with it as the asteroid tumbles, turning slowly about its
 own axis, a thick cloud of dust blasted up from the rock under it
 (the rock's own: brown stone, black carbonaceous dust, grey metal,
@@ -986,9 +989,12 @@ the hull is damaged, with a marker on each part out on the
 hull, coloured by its durability from green through amber to red; the
 hull, and every system with a bar and its percentage; credits and
 cargo. The Target window lists a ship's damaged systems. The
-shipyard's Systems tab repairs them, each or all at once, for the
-damaged share of a new one's price; a new mark or a new ship comes
-whole.
+shipyard's Repairs tab shows the ship's profile (as in the Systems
+window, bigger, its systems marked by how whole they are) beside a list
+of all that needs mending, the hull first and then each damaged system,
+each with its price, and Repair all; a click, or the arrow keys and
+Enter, mends one. A system costs the damaged share of a new one's
+price; a new mark or a new ship comes whole.
 
 Point defence can be aimed at the locked ship's hull (its middle), its
 weapons (racks, turrets, the railgun still working, the nearest first)
@@ -999,7 +1005,7 @@ Your hull can be hit now: a missile takes its warhead, a point defence
 round 0.06 (the guns are for missiles; against ships they only
 scratch, so a fight is won with missiles),
 a railgun slug 110, over your hull's strength off it. A station mends
-it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
+it (the Repair hull button on the station screen, and the shipyard's Repairs tab, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed and the run is over: it blows up and breaks apart as any
 ship does, its pieces tumbling off (whoever was after you breaks off
@@ -1039,7 +1045,10 @@ to 4 ly above or below the galactic plane, each on a stalk down to a grid
 on the plane numbered in light years, and a sphere shows how far the ship
 can jump (the drive's range, or less if fuel is short); systems inside it
 are named. Left drag turns the view; right drag, middle drag or shift
-and a left drag moves it across the galaxy; the wheel zooms.
+and a left drag moves it across the galaxy; the wheel zooms. The pointer
+over a star brings up a box: how far it is (and whether in reach), the
+factions with stations there, and every station, its kind and whose it
+is (NO DOCKING where your standing shuts you out).
 
 The maps show whose each station is: in the system view a station's
 marker and name in its owner's colour, its tag after its name; in the

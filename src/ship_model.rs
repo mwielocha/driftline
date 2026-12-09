@@ -222,6 +222,54 @@ pub(crate) fn flame(shells: bool) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
+/// A thruster's puff along +Z from its nozzle at z = 0: nested egg
+/// shapes of light (round across, longer than wide, so it looks round from
+/// any side), white and small inside, wide, dim and blue outside, fading
+/// along its length. About 0.8 across and 1.4 long at the outside.
+pub(crate) fn puff() -> Mesh {
+    let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut col: Vec<[f32; 4]> = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    const SHELLS: usize = 8;
+    for i in 0..SHELLS {
+        let t = i as f32 / (SHELLS - 1) as f32;
+        let r = 0.18 + 0.62 * t;
+        let len = 0.45 + 0.95 * t;
+        // (fuller towards the nozzle: an egg, its blunt end at the nozzle)
+        let profile: Vec<(f32, f32)> = (0..=20)
+            .map(|k| {
+                let a = k as f32 / 20.0 * std::f32::consts::PI;
+                let z = len * (1.0 - a.cos()) * 0.5;
+                (r * a.sin() * (1.0 - 0.25 * z / len), z)
+            })
+            .collect();
+        let m = lathe(&profile, 32);
+        let base = pos.len() as u32;
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
+            continue;
+        };
+        let white = [0.9, 0.95, 1.0];
+        let blue = [0.15, 0.35, 1.0];
+        let c: [f32; 3] = std::array::from_fn(|j| white[j] + (blue[j] - white[j]) * t.powf(0.6));
+        let bright = 0.14 * (1.0 - 0.6 * t);
+        for v in p {
+            let k = (1.0 - 0.75 * v[2] / len).clamp(0.0, 1.0);
+            col.push([c[0] * bright * k, c[1] * bright * k, c[2] * bright * k, 1.0]);
+            pos.push(*v);
+        }
+        if let Some(Indices::U32(ix)) = m.indices() {
+            idx.extend(ix.iter().map(|i| i + base));
+        }
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
 fn mat(materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32) -> Handle<StandardMaterial> {
     materials.add(StandardMaterial {
         base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
@@ -659,7 +707,7 @@ fn build_modular(
     // (the thrusters' puffs: brighter than the main plume's flame, so a
     // small puff shows)
     let flame_mat = materials.add(StandardMaterial { base_color: Color::linear_rgb(7.0, 7.0, 7.5), unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, ..default() });
-    let flame_mesh = meshes.add(flame(true));
+    let flame_mesh = meshes.add(puff());
     let along = Quat::from_rotation_x(FRAC_PI_2);
     // a band round the hull at `z`, `w` wide, on radius `rad`
     let band = |commands: &mut Commands, meshes: &mut Assets<Mesh>, m: &Handle<StandardMaterial>, rad: f32, z: f32, w: f32| {
