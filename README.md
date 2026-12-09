@@ -1273,7 +1273,7 @@ down.
 
 Raiders run a second kind of raid at the big stations (three docking
 ports or more): arriving, a raider may instead go to the station and
-wait a safe way off it (300 to 500 km), moving with it. A ship leaving
+wait off it (60 to 90 km, in sensor range of it, to watch its traffic), moving with it. A ship leaving
 the station (a freighter or a miner, or you), once it is 150 km out and
 within 3,000 km of them, has the pack on it ("DISTRESS: ... attacked by
 raiders off ..."); its drive can't start warming up until it is clear

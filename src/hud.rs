@@ -939,7 +939,10 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         });
         // the autopilot's orders (shown with an autopilot fitted)
         win::window(c, Win::Autopilot, true, Node::default(), |b| {
-            b.spawn((Text::new(""), text(14.0, GREEN), AutopilotText));
+            // (a long name cut at the window's edge, never a line more)
+            b.spawn(Node { width: Val::Percent(100.0), min_width: Val::Px(0.0), overflow: Overflow::clip(), ..default() }).with_children(|t| {
+                t.spawn((Text::new(""), text(14.0, GREEN), TextLayout { linebreak: bevy::text::LineBreak::NoWrap, ..default() }, Node { flex_shrink: 0.0, ..default() }, AutopilotText));
+            });
             b.spawn((Text::new(""), text(13.0, AMBER), Node { display: Display::None, ..default() }, AutopilotWarning));
             win::button_row(b, |r| {
                 win::key_button_with(r, "Fly to target (P)", &[K::KeyP], false, Avail::Autopilot);
