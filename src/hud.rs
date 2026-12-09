@@ -432,39 +432,43 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
-/// the Thrusters window's main engine switch: lit while the engine is
-/// off; its picture; the line under the pad
+/// the Thrusters window's main engine switch (lit while the engine is
+/// off), the line over it; the stick's gate and its grip
 #[derive(Component)]
 pub struct EngineButton;
 #[derive(Component)]
-pub struct EngineIcon;
-#[derive(Component)]
 pub struct ThrusterLine;
+#[derive(Component)]
+pub struct StickGate;
+#[derive(Component)]
+pub struct StickKnob;
 
-/// The Thrusters window's pictures: the arrows (right, down, left, up),
-/// the engine on and off.
-#[derive(Resource, Clone)]
-pub struct ThrusterIcons {
-    pub arrows: [Handle<Image>; 4],
-    pub engine_on: Handle<Image>,
-    pub engine_off: Handle<Image>,
+/// The flight stick in the Thrusters window: held (the left button down
+/// on it), and where it is pushed, -1..1 each way (x right, y up: the way
+/// the ship goes); back in the middle when let go.
+#[derive(Resource, Default)]
+pub struct Stick {
+    pub held: bool,
+    pub at: Vec2,
 }
 
-/// Light the engine switch while the main engine is off (its picture
-/// struck through); say what the thrusters are doing.
-pub fn engine_button(ship: Res<Ship>, icons: Res<ThrusterIcons>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>, mut pic: Query<&mut ImageNode, With<EngineIcon>>, mut line: Query<&mut Text, With<ThrusterLine>>) {
+/// The engine switch: its words and colour (lit while the engine is off);
+/// the line over it.
+pub fn engine_button(ship: Res<Ship>, mut q: Query<(Entity, &mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>, children: Query<&Children>, mut texts: Query<&mut Text, Without<ThrusterLine>>, mut line: Query<&mut Text, With<ThrusterLine>>) {
     let on = ship.engine_on || ship.docked;
     let want = if on { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
-    for (mut bg, mut c) in q.iter_mut() {
+    let label = if on { "Main engine off (0)" } else { "Main engine on (0)" };
+    for (e, mut bg, mut c) in q.iter_mut() {
         if c.0 != want {
             c.0 = want;
             bg.0 = want;
         }
-    }
-    let img = if on { &icons.engine_on } else { &icons.engine_off };
-    for mut p in pic.iter_mut() {
-        if &p.image != img {
-            p.image = img.clone();
+        for k in children.iter_descendants(e) {
+            if let Ok(mut t) = texts.get_mut(k) {
+                if t.0 != label {
+                    t.0 = label.into();
+                }
+            }
         }
     }
     let s = if on { "main engine on: W / S burn it" } else { "MAIN ENGINE OFF: W / S on the thrusters" };
@@ -472,6 +476,42 @@ pub fn engine_button(ship: Res<Ship>, icons: Res<ThrusterIcons>, mut q: Query<(&
         if t.0 != s {
             t.0 = s.into();
         }
+    }
+}
+
+/// The flight stick: while held, pushed toward the pointer (within its
+/// travel); let go, back to the middle. Its grip drawn where the
+/// thrusters push (the keys' too).
+pub fn stick(
+    mut st: ResMut<Stick>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    gate: Single<(&bevy::ui::UiGlobalTransform, &ComputedNode), With<StickGate>>,
+    mut knob: Single<&mut Node, With<StickKnob>>,
+    ship: Res<Ship>,
+) {
+    let (g, k) = (crate::wire::STICK_GATE as f32, crate::wire::STICK_KNOB as f32);
+    // (the travel: to the gate's ring, 0.4 of it across from the middle)
+    let travel = g * 0.4;
+    if !mouse.pressed(MouseButton::Left) {
+        st.held = false;
+    }
+    if st.held {
+        if let Some(p) = window.cursor_position() {
+            let (tr, node) = *gate;
+            let centre = tr.translation * node.inverse_scale_factor;
+            let d = (p - centre) / travel;
+            // (screen y down; the stick's up is the ship's)
+            st.at = Vec2::new(d.x, -d.y).clamp_length_max(1.0);
+        }
+    } else {
+        st.at = Vec2::ZERO;
+    }
+    let shown = Vec2::new(ship.push.x as f32, ship.push.y as f32).clamp_length_max(1.0);
+    let (left, top) = (Val::Px((g - k) * 0.5 + shown.x * travel), Val::Px((g - k) * 0.5 - shown.y * travel));
+    if knob.left != left || knob.top != top {
+        knob.left = left;
+        knob.top = top;
     }
 }
 
@@ -542,12 +582,13 @@ const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
 FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thrusters)
-          A D: left / right thruster (the ship goes right / left)
-          shift+W shift+S: bottom / top thruster (the ship goes up / down)
+          A D: right / left thruster (the ship goes left / right)
+          Z C: top / bottom thruster (the ship goes down / up)
+          or the stick in the Thrusters window: drag it the way to go
           arrows: turn   Q E: roll
           right mouse drag: steer
-          B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
+          B: rear view   X: outside view (left drag: look round, scroll: zoom)
+          , .: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
 AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous, of the filter's sort
@@ -596,7 +637,7 @@ fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
 const VIEW_H: f32 = 170.0;
 
 /// The windows and the taskbar.
-fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, thr: &ThrusterIcons) {
+fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, stick: &(Handle<Image>, Handle<Image>)) {
     use KeyCode as K;
     // (down the left, wrapping into a second column when the windows open
     // there don't fit above the taskbar)
@@ -625,33 +666,32 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             ));
             b.spawn((Text::new("lined up to brake: burn W"), text(13.0, YELLOW), Node { display: Display::None, ..default() }, BrakeHint));
         });
-        // the thrusters by hand, laid out as they sit round the ship: each
-        // button a thruster (held), its arrow the way it pushes the ship;
-        // the main engine's switch in the middle
+        // the thrusters by hand: a flight stick seen from above, its grip
+        // dragged any way (the ship goes that way, the thrusters on the
+        // other side firing), back to the middle when let go; the main
+        // engine's switch under it
         win::window(c, Win::Thrusters, true, left(), |b| {
-            let (w, h, sz) = (100.0, 44.0, crate::wire::THRUST_ICON as f32);
-            let blank = |r: &mut ChildSpawnerCommands| {
-                r.spawn(Node { width: Val::Px(w), height: Val::Px(h), ..default() });
-            };
-            b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), ..default() }).with_children(|pad| {
-                let row = Node { column_gap: Val::Px(4.0), ..default() };
-                pad.spawn(row.clone()).with_children(|r| {
-                    blank(r);
-                    win::key_icon_button(r, thr.arrows[1].clone(), sz, "top  shift+S", &[K::ShiftLeft, K::KeyS], true, (), (), w, h);
-                    blank(r);
-                });
-                pad.spawn(row.clone()).with_children(|r| {
-                    win::key_icon_button(r, thr.arrows[0].clone(), sz, "left  A", &[K::KeyA], true, (), (), w, h);
-                    win::key_icon_button(r, thr.engine_on.clone(), sz, "engine  0", &[K::Digit0], false, EngineButton, EngineIcon, w, h);
-                    win::key_icon_button(r, thr.arrows[2].clone(), sz, "right  D", &[K::KeyD], true, (), (), w, h);
-                });
-                pad.spawn(row).with_children(|r| {
-                    blank(r);
-                    win::key_icon_button(r, thr.arrows[3].clone(), sz, "bottom  shift+W", &[K::ShiftLeft, K::KeyW], true, (), (), w, h);
-                    blank(r);
+            let (g, k) = (crate::wire::STICK_GATE as f32, crate::wire::STICK_KNOB as f32);
+            b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..default() }).with_children(|col| {
+                col.spawn((ImageNode::new(stick.0.clone()), Node { width: Val::Px(g), height: Val::Px(g), ..default() }, StickGate))
+                    .with_children(|gate| {
+                        gate.spawn((
+                            ImageNode::new(stick.1.clone()),
+                            Node { position_type: PositionType::Absolute, width: Val::Px(k), height: Val::Px(k), left: Val::Px((g - k) * 0.5), top: Val::Px((g - k) * 0.5), ..default() },
+                            Pickable::IGNORE,
+                            StickKnob,
+                        ));
+                    })
+                    .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
+                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                            st.held = true;
+                        }
+                    });
+                col.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), ThrusterLine));
+                win::button_row(col, |r| {
+                    win::key_button_with(r, "Main engine off (0)", &[K::Digit0], false, EngineButton);
                 });
             });
-            b.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { margin: UiRect::axes(Val::Px(6.0), Val::Px(2.0)), ..default() }, ThrusterLine));
         });
         win::window(c, Win::Ship, true, left(), |b| {
             crate::status::spawn(b);
@@ -830,13 +870,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         ShipCamera,
     ));
 
-    let thr = ThrusterIcons {
-        arrows: [0, 1, 2, 3].map(|d| images.add(crate::wire::arrow(d))),
-        engine_on: images.add(crate::wire::engine(true)),
-        engine_off: images.add(crate::wire::engine(false)),
-    };
-    commands.insert_resource(thr.clone());
-    spawn_windows(&mut commands, view_image.0.clone(), &icons, &thr);
+    let stick = (images.add(crate::wire::stick_gate()), images.add(crate::wire::stick_knob()));
+    spawn_windows(&mut commands, view_image.0.clone(), &icons, &stick);
 
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)
