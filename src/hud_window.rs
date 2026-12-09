@@ -65,7 +65,17 @@ pub struct HudWindow {
     pub id: Win,
     pub open: bool,
     pub available: bool,
+    /// rolled up to its title bar
+    pub collapsed: bool,
 }
+
+/// a window's body, hidden while the window is rolled up
+#[derive(Component)]
+pub struct WinBody(Win);
+
+/// the label of a window's roll-up box: - when open, + when rolled up
+#[derive(Component)]
+pub struct CollapseLabel(Win);
 
 /// A button that does nothing for now: drawn dimmed, clicks ignored.
 #[derive(Component)]
@@ -136,7 +146,7 @@ pub fn window(parent: &mut ChildSpawnerCommands, id: Win, open: bool, node: Node
         },
         BorderColor::all(FRAME),
         BackgroundColor(BODY),
-        HudWindow { id, open, available: true },
+        HudWindow { id, open, available: true, collapsed: false },
     ));
     w.with_children(|w| {
         // the title bar: the name, and the close box
@@ -149,7 +159,36 @@ pub fn window(parent: &mut ChildSpawnerCommands, id: Win, open: bool, node: Node
             BackgroundColor(TITLE),
         ))
         .with_children(|t| {
-            t.spawn((Text::new(id.title()), text(13.0, GREEN), Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
+            t.spawn((Text::new(id.title()), text(13.0, GREEN), Node { flex_grow: 1.0, margin: UiRect::right(Val::Px(8.0)), ..default() }, Pickable::IGNORE));
+            // the roll-up box: the window down to its title bar, and back
+            t.spawn((
+                Node {
+                    width: Val::Px(18.0),
+                    height: Val::Px(16.0),
+                    border: UiRect::all(Val::Px(1.0)),
+                    margin: UiRect::right(Val::Px(3.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BorderColor::all(FRAME),
+                BackgroundColor(BUTTON),
+                ButtonColour(BUTTON),
+            ))
+            .with_children(|x| {
+                x.spawn((Text::new("-"), text(12.0, GREEN), CollapseLabel(id), Pickable::IGNORE));
+            })
+            .observe(hover_in)
+            .observe(hover_out)
+            .observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
+                if left(ev.button) {
+                    for mut w in q.iter_mut() {
+                        if w.id == id {
+                            w.collapsed = !w.collapsed;
+                        }
+                    }
+                }
+            });
             t.spawn((
                 Node {
                     width: Val::Px(18.0),
@@ -178,7 +217,7 @@ pub fn window(parent: &mut ChildSpawnerCommands, id: Win, open: bool, node: Node
                 }
             });
         });
-        w.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(8.0)), row_gap: Val::Px(6.0), ..default() })
+        w.spawn((Node { flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(8.0)), row_gap: Val::Px(6.0), ..default() }, WinBody(id)))
             .with_children(body);
     });
     w.id()
@@ -308,7 +347,7 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
                     screen.open = !screen.open;
                 }
             });
-            t.spawn((Text::new("WINDOWS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
+            t.spawn((Text::new("SYSTEMS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
             // every window closed: the view clear
             button(t, "Clear", ()).observe(|ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
                 if left(ev.button) {
@@ -320,7 +359,7 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
             for id in Win::ALL {
                 button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
                     if left(ev.button) {
-                        toggle(&mut q, id);
+                        task_click(&mut q, id);
                     }
                 });
             }
@@ -333,6 +372,24 @@ pub fn toggle(q: &mut Query<&mut HudWindow>, id: Win) {
     for mut w in q.iter_mut() {
         if w.id == id {
             w.open = !w.open;
+            w.collapsed = false;
+        }
+    }
+}
+
+/// The taskbar's click: a closed window opens, a rolled-up one unrolls,
+/// an open one closes.
+pub fn task_click(q: &mut Query<&mut HudWindow>, id: Win) {
+    for mut w in q.iter_mut() {
+        if w.id == id {
+            if !w.open {
+                w.open = true;
+                w.collapsed = false;
+            } else if w.collapsed {
+                w.collapsed = false;
+            } else {
+                w.open = false;
+            }
         }
     }
 }
@@ -346,9 +403,21 @@ fn show_windows(
     all: Query<&HudWindow>,
     disabled: Query<(Entity, &Children, Has<Disabled>), With<KeyButton>>,
     mut labels: Query<&mut TextColor>,
+    mut bodies: Query<(&WinBody, &mut Node), (Without<HudWindow>, Without<TaskButton>)>,
+    mut collapse_labels: Query<(&CollapseLabel, &mut Text)>,
 ) {
     for (w, mut node) in windows {
         node.display = if w.open && w.available { Display::Flex } else { Display::None };
+        for (b, mut bn) in bodies.iter_mut() {
+            if b.0 == w.id {
+                bn.display = if w.collapsed { Display::None } else { Display::Flex };
+            }
+        }
+        for (l, mut t) in collapse_labels.iter_mut() {
+            if l.0 == w.id {
+                t.0 = if w.collapsed { "+".into() } else { "-".into() };
+            }
+        }
     }
     for (b, mut bg, mut c, mut node) in buttons.iter_mut() {
         let available = all.iter().any(|w| w.id == b.0 && w.available);

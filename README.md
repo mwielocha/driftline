@@ -41,15 +41,19 @@ them to a system whose economy pays more, sell, repeat.
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
 Systems (the ship's profile, its hull and each system's durability,
-credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot; on the station and ship screens, which hide the
+credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
-targeting computer: the target drawn, and what it is), Autopilot (its
+targeting computer: the target drawn, and what it is, in a short box
+that scrolls with the wheel, a bar down its side when there is more), Autopilot (its
 orders, with an autopilot fitted: fly to the target, face it, match and
 hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
-bottom lists them all, lit when open; click one to open or close it.
+bottom, under SYSTEMS, lists them all, lit when open; click one to open
+a closed window, unroll a rolled-up one, or close an open one. The -
+box left of a window's x rolls it up to its title bar (+ unrolls it).
+A click on the ship in the Systems window opens the ship screen.
 Flying (thrust, turning, roll, the views, time) is on the keys and the
 mouse; the face-target and match-velocity buttons act while held down,
 like their keys. Clicks on the windows don't reach the view
@@ -57,8 +61,10 @@ behind (no target picked, no camera turned).
 
 | Keys | |
 |---|---|
-| W / S | main engine / retro thrusters (a tenth of the main engine) |
-| arrows, A / D | pitch and yaw |
+| W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
+| A / D | strafe left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
+| 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
+| arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |
@@ -72,7 +78,7 @@ behind (no target picked, no camera turned).
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
-| Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes a screen first, if one is up: the station screen, the ship screen, the map, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
+| Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x0, paused, then x1 to x10000: Z at x1 pauses, X un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
@@ -478,7 +484,7 @@ free, a module fitted already or one the ship can't do without, a bay
 not yet emptied, a faction's make you don't stand well enough with
 them for, a ship your cargo or modules won't fit.
 
-The ship screen (I, or the Ship window's button, or Your ship on the
+The ship screen (I, or a click on the ship in the Systems window, or Your ship on the
 station screen) shows your ship in 3D in the middle, as fitted and
 loaded, drone and all (drag to turn it, scroll to zoom); its figures down
 the left (length, masses empty, now and full, the hold and what is in
@@ -1232,10 +1238,14 @@ pays; the time up, it fails, and the standing it would have given is
 lost; abandoned, it costs a little standing (1 or 2); a target lost to
 someone else voids it, no harm done. Up to eight at once.
 
-The missions on are on a screen of their own (Y, or Missions on the
-ship screen): each told in full with the time left (amber under half a
-day), an Abandon button, and how
-the last ones ended. The maps mark where each is to be done (a magenta
+The missions are on a screen of their own (Y, or Missions on the
+ship screen), a card each: the kind and an ON badge, what it asks, who
+gives it, the particulars (where, the cargo, the target and its arms),
+on the right what it pays and the time left (amber in the last quarter)
+and an Abandon button. Below the missions on come the last twelve ended,
+greyed out, the latest first: badged COMPLETED, FAILED, ABANDONED or
+VOID, with when and how it ended. Hide ended (Show ended) takes them off
+the list and puts them back; they show to begin with. The maps mark where each is to be done (a magenta
 diamond, M1 and what it is): on the galaxy map the destination's system,
 or the target's as it flies; on the system map the destination station,
 or the target ship itself.

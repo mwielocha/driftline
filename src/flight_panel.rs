@@ -137,6 +137,20 @@ pub fn update(
         "FACING AWAY FROM THE TARGET".to_string()
     } else if ship.reverse.is_some() {
         "TURNING ROUND".to_string()
+    } else if ship.push != bevy::math::DVec3::ZERO {
+        let p = ship.push;
+        let mut w = Vec::new();
+        if p.z < 0.0 {
+            w.push("forward");
+        } else if p.z > 0.0 {
+            w.push("back");
+        }
+        if p.x < 0.0 {
+            w.push("left");
+        } else if p.x > 0.0 {
+            w.push("right");
+        }
+        format!("THRUSTERS: {}", w.join(" and "))
     } else if ship.thrust > 0.0 {
         "MAIN ENGINE".to_string()
     } else if ship.thrust < 0.0 {
@@ -156,9 +170,11 @@ pub fn update(
                 match ship.thrust {
                     x if x > 0.0 => "MAIN".to_string(),
                     x if x < 0.0 => "RETRO".to_string(),
+                    _ if ship.push != bevy::math::DVec3::ZERO => "THRUSTERS".to_string(),
+                    _ if !ship.engine_on && !ship.docked => "ENGINE OFF (0)".to_string(),
                     _ => "idle".to_string(),
                 },
-                Some(if ship.thrust != 0.0 { GREEN } else { DIM }),
+                Some(if ship.thrust != 0.0 || ship.push != bevy::math::DVec3::ZERO { GREEN } else if !ship.engine_on && !ship.docked { AMBER } else { DIM }),
             ),
             Gauge::FuelWord => (format!("{:.1} / {:.0} t", ship.fuel, ship.fuel_cap()), None),
             Gauge::Time => (time.clone(), Some(if clock.paused { AMBER } else { GREEN })),
@@ -176,7 +192,10 @@ pub fn update(
     }
     for (g, mut node, mut bg) in fills.iter_mut() {
         let (share, c) = match g {
-            Gauge::ThrustFill => (ship.thrust.abs() as f32, if ship.thrust < 0.0 { AMBER } else { GREEN }),
+            Gauge::ThrustFill => match ship.thrust {
+                0.0 if ship.push != bevy::math::DVec3::ZERO => (0.1, GREEN),
+                x => (x.abs() as f32, if x < 0.0 { AMBER } else { GREEN }),
+            },
             Gauge::FuelFill => {
                 let k = ship.fuel / ship.fuel_cap();
                 (k, if k < 0.25 { AMBER } else { GREEN })

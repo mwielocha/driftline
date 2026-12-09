@@ -17,7 +17,7 @@
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
-//! (a cargo container D m ahead), `tcrate` (target the nearest container), `rail N` (a railgun Mk N,
+//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `rail N` (a railgun Mk N,
 //! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
@@ -90,7 +90,7 @@ fn key(name: &str) -> Option<KeyCode> {
                 'V' => KeyCode::KeyV, 'W' => KeyCode::KeyW, 'X' => KeyCode::KeyX,
                 'Y' => KeyCode::KeyY, 'Z' => KeyCode::KeyZ,
                 '1' => KeyCode::Digit1, '2' => KeyCode::Digit2, '3' => KeyCode::Digit3,
-                '4' => KeyCode::Digit4,
+                '4' => KeyCode::Digit4, '0' => KeyCode::Digit0,
                 _ => return None,
             }
         }
@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -452,6 +452,27 @@ fn run(
                     for sys in ship.fitted().systems() {
                         let now = ship.health.get(sys) as f64;
                         ship.health.damage(sys, (now - h).max(0.0) * crate::systems::SYS_POINTS);
+                    }
+                }
+            }
+            // the board's offers taken on (the hold aside), then the
+            // last abandoned and the one before failed (the missions screen)
+            "missions" => {
+                let (missions, galaxy, deposits) = (&mut extra.7, &extra.8, &extra.9);
+                if let Some(f) = fleet.as_deref() {
+                    let offers = missions.board(galaxy, &model, f, &ship, deposits, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+                    // (copies of the first, if the board is short; put on
+                    // whatever the hold)
+                    for (k, m) in offers.iter().cycle().take(4.max(offers.len())).enumerate() {
+                        let mut m = m.clone();
+                        m.id += 1000 * k as u64;
+                        m.deadline = clock.t + m.secs;
+                        missions.active.push(m);
+                    }
+                    let n = missions.active.len();
+                    if n >= 2 {
+                        missions.abandon(n - 1, &mut ship, galaxy, clock.t);
+                        missions.active[n - 2].deadline = clock.t - 1.0;
                     }
                 }
             }

@@ -415,7 +415,7 @@ pub fn scroll_messages(
 ) {
     let (computed, transform, ref mut pos) = *q;
     let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
-    let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n)| (msg.log.len(), *n, m.clone()));
+    let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n, _)| (msg.log.len(), *n, m.clone()));
     if *seen != latest {
         *seen = latest;
         pos.0.y = f32::MAX;
@@ -431,6 +431,21 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
+/// the Flight window's main engine switch: lit while the engine is off
+#[derive(Component)]
+pub struct EngineButton;
+
+/// Light the engine switch while the main engine is off.
+pub fn engine_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>) {
+    let want = if ship.engine_on || ship.docked { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
+    for (mut bg, mut c) in q.iter_mut() {
+        if c.0 != want {
+            c.0 = want;
+            bg.0 = want;
+        }
+    }
+}
+
 /// The latest message, shown on the screens that hide the HUD (and its
 /// Messages window): the station screen, the ship screen.
 #[derive(Component)]
@@ -438,11 +453,15 @@ pub struct MessageEcho;
 
 /// Keep the echoes of the latest message up to date (blank once it has
 /// faded).
-pub fn echo_messages(msg: Res<crate::player::Message>, mut texts: Query<&mut Text, With<MessageEcho>>) {
-    let s = if msg.remaining > 0.0 { msg.log.back().map_or(String::new(), |(m, _)| m.replace('\n', " ")) } else { String::new() };
-    for mut t in texts.iter_mut() {
+pub fn echo_messages(msg: Res<crate::player::Message>, mut texts: Query<(&mut Text, &mut TextColor), With<MessageEcho>>) {
+    let s = if msg.remaining > 0.0 { msg.log.back().map_or(String::new(), |(m, _, _)| m.replace('\n', " ")) } else { String::new() };
+    let c = if msg.log.back().is_some_and(|l| l.2) { crate::player::MISSION_BLUE } else { AMBER };
+    for (mut t, mut col) in texts.iter_mut() {
         if t.0 != s {
             t.0 = s.clone();
+        }
+        if col.0 != c {
+            col.0 = c;
         }
     }
 }
@@ -493,7 +512,8 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
-FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
+FLIGHT    W thrust   S retro   A D: strafe left / right   0: main engine off / on
+          arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
           Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
@@ -524,7 +544,7 @@ use crate::modules::Kind;
 const LEFT_W: f32 = 370.0;
 const RIGHT_W: f32 = 350.0;
 /// the target window's text box height, px
-const TARGET_TEXT_H: f32 = 150.0;
+const TARGET_TEXT_H: f32 = 78.0;
 
 /// A column of windows down one side of the screen.
 fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
@@ -566,6 +586,13 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
+            // the thrusters by hand: sideways (held), the main engine off
+            // and on
+            win::button_row(b, |r| {
+                win::key_button_with(r, "< Strafe (A)", &[KeyCode::KeyA], true, ());
+                win::key_button_with(r, "Engine (0)", &[KeyCode::Digit0], false, EngineButton);
+                win::key_button_with(r, "Strafe (D) >", &[KeyCode::KeyD], true, ());
+            });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),
@@ -664,27 +691,25 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                         r.spawn((Text::new(""), text(12.0, GREEN), Node { width: Val::Px(44.0), ..default() }, TargetBarValue(k)));
                     });
                 }
-                card.spawn((
-                    Node {
-                        height: Val::Px(TARGET_TEXT_H),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        margin: UiRect::top(Val::Px(2.0)),
-                        ..default()
-                    },
-                    ScrollPosition::default(),
+                // (scrolling, with a bar, when there is more than fits)
+                crate::scroll::scroll_box(
+                    card,
+                    Node { height: Val::Px(TARGET_TEXT_H), margin: UiRect::top(Val::Px(2.0)), ..default() },
+                    (),
+                    Node { flex_direction: FlexDirection::Column, ..default() },
                     TargetBox,
-                ))
-                .with_children(|t| {
-                    t.spawn((Text::new(""), text(13.0, Color::srgb(0.6, 0.75, 0.66)), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
-                });
+                    |t| {
+                        t.spawn((Text::new(""), text(13.0, Color::srgb(0.6, 0.75, 0.66)), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
+                    },
+                );
             });
             // what Tab steps through: a chip for each sort (ctrl+Tab steps
             // them on)
             b.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(3.0), row_gap: Val::Px(3.0), margin: UiRect::vertical(Val::Px(3.0)), ..default() }).with_children(|r| {
                 for f in crate::player::TargetFilter::ALL {
+                    // (justified: the chips share out the row)
                     r.spawn((
-                        Node { padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                        Node { flex_grow: 1.0, justify_content: JustifyContent::Center, padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
                         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.45)),
                         BackgroundColor(CHIP_OFF),
                         FilterChip(f),
@@ -983,43 +1008,30 @@ pub fn update(
     msg.remaining -= time.delta_secs();
     let n = msg.log.len();
     for (l, mut span, mut colour) in lines.iter_mut() {
-        let Some((m, count)) = msg.log.get(l.0) else {
+        let Some((m, count, mission)) = msg.log.get(l.0) else {
             span.0 = String::new();
             continue;
         };
         let line = if *count > 1 { format!("{m} (x{count})") } else { m.clone() };
         span.0 = if l.0 + 1 < n { format!("{line}\n") } else { line };
-        colour.0 = if l.0 + 1 == n && msg.remaining > 0.0 { AMBER } else { Color::srgb(0.6, 0.7, 0.62) };
+        // (the missions' in bright blue, new or old; the latest of the
+        // rest amber while new)
+        colour.0 = match (*mission, l.0 + 1 == n && msg.remaining > 0.0) {
+            (true, true) => Color::srgb(0.6, 0.87, 1.0),
+            (true, false) => crate::player::MISSION_BLUE,
+            (false, true) => AMBER,
+            (false, false) => Color::srgb(0.6, 0.7, 0.62),
+        };
     }
 }
 
-/// The scroll wheel over the target window scrolls it; a new target starts
-/// at the top.
-pub fn scroll_target(
-    scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
-    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
-    ship: Res<Ship>,
-    mut shown: Local<(Option<usize>, Option<u32>)>,
-    mut q: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TargetBox>>,
-) {
-    let (computed, transform, ref mut pos) = *q;
+/// A new target: the target window's text back at the top (the wheel
+/// scrolls it, as any scrolling box).
+pub fn scroll_target(ship: Res<Ship>, mut shown: Local<(Option<usize>, Option<u32>)>, mut q: Single<&mut ScrollPosition, With<TargetBox>>) {
     let target = (ship.target, ship.target_ship);
     if *shown != target {
         *shown = target;
-        pos.0.y = 0.0;
-    }
-    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
-    if !over {
-        return;
-    }
-    let lines = match scroll.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
-        bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 18.0,
-    };
-    if lines != 0.0 {
-        // in logical pixels; the layout keeps it within the content
-        let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
-        pos.0.y = (pos.0.y - lines * 18.0).clamp(0.0, max);
+        q.0.y = 0.0;
     }
 }
 

@@ -603,6 +603,17 @@ pub struct Wreck {
 /// The Weapons window's text, and its lock and fire buttons.
 #[derive(Component)]
 pub struct WeaponsText;
+/// the lock's lines' box
+#[derive(Component)]
+pub struct WeaponsLine;
+
+/// The lock's lines shown only when they say something.
+pub fn weapons_line(text: Single<&Text, With<WeaponsText>>, mut line: Single<&mut Node, With<WeaponsLine>>) {
+    let want = if text.0.is_empty() { Display::None } else { Display::Flex };
+    if line.display != want {
+        line.display = want;
+    }
+}
 #[derive(Component)]
 pub struct LockButton;
 
@@ -694,7 +705,8 @@ fn can_lock(ship: &Ship, fleet: &crate::npc::Fleet) -> Result<u32, String> {
         return Err("Locking on needs a targeting computer.".into());
     }
     let Some(id) = ship.target_ship.filter(|&id| !crate::player::is_drone(id) && !is_missile(id) && !is_crate(id)) else {
-        return Err("Target a ship to lock on (Tab, ctrl: ships).".into());
+        // (nothing to say: no hint in the window)
+        return Err(String::new());
     };
     let Some((p, ..)) = fleet.state(id) else {
         return Err("That ship is not in range.".into());
@@ -762,6 +774,7 @@ pub fn input(
                     let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
                     msg.show(format!("Locking on {name}..."));
                 }
+                Err(why) if why.is_empty() => msg.show("Target a ship to lock on (Tab, ctrl: ships)."),
                 Err(why) => msg.show(why),
             }
         }
@@ -1651,7 +1664,8 @@ pub struct Tube(usize, usize);
 pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     let text = |size: f32, c: Color| (TextFont::from_font_size(size), TextColor(c));
     // the lock: two lines, whatever they say (the window keeps its size)
-    b.spawn(Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }).with_children(|h| {
+    // (hidden while there is nothing to say: no ship targeted)
+    b.spawn((Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }, WeaponsLine)).with_children(|h| {
         h.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 1.0, 0.65)), WeaponsText));
     });
     // the railgun
@@ -1675,7 +1689,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
         r.spawn(Node { column_gap: Val::Px(4.0), ..default() }).with_children(|row| {
             for mode in crate::pds::PdsMode::ALL {
                 row.spawn((
-                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, justify_content: JustifyContent::Center, ..default() },
+                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, flex_basis: Val::Px(0.0), justify_content: JustifyContent::Center, ..default() },
                     BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
                     BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
                     PdsButton(mode),
@@ -1690,12 +1704,12 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                 });
             }
         });
-        // where on the locked ship they aim
+        // where on the locked ship they aim (the buttons justified, as the
+        // modes': each an equal share of the row)
         r.spawn(Node { column_gap: Val::Px(4.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-            row.spawn((Text::new("aim at"), text(13.0, Color::srgb(0.5, 0.65, 0.58)), Node { margin: UiRect::right(Val::Px(4.0)), ..default() }));
             for aim in crate::pds::PdsAim::ALL {
                 row.spawn((
-                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, justify_content: JustifyContent::Center, ..default() },
+                    Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, flex_basis: Val::Px(0.0), justify_content: JustifyContent::Center, ..default() },
                     BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
                     BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
                     PdsAimButton(aim),
