@@ -79,6 +79,9 @@ pub struct Rail {
     pub aligned: bool,
     /// each charged, 0..1
     pub charge: [f64; GUNS],
+    /// the guns ordered to fire, one after another: which, when (game
+    /// time)
+    queue: Vec<(usize, f64)>,
     slugs: Vec<Slug>,
     next_slug: u64,
     flown_to: f64,
@@ -88,7 +91,7 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], queue: Vec::new(), slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
@@ -303,8 +306,11 @@ pub struct RailGun(usize);
 #[derive(Component)]
 pub struct RailPct(usize);
 
+/// how long after one railgun the next fires, s (game time)
+const RIPPLE: f64 = 0.35;
+
 /// Charge the railguns, and fire them (Space): every one switched on
-/// and charged at once.
+/// and charged, one after another.
 #[allow(clippy::too_many_arguments)]
 pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>, mut last_t: Local<f64>) {
     let marks: Vec<u8> = ship.fit.marks(crate::modules::Kind::Railgun).to_vec();
@@ -317,7 +323,21 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     for (i, &mk) in marks.iter().enumerate().take(GUNS) {
         rail.charge[i] = (rail.charge[i] + dt / recycle(mk)).min(1.0);
     }
+    let t = clock.t;
+    // (docked, or a gun gone: the ripple stops)
+    if ship.docked {
+        rail.queue.clear();
+    }
+    rail.queue.retain(|q| q.0 < n);
+    let due: Vec<usize> = rail.queue.iter().filter(|q| q.1 <= t).map(|q| q.0).collect();
+    rail.queue.retain(|q| q.1 > t);
+    if !due.is_empty() {
+        fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, due, t);
+    }
     if n == 0 || !keys.just_pressed(KeyCode::Space) {
+        return;
+    }
+    if !rail.queue.is_empty() {
         return;
     }
     if !rail.any_on(n) {
@@ -333,11 +353,24 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         msg.show(format!("The railguns are charging: {:.0}%.", rail.best(n) * 100.0));
         return;
     }
-    let t = clock.t;
+    // the first now, the rest one after another (each charge held for
+    // its turn)
+    let first = ready[0];
+    for (k, &i) in ready.iter().enumerate().skip(1) {
+        rail.queue.push((i, t + RIPPLE * k as f64));
+    }
+    fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, vec![first], t);
+}
+
+/// Fire railguns `guns` now: their slugs away, their blasts, the kick.
+fn fire_guns(fx: &mut Fx, ship: &mut Ship, rail: &mut Rail, msg: &mut Message, marks: &[u8], guns: Vec<usize>, t: f64) {
     let fwd = ship.rot * DVec3::NEG_Z;
     let mut fired = 0;
     let mut said = None;
-    for i in ready {
+    for i in guns {
+        if rail.charge[i] < 1.0 || !rail.on[i] {
+            continue;
+        }
         rail.charge[i] = 0.0;
         // damaged, it may misfire (the charge spent all the same)
         let h = ship.health.of(crate::modules::Kind::Railgun, i);
@@ -345,13 +378,13 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
             said = Some(if h <= 0.0 { format!("Railgun {} is wrecked: it won't fire.", i + 1) } else { format!("Railgun {} misfires ({:.0}%).", i + 1, h * 100.0) });
             continue;
         }
-        let at = ship.pos + ship.rot * muzzle(&ship, i).as_dvec3();
+        let at = ship.pos + ship.rot * muzzle(ship, i).as_dvec3();
         // the slug
         rail.next_slug += 1;
         let id = rail.next_slug;
         rail.slugs.push(Slug { pos: at, vel: ship.vel + fwd * SLUG_SPEED, until: t + SLUG_SECS, id, t0: t, fresh: true, owner: Side::Player, points: slug_points(marks[i]) });
         let now = fx.time.elapsed_secs();
-        let Fx { commands, meshes, materials, .. } = &mut fx;
+        let Fx { commands, meshes, materials, .. } = fx;
         spawn_slug_fx(commands, meshes, materials, id);
         // (all held on the muzzle as the ship moves and turns: `show`)
         // a gun's blast: a white-hot flash, a tongue of flame out ahead,
@@ -387,6 +420,7 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     }
     msg.show(match (fired, said) {
         (0, Some(s)) => s,
+        (0, None) => return,
         (1, _) => "Railgun fired.".to_string(),
         (k, _) => format!("{k} railguns fired."),
     });
