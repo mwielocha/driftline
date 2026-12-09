@@ -1881,8 +1881,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     ))
     .with_children(|card| {
     card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(8.0), height: Val::Px(20.0), ..default() }).with_children(|t| {
-        t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65))));
-        t.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { flex_grow: 1.0, ..default() }, BaysWord));
+        t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65)), TextLayout::no_wrap()));
         // arm them all, or disarm them all (as the railguns' All on)
         t.spawn((
             Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
@@ -1899,6 +1898,8 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
             }
         });
     });
+    // what is loaded and flying
+    card.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), BaysWord));
     card.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
     for bay in 0..MAX_BAYS {
         // each bay a line: its name and mark at the left, its tubes
@@ -1906,7 +1907,8 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
             .with_children(|r| {
                 // its name and mark, a switch: click to arm or disarm it
                 r.spawn((
-                    Node { width: Val::Px(30.0), justify_content: JustifyContent::Center, border: UiRect::all(Val::Px(1.0)), ..default() },
+                    // (as tall as the tubes beside it, its words in the middle)
+                    Node { width: Val::Px(34.0), height: Val::Px(ICON.1 as f32 + 4.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), ..default() },
                     BorderColor::all(CARD_IDLE),
                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
                     BayArm(bay),
