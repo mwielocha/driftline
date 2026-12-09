@@ -625,6 +625,7 @@ pub fn controls(
     map: Res<crate::map::MapState>,
     fleet: Res<Fleet>,
     missions: Option<Res<crate::missions::MissionScreen>>,
+    stick: Res<crate::hud::Stick>,
 ) {
     let dt = time.delta_secs();
     // (the missions screen or the map up, the arrow keys are theirs)
@@ -643,9 +644,9 @@ pub fn controls(
         cursor.grab_mode = CursorGrabMode::None;
     }
 
-    // X / Z up and down the rates, pause the step under x1 (x0): X out of
-    // it to x1, Z at x1 into it
-    if keys.just_pressed(KeyCode::KeyX) {
+    // . / , up and down the rates, pause the step under x1 (x0): . out of
+    // it to x1, , at x1 into it
+    if keys.just_pressed(KeyCode::Period) {
         if clock.paused {
             clock.paused = false;
             clock.wanted = 0;
@@ -653,7 +654,7 @@ pub fn controls(
             clock.wanted += 1;
         }
     }
-    if keys.just_pressed(KeyCode::KeyZ) && !clock.paused {
+    if keys.just_pressed(KeyCode::Comma) && !clock.paused {
         if clock.wanted > 0 {
             clock.wanted -= 1;
         } else {
@@ -817,7 +818,7 @@ pub fn controls(
     // flying by hand switches the autopilot off: turning, its facing and
     // turning round; the engine, everything
     let turning = want != DVec3::ZERO;
-    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD].iter().any(|k| keys.pressed(*k));
+    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyC].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO;
     let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
@@ -940,16 +941,17 @@ pub fn controls(
         ship.match_velocity = false;
         return;
     }
-    // shift with W / S: the bottom and top thrusters; without, the main
-    // engine (or, with it off, the thrusters fore and aft)
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    let ws = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
-    let ahead = if shift { 0 } else { ws };
-    // A / D: the left and right thrusters, pushing the ship the other
-    // way (the left one fired, it goes right, as the forward view has
-    // it); shift+W / shift+S: the bottom one (up), the top one (down)
-    ship.push.x = (keys.pressed(KeyCode::KeyA) as i32 - keys.pressed(KeyCode::KeyD) as i32) as f64;
-    ship.push.y = if shift { ws as f64 } else { 0.0 };
+    // W / S: the main engine (or, with it off, the thrusters fore and aft)
+    let ahead = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
+    // the thrusters across, each pushing the ship away from its side: A
+    // the right one (the ship goes left, as the forward view has it), D
+    // the left one; Z the top one (down), C the bottom one (up); and the
+    // Thrusters window's stick, the way it is pushed
+    let key = |k: KeyCode| keys.pressed(k) as i32 as f64;
+    let x = key(KeyCode::KeyD) - key(KeyCode::KeyA) + stick.at.x as f64;
+    let y = key(KeyCode::KeyC) - key(KeyCode::KeyZ) + stick.at.y as f64;
+    ship.push.x = x.clamp(-1.0, 1.0);
+    ship.push.y = y.clamp(-1.0, 1.0);
     if ship.engine_on {
         ship.thrust = ahead as f64;
     } else {

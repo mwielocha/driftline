@@ -40,10 +40,11 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Thrusters (the thrusters by hand, laid out as they sit round the ship:
-top, left, right and bottom, each button held to fire that thruster, its
-arrow the way it pushes the ship; the main engine's switch in the
-middle, a bell nozzle struck through and lit amber while it is off),
+Thrusters (a flight stick drawn from above: press on it and drag, and
+the ship is pushed that way, any way across, as hard as the stick is
+pushed, the thrusters on the far side firing; let go, it springs back to
+the middle; its grip also shows what the keys are doing. Under it the
+main engine's switch, Main engine off / on, lit amber while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
@@ -66,9 +67,9 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); also buttons in the Thrusters window, held |
-| shift+W / shift+S | fire the bottom / top thruster: the ship goes up / down |
-| 0 | main engine off / on (or its switch in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
+| A / D | fire the right / left thruster: the ship goes left / right (as the forward view has it); or drag the stick in the Thrusters window |
+| Z / C | fire the top / bottom thruster: the ship goes down / up |
+| 0 | main engine off / on (or Main engine off / on in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -79,14 +80,14 @@ behind (no target picked, no camera turned).
 | V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
-| C | cockpit / outside view |
+| X | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
-| Z / X | time acceleration down / up (x0, paused, then x1 to x10000: Z at x1 pauses, X un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
+| , / . | time acceleration down / up (x0, paused, then x1 to x10000: , at x1 pauses, . un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
@@ -273,7 +274,7 @@ slides clear on the thrusters if the station is in the way; arriving at
 one, it hands over to the docking computer. The HUD shows what it is
 doing.
 
-A typical approach by hand: Tab to the station, T to face it, X to speed time up,
+A typical approach by hand: Tab to the station, T to face it, . to speed time up,
 W to burn towards it, then turn round until the green ring sits in the
 middle of the rear view (B) and burn to slow down (S only trims small speeds); close in, hold V until the relative speed is zero,
 and press L.

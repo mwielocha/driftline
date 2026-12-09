@@ -269,38 +269,6 @@ pub fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[K
     key_observers(spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold }, extra), true));
 }
 
-/// A key button showing a picture (`image`, `size` px; `icon`: components
-/// for the picture, to find it by) and, under it, a small `label` (the
-/// key), `w` x `h` px.
-#[allow(clippy::too_many_arguments)]
-pub fn key_icon_button(parent: &mut ChildSpawnerCommands, image: Handle<Image>, size: f32, label: &str, keys: &[KeyCode], hold: bool, extra: impl Bundle, icon: impl Bundle, w: f32, h: f32) {
-    let mut e = parent.spawn((
-        Node {
-            width: Val::Px(w),
-            height: Val::Px(h),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            border: UiRect::all(Val::Px(1.0)),
-            ..default()
-        },
-        BorderColor::all(FRAME),
-        BackgroundColor(BUTTON),
-        ButtonColour(BUTTON),
-        KeyButton { keys: keys.to_vec(), hold },
-        extra,
-    ));
-    e.with_children(|b| {
-        b.spawn((ImageNode::new(image), Node { width: Val::Px(size), height: Val::Px(size), ..default() }, Pickable::IGNORE, icon));
-        if !label.is_empty() {
-            b.spawn((Text::new(label), text(10.0, DISABLED_TEXT.with_alpha(0.8)), Pickable::IGNORE));
-        }
-    })
-    .observe(hover_in)
-    .observe(hover_out);
-    key_observers(e);
-}
-
 /// a key button's presses: its keys pressed (held, or tapped) while the
 /// mouse button is down on it
 fn key_observers(mut e: EntityCommands) {
