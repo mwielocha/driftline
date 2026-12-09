@@ -701,8 +701,22 @@ when it can't be given now (clicking one then says why):
   broad face away from the ship (it stops tumbling as the drone nears),
   turns its flat top on it, lined up along it, latches on, and pushes it
   home ahead of it, its engine burning behind, a container's load (2 t) of what the wrecked ship carried. One container to
-  an order, and one drone to a container.
-- **Recall**: it comes straight back from wherever it is.
+  an order, and one drone to a container: once out, a drone keeps to the
+  container it set off for (targeting another doesn't change it; Collect
+  again is refused until it is back or recalled), so several drones fetch
+  several containers. Just before it comes aboard it looks at the hold:
+  with no room left for the load, it lets the container go adrift beside
+  the ship and comes in empty. Coming in, the container shrinks away the
+  last few metres before the hull (stowed, not pushed through it).
+- **Recall**: it comes straight back from wherever it is (and switches
+  Auto off).
+
+**Auto** (the switch over the drones' cards): the drones aboard go for
+the containers in their reach on their own, the nearest first, each
+drone to its own container, while the hold has room for the loads; the
+rest, with the ship in orbit round an asteroid with ore left, mine it,
+trip after trip, until they can't (the hold full, the rock mined out, the
+ship gone from orbit).
 
 Click a drone's picture while it is out and it is targeted. They set
 off a few seconds apart; no more go to an asteroid than it has tonnes
