@@ -414,8 +414,9 @@ pub struct Missiles {
     /// real seconds since the last launch
     since_fire: f32,
     next_id: u32,
-    /// the player's missiles ordered to fire, arming in their racks: bay,
-    /// tube, at whom, when they go (game time)
+    /// the player's missiles ordered to fire, in the order given, each
+    /// waiting its turn and then arming for its bay's delay: bay, tube, at
+    /// whom, when it goes (game time)
     pub pending: Vec<(usize, usize, u32, f64)>,
     /// the bay Enter fires from next
     next_bay: usize,
@@ -811,7 +812,19 @@ pub fn input(
     }
     // a tube to fire (clicked in the Weapon control window, or Enter)
     let Some(tube) = request.0.take() else { return };
-    if tube.0 >= n_bays || ship.bays[tube.0][tube.1].is_none() || missiles.pending.iter().any(|p| p.0 == tube.0 && p.1 == tube.1) {
+    if tube.0 >= n_bays || ship.bays[tube.0][tube.1].is_none() {
+        return;
+    }
+    // (one already waiting or arming: the click calls it off, and those
+    // behind it move up)
+    if let Some(k) = missiles.pending.iter().position(|p| p.0 == tube.0 && p.1 == tube.1) {
+        let before = if k == 0 { t } else { missiles.pending[k - 1].3.max(t) };
+        let gained = (missiles.pending[k].3 - before).max(0.0);
+        missiles.pending.remove(k);
+        for p in missiles.pending.iter_mut().skip(k) {
+            p.3 -= gained;
+        }
+        msg.show(format!("Bay {}, tube {}: launch called off.", tube.0 + 1, tube.1 + 1));
         return;
     }
     let Some(id) = ship.lock.filter(|_| ship.lock_t >= LOCK_SECS) else {
@@ -822,9 +835,6 @@ pub fn input(
         msg.show("Not while docked.");
         return;
     }
-    if missiles.since_fire < 0.5 {
-        return;
-    }
     missiles.since_fire = 0.0;
     // a damaged bay may not let it go
     let h = ship.health.of(crate::modules::Kind::MissileBay, tube.0);
@@ -832,11 +842,19 @@ pub fn input(
         msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the missile hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
         return;
     }
-    // it arms and goes after its bay's delay
+    // it waits its turn behind those ordered before it, then arms and
+    // goes after its bay's delay
     let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(tube.0).copied().unwrap_or(1);
     let delay = bay_delay(mk);
-    missiles.pending.push((tube.0, tube.1, id, t + delay));
-    msg.show(format!("Bay {} ({}): arming, away in {delay:.1} s.", tube.0 + 1, crate::modules::mark_label(crate::modules::Kind::MissileBay, mk)));
+    let ahead = missiles.pending.len();
+    let start = missiles.pending.last().map_or(t, |p| p.3.max(t));
+    missiles.pending.push((tube.0, tube.1, id, start + delay));
+    let label = crate::modules::mark_label(crate::modules::Kind::MissileBay, mk);
+    msg.show(if ahead == 0 {
+        format!("Bay {} ({label}): arming, away in {delay:.1} s.", tube.0 + 1)
+    } else {
+        format!("Bay {} ({label}): queued behind {ahead}, away in {:.1} s.", tube.0 + 1, start + delay - t)
+    });
 }
 
 /// Spawn a white blast of `size` m at `pos`.
@@ -2035,11 +2053,12 @@ pub fn status(
         if &img.image != want {
             img.image = want.clone();
         }
-        // a loaded tube lights up when a click would fire it; one arming
-        // flashes amber
-        let arming = missiles.pending.iter().any(|p| p.0 == t.0 && p.1 == t.1);
+        // a loaded tube lights up when a click would fire it; the one
+        // arming flashes amber, those queued behind it are amber
+        let at = missiles.pending.iter().position(|p| p.0 == t.0 && p.1 == t.1);
         let c = match kind {
-            Some(_) if arming => if (fx_now * 8.0) as i32 % 2 == 0 { Color::srgb(1.0, 0.8, 0.3) } else { Color::srgba(1.0, 0.8, 0.3, 0.3) },
+            Some(_) if at == Some(0) => if (fx_now * 8.0) as i32 % 2 == 0 { Color::srgb(1.0, 0.8, 0.3) } else { Color::srgba(1.0, 0.8, 0.3, 0.3) },
+            Some(_) if at.is_some() => Color::srgba(1.0, 0.8, 0.3, 0.75),
             Some(_) if locked && !ship.docked => Color::srgba(1.0, 0.35, 0.3, 0.9),
             Some(_) => Color::srgba(0.55, 1.0, 0.65, 0.6),
             None => Color::srgba(0.55, 1.0, 0.65, 0.2),
@@ -2053,7 +2072,7 @@ pub fn status(
             let name = fleet.npc(id).map_or(String::new(), |n| n.name.clone());
             let d = fleet.state(id).map_or(0.0, |(p, ..)| (p - ship.pos).length());
             if locked {
-                format!("LOCKED: {name}, {}{}", crate::hud::fmt_dist(d), if n > 0 { "\nEnter (or click a missile) fires" } else { "" })
+                format!("LOCKED: {name}, {}{}", crate::hud::fmt_dist(d), if n > 0 { "\nEnter or click fires; click again cancels" } else { "" })
             } else {
                 format!("locking on {name}: {:.0}%", (ship.lock_t / LOCK_SECS * 100.0).min(99.0))
             }
