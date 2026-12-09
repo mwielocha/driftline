@@ -108,6 +108,13 @@ pub struct Spec {
     pub builder: u8,
 }
 
+impl Spec {
+    /// the system it is in
+    pub fn id_system(&self) -> usize {
+        system_of(self.id)
+    }
+}
+
 /// What has become of an object: its hull, who holds it now (hacked), gone.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ObjState {
@@ -410,11 +417,6 @@ pub fn services(mut objects: ResMut<Objects>, ship: Res<Ship>) {
             crate::drone::Service::Download => {}
         }
     }
-}
-
-/// what an object is, in a line: its kind, whose, round what
-pub fn describe(o: &ObjTrack, model: &SystemModel) -> String {
-    format!("{}, {}, round {}", o.kind.name(), FACTIONS[o.owner as usize].name, model.bodies.get(o.parent).map_or("?", |b| b.name.as_str()))
 }
 
 // ---------------------------------------------------------------- models

@@ -365,6 +365,23 @@ fn run(
                     eprintln!("{s}");
                 }
             }
+            // a mission on the targeted object, from the station docked at
+            // (or last docked at): `objmission repair|hack|download|destroy`
+            "objmission" => {
+                if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
+                    use crate::missions::{Mission, ObjRef, Task};
+                    let r = ObjRef { id: o.id, sys: model.index, parent: o.parent, near: model.bodies[o.parent].name.clone(), kind: o.kind, owner: o.owner };
+                    let task = match arg.trim() {
+                        "hack" => Task::Hack { o: r, guards: 0 },
+                        "download" => Task::Download { o: r, guards: 0, got: false, home: ship.station },
+                        "destroy" => Task::Destroy { o: r, guards: 0 },
+                        _ => Task::Repair { o: r, primed: false },
+                    };
+                    let faction = (o.owner + 1) % 6;
+                    let m = Mission { id: 77, task, faction, from: model.index, station: model.station_info(ship.station).name.clone(), reward: 5000, standing: 3.0, level: 1, secs: 86_400.0, deadline: clock.t + 86_400.0, name: o.name.clone() };
+                    extra.7.active.push(m);
+                }
+            }
             // target the system's Nth object in space (from 0)
             "tobject" => {
                 let k = arg.trim().parse::<usize>().unwrap_or(0);
@@ -489,9 +506,9 @@ fn run(
             // the board's offers taken on (the hold aside), then the
             // last abandoned and the one before failed (the missions screen)
             "missions" => {
-                let (missions, galaxy, deposits) = (&mut extra.7, &extra.8, &extra.9);
+                let (missions, galaxy, deposits, objects) = (&mut extra.7, &extra.8, &extra.9, &extra.10);
                 if let Some(f) = fleet.as_deref() {
-                    let offers = missions.board(galaxy, &model, f, &ship, deposits, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+                    let offers = missions.board(galaxy, &model, f, &ship, deposits, objects, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
                     // (copies of the first, if the board is short; put on
                     // whatever the hold)
                     for (k, m) in offers.iter().cycle().take(4.max(offers.len())).enumerate() {

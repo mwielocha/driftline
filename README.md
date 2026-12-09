@@ -62,7 +62,7 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | strafe left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
+| A / D | thrust left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
 | 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
@@ -1273,6 +1273,30 @@ plain.
   that gave the work. Well paid: 3,000 cr and, a tonne, three times what
   the ore sells for there and 150 more. Not without a drone, nor without
   the room in the hold.
+
+Every faction but the pirates also gives out work with the objects in
+space within three jumps, one to three offers a week:
+
+- **Repair** (REPAIR): one of its own objects, damaged as you take the
+  work on (its hull down to 65%); send a drone to repair it (Drone
+  control, Repair) and you are paid the moment it is done.
+- **Hack** (HACK): another faction's object, to go over to the giver;
+  a drone docks and hacks it (Drone control, Hack, with the object
+  targeted). Paid at once; the old owners think the less of you (-6).
+- **Data theft** (DATA THEFT): a drone downloads another faction's
+  object's data (Drone control, Download); bring it back to the station
+  that gave the work to be paid (the old owners -4).
+- **Sabotage** (SABOTAGE): destroy another faction's object, by any
+  weapon; paid at once.
+
+The last three may be guarded by a defence force of up to five warships;
+the more guards, the more they pay (some 3,000 cr a warship), and the
+further, the more too: a repair 2,000 cr and 700 a jump, a hack 6,500 and
+900 a jump, data theft 4,500 and 1,300 a jump (the trip back as well),
+sabotage 4,000, 800 a jump and the object's strength. The object gone
+before it is done voids the work; destroying it yourself (other than for
+sabotage) fails it. Repairs, hacks and downloads take a drone. Their
+places are marked on the maps by the body the object orbits.
 
 Each offer says who gives it, (coloured by how hard it is: green easy,
 amber harder, red hard) what it is, where (a target's system as
