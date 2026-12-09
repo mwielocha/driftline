@@ -17,7 +17,7 @@
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
-//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `rail N` (a railgun Mk N,
+//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
 //! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>, ResMut<crate::objects::Objects>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -343,6 +343,26 @@ fn run(
                         ship.vel = v;
                         ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -side);
                     }
+                }
+            }
+            // the targeted object's hull down to H (0..1)
+            "objdmg" => {
+                if let (Ok(h), Some(id)) = (arg.trim().parse::<f32>(), ship.target_ship) {
+                    extra.10.get_mut(id).hull = h;
+                }
+            }
+            // a drone sent to the targeted object: `service repair` (or
+            // hack, for faction F: `service hack 2`; download)
+            "service" => {
+                let mut w = arg.split_whitespace();
+                let sv = match (w.next(), w.next().and_then(|f| f.parse::<u8>().ok())) {
+                    (Some("hack"), f) => crate::drone::Service::Hack(f.unwrap_or(0)),
+                    (Some("download"), _) => crate::drone::Service::Download,
+                    _ => crate::drone::Service::Repair,
+                };
+                if let Some(id) = ship.target_ship {
+                    let s = crate::drone::send_to_object(&mut extra.0, &ship, id, sv);
+                    eprintln!("{s}");
                 }
             }
             // target the system's Nth object in space (from 0)

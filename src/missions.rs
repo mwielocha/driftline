@@ -481,6 +481,19 @@ impl Missions {
         self.boards.iter().find(|b| b.sys == sys && b.station == station)?.offers.get(k)
     }
 
+    /// A mission on to hack object `id`: for whom (the faction it is to go
+    /// over to).
+    pub fn hack_for(&self, id: u32) -> Option<u8> {
+        let _ = id;
+        None
+    }
+
+    /// a mission on to download object `id`'s data
+    pub fn download_for(&self, id: u32) -> bool {
+        let _ = id;
+        false
+    }
+
     /// cargo held for the missions on: tonnes of good `g`
     pub fn reserved(&self, g: usize) -> u32 {
         self.active.iter().map(|m| match m.task {
@@ -545,6 +558,7 @@ pub fn track(
     let t = clock.t;
     let killed = std::mem::take(&mut ship.killed);
     let _objects_destroyed = std::mem::take(&mut ship.objects_destroyed);
+    let _object_done = std::mem::take(&mut ship.object_done);
     // the drones' loads off the rocks named
     for (sys, rock, n) in std::mem::take(&mut ship.mined) {
         for m in missions.active.iter_mut() {

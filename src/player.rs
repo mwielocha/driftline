@@ -226,6 +226,9 @@ pub struct Ship {
     /// objects the player destroyed lately (for the missions; seen to
     /// every frame)
     pub objects_destroyed: Vec<u32>,
+    /// work the drones finished at objects this frame (objects.rs and the
+    /// missions see to it)
+    pub object_done: Vec<(u32, crate::drone::Service)>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -548,6 +551,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         objects: Vec::new(),
         object_hits: Vec::new(),
         objects_destroyed: Vec::new(),
+        object_done: Vec::new(),
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],

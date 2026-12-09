@@ -711,6 +711,15 @@ when it can't be given now (clicking one then says why):
 - **Recall**: it comes straight back from wherever it is (and switches
   Auto off).
 
+**Objects in space**: with one targeted, a row of three orders shows
+under Auto, each sending a drone that is free (aboard, with no order or
+between mining trips) and reaches it: **Repair** (only a damaged one:
+its hull made good), **Hack** (it goes over to the faction a mission of
+yours is for) and **Download** (its data copied, for a mission). The
+drone flies out to its docking port, comes round to face it, docks plate
+first, stays docked for a minute or so (repair 60 s, download 75, hack
+90, game time) and comes home.
+
 **Auto** (the switch over the drones' cards): the drones aboard go for
 the containers in their reach on their own, the nearest first, each
 drone to its own container, while the hold has room for the loads; the

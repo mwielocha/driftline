@@ -110,11 +110,53 @@ pub enum Phase {
     Returning,
 }
 
-/// What a drone is out for: an asteroid (a body), or a container (its id).
+/// What a drone is out for: an asteroid (a body), a container (its id),
+/// or work at an object in space's docking port (its id).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Job {
     Mine(usize),
     Salvage(u32),
+    Service(u32, Service),
+}
+
+/// Work a drone does docked at an object in space.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Service {
+    /// its hull made good
+    Repair,
+    /// its systems taken over: it goes over to this faction
+    Hack(u8),
+    /// its data copied
+    Download,
+}
+
+impl Service {
+    /// what it does, as a verb
+    pub fn verb(self) -> &'static str {
+        match self {
+            Service::Repair => "repair",
+            Service::Hack(_) => "hack",
+            Service::Download => "download the data of",
+        }
+    }
+
+    /// what it is doing, in a word
+    pub fn word(self) -> &'static str {
+        match self {
+            Service::Repair => "REPAIRING",
+            Service::Hack(_) => "HACKING",
+            Service::Download => "DOWNLOADING",
+        }
+    }
+
+    /// how long it takes, docked, s (game)
+    pub fn secs(self) -> f64 {
+        match self {
+            Service::Repair => 60.0,
+            Service::Hack(_) => 90.0,
+            Service::Download => 75.0,
+        }
+    }
 }
 
 /// What a drone has been told to do.
@@ -126,6 +168,8 @@ pub enum Order {
     Mine,
     /// bring in this container
     Collect(u32),
+    /// dock at this object in space and work on it
+    Service(u32, Service),
 }
 
 /// One drone.
@@ -221,6 +265,7 @@ impl Unit {
         let name = match self.job {
             Job::Mine(i) => model.bodies.get(i).map_or(String::new(), |b| b.name.clone()),
             Job::Salvage(_) => "a container".into(),
+            Job::Service(id, _) => crate::objects::name(id),
         };
         let load = self.carrying.map_or(String::new(), |g| format!(" with {} t of {}", LOAD_T, market::GOODS[g].to_lowercase()));
         match (self.phase, self.job) {
@@ -233,6 +278,8 @@ impl Unit {
             (Phase::Outbound, Job::Salvage(_)) => format!("flying out to {name}, {left}"),
             (Phase::Working, Job::Mine(_)) => format!("mining {name}, {left} to go"),
             (Phase::Working, Job::Salvage(_)) => format!("taking hold of {name}, {left}"),
+            (Phase::Outbound, Job::Service(_, s)) => format!("flying out to {name} to {} it, {left}", s.verb()),
+            (Phase::Working, Job::Service(_, s)) => format!("docked at {name}: {}, {left} to go", s.word().to_lowercase()),
             (Phase::Returning, _) => format!("flying back{load}, {left}"),
         }
     }
@@ -244,6 +291,7 @@ impl Unit {
         let name = match self.job {
             Job::Mine(i) => model.bodies.get(i).map_or(String::new(), |b| b.name.clone()),
             Job::Salvage(_) => "a container".into(),
+            Job::Service(id, _) => crate::objects::name(id),
         };
         match (self.phase, self.job) {
             (Phase::Stowed, _) => (
@@ -258,6 +306,7 @@ impl Unit {
             (Phase::Outbound, _) => ("OUTBOUND", format!("to {name}"), left),
             (Phase::Working, Job::Mine(_)) => ("MINING", name, left),
             (Phase::Working, Job::Salvage(_)) => ("LATCHING ON", name, left),
+            (Phase::Working, Job::Service(_, s)) => (s.word(), name, left),
             (Phase::Returning, _) => ("RETURNING", self.carrying.map_or("empty".into(), |g| format!("{} t of {}", LOAD_T, market::GOODS[g].to_lowercase())), left),
         }
     }
@@ -644,6 +693,7 @@ pub fn give_order(drones: &mut Drones, i: usize, which: u8, model: &SystemModel,
         (Order::Idle, _) => true,
         (Order::Mine, Job::Mine(_)) => false,
         (Order::Collect(id), Job::Salvage(j)) => id != j,
+        (Order::Service(id, _), Job::Service(j, _)) => id != j,
         _ => true,
     };
     if busy_elsewhere {
@@ -658,6 +708,7 @@ pub fn give_order(drones: &mut Drones, i: usize, which: u8, model: &SystemModel,
             Order::Idle => "recalled",
             Order::Mine => "mining",
             Order::Collect(_) => "collecting the container",
+            Order::Service(..) => "off to the object",
         }
     ));
 }
@@ -685,7 +736,7 @@ pub fn fly(
         ship.pos + ship.rot * at.as_dvec3()
     };
     // room in the hold, less what the drones out will bring
-    let coming = drones.units.iter().filter(|u| u.out()).count() as u32 * LOAD_T;
+    let coming = drones.units.iter().filter(|u| u.out() && !matches!(u.job, Job::Service(..))).count() as u32 * LOAD_T;
     let mut room = ship.capacity().saturating_sub(ship.cargo_used()).saturating_sub(coming);
 
     // ---- auto: orders for the drones aboard
@@ -705,7 +756,7 @@ pub fn fly(
             drones.units[i].idle = "docked".into();
             continue;
         }
-        if room < LOAD_T {
+        if room < LOAD_T && !matches!(order, Order::Service(..)) {
             let u = &mut drones.units[i];
             u.order = Order::Idle;
             msg.show(format!("Drone {}: the hold is full; it stays aboard.", i + 1));
@@ -741,6 +792,28 @@ pub fn fly(
                 u.carrying = None;
                 u.idle.clear();
                 msg.show(format!("Drone {} away to the container.", i + 1));
+            }
+            Order::Service(id, sv) => {
+                let Some((pp, _)) = ship.objects.iter().find(|o| o.id == id).map(port_of) else {
+                    drones.units[i].order = Order::Idle;
+                    msg.show(format!("Drone {}: the object is gone.", i + 1));
+                    continue;
+                };
+                let u = &mut drones.units[i];
+                u.job = Job::Service(id, sv);
+                u.phase = Phase::Outbound;
+                u.from = start;
+                u.t0 = t;
+                u.t1 = t + flight_secs((pp - start).length());
+                u.carrying = None;
+                u.idle.clear();
+                msg.show(format!("Drone {} away to {} to {} it.", i + 1, crate::objects::name(id), sv.verb()));
+                let u = &mut drones.units[i];
+                u.pos = start;
+                u.vel = ship.vel;
+                u.last_t = t;
+                drones.next_launch = t + LAUNCH_GAP;
+                continue;
             }
             Order::Mine => {
                 let b = match asteroid(&ship, &model, &deposits, t, i) {
@@ -988,6 +1061,76 @@ pub fn fly(
                     }
                 }
             }
+            Job::Service(id, sv) => {
+                // to the object's docking port, round to face it, in and
+                // docked plate first; there a while; then home
+                let port = ship.objects.iter().find(|o| o.id == id).map(|o| (port_of(o), o.vel));
+                match u.phase {
+                    Phase::Outbound => {
+                        let Some(((pp, out), _)) = port else {
+                            u.grab = (u.pos, u.vel, t);
+                            u.phase = Phase::Returning;
+                            u.order = Order::Idle;
+                            u.t0 = t;
+                            u.t1 = t + flight_secs((u.pos - home).length());
+                            msg.show(format!("Drone {}: the object is gone; coming back.", i + 1));
+                            continue;
+                        };
+                        let dock = pp + out * (SHIELD_Z as f64 + 0.05);
+                        let beyond = dock + out * (12.0 * (1.0 - smooth((k - 0.7) / 0.3)));
+                        let side = (dock - home).any_orthonormal_vector();
+                        let bow = side * (std::f64::consts::PI * k).sin() * 10.0;
+                        let p = home.lerp(beyond, smooth(k)) + bow;
+                        let ahead = (beyond - home).normalize_or(-out);
+                        let face = turn_toward(ahead, -out, smooth((k - 0.55) / 0.4));
+                        if k >= 1.0 {
+                            u.phase = Phase::Working;
+                            u.t0 = t;
+                            u.t1 = t + sv.secs();
+                            msg.show(format!("Drone {} docked at {}: {}.", i + 1, crate::objects::name(id), sv.word().to_lowercase()));
+                        }
+                        (p, face)
+                    }
+                    Phase::Working => {
+                        let Some(((pp, out), vel)) = port else {
+                            u.grab = (u.pos, u.vel, t);
+                            u.phase = Phase::Returning;
+                            u.order = Order::Idle;
+                            u.t0 = t;
+                            u.t1 = t + flight_secs((u.pos - home).length());
+                            msg.show(format!("Drone {}: the object is gone; coming back.", i + 1));
+                            continue;
+                        };
+                        let dock = pp + out * (SHIELD_Z as f64 + 0.05);
+                        if k >= 1.0 {
+                            // done: what it did, for objects.rs and the
+                            // missions to see to
+                            ship.object_done.push((id, sv));
+                            u.order = Order::Idle;
+                            u.grab = (dock, vel, t);
+                            u.phase = Phase::Returning;
+                            u.t0 = t;
+                            u.t1 = t + flight_secs((dock - home).length());
+                            msg.show(format!(
+                                "Drone {}: {} {}; coming back.",
+                                i + 1,
+                                crate::objects::name(id),
+                                match sv {
+                                    Service::Repair => "repaired",
+                                    Service::Hack(_) => "hacked",
+                                    Service::Download => "data downloaded",
+                                }
+                            ));
+                        }
+                        (dock, -out)
+                    }
+                    _ => {
+                        let (gp, gv, gt) = u.grab;
+                        let from = gp + gv * (t - gt);
+                        (from.lerp(home, smooth(k)), (home - from).normalize_or(DVec3::NEG_Z))
+                    }
+                }
+            }
             Job::Mine(_) => {
                 u.phase = Phase::Stowed;
                 continue;
@@ -1099,6 +1242,38 @@ pub fn fly(
         .filter(|(_, u)| u.out())
         .map(|(i, u)| (crate::player::drone_id(i), u.pos, u.vel, u.view, if u.carrying.is_some() && matches!(u.job, Job::Salvage(_)) { 4.5 } else if u.phase == Phase::Working { 3.5 } else { 2.6 }))
         .collect();
+}
+
+/// An object's drone docking port, where it is now (system frame), and
+/// the way out of it.
+fn port_of(o: &crate::objects::ObjTrack) -> (DVec3, DVec3) {
+    let (at, out) = o.kind.port();
+    (o.pos + o.rot * at.as_dvec3(), o.rot * out.as_dvec3())
+}
+
+/// Send a drone aboard (one with no order, or between mining trips, that
+/// reaches it) to object `id` to do `sv`. What to say.
+pub fn send_to_object(drones: &mut Drones, ship: &Ship, id: u32, sv: Service) -> String {
+    let Some(o) = ship.objects.iter().find(|o| o.id == id) else { return "No object targeted.".into() };
+    if drones.units.iter().any(|u| u.order == Order::Service(id, sv) || (u.out() && matches!(u.job, Job::Service(j, _) if j == id) && u.phase != Phase::Returning)) {
+        return format!("A drone is on its way to {} already.", o.name);
+    }
+    let d = (o.pos - ship.pos).length();
+    let free = |i: usize, u: &Unit| !u.out() && matches!(u.order, Order::Idle | Order::Mine) && d <= drone_range(drone_mk(ship, i));
+    let Some(i) = (0..drones.units.len()).find(|&i| free(i, &drones.units[i]) && drones.units[i].order == Order::Idle).or_else(|| (0..drones.units.len()).find(|&i| free(i, &drones.units[i]))) else {
+        let reach = (0..drones.units.len()).map(|i| drone_range(drone_mk(ship, i))).fold(0.0, f64::max);
+        return if drones.units.is_empty() {
+            "No drone fitted.".into()
+        } else if d > reach {
+            format!("{} is out of the drones' reach ({}).", o.name, crate::hud::fmt_dist(reach))
+        } else {
+            "No drone free: recall one first.".into()
+        };
+    };
+    let u = &mut drones.units[i];
+    u.order = Order::Service(id, sv);
+    u.idle.clear();
+    format!("Drone {}: off to {} to {} it.", i + 1, o.name, sv.verb())
 }
 
 /// bringing a container in: the hold looked at this far from the slot,
@@ -1375,6 +1550,38 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
             msg.show(if drones.auto { "Drones: auto on: they fetch the containers in reach, and mine while in orbit round an asteroid." } else { "Drones: auto off." });
         }
     });
+    // an object in space targeted: a drone sent to it, to repair it, hack
+    // it or download its data (the last two for a mission)
+    b.spawn((Node { column_gap: Val::Px(4.0), display: Display::None, ..default() }, ObjectRow)).with_children(|r| {
+        for (k, name) in ["Repair", "Hack", "Download"].into_iter().enumerate() {
+            r.spawn((
+                Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), flex_grow: 1.0, flex_basis: Val::Px(0.0), justify_content: JustifyContent::Center, ..default() },
+                BorderColor::all(Color::srgba(0.75, 0.65, 1.0, 0.7)),
+                BackgroundColor(ORDER_OFF),
+            ))
+            .with_children(|b| {
+                b.spawn((Text::new(name), text(13.0, LABEL_ON), bevy::picking::Pickable::IGNORE));
+            })
+            .observe(move |ev: On<bevy::picking::events::PointerClick>, mut drones: ResMut<Drones>, ship: Res<Ship>, missions: Res<crate::missions::Missions>, mut msg: ResMut<Message>| {
+                if ev.button != bevy::picking::pointer::PointerButton::Primary {
+                    return;
+                }
+                let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) else { return };
+                let sv = match k {
+                    0 if o.hull >= 0.999 => return msg.show(format!("{} needs no repair.", o.name)),
+                    0 => Service::Repair,
+                    1 => match missions.hack_for(o.id) {
+                        Some(f) => Service::Hack(f),
+                        None => return msg.show(format!("No mission of yours asks for {} to be hacked.", o.name)),
+                    },
+                    _ if missions.download_for(o.id) => Service::Download,
+                    _ => return msg.show(format!("No mission of yours asks for the data of {}.", o.name)),
+                };
+                let s = send_to_object(&mut drones, &ship, o.id, sv);
+                msg.show(s);
+            });
+        }
+    });
     for i in 0..MAX_DRONES {
         // a card for each: its picture in a frame (click it: targeted),
         // what it is doing in a word and a line, how far along its leg,
@@ -1442,14 +1649,23 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
     }
 }
 
-/// the Drone control window's Auto switch, and its label
+/// the Drone control window's Auto switch, and its label; the row of
+/// orders for an object in space
 #[derive(Component)]
 pub struct AutoButton;
+#[derive(Component)]
+pub struct ObjectRow;
 #[derive(Component)]
 pub struct AutoLabel;
 
 /// The Auto switch lit while on.
-pub fn auto_button(drones: Res<Drones>, mut button: Query<&mut BackgroundColor, With<AutoButton>>, mut label: Query<&mut Text, With<AutoLabel>>) {
+pub fn auto_button(drones: Res<Drones>, ship: Res<Ship>, mut button: Query<&mut BackgroundColor, With<AutoButton>>, mut label: Query<&mut Text, With<AutoLabel>>, mut row: Query<&mut Node, With<ObjectRow>>) {
+    let want = if ship.target_ship.is_some_and(crate::objects::is_object) { Display::Flex } else { Display::None };
+    for mut n in row.iter_mut() {
+        if n.display != want {
+            n.display = want;
+        }
+    }
     let c = if drones.auto { ORDER_ON } else { ORDER_OFF };
     for mut bg in button.iter_mut() {
         if bg.0 != c {

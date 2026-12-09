@@ -242,6 +242,7 @@ pub fn track(
         // (the old system's models went with its other things)
         here.sys = Some(model.index);
         here.specs = generate(&model);
+        remember(&here.specs);
         here.models.clear();
         for s in here.specs.clone() {
             let e = commands.spawn((Transform::default(), Visibility::Hidden, ObjModel(s.id), SystemEntity)).id();
@@ -376,6 +377,37 @@ pub fn damage(mut fx: crate::weapons::Fx, clock: Res<crate::player::SimClock>, m
         }
         if ship.lock == Some(id) {
             ship.lock = None;
+        }
+    }
+}
+
+/// an object's name, by its id (whatever system it is in)
+pub fn name(id: u32) -> String {
+    NAMES.lock().ok().and_then(|n| n.get(&id).cloned()).unwrap_or_else(|| "the object".into())
+}
+
+/// the names of the objects generated so far, by id (systems run on
+/// several threads: one table for all)
+static NAMES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, String>>> = std::sync::LazyLock::new(Default::default);
+
+/// Remember the names of `specs` (for `name`).
+pub fn remember(specs: &[Spec]) {
+    if let Ok(mut n) = NAMES.lock() {
+        for s in specs {
+            n.insert(s.id, s.name.clone());
+        }
+    }
+}
+
+/// See to the work the drones finished at the objects: a repaired one's
+/// hull made good, a hacked one gone over to its new faction (the
+/// missions read the same list after).
+pub fn services(mut objects: ResMut<Objects>, ship: Res<Ship>) {
+    for &(id, sv) in &ship.object_done {
+        match sv {
+            crate::drone::Service::Repair => objects.get_mut(id).hull = 1.0,
+            crate::drone::Service::Hack(f) => objects.get_mut(id).owner = Some(f),
+            crate::drone::Service::Download => {}
         }
     }
 }

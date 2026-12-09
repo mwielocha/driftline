@@ -234,6 +234,7 @@ pub fn autopilot_window(
         Some(id) if crate::weapons::is_missile(id) => "the missile".to_string(),
         Some(id) if crate::player::is_drone(id) => format!("drone {}", crate::player::drone_index(id) + 1),
         Some(id) if crate::weapons::is_crate(id) => "the container".to_string(),
+        Some(id) if crate::objects::is_object(id) => crate::objects::name(id),
         Some(id) => fleet.npc(id).map_or("the target".to_string(), |n| n.name.clone()),
         None => ship.target.map_or("no target".to_string(), |i| model.bodies[i].name.clone()),
     };
