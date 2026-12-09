@@ -1,7 +1,7 @@
 //! The player's ship: controls, Newtonian flight with time acceleration,
 //! docking and hyperspace jumps.
 
-use crate::galaxy::{self, Galaxy, JUMP_RANGE};
+use crate::galaxy::{self, Galaxy};
 use crate::autopilot::{self, Autopilot, Phase};
 use crate::modules::Kind;
 use crate::docking::{self, Docking};
@@ -505,7 +505,7 @@ pub struct RunStats {
 
 /// A new ship for a new run, docked at the start system's station at
 /// game time `t`: a Sokol, armed (the start screen refits it).
-pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
+pub fn new_ship(_galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
     // a new game starts in a Sokol, armed: a missile bay of Mk3s, two
     // point defence turrets, and an autopilot, a targeting computer and a
     // jump drive
@@ -526,9 +526,8 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
     }
     let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
     bays[0] = [Some(2); crate::weapons::SLOTS];
-    let dest = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE)
-        .first()
-        .map(|n| n.0);
+    // (no jump destination until the player picks one)
+    let dest = None;
     Ship {
         pos,
         vel,
@@ -1819,8 +1818,8 @@ fn jump(
     clock.accel = 1.0;
     ship.target = new.hub;
     ship.target_ship = None;
-    let back = galaxy::neighbours(&galaxy.systems, dest, JUMP_RANGE);
-    ship.jump_dest = back.first().map(|n| n.0);
+    // (no next destination until the player picks one)
+    ship.jump_dest = None;
     msg.show(format!("Arrived in {}, near its {}.", galaxy.systems[dest].name, new.info.star.class.label()));
     new
 }
