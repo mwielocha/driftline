@@ -603,11 +603,22 @@ pub fn controls(
         cursor.grab_mode = CursorGrabMode::None;
     }
 
-    if keys.just_pressed(KeyCode::KeyX) && clock.wanted + 1 < TIME_STEPS.len() {
-        clock.wanted += 1;
+    // X / Z up and down the rates, pause the step under x1 (x0): X out of
+    // it to x1, Z at x1 into it
+    if keys.just_pressed(KeyCode::KeyX) {
+        if clock.paused {
+            clock.paused = false;
+            clock.wanted = 0;
+        } else if clock.wanted + 1 < TIME_STEPS.len() {
+            clock.wanted += 1;
+        }
     }
-    if keys.just_pressed(KeyCode::KeyZ) && clock.wanted > 0 {
-        clock.wanted -= 1;
+    if keys.just_pressed(KeyCode::KeyZ) && !clock.paused {
+        if clock.wanted > 0 {
+            clock.wanted -= 1;
+        } else {
+            clock.paused = true;
+        }
     }
     // Tab: the next target out, nearest first, among the bodies and the
     // ships in sensor range, of the sort the filter takes; shift+Tab back
