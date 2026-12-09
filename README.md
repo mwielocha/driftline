@@ -49,7 +49,10 @@ orders, with an autopilot fitted: fly to the target, face it, match and
 hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
-bottom lists them all, lit when open; click one to open or close it.
+bottom, under SYSTEMS, lists them all, lit when open; click one to open
+a closed window, unroll a rolled-up one, or close an open one. The -
+box left of a window's x rolls it up to its title bar (+ unrolls it).
+A click on the ship in the Systems window opens the ship screen.
 Flying (thrust, turning, roll, the views, time) is on the keys and the
 mouse; the face-target and match-velocity buttons act while held down,
 like their keys. Clicks on the windows don't reach the view
@@ -72,7 +75,7 @@ behind (no target picked, no camera turned).
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
-| Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes a screen first, if one is up: the station screen, the ship screen, the map, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
+| Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | Z / X | time acceleration down / up (x0, paused, then x1 to x10000: Z at x1 pauses, X un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
@@ -478,7 +481,7 @@ free, a module fitted already or one the ship can't do without, a bay
 not yet emptied, a faction's make you don't stand well enough with
 them for, a ship your cargo or modules won't fit.
 
-The ship screen (I, or the Ship window's button, or Your ship on the
+The ship screen (I, or a click on the ship in the Systems window, or Your ship on the
 station screen) shows your ship in 3D in the middle, as fitted and
 loaded, drone and all (drag to turn it, scroll to zoom); its figures down
 the left (length, masses empty, now and full, the hold and what is in

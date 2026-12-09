@@ -64,6 +64,13 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
             w.spawn((Node { width: Val::Px(18.0), height: Val::Px(16.0), ..default() }, crate::alarm::WarnIcon));
             w.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.35, 0.3)), crate::alarm::WarnText));
         });
+    })
+    // a click on the ship: the ship screen (as I)
+    .observe(|ev: On<bevy::picking::events::PointerClick>, mut screen: ResMut<crate::station_ui::StationScreen>| {
+        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+            screen.ship_open = true;
+            screen.open = false;
+        }
     });
     // the hull
     b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|r| {
