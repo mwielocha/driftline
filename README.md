@@ -1408,7 +1408,9 @@ which are gone) is saved.
 ## Missions
 
 The factions give out work at their stations: the station screen's
-Missions tab is the board, drawn up afresh every week (game time). Every
+Missions tab is the board, drawn up afresh every week (game time); a
+mission taken on leaves it (and once done, failed or abandoned doesn't
+come back that week). Every
 ship of the traffic has a registration after its name (its faction's tag
 and a number, like LFL-4821, IND for an independent), so the one meant is
 plain.
