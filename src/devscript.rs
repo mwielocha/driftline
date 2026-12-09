@@ -553,6 +553,13 @@ fn run(
                 }
             }
             // target the nearest warship flying here
+            // target the nearest of the station's defence force
+            "tdefender" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.post)).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
             "twarship" => {
                 if let Some(f) = fleet.as_ref() {
                     let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| n.is_warship())).min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);
