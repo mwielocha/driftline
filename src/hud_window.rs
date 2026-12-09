@@ -269,11 +269,11 @@ pub fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[K
     key_observers(spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold }, extra), true));
 }
 
-/// A small key button, for a minor switch: as wide as its label, its
-/// text smaller.
+/// A small key button, its text smaller: filling what it is put in, its
+/// label in the middle.
 pub fn key_button_small(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], extra: impl Bundle) {
     let mut e = parent.spawn((
-        Node { padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        Node { flex_grow: 1.0, padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
         BorderColor::all(FRAME),
         BackgroundColor(BUTTON),
         ButtonColour(BUTTON),
