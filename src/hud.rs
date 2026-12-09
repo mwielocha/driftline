@@ -435,6 +435,21 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
+/// the Flight window's headlights switch: lit while they are on
+#[derive(Component)]
+pub struct HeadlightButton;
+
+/// Light the headlights switch while they are on.
+pub fn headlight_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<HeadlightButton>>) {
+    let want = if ship.lights { Color::srgba(0.12, 0.34, 0.2, 1.0) } else { Color::srgba(0.04, 0.14, 0.08, 0.95) };
+    for (mut bg, mut c) in q.iter_mut() {
+        if c.0 != want {
+            c.0 = want;
+            bg.0 = want;
+        }
+    }
+}
+
 /// the Thrusters window's main engine switch (lit while the engine is
 /// off), the line over it; the stick's gate and its grip
 #[derive(Component)]
@@ -697,6 +712,7 @@ SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
           (Off, Defence: missiles only, Offence: the locked ship only, Auto: both)
+LIGHTS    9: the headlights on / off (the Flight window too)
 SCAN      /: scan the targeted ship (with a scanner): its cargo and where it is bound
 RAILGUN   click a gun's tile in the Weapon control window to switch it on (or All on):
           a crosshair in the middle, red while it charges, green when ready; Space or
@@ -756,6 +772,10 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
+            // the headlights, on and off
+            win::button_row(b, |r| {
+                win::key_button_with(r, "Headlights (9)", &[K::Digit9], false, HeadlightButton);
+            });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),
