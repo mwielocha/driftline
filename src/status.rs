@@ -139,7 +139,10 @@ fn switch_box(lines: &[(Vec3, Vec3, bool)], mapping: &Mapping, z0: f32, z1: f32)
             }
         }
     }
-    (lo.x <= hi.x).then(|| (lo - Vec2::splat(3.0), hi - lo + Vec2::splat(6.0)))
+    // (well clear of the parts, kept in the picture)
+    let pad = 8.0;
+    let (lo, hi) = ((lo - Vec2::splat(pad)).max(Vec2::ZERO), (hi + Vec2::splat(pad)).min(Vec2::new(PW, PH)));
+    (lo.x <= hi.x).then(|| (lo, hi - lo))
 }
 
 /// Draw the profile anew when the ship changes (from a hidden copy of its
@@ -255,10 +258,11 @@ pub fn profile(
                 for (sw, b) in switches {
                     let Some((at, size)) = b else { continue };
                     h.spawn((
-                        Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), width: Val::Px(size.x), height: Val::Px(size.y), border: UiRect::all(Val::Px(1.0)), ..default() },
+                        Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), width: Val::Px(size.x), height: Val::Px(size.y), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(4.0)), ..default() },
                         BorderColor::all(DIM),
                         BackgroundColor(Color::NONE),
                         sw,
+                        SwitchHover(false),
                     ))
                     .observe(move |mut ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
                         // (not the ship screen, as a click elsewhere on it)
@@ -271,24 +275,33 @@ pub fn profile(
                             Switch::Lights => crate::player::switch_lights(&mut ship, &mut msg),
                         }
                     })
-                    .observe(|mut ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut BackgroundColor, With<Switch>>| {
+                    .observe(|mut ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut SwitchHover>| {
                         ev.propagate(false);
-                        if let Ok(mut bg) = q.get_mut(ev.entity) {
-                            bg.0 = Color::srgba(0.55, 1.0, 0.65, 0.12);
+                        if let Ok(mut hv) = q.get_mut(ev.entity) {
+                            hv.0 = true;
                         }
                     })
-                    .observe(|mut ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut BackgroundColor, With<Switch>>| {
+                    .observe(|mut ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut SwitchHover>| {
                         ev.propagate(false);
-                        if let Ok(mut bg) = q.get_mut(ev.entity) {
-                            bg.0 = Color::NONE;
+                        if let Ok(mut hv) = q.get_mut(ev.entity) {
+                            hv.0 = false;
                         }
                     });
-                    // its word, over the box
+                    // its word on a tab in the switch's colour, at the box's
+                    // top left
                     let word = match sw {
                         Switch::Engine => "ENGINE",
                         Switch::Lights => "LIGHTS",
                     };
-                    h.spawn((Text::new(word), text(9.0, DIM), Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px((at.y - 11.0).max(0.0)), ..default() }, bevy::picking::Pickable::IGNORE, SwitchWord(sw)));
+                    h.spawn((
+                        Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)), border_radius: BorderRadius::new(Val::Px(4.0), Val::Px(0.0), Val::Px(4.0), Val::Px(0.0)), ..default() },
+                        BackgroundColor(DIM),
+                        bevy::picking::Pickable::IGNORE,
+                        SwitchWord(sw),
+                    ))
+                    .with_children(|t| {
+                        t.spawn((Text::new(word), text(11.0, Color::srgb(0.02, 0.08, 0.04)), bevy::picking::Pickable::IGNORE));
+                    });
                 }
             }
         });
@@ -344,6 +357,9 @@ fn edges(mesh: &Mesh, tf: &GlobalTransform, out: &mut Vec<(Vec3, Vec3, bool)>) {
 
 #[derive(Component)]
 pub struct SwitchWord(Switch);
+/// a switch's box under the pointer
+#[derive(Component)]
+pub struct SwitchHover(bool);
 
 /// A switch's colour: bright while on, dim while off (the main engine off
 /// in flight: amber, as it matters).
@@ -365,13 +381,13 @@ pub fn update(
     mut listed: Local<Vec<Sys>>,
     list: Single<(Entity, Option<&Children>), With<SysList>>,
     mut hull_text: Single<(&mut Text, &mut TextColor), (With<HullText>, Without<SysPct>, Without<SysName>, Without<Footer>)>,
-    mut fills: Query<(&mut Node, &mut BackgroundColor, Option<&SysFill>, Has<HullFill>), Without<Marker>>,
+    mut fills: Query<(&mut Node, &mut BackgroundColor, Option<&SysFill>, Has<HullFill>), (Without<Marker>, Without<Switch>, Without<SwitchWord>)>,
     mut pcts: Query<(&SysPct, &mut Text, &mut TextColor), (Without<HullText>, Without<SysName>, Without<Footer>)>,
-    mut markers: Query<(&Marker, &mut BackgroundColor), Without<SysFill>>,
+    mut markers: Query<(&Marker, &mut BackgroundColor), (Without<SysFill>, Without<Switch>, Without<SwitchWord>)>,
     mut footer: Single<&mut Text, (With<Footer>, Without<HullText>, Without<SysPct>, Without<SysName>)>,
     mut picture: Query<&mut ImageNode, With<ProfileImage>>,
-    mut boxes: Query<(&Switch, &mut BorderColor)>,
-    mut words: Query<(&SwitchWord, &mut TextColor), (Without<HullText>, Without<SysPct>, Without<SysName>)>,
+    mut boxes: Query<(&Switch, &SwitchHover, &mut BorderColor, &mut BackgroundColor), Without<SwitchWord>>,
+    mut words: Query<(&SwitchWord, &mut BackgroundColor), Without<Switch>>,
 ) {
     let systems = ship.fitted().systems();
     // (laid out again when the systems change, or the list is new: a new
@@ -427,14 +443,22 @@ pub fn update(
         bg.0 = systems::colour(ship.health.get(m.0));
     }
     // the switches: bright while on (the engine off: amber)
-    for (sw, mut border) in boxes.iter_mut() {
+    // (each filled with a wash of its colour, stronger under the pointer)
+    for (sw, hover, mut border, mut bg) in boxes.iter_mut() {
         let c = switch_colour(*sw, &ship);
         if *border != BorderColor::all(c) {
             *border = BorderColor::all(c);
         }
+        let fill = c.with_alpha(if hover.0 { 0.32 } else { 0.16 });
+        if bg.0 != fill {
+            bg.0 = fill;
+        }
     }
-    for (w, mut tc) in words.iter_mut() {
-        tc.0 = switch_colour(w.0, &ship);
+    for (w, mut bg) in words.iter_mut() {
+        let c = switch_colour(w.0, &ship);
+        if bg.0 != c {
+            bg.0 = c;
+        }
     }
     let s = format!("credits {}   cargo {} / {} t", ship.credits, ship.cargo_used(), ship.capacity());
     if footer.0 != s {
