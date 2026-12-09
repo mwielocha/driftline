@@ -112,15 +112,6 @@ impl Rail {
         (0..n.min(GUNS)).filter(|&i| self.on[i]).map(|i| self.charge[i]).fold(0.0, f64::max)
     }
 
-    /// switch them all on, or (all on already) all off: what it said
-    pub fn toggle_all(&mut self, n: usize) -> String {
-        let n = n.min(GUNS);
-        let all = (0..n).all(|i| self.on[i]);
-        for i in 0..n {
-            self.on[i] = !all;
-        }
-        if all { "Railguns off.".into() } else { "Railguns on: Space fires those charged.".into() }
-    }
 
     /// slugs in the player's fight: its own, or within `range` of `at`
     pub fn near(&self, at: DVec3, range: f64) -> bool {
@@ -249,21 +240,6 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
             t.spawn((Text::new(""), text(13.0, Color::srgb(0.55, 0.85, 1.0)), RailText));
             t.spawn((
                 Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
-                BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
-                BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
-                RailAll,
-            ))
-            .with_children(|b| {
-                b.spawn((Text::new("All on"), text(12.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, RailAllText));
-            })
-            .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
-                if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                    let s = rail.toggle_all(ship.fit.mk(crate::modules::Kind::Railgun) as usize);
-                    msg.show(s);
-                }
-            });
-            t.spawn((
-                Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
                 BorderColor::all(Color::srgba(1.0, 0.45, 0.35, 0.8)),
                 BackgroundColor(Color::srgba(0.2, 0.05, 0.04, 1.0)),
             ))
@@ -351,11 +327,6 @@ pub struct RailAimText;
 /// this many guns or fewer: wide tiles, their figures beside the picture
 const WIDE_GUNS: usize = 2;
 
-/// the railguns' card's "all on / off" button, and its word
-#[derive(Component)]
-pub struct RailAll;
-#[derive(Component)]
-pub struct RailAllText;
 /// a railgun in the card (its place among them), and its mark and charge
 #[derive(Component)]
 pub struct RailGun(usize);
@@ -756,17 +727,16 @@ pub fn status(
     rail: Res<Rail>,
     time: Res<Time>,
     mut card: Single<(&mut Node, &mut BorderColor), (With<RailRow>, Without<RailPicture>, Without<RailGun>, Without<RailFill>)>,
-    mut title: Single<&mut Text, (With<RailText>, Without<RailPct>, Without<RailAllText>)>,
-    mut all: Single<&mut Text, (With<RailAllText>, Without<RailText>, Without<RailPct>)>,
+    mut title: Single<&mut Text, (With<RailText>, Without<RailPct>)>,
     mut guns: Query<(&RailGun, &mut Node), (Without<RailRow>, Without<RailFill>)>,
     mut fills: Query<(&RailFill, &mut Node, &mut BackgroundColor), (Without<RailRow>, Without<RailGun>)>,
     mut pictures: Query<(&RailPicture, &mut BorderColor), Without<RailRow>>,
     mut images: Query<(&RailImage, &mut ImageNode)>,
-    mut pcts: Query<(&RailPct, &mut Text, &mut TextColor), (Without<RailText>, Without<RailAllText>, Without<RailAimText>)>,
+    mut pcts: Query<(&RailPct, &mut Text, &mut TextColor), (Without<RailText>, Without<RailAimText>)>,
     icons: Res<crate::weapons::MissileIcons>,
     mut parts: Query<(&mut Node, Option<&RailDetail>, Option<&RailBarBox>, Option<&RailBar>), (Without<RailRow>, Without<RailGun>, Without<RailFill>, Or<(With<RailDetail>, With<RailBarBox>, With<RailBar>)>)>,
     mut bars: Query<(&RailBar, &mut BackgroundColor), Without<RailFill>>,
-    mut aim: Single<(&mut Text, &mut TextColor), (With<RailAimText>, Without<RailText>, Without<RailAllText>, Without<RailPct>)>,
+    mut aim: Single<(&mut Text, &mut TextColor), (With<RailAimText>, Without<RailText>, Without<RailPct>)>,
     mut tiles: Query<(&RailGun, &mut BorderColor), (Without<RailRow>, Without<RailPicture>)>,
 ) {
     let marks = ship.fit.marks(crate::modules::Kind::Railgun);
@@ -783,10 +753,6 @@ pub fn status(
     let s = format!("RAILGUNS x{n}   {}", if !on { "OFF" } else if rail.best(n) >= 1.0 { "READY" } else { "CHARGING" });
     if title.0 != s {
         title.0 = s;
-    }
-    let s = if (0..n).all(|i| rail.on[i]) { "All off" } else { "All on" };
-    if all.0 != s {
-        all.0 = s.to_string();
     }
     **cborder = BorderColor::all(if on { Color::srgba(0.3, 1.0, 0.4, 0.6) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
     // a few guns: wide tiles, the figures beside the picture; many:

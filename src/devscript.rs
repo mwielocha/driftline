@@ -411,6 +411,8 @@ fn run(
                 }
             }
             // target the system's Nth object in space (from 0)
+            // target the first drone
+            "tdrone" => ship.target_ship = Some(crate::player::drone_id(0)),
             "tobject" => {
                 let k = arg.trim().parse::<usize>().unwrap_or(0);
                 if let Some(o) = ship.objects.get(k) {

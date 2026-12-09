@@ -160,19 +160,26 @@ pub fn headlight(
     let t = clock.t;
     let fwd = ship.rot * bevy::math::DVec3::NEG_Z;
     let cone = (HEAD_CONE as f64 * 1.2).tan();
-    let mut near = HEAD_RANGE as f64;
-    // (the nearest a world or a rock, not a thing made)
-    let mut world = false;
-    // (a ball `r` round `c`: how far off its surface is, if it is in
-    // the beam)
-    let ball = |c: bevy::math::DVec3, r: f64| -> f64 {
+    // what each thing in the beam can take before it is burnt white, by
+    // how far off it is (a world or a rock: its rough surface only
+    // roughly known, so its power follows the distance more gently, as
+    // set right at 300 m): the least of them, the beam's power, so
+    // nothing in it is blown out, whether in its middle or at its edge
+    let power = |d: f64, world: bool| -> f32 {
+        let d = d.max(4.0) as f32;
+        if world { HEAD_K_WORLD * 300.0 * d } else { HEAD_K * d * d }
+    };
+    let mut want = HEAD_LUMENS;
+    // (a ball `r` round `c`: how far off its surface is, if any of it is
+    // in the beam)
+    let ball = |c: bevy::math::DVec3, r: f64| -> Option<f64> {
         let rel = c - ship.pos;
         let along = rel.dot(fwd);
         let side = (rel - fwd * along).length();
-        if along <= -r || side > r + along.max(0.0) * cone {
-            return f64::MAX;
+        if along <= -r || side > r + along.max(0.0) * cone || rel.length() - r > HEAD_RANGE as f64 {
+            return None;
         }
-        (rel.length() - r).max(8.0)
+        Some(rel.length() - r)
     };
     for (i, b) in model.bodies.iter().enumerate() {
         if b.kind == crate::world::BodyKind::Station {
@@ -185,45 +192,30 @@ pub fn headlight(
             }
             let sun = model.sun_at_station(i, t);
             let mut d = 4.0f64;
-            while d < near {
+            while d < HEAD_RANGE as f64 {
                 let at = ship.pos + fwd * d;
                 let local = (q.inverse() * (at - p)).as_vec3();
-                if shape.contact(local, (d * cone * 0.5).max(1.0) as f32, sun).is_some() {
-                    if d < near {
-                        near = d;
-                        world = false;
-                    }
+                if shape.contact(local, (d * cone).max(1.0) as f32, sun).is_some() {
+                    want = want.min(power(d, false));
                     break;
                 }
                 d *= 1.15;
             }
-        } else {
-            let d = ball(model.state(i, t).0, b.radius);
-            if d < near {
-                near = d;
-                world = true;
-            }
+        } else if let Some(d) = ball(model.state(i, t).0, b.radius) {
+            want = want.min(power(d, true));
         }
     }
     for (_, p) in fleet.positions() {
-        let d = ball(p, 10.0);
-        if d < near {
-            near = d;
-            world = false;
+        if let Some(d) = ball(p, 12.0) {
+            want = want.min(power(d, false));
         }
     }
+    // (an object: its wings and dishes reach well out from its middle)
     for o in &ship.objects {
-        let d = ball(o.pos, o.kind.size() as f64 * 0.3);
-        if d < near {
-            near = d;
-            world = false;
+        if let Some(d) = ball(o.pos, o.kind.size() as f64 * 0.5) {
+            want = want.min(power(d, false));
         }
     }
-    // (a world or a rock: the distance to its rough surface is only
-    // roughly known, so the power follows it more gently, as set right at
-    // 300 m)
-    let d = near as f32;
-    let want = if world { HEAD_K_WORLD * 300.0 * d } else { HEAD_K * d * d }.min(HEAD_LUMENS);
     if (spot.intensity - want).abs() > want * 0.02 {
         spot.intensity = want;
     }
@@ -357,8 +349,10 @@ pub fn place(
         **vis = Visibility::Inherited;
     } else {
         *fill.2 = Visibility::Hidden;
-        camera.translation = Vec3::ZERO;
+        // (at the capsule's tip, where its windows are)
+        let nose = crate::ships::CLASSES[ship.class].nose as f32;
         camera.rotation = ship.rot.as_quat();
+        camera.translation = camera.rotation * Vec3::new(0.0, 0.0, -(nose - 0.4).max(0.0));
         if view.rear {
             camera.rotation *= Quat::from_rotation_y(std::f32::consts::PI);
         }
