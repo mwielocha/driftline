@@ -1204,7 +1204,10 @@ pub enum PodUse {
 
 /// from the drone's middle to its flat top (the docking plate it pushes a
 /// container with, and turns to the rock it mines), m
-const TOP_Z: f32 = 0.8;
+const TOP_Z: f32 = 0.72;
+/// the drone's size against the design it is built to (its parts' sizes
+/// below)
+const SCALE: f32 = 0.9;
 
 /// A drone under `root`: its middle at the origin, its docking plate at
 /// -Z, its arms up +Z, its eye looking out along -Y and a little down.
@@ -1220,6 +1223,10 @@ const TOP_Z: f32 = 0.8;
 /// through the middle of one of the die's faces. The arms' trim is the
 /// model's colour.
 pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, use_: PodUse, mk: u8) {
+    // (built at full size under a child scaled down to the drone's own)
+    let model = commands.spawn((Transform::from_scale(Vec3::splat(SCALE)), Visibility::Inherited)).id();
+    commands.entity(root).add_child(model);
+    const PLATE: f32 = TOP_Z / SCALE;
     use std::f32::consts::PI;
     let mk = mk.clamp(1, 5);
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
@@ -1270,11 +1277,11 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
 
     // ---- the sphere: a seam round its middle, panel rings
     const R: f32 = 0.4;
-    add_to(commands, root, Sphere::new(R).mesh().uv(40, 24), &graphite, Transform::default());
-    add_to(commands, root, Mesh::from(Torus::new(R - 0.01, R + 0.012)), &black, Transform::default().with_rotation(upright));
+    add_to(commands, model, Sphere::new(R).mesh().uv(40, 24), &graphite, Transform::default());
+    add_to(commands, model, Mesh::from(Torus::new(R - 0.01, R + 0.012)), &black, Transform::default().with_rotation(upright));
     for y in [-0.22f32, 0.22] {
         let rr = (R * R - y * y).sqrt();
-        add_to(commands, root, Mesh::from(Torus::new(rr - 0.004, rr + 0.008)), &black, at(Vec3::new(0.0, y, 0.0)).with_rotation(upright));
+        add_to(commands, model, Mesh::from(Torus::new(rr - 0.004, rr + 0.008)), &black, at(Vec3::new(0.0, y, 0.0)).with_rotation(upright));
     }
 
     // ---- the cage: the die's corners (turned so a face looks out the
@@ -1299,20 +1306,20 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         for j in i + 1..die.len() {
             if (die[i].distance(die[j]) - edge).abs() < 1e-3 {
                 let (m, tr) = rod(die[i], die[j], 0.016);
-                add_to(commands, root, m, &steel, tr);
+                add_to(commands, model, m, &steel, tr);
                 // a finer wire just inside, the edge doubled
                 let mid = (die[i] + die[j]) * 0.5;
                 let (m, tr) = rod(die[i].lerp(mid, 0.12) * 0.93, die[j].lerp(mid, 0.12) * 0.93, 0.007);
-                add_to(commands, root, m, &dark, tr);
+                add_to(commands, model, m, &dark, tr);
             }
         }
     }
     for &v in &die {
-        add_to(commands, root, Sphere::new(0.042).mesh().ico(0).unwrap(), &dark, at(v));
+        add_to(commands, model, Sphere::new(0.042).mesh().ico(0).unwrap(), &dark, at(v));
         // (spokes from the corners round its waist to the sphere)
         if v.y.abs() < 1e-3 {
             let (m, tr) = rod(v.normalize() * (R - 0.01), v, 0.014);
-            add_to(commands, root, m, &dark, tr);
+            add_to(commands, model, m, &dark, tr);
         }
     }
     let low = PHI * S;
@@ -1322,7 +1329,7 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     {
         let look = g(Vec3::new(0.0, -1.0, PHI).normalize());
         let eye = commands.spawn((Transform::from_rotation(Quat::from_rotation_arc(Vec3::Z, look)), Visibility::Inherited)).id();
-        commands.entity(root).add_child(eye);
+        commands.entity(model).add_child(eye);
         let flat = Quat::from_rotation_x(FRAC_PI_2);
         add_to(commands, eye, crate::ship_model::lathe(&[(0.125, R - 0.06), (0.13, R + 0.02)], 32), &dark, Transform::default());
         add_to(commands, eye, Mesh::from(Torus::new(0.112, 0.135)), &steel, Transform::from_xyz(0.0, 0.0, R + 0.02).with_rotation(flat));
@@ -1335,33 +1342,33 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     // ---- the docking plate under the die, on a mast off the sphere; its
     // latches
     {
-        let (m, tr) = rod(Vec3::new(0.0, -R + 0.02, 0.0), Vec3::new(0.0, -TOP_Z + 0.04, 0.0), 0.06);
-        add_to(commands, root, m, &dark, tr);
-        add_to(commands, root, Mesh::from(Cylinder::new(0.22, 0.05)), &steel, at(Vec3::new(0.0, -TOP_Z + 0.03, 0.0)).with_rotation(upright));
-        add_to(commands, root, Mesh::from(Torus::new(0.155, 0.185)), &black, at(Vec3::new(0.0, -TOP_Z + 0.005, 0.0)).with_rotation(upright));
+        let (m, tr) = rod(Vec3::new(0.0, -R + 0.02, 0.0), Vec3::new(0.0, -PLATE + 0.04, 0.0), 0.06);
+        add_to(commands, model, m, &dark, tr);
+        add_to(commands, model, Mesh::from(Cylinder::new(0.22, 0.05)), &steel, at(Vec3::new(0.0, -PLATE + 0.03, 0.0)).with_rotation(upright));
+        add_to(commands, model, Mesh::from(Torus::new(0.155, 0.185)), &black, at(Vec3::new(0.0, -PLATE + 0.005, 0.0)).with_rotation(upright));
         for k in 0..3 {
             let a = k as f32 / 3.0 * TAU;
-            add_to(commands, root, Mesh::from(Cuboid::new(0.05, 0.05, 0.035)), &trim, at(Vec3::new(a.cos() * 0.19, -TOP_Z + 0.01, a.sin() * 0.19)));
+            add_to(commands, model, Mesh::from(Cuboid::new(0.05, 0.05, 0.035)), &trim, at(Vec3::new(a.cos() * 0.19, -PLATE + 0.01, a.sin() * 0.19)));
         }
         // (Deepcore's Excavator: a ring of cutting teeth round the mast)
         if mk == 4 {
-            add_to(commands, root, Mesh::from(Torus::new(0.26, 0.3)), &trim, at(Vec3::new(0.0, -low + 0.02, 0.0)).with_rotation(upright));
+            add_to(commands, model, Mesh::from(Torus::new(0.26, 0.3)), &trim, at(Vec3::new(0.0, -low + 0.02, 0.0)).with_rotation(upright));
             for k in 0..10 {
                 let a = k as f32 / 10.0 * TAU;
                 let p = Vec3::new(a.cos() * 0.28, -low + 0.02, a.sin() * 0.28);
-                add_to(commands, root, crate::ship_model::lathe(&[(0.03, 0.0), (0.0, 0.1)], 8), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::NEG_Z)));
+                add_to(commands, model, crate::ship_model::lathe(&[(0.03, 0.0), (0.0, 0.1)], 8), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, Vec3::NEG_Z)));
             }
         }
     }
 
     // ---- the hub on top of the sphere
     const HUB: f32 = 0.17;
-    add_to(commands, root, Mesh::from(ConicalFrustum { radius_top: HUB, radius_bottom: HUB + 0.02, height: 0.13 }), &arm_m, at(Vec3::new(0.0, S - 0.005, 0.0)).with_rotation(upright));
-    add_to(commands, root, Mesh::from(Cylinder::new(HUB - 0.02, 0.03)), &dark, at(Vec3::new(0.0, S + 0.075, 0.0)).with_rotation(upright));
-    add_to(commands, root, Mesh::from(Cylinder::new(HUB + 0.005, 0.02)), &trim, at(Vec3::new(0.0, S - 0.03, 0.0)).with_rotation(upright));
+    add_to(commands, model, Mesh::from(ConicalFrustum { radius_top: HUB, radius_bottom: HUB + 0.02, height: 0.13 }), &arm_m, at(Vec3::new(0.0, S - 0.005, 0.0)).with_rotation(upright));
+    add_to(commands, model, Mesh::from(Cylinder::new(HUB - 0.02, 0.03)), &dark, at(Vec3::new(0.0, S + 0.075, 0.0)).with_rotation(upright));
+    add_to(commands, model, Mesh::from(Cylinder::new(HUB + 0.005, 0.02)), &trim, at(Vec3::new(0.0, S - 0.03, 0.0)).with_rotation(upright));
     {
         let (m, tr) = rod(Vec3::new(0.0, R - 0.06, 0.0), Vec3::new(0.0, S - 0.05, 0.0), 0.11);
-        add_to(commands, root, m, &dark, tr);
+        add_to(commands, model, m, &dark, tr);
     }
     // the antenna off it (longer, the better the model), a dish on a
     // Longreach's
@@ -1370,15 +1377,15 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         let foot = Vec3::new(0.0, S + 0.09, -0.06);
         let tip = foot + Vec3::new(0.0, ant, -0.15 * ant);
         let (m, tr) = rod(foot, tip, 0.007);
-        add_to(commands, root, m, &steel, tr);
-        add_to(commands, root, Sphere::new(0.02).mesh().uv(8, 6), &trim, at(tip));
+        add_to(commands, model, m, &steel, tr);
+        add_to(commands, model, Sphere::new(0.02).mesh().uv(8, 6), &trim, at(tip));
         if mk == 5 {
-            add_to(commands, root, crate::ship_model::lathe(&[(0.02, 0.0), (0.14, 0.04), (0.2, 0.09)], 20), &steel, at(tip - Vec3::new(0.0, 0.25, -0.04)));
+            add_to(commands, model, crate::ship_model::lathe(&[(0.02, 0.0), (0.14, 0.04), (0.2, 0.09)], 20), &steel, at(tip - Vec3::new(0.0, 0.25, -0.04)));
         }
         if mk >= 2 && mk != 5 {
             // a small dish on the hub's side
             let p = Vec3::new(0.0, S + 0.04, HUB + 0.05);
-            add_to(commands, root, crate::ship_model::lathe(&[(0.015, 0.0), (0.08, 0.025), (0.11, 0.055)], 16), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, g(Vec3::new(0.0, 0.6, 1.0).normalize()))));
+            add_to(commands, model, crate::ship_model::lathe(&[(0.015, 0.0), (0.08, 0.025), (0.11, 0.055)], 16), &steel, Transform::from_translation(g(p)).with_rotation(Quat::from_rotation_arc(Vec3::Z, g(Vec3::new(0.0, 0.6, 1.0).normalize()))));
         }
     }
 
@@ -1396,10 +1403,10 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         // the shoulder: a knuckle across, trim caps, cheek plates
         {
             let k = from + out * 0.05;
-            add_to(commands, root, Mesh::from(Cylinder::new(0.055, 0.17)), &dark, Transform::from_translation(g(k)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
+            add_to(commands, model, Mesh::from(Cylinder::new(0.055, 0.17)), &dark, Transform::from_translation(g(k)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
             for sgn in [-1.0f32, 1.0] {
-                add_to(commands, root, Mesh::from(Cylinder::new(0.035, 0.02)), &trim, Transform::from_translation(g(k + side * sgn * 0.09)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
-                add_to(commands, root, Mesh::from(Cuboid::new(0.018, 0.15, 0.2)), &arm_m, face(from + out * 0.11 + side * sgn * 0.072));
+                add_to(commands, model, Mesh::from(Cylinder::new(0.035, 0.02)), &trim, Transform::from_translation(g(k + side * sgn * 0.09)).with_rotation(Quat::from_rotation_arc(Vec3::Y, g(side))));
+                add_to(commands, model, Mesh::from(Cuboid::new(0.018, 0.15, 0.2)), &arm_m, face(from + out * 0.11 + side * sgn * 0.072));
             }
         }
         // the truss: three longerons, tapering, a frame at each bay, zigzag
@@ -1417,44 +1424,44 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         };
         for c in 0..3 {
             let (m, tr) = rod(corner(0.0, c), corner(1.0, c), 0.013);
-            add_to(commands, root, m, &arm_m, tr);
+            add_to(commands, model, m, &arm_m, tr);
         }
         const BAYS: usize = 6;
         for i in 0..=BAYS {
             let t = i as f32 / BAYS as f32;
             for c in 0..3 {
                 let (m, tr) = rod(corner(t, c), corner(t, (c + 1) % 3), 0.007);
-                add_to(commands, root, m, &black, tr);
+                add_to(commands, model, m, &black, tr);
             }
             if i < BAYS {
                 let t2 = (i + 1) as f32 / BAYS as f32;
                 for c in 0..3 {
                     let (p, q) = if i % 2 == 1 { (c, (c + 1) % 3) } else { ((c + 1) % 3, c) };
                     let (m, tr) = rod(corner(t, p), corner(t2, q), 0.006);
-                    add_to(commands, root, m, &brace_m, tr);
+                    add_to(commands, model, m, &brace_m, tr);
                 }
             }
         }
         // its root faired, a trim stripe over it; a clamp where it runs
         // through the die's corner; a feed line under it; the block's collar
         let f = a0 + out * 0.04 - up * 0.02;
-        add_to(commands, root, Mesh::from(Cuboid::new(0.17, 0.16, 0.2)), &arm_m, face(f));
-        add_to(commands, root, Mesh::from(Cuboid::new(0.172, 0.03, 0.12)), &trim, face(f + up * 0.07));
+        add_to(commands, model, Mesh::from(Cuboid::new(0.17, 0.16, 0.2)), &arm_m, face(f));
+        add_to(commands, model, Mesh::from(Cuboid::new(0.172, 0.03, 0.12)), &trim, face(f + up * 0.07));
         {
             let t = (v - a0).dot(out) / (a1 - a0).dot(out);
             let w = 0.15 + (0.08 - 0.15) * t + 0.04;
-            add_to(commands, root, Mesh::from(Cuboid::new(w, w * 0.95, 0.06)), &dark, face(a0.lerp(a1, t) - up * (w * 0.12)));
+            add_to(commands, model, Mesh::from(Cuboid::new(w, w * 0.95, 0.06)), &dark, face(a0.lerp(a1, t) - up * (w * 0.12)));
         }
         let (m, tr) = rod(corner(0.0, 2) - up * 0.03, corner(1.0, 2) - up * 0.03, 0.011);
-        add_to(commands, root, m, &black, tr);
+        add_to(commands, model, m, &black, tr);
         let (m, tr) = rod(to - out * 0.08, to, 0.065);
-        add_to(commands, root, m, &dark, tr);
+        add_to(commands, model, m, &dark, tr);
 
         // the block: its housing, a trim band round it, dark corner posts,
         // and a thruster on each face but the arm's
         let c = to + out * 0.08;
         let block = commands.spawn((face(c).looking_to(g(-out), g(up)), Visibility::Inherited)).id();
-        commands.entity(root).add_child(block);
+        commands.entity(model).add_child(block);
         // (in the block's frame: +Z out, +Y up)
         add_to(commands, block, Mesh::from(Cuboid::new(0.2, 0.2, 0.2)), &hull, Transform::default());
         add_to(commands, block, Mesh::from(Cuboid::new(0.206, 0.04, 0.206)), &trim, Transform::default());
@@ -1482,13 +1489,13 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
         let e = commands
             .spawn((Mesh3d(puff.clone()), MeshMaterial3d(flame_mat.clone()), Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)), Visibility::Hidden, NotShadowCaster, DronePlume(drone)))
             .id();
-        commands.entity(root).add_child(e);
+        commands.entity(model).add_child(e);
     }
     for (p, d) in jets {
         let e = commands
             .spawn((Mesh3d(puff.clone()), MeshMaterial3d(flame_mat.clone()), Transform::from_translation(p).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)), Visibility::Hidden, NotShadowCaster, DronePuff(drone, d)))
             .id();
-        commands.entity(root).add_child(e);
+        commands.entity(model).add_child(e);
     }
 }
 
