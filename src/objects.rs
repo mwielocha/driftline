@@ -75,9 +75,9 @@ impl ObjKind {
     /// the sturdier
     pub fn strength(self) -> f32 {
         match self {
-            ObjKind::Surveillance => 20.0,
-            ObjKind::Relay => 45.0,
-            ObjKind::Telescope => 35.0,
+            ObjKind::Surveillance => 40.0,
+            ObjKind::Relay => 110.0,
+            ObjKind::Telescope => 75.0,
         }
     }
 
@@ -335,6 +335,47 @@ pub fn place(
                 ))
                 .id();
             commands.entity(*hud).add_child(e);
+        }
+    }
+}
+
+/// Take the hits on the objects off their hulls (weapons.rs leaves them
+/// on the ship): one brought down breaks up in a blast. The faction
+/// holding it takes it ill when the player fires on it, and worse when it
+/// destroys it.
+pub fn damage(mut fx: crate::weapons::Fx, clock: Res<crate::player::SimClock>, mut objects: ResMut<Objects>, mut ship: ResMut<Ship>, here: Res<Here>, mut msg: ResMut<crate::player::Message>) {
+    let t = clock.t;
+    for (id, share, mine) in std::mem::take(&mut ship.object_hits) {
+        let Some(o) = ship.objects.iter().find(|o| o.id == id).cloned() else { continue };
+        let Some(spec) = here.specs.iter().find(|s| s.id == id) else { continue };
+        let owner = objects.owner(spec);
+        let st = objects.get_mut(id);
+        if st.destroyed {
+            continue;
+        }
+        let was = st.hull;
+        st.hull = (st.hull - share).max(0.0);
+        if mine && was >= 0.999 {
+            crate::factions::on_attack(&mut ship.standing, Some(owner));
+        }
+        if st.hull > 0.0 {
+            if mine {
+                msg.show(format!("Hit {}: hull {:.0}%.", o.name, st.hull * 100.0));
+            }
+            continue;
+        }
+        st.destroyed = true;
+        fx.blast(o.pos, o.vel, t, o.kind.size() * 0.8, 0.7);
+        msg.show(format!("{} destroyed.", o.name));
+        if mine {
+            crate::factions::on_kill(&mut ship.standing, Some(owner));
+            ship.objects_destroyed.push(id);
+        }
+        if ship.target_ship == Some(id) {
+            ship.target_ship = None;
+        }
+        if ship.lock == Some(id) {
+            ship.lock = None;
         }
     }
 }

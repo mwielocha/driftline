@@ -1229,7 +1229,13 @@ with stations there; never the pirates):
 Each blinks a red light, carries a drone docking port, and can be
 targeted (Tab, the Objects filter, or a click on it or its label,
 lilac, its name and its faction's tag): the Target window gives its
-kind, its owner, its hull and what it orbits. Every system's objects are
+kind, its owner, its hull and what it orbits. They can be locked on (K)
+and fired on like ships: missiles, the railgun, point defence on
+Offence. A surveillance satellite takes about one missile, a telescope
+two, a communication array three (by their warhead points: 40, 75, 110).
+Firing on one costs standing with the faction holding it; destroying
+it costs more (as a ship of theirs would); it breaks up in a blast and
+is gone for good. Every system's objects are
 the same each game; what becomes of them (their hulls, who holds them,
 which are gone) is saved.
 

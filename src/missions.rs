@@ -544,6 +544,7 @@ pub fn track(
 ) {
     let t = clock.t;
     let killed = std::mem::take(&mut ship.killed);
+    let _objects_destroyed = std::mem::take(&mut ship.objects_destroyed);
     // the drones' loads off the rocks named
     for (sys, rock, n) in std::mem::take(&mut ship.mined) {
         for m in missions.active.iter_mut() {

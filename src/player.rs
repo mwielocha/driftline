@@ -220,6 +220,12 @@ pub struct Ship {
     /// the objects in space in this system (not saved: seen to every
     /// frame, objects.rs)
     pub objects: Vec<crate::objects::ObjTrack>,
+    /// hits on objects this frame, for objects.rs to take off them: which,
+    /// the share of its hull, and whether the player's
+    pub object_hits: Vec<(u32, f32, bool)>,
+    /// objects the player destroyed lately (for the missions; seen to
+    /// every frame)
+    pub objects_destroyed: Vec<u32>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -540,6 +546,8 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         drones_out: Vec::new(),
         crates: Vec::new(),
         objects: Vec::new(),
+        object_hits: Vec::new(),
+        objects_destroyed: Vec::new(),
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],

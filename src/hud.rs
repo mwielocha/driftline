@@ -36,7 +36,7 @@ pub fn lock_marker(
     mut square: Single<&mut Node, With<LockSquare>>,
 ) {
     square.display = Display::None;
-    let Some((p, ..)) = ship.lock.and_then(|id| fleet.state(id)) else { return };
+    let Some((p, ..)) = ship.lock.and_then(|id| crate::weapons::target_of(&fleet, &ship, id)) else { return };
     // flashing while the lock is coming
     if ship.lock_t < crate::weapons::LOCK_SECS && (time.elapsed_secs() * 6.0) as i32 % 2 == 1 {
         return;
@@ -168,7 +168,7 @@ pub fn gate_avail(
             Avail::Face => pilot && (target || ship.face),
             Avail::FaceAway => pilot && (target || ship.face_away),
             Avail::Hold => pilot && (target || ship.hold.is_some()),
-            Avail::LockedShip => ship.lock.is_some_and(|id| fleet.state(id).is_some()),
+            Avail::LockedShip => ship.lock.is_some_and(|id| crate::weapons::target_of(&fleet, &ship, id).is_some()),
         };
         if on && off {
             commands.entity(e).remove::<win::Disabled>();
