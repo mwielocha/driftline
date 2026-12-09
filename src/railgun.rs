@@ -801,6 +801,11 @@ pub fn status(
         if node.flex_direction != dir {
             node.flex_direction = dir;
         }
+        // (wide: the figures and the bar down at the picture's foot)
+        let align = if wide { AlignItems::FlexEnd } else { AlignItems::Center };
+        if node.align_items != align {
+            node.align_items = align;
+        }
     }
     for (mut node, detail, bar_box, bar) in parts.iter_mut() {
         if detail.is_some() {

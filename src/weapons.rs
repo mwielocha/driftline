@@ -2123,6 +2123,11 @@ pub fn turret_icons(
         if node.flex_direction != dir {
             node.flex_direction = dir;
         }
+        // (wide: the figures and the bar down at the picture's foot)
+        let align = if wide { AlignItems::FlexEnd } else { AlignItems::Center };
+        if node.align_items != align {
+            node.align_items = align;
+        }
         let busy = state.get(i.0).is_some_and(|g| g.firing || g.overheated);
         let c = if busy { Color::srgba(1.0, 0.85, 0.3, 0.5) } else { Color::srgba(0.55, 1.0, 0.65, 0.2) };
         if border.top != c {
