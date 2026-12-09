@@ -405,7 +405,9 @@ const RAID_SEE: f64 = 60_000.0;
 /// raiders off a station: how far off they wait, m, and they fall on a
 /// ship leaving once it is this far from the station, m, and within this
 /// of them, m
-const WATCH_OFF: (f64, f64) = (300_000.0, 500_000.0);
+/// (in the sensors' reach of the station, to watch its traffic: seen
+/// from it too)
+const WATCH_OFF: (f64, f64) = (60_000.0, 90_000.0);
 const WATCH_SAFE: f64 = 150_000.0;
 const WATCH_SEE: f64 = 3_000_000.0;
 /// a raider's drone fetches the containers this near it, m

@@ -274,6 +274,11 @@ impl Mission {
                     let c = &CLASSES[n.class];
                     s += &format!("\nthe ship: a {} ({}), {}\n", c.name, c.kind, arms_word(&n.arms));
                     s += &format!("where: last seen in the {} system\n", galaxy.systems[n.leg.sys()].name);
+                    match n.leg {
+                        crate::npc::Leg::Lurking { station: true, .. } => s += "lying in wait off the station, in sensor range of it, for ships leaving: it won't come in; fly out to it\n",
+                        crate::npc::Leg::Lurking { station: false, .. } => s += "lying in wait by the star, a few km from where jumps end, for ships jumping in\n",
+                        _ => {}
+                    }
                 }
                 _ => s += "\nthe ship: lost\n",
             },

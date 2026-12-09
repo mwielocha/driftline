@@ -138,24 +138,7 @@ pub fn update(
     } else if ship.reverse.is_some() {
         "TURNING ROUND".to_string()
     } else if ship.push != bevy::math::DVec3::ZERO {
-        let p = ship.push;
-        let mut w = Vec::new();
-        if p.z < 0.0 {
-            w.push("forward");
-        } else if p.z > 0.0 {
-            w.push("back");
-        }
-        if p.x < 0.0 {
-            w.push("left");
-        } else if p.x > 0.0 {
-            w.push("right");
-        }
-        if p.y > 0.0 {
-            w.push("up");
-        } else if p.y < 0.0 {
-            w.push("down");
-        }
-        format!("THRUSTERS: {}", w.join(", "))
+        "THRUSTERS".to_string()
     } else if ship.thrust > 0.0 {
         "MAIN ENGINE".to_string()
     } else if ship.thrust < 0.0 {
