@@ -60,8 +60,10 @@ behind (no target picked, no camera turned).
 
 | Keys | |
 |---|---|
-| W / S | main engine / retro thrusters (a tenth of the main engine) |
-| arrows, A / D | pitch and yaw |
+| W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
+| A / D | strafe left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
+| 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
+| arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |

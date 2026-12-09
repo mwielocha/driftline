@@ -90,7 +90,7 @@ fn key(name: &str) -> Option<KeyCode> {
                 'V' => KeyCode::KeyV, 'W' => KeyCode::KeyW, 'X' => KeyCode::KeyX,
                 'Y' => KeyCode::KeyY, 'Z' => KeyCode::KeyZ,
                 '1' => KeyCode::Digit1, '2' => KeyCode::Digit2, '3' => KeyCode::Digit3,
-                '4' => KeyCode::Digit4,
+                '4' => KeyCode::Digit4, '0' => KeyCode::Digit0,
                 _ => return None,
             }
         }

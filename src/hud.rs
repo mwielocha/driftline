@@ -431,6 +431,21 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
+/// the Flight window's main engine switch: lit while the engine is off
+#[derive(Component)]
+pub struct EngineButton;
+
+/// Light the engine switch while the main engine is off.
+pub fn engine_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>) {
+    let want = if ship.engine_on || ship.docked { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
+    for (mut bg, mut c) in q.iter_mut() {
+        if c.0 != want {
+            c.0 = want;
+            bg.0 = want;
+        }
+    }
+}
+
 /// The latest message, shown on the screens that hide the HUD (and its
 /// Messages window): the station screen, the ship screen.
 #[derive(Component)]
@@ -497,7 +512,8 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
-FLIGHT    W thrust   S retro   arrows / A D: turn   Q E: roll
+FLIGHT    W thrust   S retro   A D: strafe left / right   0: main engine off / on
+          arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
           Z X: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
@@ -570,6 +586,13 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
+            // the thrusters by hand: sideways (held), the main engine off
+            // and on
+            win::button_row(b, |r| {
+                win::key_button_with(r, "< Strafe (A)", &[KeyCode::KeyA], true, ());
+                win::key_button_with(r, "Engine (0)", &[KeyCode::Digit0], false, EngineButton);
+                win::key_button_with(r, "Strafe (D) >", &[KeyCode::KeyD], true, ());
+            });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),

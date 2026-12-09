@@ -177,6 +177,12 @@ pub struct Ship {
     pub fuel: f32,
     // this frame's controls
     pub thrust: f64,
+    /// the thrusters pushing the ship by hand (A / D sideways, and W / S
+    /// with the main engine off), in its own frame, -1..1 a axis
+    pub push: DVec3,
+    /// the main engine on (W burns it), or off (W and S on the thrusters,
+    /// for fine control); on again on leaving a station
+    pub engine_on: bool,
     pub match_velocity: bool,
     /// autopilot modes: holding station on the target (V: its speed
     /// matched, the offset from it kept), keeping the nose on it (T), and
@@ -513,6 +519,8 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         paid: [0; crate::market::N_GOODS],
         fuel: CLASSES[crate::ships::start_class()].fuel_cap,
         thrust: 0.0,
+        push: DVec3::ZERO,
+        engine_on: true,
         match_velocity: false,
         hold: None,
         filter: TargetFilter::All,
@@ -739,6 +747,16 @@ pub fn controls(
         }
     }
 
+    // 0: the main engine off (W and S on the thrusters) or on
+    if keys.just_pressed(KeyCode::Digit0) {
+        if ship.docked {
+            msg.show("The main engine comes on when you undock.");
+        } else {
+            ship.engine_on = !ship.engine_on;
+            msg.show(if ship.engine_on { "Main engine on." } else { "Main engine off: W and S push on the thrusters." });
+        }
+    }
+    ship.push = DVec3::ZERO;
     if ship.docked {
         ship.thrust = 0.0;
         ship.match_velocity = false;
@@ -761,10 +779,7 @@ pub fn controls(
     let axis_key = |neg: bool, pos: bool| (pos as i32 - neg as i32) as f64 * perf.turn_rate;
     let arrow = |k: KeyCode| arrows && keys.pressed(k);
     want.x = axis_key(arrow(KeyCode::ArrowUp), arrow(KeyCode::ArrowDown));
-    want.y = axis_key(
-        arrow(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
-        arrow(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
-    );
+    want.y = axis_key(arrow(KeyCode::ArrowRight), arrow(KeyCode::ArrowLeft));
     want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
     if mouse.pressed(MouseButton::Right) && steer_mouse && dt > 0.0 {
         let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
@@ -781,7 +796,7 @@ pub fn controls(
     // flying by hand switches the autopilot off: turning, its facing and
     // turning round; the engine, everything
     let turning = want != DVec3::ZERO;
-    let burning = [KeyCode::KeyW, KeyCode::KeyS].iter().any(|k| keys.pressed(*k));
+    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD].iter().any(|k| keys.pressed(*k));
     let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
@@ -904,13 +919,17 @@ pub fn controls(
         ship.match_velocity = false;
         return;
     }
-    ship.thrust = if keys.pressed(KeyCode::KeyW) {
-        1.0
-    } else if keys.pressed(KeyCode::KeyS) {
-        -1.0
+    let ahead = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
+    // A / D: sideways on the thrusters, left and right as the forward view
+    // has them
+    ship.push.x = (keys.pressed(KeyCode::KeyD) as i32 - keys.pressed(KeyCode::KeyA) as i32) as f64;
+    if ship.engine_on {
+        ship.thrust = ahead as f64;
     } else {
-        0.0
-    };
+        // the engine off: forward and back on the thrusters
+        ship.thrust = 0.0;
+        ship.push.z = -ahead as f64;
+    }
     ship.match_velocity = false;
 }
 
@@ -1283,6 +1302,13 @@ pub fn physics(
         } else if ship.thrust < 0.0 {
             a += forward * perf.retro * ship.thrust;
         }
+        // the thrusters by hand: sideways, and fore and aft with the
+        // engine off
+        if !steered && ship.push != DVec3::ZERO {
+            let push = ship.push;
+            a += ship.rot * push * perf.rcs;
+            ship.rcs += push;
+        }
         // holding station on the target: its speed matched, and the
         // offset from it kept (a critically damped pull, the thrusters and
         // engine together pushing any way, as hard as the engine can)
@@ -1528,6 +1554,7 @@ pub fn undock(model: &SystemModel, t: f64, ship: &mut Ship, msg: &mut Message) {
     let port = model.dock(ship.station).ports[ship.port.unwrap_or(0)];
     ship.docked = false;
     ship.port = None;
+    ship.engine_on = true;
     ship.vel = sv + q * port.dir.as_dvec3() * UNDOCK_SPEED;
     ship.spin = DVec3::ZERO;
     msg.show(format!("Undocked from {}.", model.bodies[ship.station].name));
