@@ -486,7 +486,7 @@ pub fn headlight_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mu
     }
 }
 
-/// the Thrusters window's main engine switch (lit while the engine is
+/// the Ship Controls window's main engine switch (lit while the engine is
 /// off), the line over it; the stick's gate and its grip
 #[derive(Component)]
 pub struct EngineButton;
@@ -506,7 +506,7 @@ pub struct LeverHandle;
 #[derive(Component)]
 pub struct RollYoke;
 
-/// the Thrusters window's pictures
+/// the Ship Controls window's pictures
 pub struct StickPics {
     pub gate: Handle<Image>,
     pub knob: Handle<Image>,
@@ -517,7 +517,7 @@ pub struct StickPics {
     pub yoke: Handle<Image>,
 }
 
-/// The flight stick and the thrust lever in the Thrusters window: held
+/// The flight stick and the thrust lever in the Ship Controls window: held
 /// (the left button down on them), and where they are pushed, -1..1 (the
 /// stick: x right, y up, the way the ship goes; the lever: ahead); back
 /// in the middle when let go.
@@ -731,7 +731,7 @@ FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thruster
           A D: left / right thruster (the ship goes right / left)
           Z X: bottom / top thruster (the ship goes up / down)
           (held, the thrusters build up to full thrust in about a second)
-          or the stick, the lever and the roll knob in the Thrusters window: drag them
+          or the stick, the lever and the roll knob in the Ship Controls window: drag them
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
@@ -808,10 +808,6 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
-            // the headlights, on and off (a small switch, at the right)
-            b.spawn(Node { justify_content: JustifyContent::FlexEnd, margin: UiRect::top(Val::Px(3.0)), ..default() }).with_children(|r| {
-                win::key_button_small(r, "lights (9)", &[K::Digit9], HeadlightButton);
-            });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),
@@ -890,6 +886,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 col.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), ThrusterLine));
                 win::button_row(col, |r| {
                     win::key_button_with(r, "Main engine off (0)", &[K::Digit0], false, EngineButton);
+                    win::key_button_with(r, "Headlights (9)", &[K::Digit9], false, HeadlightButton);
                 });
             });
         });
