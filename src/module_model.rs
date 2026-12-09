@@ -97,7 +97,8 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         let rack = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(-FRAC_PI_2 * 0.7)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
         crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 3, 2, 2, 2, 1, 1], m.mk);
-        return 2.2;
+        // (the short racks framed closer)
+        return if crate::modules::bay_tubes(m.mk) == 8 { 2.2 } else { 1.5 };
     }
     if m.kind == Kind::Pds {
         // the ball turret up on its mount, barrels raised a little

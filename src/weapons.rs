@@ -432,13 +432,15 @@ pub struct Missiles {
     pub pending: Vec<(usize, usize, u32, f64)>,
     /// the bay Enter fires from next
     next_bay: usize,
+    /// which bays are armed: only those fire (none, to begin with)
+    pub armed: [bool; MAX_BAYS],
 }
 
 /// how long a missile takes to arm and release after the order to fire,
 /// s (game time), by its bay's model (4: Aegis's Warden; 5: Vanguard's
 /// Hammer)
 pub fn bay_delay(mk: u8) -> f64 {
-    match mk {
+    match crate::modules::bay_mark(mk) {
         2 => 0.35,
         3 => 0.15,
         4 => 0.1,
@@ -450,7 +452,7 @@ pub fn bay_delay(mk: u8) -> f64 {
 /// a missile's warhead, against its type's, by the model of the bay it
 /// left
 pub fn bay_punch(mk: u8) -> f64 {
-    match mk {
+    match crate::modules::bay_mark(mk) {
         2 => 1.1,
         3 => 1.2,
         4 => 1.3,
@@ -461,7 +463,7 @@ pub fn bay_punch(mk: u8) -> f64 {
 
 impl Default for Missiles {
     fn default() -> Self {
-        Missiles { list: Vec::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x3155_11E5), since_fire: 10.0, next_id: 0, pending: Vec::new(), next_bay: 0 }
+        Missiles { list: Vec::new(), flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x3155_11E5), since_fire: 10.0, next_id: 0, pending: Vec::new(), next_bay: 0, armed: [false; MAX_BAYS] }
     }
 }
 
@@ -480,6 +482,23 @@ impl Missiles {
     pub fn count(&self) -> usize {
         self.list.len()
     }
+
+    /// arm them all, or (all armed already) disarm them all: what it said
+    pub fn toggle_armed(&mut self, n: usize) -> String {
+        let n = n.min(MAX_BAYS);
+        let all = (0..n).all(|b| self.armed[b]);
+        for b in 0..n {
+            self.armed[b] = !all;
+        }
+        if all { "Missile bays disarmed.".into() } else { "Missile bays armed: Enter fires from them.".into() }
+    }
+
+    /// arm or disarm bay `b`: what it said
+    pub fn toggle_bay(&mut self, b: usize) -> String {
+        let Some(a) = self.armed.get_mut(b) else { return String::new() };
+        *a = !*a;
+        if *a { format!("Bay {} armed.", b + 1) } else { format!("Bay {} disarmed.", b + 1) }
+    }
 }
 
 /// has missile bays or point defence: something to lock on for
@@ -490,6 +509,16 @@ pub fn armed(ship: &Ship) -> bool {
 /// how many bays the ship has
 pub fn bays(ship: &Ship) -> usize {
     (ship.fit.mk(crate::modules::Kind::MissileBay) as usize).min(MAX_BAYS)
+}
+
+/// how many tubes bay `b` has (0: no such bay)
+pub fn tubes_of(ship: &Ship, b: usize) -> usize {
+    ship.fit.marks(crate::modules::Kind::MissileBay).get(b).map_or(0, |&m| crate::modules::bay_tubes(m))
+}
+
+/// how many missiles the bays hold, all told
+pub fn capacity(ship: &Ship) -> usize {
+    (0..bays(ship)).map(|b| tubes_of(ship, b)).sum()
 }
 
 /// missiles of type `k` aboard
@@ -507,7 +536,7 @@ pub fn total(ship: &Ship) -> usize {
 pub fn buy_missile(ship: &mut Ship, k: usize) -> String {
     let ty = &MISSILES[k];
     let n = bays(ship);
-    let free = (0..n).flat_map(|b| (0..SLOTS).map(move |s| (b, s))).find(|&(b, s)| ship.bays[b][s].is_none());
+    let free = (0..n).flat_map(|b| (0..tubes_of(ship, b)).map(move |s| (b, s))).find(|&(b, s)| ship.bays[b][s].is_none());
     if n == 0 {
         "Missiles need a missile bay to go in.".into()
     } else if ship.credits < ty.price {
@@ -517,7 +546,7 @@ pub fn buy_missile(ship: &mut Ship, k: usize) -> String {
         ship.bays[b][s] = Some(k as u8);
         format!("{} loaded in bay {}, tube {}, for {} cr.", ty.name, b + 1, s + 1, ty.price)
     } else {
-        format!("The bays are full: {} tubes.", n * SLOTS)
+        format!("The bays are full: {} tubes.", capacity(ship))
     }
 }
 
@@ -699,12 +728,12 @@ pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<
 
 /// Where a ship of class `class` launches from, in its own frame: the
 /// bay's tube mouths, and the way out.
-fn launch_point(class: usize, slot: usize, tube: usize) -> (DVec3, DVec3) {
+fn launch_point(class: usize, slot: usize, tube: usize, tubes: usize) -> (DVec3, DVec3) {
     let Design::Modular(f) = &CLASSES[class].design;
     let (centre, out) = crate::ship_model::bay_pod(f, slot);
     // its place in the rack, thrown out of its open side
     let rack = crate::ship_model::rack_turn(out);
-    ((centre + rack * crate::ship_model::rack_slot(tube) + out * 0.2).as_dvec3(), out.as_dvec3())
+    ((centre + rack * crate::ship_model::rack_slot(tube, tubes) + out * 0.2).as_dvec3(), out.as_dvec3())
 }
 
 /// Where a weapons target is (a ship of the traffic, or an object in
@@ -828,7 +857,7 @@ pub fn input(
             continue;
         }
         missiles.pending.remove(k);
-        if ship.docked || target_of(&fleet, &ship, id).is_none() {
+        if ship.docked || !missiles.armed[b] || target_of(&fleet, &ship, id).is_none() {
             msg.show(format!("Bay {}: launch aborted.", b + 1));
             continue;
         }
@@ -837,7 +866,7 @@ pub fn input(
         let pick = kind as usize;
         // thrown out of its bay sideways, aiming off the target's middle by
         // its accuracy; the ship fired on fights back
-        let (at, out) = launch_point(ship.class, ship.fit.slot_of(crate::modules::Kind::MissileBay, b), tube);
+        let (at, out) = launch_point(ship.class, ship.fit.slot_of(crate::modules::Kind::MissileBay, b), tube, tubes_of(&ship, b));
         let size = length_of(&fleet, &ship, id);
         let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(b).copied().unwrap_or(1);
         launch(&mut fx, &mut missiles, pick, Side::Player, Side::Npc(id), size, ship.pos + ship.rot * at, ship.vel, ship.rot * out, ship.rot, t, bay_punch(mk));
@@ -845,25 +874,30 @@ pub fn input(
         let name = name_of(&fleet, &ship, id);
         msg.show(format!("{} away from bay {}, tube {}, at {name}.", MISSILES[pick].name, b + 1, tube + 1));
     }
-    // Enter: a missile from the next bay round with one loaded (and not
-    // already arming)
+    // Enter: a missile from the next armed bay round with one loaded
+    // (and not already on its way out)
     let n_bays = bays(&ship);
     if keys.just_pressed(KeyCode::Enter) && request.0.is_none() && n_bays > 0 && !ship.docked {
-        let arming = |b: usize, tube: usize, m: &Missiles| m.pending.iter().any(|p| p.0 == b && p.1 == tube);
-        let pick = (0..n_bays).map(|k| (missiles.next_bay + k) % n_bays).find_map(|b| {
-            (0..SLOTS).rev().find(|&tube| ship.bays[b][tube].is_some() && !arming(b, tube, &missiles)).map(|tube| (b, tube))
+        let going = |b: usize, tube: usize, m: &Missiles| m.pending.iter().any(|p| p.0 == b && p.1 == tube);
+        let pick = (0..n_bays).map(|k| (missiles.next_bay + k) % n_bays).filter(|&b| missiles.armed[b]).find_map(|b| {
+            (0..tubes_of(&ship, b)).rev().find(|&tube| ship.bays[b][tube].is_some() && !going(b, tube, &missiles)).map(|tube| (b, tube))
         });
         match pick {
             Some((b, tube)) => {
                 missiles.next_bay = (b + 1) % n_bays;
                 request.0 = Some((b, tube));
             }
-            None => msg.show("No missiles left in the bays."),
+            None if !missiles.armed[..n_bays.min(MAX_BAYS)].iter().any(|&a| a) => msg.show("No bay is armed: arm them in the Weapon control window."),
+            None => msg.show("No missiles left in the armed bays."),
         }
     }
     // a tube to fire (clicked in the Weapon control window, or Enter)
     let Some(tube) = request.0.take() else { return };
     if tube.0 >= n_bays || ship.bays[tube.0][tube.1].is_none() {
+        return;
+    }
+    if !missiles.armed[tube.0] && !missiles.pending.iter().any(|p| p.0 == tube.0 && p.1 == tube.1) {
+        msg.show(format!("Bay {} is not armed: click its name to arm it.", tube.0 + 1));
         return;
     }
     // (one already waiting or arming: the click calls it off, and those
@@ -902,7 +936,7 @@ pub fn input(
     missiles.pending.push((tube.0, tube.1, id, start + delay));
     let label = crate::modules::mark_label(crate::modules::Kind::MissileBay, mk);
     msg.show(if ahead == 0 {
-        format!("Bay {} ({label}): arming, away in {delay:.1} s.", tube.0 + 1)
+        format!("Bay {} ({label}): releasing, away in {delay:.1} s.", tube.0 + 1)
     } else {
         format!("Bay {} ({label}): queued behind {ahead}, away in {:.1} s.", tube.0 + 1, start + delay - t)
     });
@@ -1815,16 +1849,46 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
         BaysCard,
     ))
     .with_children(|card| {
-    card.spawn(Node { justify_content: JustifyContent::SpaceBetween, height: Val::Px(16.0), ..default() }).with_children(|t| {
+    card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(8.0), height: Val::Px(20.0), ..default() }).with_children(|t| {
         t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65))));
-        t.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), BaysWord));
+        t.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { flex_grow: 1.0, ..default() }, BaysWord));
+        // arm them all, or disarm them all (as the railguns' All on)
+        t.spawn((
+            Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+            BackgroundColor(Color::srgba(0.05, 0.16, 0.1, 1.0)),
+        ))
+        .with_children(|b| {
+            b.spawn((Text::new("Arm all"), text(12.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, ArmAllText));
+        })
+        .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut missiles: ResMut<Missiles>, mut msg: ResMut<Message>| {
+            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                let s = missiles.toggle_armed(bays(&ship));
+                msg.show(s);
+            }
+        });
     });
     card.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
     for bay in 0..MAX_BAYS {
         // each bay a line: its name and mark at the left, its tubes
         grid.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() }, BayRow(bay)))
             .with_children(|r| {
-                r.spawn((Text::new(format!("B{}", bay + 1)), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TextLayout::justify(Justify::Center), Node { width: Val::Px(26.0), ..default() }, BayLabel(bay)));
+                // its name and mark, a switch: click to arm or disarm it
+                r.spawn((
+                    Node { width: Val::Px(30.0), justify_content: JustifyContent::Center, border: UiRect::all(Val::Px(1.0)), ..default() },
+                    BorderColor::all(CARD_IDLE),
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                    BayArm(bay),
+                ))
+                .with_children(|l| {
+                    l.spawn((Text::new(format!("B{}", bay + 1)), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TextLayout::justify(Justify::Center), bevy::picking::Pickable::IGNORE, BayLabel(bay)));
+                })
+                .observe(move |ev: On<bevy::picking::events::PointerClick>, mut missiles: ResMut<Missiles>, mut msg: ResMut<Message>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                        let s = missiles.toggle_bay(bay);
+                        msg.show(s);
+                    }
+                });
                 r.spawn(Node { column_gap: Val::Px(2.0), ..default() }).with_children(|row| {
                     for tube in 0..SLOTS {
                         row.spawn((
@@ -1874,6 +1938,37 @@ pub struct BaysCard;
 pub struct BaysWord;
 #[derive(Component)]
 pub struct BayLabel(usize);
+/// a bay's name box, its arming switch; the "Arm all" button's word
+#[derive(Component)]
+pub struct BayArm(usize);
+#[derive(Component)]
+pub struct ArmAllText;
+
+/// The bays' arming switches: lit red while armed; the "Arm all"
+/// button's word.
+pub fn bay_arms(ship: Res<Ship>, missiles: Res<Missiles>, mut boxes: Query<(&BayArm, &mut BorderColor, &mut BackgroundColor)>, mut labels: Query<(&BayLabel, &mut TextColor)>, mut all: Single<&mut Text, With<ArmAllText>>) {
+    for (a, mut b, mut bg) in boxes.iter_mut() {
+        let on = missiles.armed[a.0];
+        let (c, fill) = if on { (Color::srgba(1.0, 0.35, 0.3, 0.9), Color::srgba(0.45, 0.08, 0.06, 1.0)) } else { (CARD_IDLE, Color::srgba(0.0, 0.0, 0.0, 0.25)) };
+        if b.top != c {
+            *b = BorderColor::all(c);
+        }
+        if bg.0 != fill {
+            bg.0 = fill;
+        }
+    }
+    for (l, mut tc) in labels.iter_mut() {
+        let c = if missiles.armed[l.0] { Color::srgb(1.0, 0.75, 0.7) } else { Color::srgb(0.5, 0.65, 0.58) };
+        if tc.0 != c {
+            tc.0 = c;
+        }
+    }
+    let n = bays(&ship);
+    let s = if n > 0 && (0..n).all(|b| missiles.armed[b]) { "Disarm all" } else { "Arm all" };
+    if all.0 != s {
+        all.0 = s.into();
+    }
+}
 
 /// a card's border at rest, and its background (as the Drone control's)
 const CARD_IDLE: Color = Color::srgba(0.55, 1.0, 0.65, 0.3);
@@ -1908,7 +2003,7 @@ pub fn cards(
     let red = Color::srgb(1.0, 0.35, 0.3);
     mc.0 = if live { red } else { Color::srgb(0.5, 0.65, 0.58) };
     let n = bays(&ship);
-    let mut s = format!("{} / {} loaded", total(&ship), n * SLOTS);
+    let mut s = format!("{} / {} loaded", total(&ship), capacity(&ship));
     if missiles.flying() {
         s += &format!(", {} in flight", missiles.count());
     }
@@ -1917,7 +2012,7 @@ pub fn cards(
     }
     let marks = ship.fit.marks(crate::modules::Kind::MissileBay);
     for (l, mut t) in labels.iter_mut() {
-        let s = format!("B{}\nMk{}", l.0 + 1, marks.get(l.0).copied().unwrap_or(1));
+        let s = format!("B{}\n{}", l.0 + 1, crate::modules::mark_label(crate::modules::Kind::MissileBay, marks.get(l.0).copied().unwrap_or(1)));
         if t.0 != s {
             t.0 = s;
         }
@@ -2051,7 +2146,7 @@ pub fn status(
 
     guns: Res<crate::pds::Guns>,
     time: Res<Time>,
-    mut tubes: Query<(&Tube, &mut ImageNode, &mut BorderColor)>,
+    mut tubes: Query<(&Tube, &mut ImageNode, &mut BorderColor, &mut Node), (Without<BayRow>, Without<PdsRow>)>,
     lock_button: Single<(Entity, Has<crate::hud_window::Disabled>), With<LockButton>>,
 ) {
     let n = bays(&ship);
@@ -2108,11 +2203,21 @@ pub fn status(
             node.display = want;
         }
     }
-    for (t, mut img, mut border) in tubes.iter_mut() {
+    for (t, mut img, mut border, mut node) in tubes.iter_mut() {
+        // (only as many tubes as its rack has)
+        let want = if t.1 < tubes_of(&ship, t.0) { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
         let kind = ship.bays[t.0][t.1];
         let want = kind.map_or(&icons.empty, |k| &icons.kinds[k as usize]);
         if &img.image != want {
             img.image = want.clone();
+        }
+        // (a disarmed bay's missiles dim)
+        let tint = if missiles.armed[t.0] { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.45) };
+        if img.color != tint {
+            img.color = tint;
         }
         // a loaded tube lights up when a click would fire it; the one
         // arming flashes amber, those queued behind it are amber
@@ -2120,7 +2225,7 @@ pub fn status(
         let c = match kind {
             Some(_) if at == Some(0) => if (fx_now * 8.0) as i32 % 2 == 0 { Color::srgb(1.0, 0.8, 0.3) } else { Color::srgba(1.0, 0.8, 0.3, 0.3) },
             Some(_) if at.is_some() => Color::srgba(1.0, 0.8, 0.3, 0.75),
-            Some(_) if locked && !ship.docked => Color::srgba(1.0, 0.35, 0.3, 0.9),
+            Some(_) if locked && !ship.docked && missiles.armed[t.0] => Color::srgba(1.0, 0.35, 0.3, 0.9),
             Some(_) => Color::srgba(0.55, 1.0, 0.65, 0.6),
             None => Color::srgba(0.55, 1.0, 0.65, 0.2),
         };

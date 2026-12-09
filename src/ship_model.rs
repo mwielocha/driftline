@@ -1254,7 +1254,7 @@ fn build_modular(
                 let (centre, out) = bay_pod(f, slot);
                 let rack = commands.spawn((Transform::from_translation(centre).with_rotation(rack_turn(out)).with_scale(Vec3::splat(RACK_SCALE)), Visibility::Inherited)).id();
                 commands.entity(root).add_child(rack);
-                build_rack(commands, rack, meshes, materials, marks.loaded[i.min(5)], mk.clamp(1, 5));
+                build_rack(commands, rack, meshes, materials, marks.loaded[i.min(5)], mk);
             }
             Kind::Railgun => {
                 let (at, out) = railgun_mount(f, slot, mk);
@@ -1493,21 +1493,40 @@ const RACK_LAYER: f32 = 0.3;
 const RACK_COL: f32 = 0.3;
 const RACK_ENDS: [f32; 2] = [-0.78, 0.78];
 
-/// where a rack's tube `k` holds its rocket, in the rack's frame (out +X,
-/// across Y, along the hull Z): eight, two side by side in two layers
-/// out from the hull at either end, the inner layer first
 /// how big a missile rack is on the hull, against its model
 pub const RACK_SCALE: f32 = 0.7;
 
 /// where a rack's tube `k` holds its rocket, on the hull (the rack's
 /// frame, as `rack_slot_raw`, at its size there)
-pub fn rack_slot(k: usize) -> Vec3 {
-    rack_slot_raw(k) * RACK_SCALE
+pub fn rack_slot(k: usize, tubes: usize) -> Vec3 {
+    rack_slot_raw(k, tubes) * RACK_SCALE
 }
 
-fn rack_slot_raw(k: usize) -> Vec3 {
-    let (col, layer, end) = ((k % 2) as f32, ((k / 2) % 2) as f32, (k / 4).min(1));
-    Vec3::new((layer - 0.5) * RACK_LAYER, (col - 0.5) * RACK_COL, RACK_ENDS[end])
+/// a rack of `tubes`: how many side by side, how many end to end (four:
+/// two by two, short; six: three abreast, short; eight: two by two at
+/// either end)
+fn rack_shape(tubes: usize) -> (usize, usize) {
+    match tubes {
+        0..=4 => (2, 1),
+        5..=6 => (3, 1),
+        _ => (2, 2),
+    }
+}
+
+/// the rack's half sizes for `tubes` (as `RACK`)
+fn rack_size(tubes: usize) -> (f32, f32, f32) {
+    let (cols, ends) = rack_shape(tubes);
+    (RACK.0, RACK.1 + (cols as f32 - 2.0) * RACK_COL * 0.5, if ends == 1 { 0.85 } else { RACK.2 })
+}
+
+/// where a rack's tube `k` holds its rocket, in the rack's frame (out +X,
+/// across Y, along the hull Z): side by side in two layers out from the
+/// hull (at either end, for a long rack), the inner layer first
+fn rack_slot_raw(k: usize, tubes: usize) -> Vec3 {
+    let (cols, ends) = rack_shape(tubes);
+    let (col, layer, end) = ((k % cols) as f32, ((k / cols) % 2) as f32, (k / (cols * 2)).min(ends - 1));
+    let z = if ends == 1 { 0.0 } else { RACK_ENDS[end] };
+    Vec3::new((layer - 0.5) * RACK_LAYER, (col - (cols as f32 - 1.0) * 0.5) * RACK_COL, z)
 }
 
 /// A missile bay's rack under `parent`: an open launch rack against the
@@ -1516,21 +1535,27 @@ fn rack_slot_raw(k: usize) -> Vec3 {
 /// corners, and its rockets hung each on a launch rail of its own, two
 /// side by side, two layers out, two end to end, noses forward; those
 /// loaded (`loaded`: their marks + 1, 0 for an empty rail).
-pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; crate::weapons::SLOTS], mk: u8) {
-    let mk = mk.max(1);
+pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, loaded: [u8; crate::weapons::SLOTS], model: u8) {
+    let tubes = crate::modules::bay_tubes(model);
+    let band = mark_material(materials, Kind::MissileBay, model.max(1));
+    let mk = crate::modules::bay_mark(model).max(1);
     let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
     let steel = mat(materials, [0.6, 0.61, 0.63], 0.9, 0.3);
-    let band = mark_material(materials, Kind::MissileBay, mk);
     let plate = mat(materials, if mk == 4 { [0.8, 0.82, 0.84] } else { [0.3, 0.31, 0.32] }, 0.5, 0.5);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(parent).add_child(e);
     };
-    let (hx, hy, hz) = RACK;
+    let (hx, hy, hz) = rack_size(tubes);
+    let short = rack_shape(tubes).1 == 1;
     // the mounting beam against the hull
     add(commands, Mesh::from(Cuboid::new(0.08, 0.16, hz * 2.0)), &dark, Transform::from_xyz(-hx, 0.0, 0.0));
     // the frames across: at either end and the middle, open rectangles
+    // (a short rack's middle frame would cut through its rockets)
     for z in [-hz, 0.0, hz] {
+        if short && z == 0.0 {
+            continue;
+        }
         for y in [-hy, hy] {
             add(commands, Mesh::from(Cuboid::new(hx * 2.0, 0.04, 0.05)), &dark, Transform::from_xyz(0.0, y, z));
         }
@@ -1572,8 +1597,8 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
         }
     }
     // a launch rail for each rocket, struts from the frames
-    for k in 0..crate::weapons::SLOTS {
-        let at = rack_slot_raw(k);
+    for k in 0..tubes {
+        let at = rack_slot_raw(k, tubes);
         let rail = at + Vec3::new(-0.09, 0.0, 0.0);
         add(commands, Mesh::from(Cuboid::new(0.03, 0.04, 1.3)), &steel, Transform::from_translation(rail));
         for dz in [-0.5f32, 0.5] {
@@ -1585,11 +1610,11 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
         }
     }
     // the rockets, hung on their rails
-    for (k, &m) in loaded.iter().enumerate() {
+    for (k, &m) in loaded.iter().enumerate().take(tubes) {
         if m == 0 {
             continue;
         }
-        let e = commands.spawn((Transform::from_translation(rack_slot_raw(k)).with_scale(Vec3::splat(0.62)), Visibility::Inherited)).id();
+        let e = commands.spawn((Transform::from_translation(rack_slot_raw(k, tubes)).with_scale(Vec3::splat(0.62)), Visibility::Inherited)).id();
         commands.entity(parent).add_child(e);
         crate::weapons::build_missile(commands, e, meshes, materials, (m - 1) as usize, false);
     }

@@ -12,7 +12,7 @@
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
-//! (jump to system N, however far), `missiles` (two of each type aboard), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
+//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>, ResMut<crate::objects::Objects>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>, ResMut<crate::objects::Objects>, ResMut<crate::weapons::Missiles>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -773,10 +773,28 @@ fn run(
                 }
             }
             // a full missile bay: two of each type
+            // the missile bays, by model (41: four tubes Mk1, 62: six Mk2,
+            // 3: eight Mk3), in place of those fitted: `bays 41 62 3`
+            "bays" => {
+                use crate::modules::Kind;
+                ship.fit.set(Kind::MissileBay, 0);
+                for m in arg.split_whitespace().filter_map(|v| v.parse::<u8>().ok()) {
+                    ship.fit.add_marked(Kind::MissileBay, m);
+                }
+                ship.bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
+            }
+            // arm all the missile bays
+            "armbays" => {
+                let n = crate::weapons::bays(&ship);
+                extra.11.armed = [true; crate::weapons::MAX_BAYS];
+                extra.11.armed[n.min(crate::weapons::MAX_BAYS)..].fill(false);
+            }
             "missiles" => {
                 let fitted = crate::weapons::bays(&ship);
+                let sizes: Vec<usize> = (0..fitted).map(|b| crate::weapons::tubes_of(&ship, b)).collect();
                 for (b, bay) in ship.bays.iter_mut().enumerate().take(fitted) {
-                    for (s, slot) in bay.iter_mut().enumerate() {
+                    let size = sizes[b];
+                    for (s, slot) in bay.iter_mut().enumerate().take(size) {
                         *slot = Some(((b * crate::weapons::SLOTS + s) / 2 % crate::weapons::N_MISSILES) as u8);
                     }
                 }

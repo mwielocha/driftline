@@ -116,7 +116,8 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
 /// What a module of `kind` does for this ship, fitted or not.
 fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
     let mk = ship.fit.mk(kind);
-    let name = ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string());
+    // (several missile bays, of their sizes: told in the line under)
+    let name = if kind == Kind::MissileBay && mk > 0 { "Missile bays".to_string() } else { ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string()) };
     let what = match kind {
         Kind::Engines => format!("main engine and retros x{:.2}, fuel x{:.2}", crate::modules::engine_k(mk), crate::modules::engine_fuel_k(mk)),
         Kind::Thrusters => {
@@ -130,7 +131,10 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
             let marks: Vec<String> = ship.fit.drone_marks().iter().map(|&m| crate::modules::mark_label(Kind::Drone, m)).collect();
             if marks.is_empty() { "mines asteroids (G)".to_string() } else { format!("{} fitted ({}): mine asteroids (G)", marks.len(), marks.join(", ")) }
         }
-        Kind::MissileBay => format!("{} missiles aboard", crate::weapons::total(ship)),
+        Kind::MissileBay => {
+            let racks: Vec<String> = ship.fit.marks(Kind::MissileBay).iter().map(|&m| format!("{} of {}", crate::modules::mark_label(Kind::MissileBay, m), crate::modules::bay_tubes(m))).collect();
+            if racks.is_empty() { "fires missiles (Enter), once armed".to_string() } else { format!("{} fitted ({}): {} / {} missiles aboard", racks.len(), racks.join(", "), crate::weapons::total(ship), crate::weapons::capacity(ship)) }
+        }
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
         Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
         Kind::FuelPump => "pumps fuel from the hold into the tank".to_string(),
