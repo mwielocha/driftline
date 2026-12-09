@@ -412,7 +412,7 @@ fn figures(m: &Module) -> Vec<(String, String)> {
             vec![r("turning", format!("x{t:.1}")), r("side push", format!("x{p:.1}"))]
         }
         Kind::JumpDrive => vec![r("jump range", format!("{:.0} ly", crate::galaxy::drive_range(m.mk))), r("warm-up", format!("{} s", modules::drive_warmup(m.mk)))],
-        Kind::Drone => vec![r("reach", crate::hud::fmt_dist(crate::drone::drone_range(m.mk))), r("mines a load in", format!("{:.0} s", crate::drone::drone_mine_secs(m.mk)))],
+        Kind::Drone => vec![r("fetches containers within", crate::hud::fmt_dist(crate::drone::drone_range(m.mk))), r("mines a load in", format!("{:.0} s", crate::drone::drone_mine_secs(m.mk)))],
         Kind::Pds => {
             let g = crate::pds::spec(m.mk);
             vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a missile", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
