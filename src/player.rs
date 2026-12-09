@@ -236,6 +236,13 @@ pub struct Ship {
     /// a scan going on (scan.rs): of which ship, begun and done when
     /// (game time)
     pub scan: Option<(u32, f64, f64)>,
+    /// the station's customs: whether they have had their chance at the
+    /// ship this approach, and a scan of it under way (done when)
+    pub customs_rolled: bool,
+    pub customs_due: Option<f64>,
+    /// the system whose station's defence force is after the ship (its
+    /// ports shut to it meanwhile)
+    pub wanted: Option<usize>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -561,6 +568,9 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         object_done: Vec::new(),
         bumps: Vec::new(),
         scan: None,
+        customs_rolled: false,
+        customs_due: None,
+        wanted: None,
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],

@@ -1,6 +1,6 @@
 [package]
 name = "driftline"
-version = "0.24.15"
+version = "0.25.0"
 edition = "2024"
 
 [dependencies]

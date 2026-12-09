@@ -697,6 +697,7 @@ SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
           (Off, Defence: missiles only, Offence: the locked ship only, Auto: both)
+SCAN      /: scan the targeted ship (with a scanner): its cargo and where it is bound
 RAILGUN   click a gun's tile in the Weapon control window to switch it on (or All on):
           a crosshair in the middle, red while it charges, green when ready; Space or
           Fire fires the next gun charged, straight ahead

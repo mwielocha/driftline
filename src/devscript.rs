@@ -12,7 +12,7 @@
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
-//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `scanner N` / `jammer N` (fit one of mark N), `gallery` (the spy telescope designs, side by side), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
+//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `scanner N` / `jammer N` (fit one of mark N), `smuggle N` (N t of narcotics aboard), `customs` (the station's customs scan you), `tdefender` (target the station's nearest defender), `gallery` (the spy telescope designs, side by side), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
@@ -553,6 +553,15 @@ fn run(
                 }
             }
             // target the nearest warship flying here
+            // N t of narcotics aboard (outlawed near everywhere)
+            "smuggle" => {
+                ship.cargo[crate::market::CONTRABAND] = arg.trim().parse().unwrap_or(5);
+            }
+            // the station's customs scan the ship now
+            "customs" => {
+                ship.customs_rolled = true;
+                ship.customs_due = Some(clock.t + 1.0);
+            }
             // target the nearest of the station's defence force
             "tdefender" => {
                 if let Some(f) = fleet.as_ref() {

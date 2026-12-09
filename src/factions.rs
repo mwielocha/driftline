@@ -211,6 +211,10 @@ pub const REFUSE: f32 = -40.0;
 
 /// Does station `st` refuse the player docking: what it says if so.
 pub fn refuses(ship: &crate::player::Ship, model: &crate::world::SystemModel, st: usize) -> Option<String> {
+    // (wanted here: its defence force after you)
+    if ship.wanted == Some(model.index) && Some(st) == model.hub {
+        return Some(format!("{} refuses you docking: its defence force is after you.", model.bodies[st].name));
+    }
     let f = station_owner(model.station_info(st))?;
     let s = ship.standing[f as usize];
     (s <= REFUSE).then(|| format!("{} ({}) refuses you docking: your standing with it is {s:+.0}.", model.bodies[st].name, FACTIONS[f as usize].name))

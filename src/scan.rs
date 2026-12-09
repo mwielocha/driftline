@@ -83,3 +83,103 @@ pub fn scanning(keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship:
     let goods: Vec<String> = fleet.npc(id).map_or(Vec::new(), |n| (0..crate::market::N_GOODS).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], crate::market::GOODS[g])).collect());
     msg.show(format!("Scan of {name} done: {}.", if goods.is_empty() { "its hold empty".to_string() } else { goods.join(", ") }));
 }
+
+/// customs try a scan of a ship coming within this of the station, m;
+/// another chance once it has been this far off
+pub const CUSTOMS_RANGE: f64 = 10_000.0;
+const CUSTOMS_RESET: f64 = 25_000.0;
+/// the station's defence force comes for the player fighting within this
+/// of it, m (a ship leaving can still be caught before it jumps, well out)
+pub const DEFENCE_RANGE: f64 = 15_000.0;
+/// customs take this long to scan a ship, s
+const CUSTOMS_SECS: f64 = 6.0;
+
+/// How likely the customs are to scan a ship whose owner the player
+/// stands at `s` with: a third or so at nothing, less the better liked,
+/// never none.
+pub fn customs_chance(s: f32) -> f64 {
+    (0.35 - s as f64 / 250.0).clamp(0.08, 0.6)
+}
+
+/// The station's customs: a ship coming in may be scanned (by the
+/// station's standing with the player, while it has a defence force out);
+/// contraband found, the force comes for it.
+pub fn customs(clock: Res<SimClock>, mut ship: ResMut<Ship>, mut fleet: ResMut<Fleet>, model: Res<crate::world::SystemModel>, mut msg: ResMut<Message>, mut seed: Local<u64>) {
+    let t = clock.t;
+    // (wanted here while the defence force is after you)
+    let roused = fleet.defence_roused(t);
+    if roused {
+        ship.wanted = Some(model.index);
+    } else if ship.wanted.is_some() {
+        ship.wanted = None;
+    }
+    let Some(hub) = model.hub else { return };
+    if ship.docked || ship.wrecked.is_some() {
+        ship.customs_rolled = false;
+        ship.customs_due = None;
+        return;
+    }
+    let st = model.station_info(hub);
+    let owner = crate::factions::station_owner(st);
+    let d = (model.station_frame(hub, t).0 - ship.pos).length();
+    if d > CUSTOMS_RESET {
+        ship.customs_rolled = false;
+    }
+    *seed = seed.wrapping_add(1);
+    let mut rng = Rng::new((t * 977.0) as u64 ^ *seed ^ 0xC057);
+    if !ship.customs_rolled && d < CUSTOMS_RANGE && fleet.defence_here() {
+        ship.customs_rolled = true;
+        let s = owner.map_or(0.0, |f| ship.standing[f as usize]);
+        if rng.f64() < customs_chance(s) {
+            ship.customs_due = Some(t + CUSTOMS_SECS);
+            msg.show(format!("{} customs are scanning your ship...", st.name));
+        }
+    }
+    let Some(due) = ship.customs_due else { return };
+    if t < due {
+        return;
+    }
+    ship.customs_due = None;
+    // (your jammer may foil it)
+    if rng.f64() < modules::jam_chance(ship.fit.mk(Kind::Jammer)) {
+        msg.show(format!("{} customs' scan failed: your jammer held it off.", st.name));
+        return;
+    }
+    let found: Vec<String> = (0..crate::market::N_GOODS).filter(|&g| ship.cargo[g] > 0 && crate::market::illegal(owner, g)).map(|g| format!("{} t {}", ship.cargo[g], crate::market::GOODS[g])).collect();
+    if found.is_empty() {
+        msg.show(format!("{} customs: scanned, nothing outlawed aboard. Fly safe.", st.name));
+        return;
+    }
+    crate::factions::on_attack(&mut ship.standing, owner);
+    fleet.rouse_defence(t, &format!("{} customs found contraband aboard ({}).", st.name, found.join(", ")));
+}
+
+/// The player fighting near the station (`at`, where its shot landed):
+/// its defence force comes for it.
+pub fn misbehaving(fleet: &mut Fleet, model: &crate::world::SystemModel, at: bevy::math::DVec3, t: f64) {
+    let Some(hub) = model.hub else { return };
+    if (model.station_frame(hub, t).0 - at).length() > DEFENCE_RANGE {
+        return;
+    }
+    // (already on their way: no more said)
+    if fleet.defence_roused(t) {
+        return;
+    }
+    let name = model.bodies[hub].name.clone();
+    fleet.rouse_defence(t, &format!("You opened fire near {name}."));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Customs scan more often the worse the player stands, but never
+    /// never, nor always.
+    #[test]
+    fn customs_chance_by_standing() {
+        assert!(customs_chance(-100.0) > customs_chance(0.0));
+        assert!(customs_chance(0.0) > customs_chance(50.0));
+        assert!(customs_chance(100.0) >= 0.08);
+        assert!(customs_chance(-100.0) <= 0.6);
+    }
+}

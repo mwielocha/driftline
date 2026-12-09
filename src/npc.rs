@@ -2373,6 +2373,38 @@ impl Fleet {
         })
     }
 
+    /// The station's defence force (those of it flying here) comes for
+    /// the player, for `why`: whether there is one.
+    pub fn rouse_defence(&mut self, t: f64, why: &str) -> bool {
+        let mut any = false;
+        let Fleet { npcs, live, news, .. } = self;
+        for l in live.iter() {
+            let n = &mut npcs[l.idx];
+            if !n.post {
+                continue;
+            }
+            if n.alert_until < t {
+                n.next_fire = n.next_fire.max(t + 4.0);
+            }
+            n.alert_until = t + ALERT_SECS;
+            any = true;
+        }
+        if any {
+            news.push(format!("WARNING: {why} The station's defence force is coming for you!"));
+        }
+        any
+    }
+
+    /// the station's defence force after the player already
+    pub fn defence_roused(&self, t: f64) -> bool {
+        self.live.iter().any(|l| self.npcs[l.idx].post && self.npcs[l.idx].alert_until > t)
+    }
+
+    /// the station's defence force flying here, any of it
+    pub fn defence_here(&self) -> bool {
+        self.live.iter().any(|l| self.npcs[l.idx].post)
+    }
+
     /// Ship `id` has been fired on by the player: the warships flying
     /// within `PATROL_RANGE` of it (it among them) take up the hunt.
     pub fn rouse_patrols(&mut self, id: u32, t: f64) {
