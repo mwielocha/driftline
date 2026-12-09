@@ -1207,8 +1207,10 @@ plain.
   dock).
 - **Mining contracts**, at the mining corporations' stations: mine so
   many tonnes of ore off a named asteroid of that system with your drones
-  (what they bring back off it counts) and bring it to the station. Not
-  without a drone, nor without the room in the hold.
+  (what they bring back off it counts) and bring it back to the station
+  that gave the work. Well paid: 3,000 cr and, a tonne, three times what
+  the ore sells for there and 150 more. Not without a drone, nor without
+  the room in the hold.
 
 Each offer says who gives it, (coloured by how hard it is: green easy,
 amber harder, red hard) what it is, where (a target's system as

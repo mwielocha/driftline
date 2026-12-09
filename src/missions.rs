@@ -133,7 +133,7 @@ impl Mission {
             Task::Bounty { .. } => format!("destroy the pirate {}", self.name),
             Task::Cargo { good, tonnes, to, .. } => format!("deliver {tonnes} t of {} to {}, {} system", market::GOODS[*good], self.name, galaxy.systems[*to].name),
             Task::Raid { .. } => format!("bring down the freighter {}", self.name),
-            Task::Mine { good, tonnes, .. } => format!("mine {tonnes} t of {} off the asteroid {} and bring it to {}", market::GOODS[*good].to_lowercase(), self.name, self.station),
+            Task::Mine { good, tonnes, .. } => format!("mine {tonnes} t of {} off the asteroid {} and bring it back to {}", market::GOODS[*good].to_lowercase(), self.name, self.station),
         }
     }
 
@@ -155,6 +155,7 @@ impl Mission {
             }
             Task::Mine { tonnes, got, .. } => {
                 s += &format!("\nwhere: the asteroid {}, {} system\n", self.name, galaxy.systems[self.from].name);
+                s += &format!("bring it back to: {}, where the work was given\n", self.station);
                 if taken {
                     s += &format!("mined: {} of {tonnes} t\n", (*got).min(*tonnes));
                 } else {
@@ -375,7 +376,9 @@ impl Missions {
                     m.name = model.bodies[rock].name.clone();
                     m.level = level(tonnes as f64 / 8.0, 1.6, 3.0);
                     m.secs = 30.0 * HOUR + tonnes as f64 * HOUR;
-                    m.reward = ((1200.0 + tonnes as f64 * (prices[good] as f64 * 1.5 + 60.0)) / 50.0).round() as i64 * 50;
+                    // (well paid: a good deal more than the ore would sell
+                    // for, the trips and the drone's time paid for)
+                    m.reward = ((3000.0 + tonnes as f64 * (prices[good] as f64 * 3.0 + 150.0)) / 100.0).round() as i64 * 100;
                     m.standing = [0.0, 2.0, 3.0, 5.0][m.level as usize];
                     out.push(m);
                 }
@@ -509,7 +512,7 @@ pub fn track(
                 if m.from == sys && r == rock && *got < tonnes {
                     *got = (*got + n).min(tonnes);
                     if *got >= tonnes {
-                        msg.show(format!("Mining: {tonnes} t off {} aboard: bring it to {}.", m.name, m.station));
+                        msg.show(format!("Mining: {tonnes} t off {} aboard: bring it back to {}.", m.name, m.station));
                     }
                 }
             }
@@ -592,7 +595,7 @@ pub fn markers(missions: &Missions, fleet: &Fleet) -> Vec<(usize, Spot, String)>
                     let _ = station;
                     (Spot::Body(rock), format!("M{} mine: {}", k + 1, m.name))
                 }
-                Task::Mine { station, .. } => (Spot::Body(station), format!("M{} bring the ore", k + 1)),
+                Task::Mine { station, .. } => (Spot::Body(station), format!("M{} bring the ore back", k + 1)),
             };
             Some((sys, spot, label))
         })
