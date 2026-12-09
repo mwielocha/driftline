@@ -128,7 +128,7 @@ behind (no target picked, no camera turned).
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
-| N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
+| N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive). There is no destination until you pick one (N, or a click on the star map), and none again once you have jumped |
 | M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
 

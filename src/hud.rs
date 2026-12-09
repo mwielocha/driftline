@@ -1314,7 +1314,7 @@ pub fn update(
             let d = galaxy.systems[j].pos.distance(galaxy.systems[model.index].pos);
             p += &format!("jump to {}: {:.1} ly, {:.1} t of fuel", galaxy.systems[j].name, d, d * 0.45);
         }
-        None => p += "no system within jump range",
+        None => p += "no jump destination: N or the star map (M) picks one",
     }
     panel.0 = p;
 
