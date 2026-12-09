@@ -548,8 +548,11 @@ drifts back to the usual level.
 
 Other freighters ply the trade routes. Each system has its own fleet, two
 ships for an outpost and up to fourteen for a big world (bigger worlds see
-bigger ships), in the same ten designs. A ship docks at a free port,
-unloads, loads for its next run (a neighbouring system in jump range, with
+bigger ships), in the same ten designs. A ship docks at a free port
+(one nobody holds and with no other ship close in front of it, within
+400 m out and 80 m off its line: a ship backing out, waiting, or the
+player's hanging about there keeps it reserved, and your autopilot's
+docking passes it over the same way), unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
 show), and leaves 3 to 10 minutes after docking: it backs out of the
 port, burns clear of the planet and jumps. Ships jump in some 30 radii

@@ -77,6 +77,21 @@ pub struct Dock {
     pub ports: Vec<crate::station::DockPort>,
     pub shape: crate::station::StationShape,
     pub occupied: Vec<Option<u32>>,
+    /// a ship out in space close in front of each port (the nearest, by
+    /// id; `PLAYER_NEAR` the player's): no other ship goes to dock there
+    /// while it is (npc::crowd_ports)
+    pub near: Vec<Option<u32>>,
+}
+
+/// the player's ship in `Dock::near`
+pub const PLAYER_NEAR: u32 = u32::MAX - 100;
+
+impl Dock {
+    /// port `i` is free for ship `me` to dock at: nobody holds it, and no
+    /// other ship hangs about in front of it
+    pub fn free_for(&self, i: usize, me: u32) -> bool {
+        self.occupied.get(i).is_some_and(|o| o.is_none()) && self.near.get(i).is_none_or(|n| n.is_none_or(|n| n == me))
+    }
 }
 
 impl SystemModel {
@@ -778,7 +793,7 @@ pub fn spawn_system_visuals(
                 let k = model.station_no(i);
                 let st = &model.info.stations[k];
                 let (ports, shape) = crate::station::spawn(commands, i, st.seed, st.size(), st.shipyard, crate::factions::station_owner(st), meshes, materials, images);
-                docks[k] = Dock { occupied: vec![None; ports.len()], ports, shape };
+                docks[k] = Dock { occupied: vec![None; ports.len()], near: vec![None; ports.len()], ports, shape };
             }
         }
     }

@@ -970,10 +970,11 @@ pub fn held(ship: &Ship, model: &SystemModel) -> Held {
     [if ship.docked && at_hub(ship.station) { ship.port } else { None }, ship.docking.filter(|d| at_hub(d.station)).map(|d| d.port)]
 }
 
-/// a port nobody holds, NPC or player; the nearest to `near`
-fn free_port(model: &SystemModel, held: Held, near: DVec3, t: f64) -> Option<usize> {
+/// a port nobody holds, NPC or player, and no other ship hangs about in
+/// front of; the nearest to `near`, for ship `me`
+fn free_port(model: &SystemModel, held: Held, near: DVec3, t: f64, me: u32) -> Option<usize> {
     (0..model.dock(hub(model)).ports.len())
-        .filter(|&i| model.dock(hub(model)).occupied.get(i).is_some_and(|o| o.is_none()))
+        .filter(|&i| model.dock(hub(model)).free_for(i, me))
         .filter(|&i| !held.contains(&Some(i)))
         .min_by(|&a, &b| {
             let d = |i: usize| {
@@ -1002,7 +1003,7 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
     let (pos, vel, rot, mode, to) = match npc.leg {
         // (never in a system)
         Leg::Lost => return,
-        Leg::Docked { until, .. } => match free_port(model, held, sp, t) {
+        Leg::Docked { until, .. } => match free_port(model, held, sp, t, npc.id) {
             Some(port) => {
                 let (p, v, q) = model.docked_pose(hub(model), port, t, nose);
                 model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
@@ -1262,7 +1263,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.vel = sv1;
                     l.spin = DVec3::ZERO;
                     t = t1;
-                    if let Some(port) = free_port(model, held, l.pos, t) {
+                    if let Some(port) = free_port(model, held, l.pos, t, npc.id) {
                         model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
                         l.mode = Mode::Docking(Docking::new(hub(model), port));
                     }
@@ -1650,7 +1651,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let push = ((sv - l.vel) / 2.0).clamp_length_max(p.rcs);
                 a += push;
                 l.rcs = l.rot.inverse() * push / p.rcs;
-                if let Some(port) = free_port(model, held, l.pos, t) {
+                if let Some(port) = free_port(model, held, l.pos, t, npc.id) {
                     model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
                     l.mode = Mode::Docking(Docking::new(hub(model), port));
                 }
@@ -2251,6 +2252,46 @@ impl Fleet {
 
 /// Run the fleet up to the game time; models come and go with the ships.
 #[allow(clippy::too_many_arguments)]
+/// how far out in front of a port, and how far off its line, a ship out
+/// in space keeps others from docking there, m
+const PORT_CLEAR_OUT: f64 = 400.0;
+const PORT_CLEAR_SIDE: f64 = 80.0;
+
+/// Mark the ports with a ship close in front of them (out in space, not
+/// docked or docking: those hold their own ports), the nearest such ship
+/// each, so no other ship goes to dock there meanwhile.
+fn crowd_ports(model: &mut SystemModel, fleet: &Fleet, ship: &Ship, t: f64) {
+    let mut loose: Vec<(u32, DVec3)> = fleet.live.iter().filter(|l| !matches!(l.mode, Mode::Docked { .. } | Mode::Docking(_))).map(|l| (fleet.npcs[l.idx].id, l.pos)).collect();
+    if !ship.docked && ship.docking.is_none() && ship.wrecked.is_none() {
+        loose.push((crate::world::PLAYER_NEAR, ship.pos));
+    }
+    for k in 0..model.stations.len() {
+        let st = model.stations[k];
+        let n = model.docks.get(k).map_or(0, |d| d.ports.len());
+        let mut near = vec![None; n];
+        // (only a station with a ship about it)
+        let sp = model.station_frame(st, t).0;
+        if loose.iter().any(|(_, p)| (*p - sp).length() < 5_000.0) {
+            for (i, slot) in near.iter_mut().enumerate() {
+                let (face, dir) = model.port_frame(st, i, t);
+                let mut best = f64::MAX;
+                for &(id, p) in &loose {
+                    let rel = p - face;
+                    let out = rel.dot(dir);
+                    let off = (rel - dir * out).length();
+                    if (-20.0..PORT_CLEAR_OUT).contains(&out) && off < PORT_CLEAR_SIDE && rel.length() < best {
+                        best = rel.length();
+                        *slot = Some(id);
+                    }
+                }
+            }
+        }
+        if let Some(d) = model.docks.get_mut(k) {
+            d.near = near;
+        }
+    }
+}
+
 pub fn simulate(
     mut commands: Commands,
     mut fleet: ResMut<Fleet>,
@@ -2271,6 +2312,7 @@ pub fn simulate(
     }
     let watched = model.hub.is_some_and(|h| (model.station_frame(h, clock.t).0 - ship.pos).length() < WATCH_RANGE);
     let held = held(&ship, &model);
+    crowd_ports(&mut model, &fleet, &ship, clock.t);
     for e in fleet.advance(&mut model, held, watched, clock.t) {
         if e != Entity::PLACEHOLDER {
             commands.entity(e).despawn();
@@ -2372,6 +2414,37 @@ pub fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ship hanging close in front of a port keeps the traffic from
+    /// docking there (and the player's ship from docking at another's).
+    #[test]
+    fn ports_in_use_are_left_alone() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        let n = ports.len();
+        model.dock_mut(h).occupied = vec![None; n];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let fleet = generate(&g);
+        let mut ship = crate::player::new_ship(&g, &model, 0.0);
+        ship.docked = false;
+        // the player 150 m out in front of the port the traffic would take
+        let (face, dir) = model.port_frame(h, 0, 0.0);
+        let want = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7).unwrap();
+        let (face, dir) = model.port_frame(h, want, 0.0);
+        ship.pos = face + dir * 150.0;
+        crowd_ports(&mut model, &fleet, &ship, 0.0);
+        assert_eq!(model.dock(h).near[want], Some(crate::world::PLAYER_NEAR));
+        let other = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7);
+        assert!(other.is_some_and(|p| p != want), "{other:?}");
+        // gone far off: free again
+        ship.pos = face + dir * 3000.0;
+        crowd_ports(&mut model, &fleet, &ship, 0.0);
+        assert_eq!(model.dock(h).near[want], None);
+    }
 
     /// The timetable's flight in from the arrival point matches the real
     /// one (flown with the autopilot and docking computer, as when the

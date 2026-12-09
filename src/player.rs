@@ -77,7 +77,8 @@ pub fn lost(ship: &mut Ship, by: &str) {
 fn choose_port(model: &SystemModel, st: usize, ship: &Ship, t: f64) -> Option<usize> {
     // ports NPC ships hold are taken
     let dock = model.dock(st);
-    (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).min_by(|&a, &b| {
+    // (and those with another ship close in front of them)
+    (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none()) && dock.near.get(i).is_none_or(|n| n.is_none_or(|n| n == crate::world::PLAYER_NEAR))).min_by(|&a, &b| {
         let reach = |i: usize| {
             let (face, dir) = model.port_frame(st, i, t);
             (face + dir * 50.0 - ship.pos).length()
