@@ -226,6 +226,7 @@ pub fn begin_run(mut commands: Commands, chosen: Option<Res<Chosen>>, pending: O
         commands.insert_resource(p.0.stocks.clone());
         commands.insert_resource(p.0.deposits.clone());
         commands.insert_resource(p.0.missions.clone());
+        commands.insert_resource(p.0.objects.clone());
         commands.remove_resource::<crate::savegame::PendingLoad>();
         msg.log.clear();
         msg.show(format!("Game loaded: docked at {}.", model.bodies[ship.station].name));
@@ -269,6 +270,8 @@ pub fn teardown(world: &mut World) {
     reset::<crate::market::Stocks>(world);
     reset::<crate::drone::Drones>(world);
     reset::<crate::drone::Deposits>(world);
+    reset::<crate::objects::Objects>(world);
+    reset::<crate::objects::Here>(world);
     reset::<crate::weapons::Missiles>(world);
     reset::<crate::weapons::FireRequest>(world);
     reset::<crate::pds::Guns>(world);

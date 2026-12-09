@@ -1213,6 +1213,26 @@ freighter only when hated (below -60); one that does comes for you as
 if fired on ("... is coming for you!"). At -40 or below, a faction's
 stations turn you away: no docking, by hand, with L or the autopilot.
 
+## Objects in space
+
+Most systems have a few man-made objects in orbit round their moons and
+asteroids, low over them (a moon's some hundreds of km up, an
+asteroid's a few km), each built and held by a faction (mostly those
+with stations there; never the pirates):
+
+- **surveillance satellites**: a camera on a small foil-wrapped bus,
+  looking down at what it orbits, two solar wings;
+- **long-distance communication arrays**: a big dish on a long truss,
+  turned out to the other systems, smaller dishes at the truss ends;
+- **spy telescopes**: a long tube looking down, its sunshade cut aslant.
+
+Each blinks a red light, carries a drone docking port, and can be
+targeted (Tab, the Objects filter, or a click on it or its label,
+lilac, its name and its faction's tag): the Target window gives its
+kind, its owner, its hull and what it orbits. Every system's objects are
+the same each game; what becomes of them (their hulls, who holds them,
+which are gone) is saved.
+
 ## Missions
 
 The factions give out work at their stations: the station screen's
@@ -1317,6 +1337,8 @@ title screen says which version wrote it.
   of space so nothing overlaps.
 - `hud.rs`: what the HUD windows show, and the markers and labels in the
   view.
+- `objects.rs`: the objects in space (satellites, communication arrays,
+  telescopes): generated per system, tracked, drawn, labelled.
 - `hud_window.rs`: the windows, the taskbar, and the buttons that press
   the game's keys.
 - `target_view.rs`: the Target window's picture: its camera: an orbit round the

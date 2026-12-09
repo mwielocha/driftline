@@ -17,7 +17,7 @@
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
-//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `rail N` (a railgun Mk N,
+//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `rail N` (a railgun Mk N,
 //! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
@@ -333,7 +333,9 @@ fn run(
             // (off its side), facing it
             "nearship" => {
                 if let (Ok(d), Some(id), Some(f)) = (arg.trim().parse::<f64>(), ship.target_ship, fleet.as_ref()) {
-                    if let Some((p, v, q)) = f.state(id) {
+                    // (an object in space as well as a ship)
+                    let obj = ship.objects.iter().find(|o| o.id == id).map(|o| (o.pos, o.vel, o.rot));
+                    if let Some((p, v, q)) = obj.or_else(|| f.state(id)) {
                         let side = q * bevy::math::DVec3::new(0.6, 0.5, 0.3).normalize();
                         ship.docked = false;
                         ship.port = None;
@@ -341,6 +343,13 @@ fn run(
                         ship.vel = v;
                         ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -side);
                     }
+                }
+            }
+            // target the system's Nth object in space (from 0)
+            "tobject" => {
+                let k = arg.trim().parse::<usize>().unwrap_or(0);
+                if let Some(o) = ship.objects.get(k) {
+                    ship.target_ship = Some(o.id);
                 }
             }
             // the targeted ship out of its port, D m off the station

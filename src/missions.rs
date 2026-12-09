@@ -141,6 +141,11 @@ impl Mission {
         }
     }
 
+    /// the object in space it is about, if any
+    pub fn object(&self) -> Option<u32> {
+        None
+    }
+
     /// the target ship, if it has one
     pub fn target(&self) -> Option<u32> {
         match self.task {

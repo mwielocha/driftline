@@ -1066,6 +1066,16 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         title = "CARGO CONTAINER".to_string();
         sub = "from a wreck, adrift".to_string();
         s = format!("{} t of {}\na drone ordered to Collect brings it in\n", crate::ships::CONTAINER_T, market::GOODS[c.good].to_lowercase());
+    } else if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
+        title = format!("{}{}", o.name, if ship.lock == Some(o.id) { "  LOCKED" } else { "" });
+        sub = format!("{}, {}", o.kind.name(), crate::factions::FACTIONS[o.owner as usize].name);
+        bars.push(("HULL", o.hull, format!("{:.0}%", o.hull * 100.0)));
+        s = format!(
+            "in orbit round {}\nmass {:.0} t, {:.0} m across\na drone docking port: a drone can repair it, hack it or download its data\n",
+            model.bodies.get(o.parent).map_or("?", |b| b.name.as_str()),
+            o.kind.size() * 0.6,
+            o.kind.size()
+        );
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
         title = format!("{} MISSILE", ty.name.to_uppercase());
@@ -1568,6 +1578,7 @@ pub fn click_select(
         .map(|m| (m.id, m.pos))
         .chain(ship.drones_out.iter().map(|d| (d.0, d.1)))
         .chain(ship.crates.iter().map(|c| (c.id, c.pos)))
+        .chain(ship.objects.iter().map(|o| (o.id, o.pos)))
         .collect();
     for (id, p) in fleet.positions().chain(tracks) {
         let rel = p - ship.pos;

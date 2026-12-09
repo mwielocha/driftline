@@ -68,6 +68,8 @@ pub struct SaveGame {
     pub stocks: Stocks,
     pub deposits: Deposits,
     pub missions: crate::missions::Missions,
+    /// what has become of the objects in space
+    pub objects: crate::objects::Objects,
 }
 
 /// A saved game to start the game from (it is built from it).
@@ -185,7 +187,8 @@ pub fn write(slot: usize, save: &SaveGame) -> Result<(), String> {
 }
 
 /// The game as it stands, to save: only docked.
-pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, missions: &crate::missions::Missions) -> Result<SaveGame, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, missions: &crate::missions::Missions, objects: &crate::objects::Objects) -> Result<SaveGame, String> {
     if !ship.docked || ship.wrecked.is_some() {
         return Err("Dock at a station to save the game.".into());
     }
@@ -213,13 +216,14 @@ pub fn capture(ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate
         stocks: stocks.clone(),
         deposits: deposits.clone(),
         missions: missions.clone(),
+        objects: objects.clone(),
     })
 }
 
 /// Save the game now into `slot` (from the game menu): what to say.
 #[allow(clippy::too_many_arguments)]
-pub fn save_now(slot: usize, ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, missions: &crate::missions::Missions, msg: &mut Message) -> bool {
-    match capture(ship, model, clock, fleet, stocks, deposits, missions).and_then(|s| write(slot, &s)) {
+pub fn save_now(slot: usize, ship: &Ship, model: &SystemModel, clock: &SimClock, fleet: &crate::npc::Fleet, stocks: &Stocks, deposits: &Deposits, missions: &crate::missions::Missions, objects: &crate::objects::Objects, msg: &mut Message) -> bool {
+    match capture(ship, model, clock, fleet, stocks, deposits, missions, objects).and_then(|s| write(slot, &s)) {
         Ok(()) => {
             msg.show(format!("Game saved in slot {} (version {}).", slot + 1, version_label()));
             true
@@ -257,6 +261,7 @@ pub struct SaveInputs<'w> {
     stocks: Res<'w, Stocks>,
     deposits: Res<'w, Deposits>,
     missions: Res<'w, crate::missions::Missions>,
+    objects: Res<'w, crate::objects::Objects>,
 }
 
 impl SaveInputs<'_> {
@@ -272,7 +277,7 @@ impl SaveInputs<'_> {
 
     /// Save the game into `slot` (from 0): whether it was.
     pub fn save(&self, slot: usize, clock: &SimClock, msg: &mut Message) -> bool {
-        save_now(slot, &self.ship, &self.model, clock, &self.fleet, &self.stocks, &self.deposits, &self.missions, msg)
+        save_now(slot, &self.ship, &self.model, clock, &self.fleet, &self.stocks, &self.deposits, &self.missions, &self.objects, msg)
     }
 }
 
@@ -324,7 +329,7 @@ pub fn slot_lists(mut commands: Commands, mut lists: Query<(Entity, &mut SlotLis
                 if save {
                     row.observe(move |ev: On<bevy::picking::events::PointerClick>, game: SaveInputs, mut msg: ResMut<Message>, mut clock: ResMut<SimClock>, mut menu: ResMut<crate::gamemenu::GameMenu>| {
                         if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                            save_now(k, &game.ship, &game.model, &clock, &game.fleet, &game.stocks, &game.deposits, &game.missions, &mut msg);
+                            save_now(k, &game.ship, &game.model, &clock, &game.fleet, &game.stocks, &game.deposits, &game.missions, &game.objects, &mut msg);
                             // (back to the game, where the message says how it went)
                             menu.close(&mut clock);
                         }

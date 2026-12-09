@@ -19,6 +19,7 @@ mod market;
 mod module_model;
 mod modules;
 mod npc;
+mod objects;
 mod npc_drones;
 mod pds;
 mod player;
@@ -71,6 +72,8 @@ fn main() {
         .init_resource::<market::Stocks>()
         .init_resource::<drone::Drones>()
         .init_resource::<drone::Deposits>()
+        .init_resource::<objects::Objects>()
+        .init_resource::<objects::Here>()
         .init_resource::<npc_drones::MinerDrones>()
         .init_resource::<npc_drones::SalvageDrones>()
         .init_resource::<weapons::Missiles>()
@@ -129,6 +132,8 @@ fn main() {
                 .chain()
                 .run_if(in_state(start::AppState::Game)),
         )
+        // the objects in space: tracked, drawn, labelled
+        .add_systems(Update, (objects::track, objects::place).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input).before(drone::keep))
         // the drone: launched, flown, drawn, reported
         .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::cradles, drone::dust, drone::status, drone::auto_button).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
