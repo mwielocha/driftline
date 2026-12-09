@@ -130,7 +130,7 @@ fn main() {
                 .run_if(in_state(start::AppState::Game)),
         )
         // the drone: launched, flown, drawn, reported
-        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::dust, drone::status).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
+        .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::cradles, drone::dust, drone::status).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::cards, weapons::turret_icons, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD

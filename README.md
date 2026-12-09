@@ -667,8 +667,14 @@ latches; an antenna up off the hub. The trim is the model's colour
 (Deepcore's Excavator has a ring of cutting teeth round the mast,
 Halvorsen's Longreach a long mast with a dish). It flies plate first,
 its blocks' upward thrusters pushing it and their downward ones
-slowing it, the side ones steering, the puffs showing. Each rides in
-its slot, docked by its plate, its arms out. Going out it backs straight
+slowing it, the side ones steering, the puffs showing. Each comes with
+its cradle, fitted in its slot on the hull: a low eight-sided plinth
+trimmed in the drone's colour with status lights round it (green with
+the drone aboard, amber while it is out), a receiving collar its plate
+drops into, four jointed arms with pistons whose jaws close over the
+cage's lower corners, and an umbilical hose to a coupling on its leg.
+Going out, the hose lets go and the jaws swing open; they close on it
+when it is home. Going out it backs straight
 out of its slot and turns round once clear, and it never flies through
 the ship: out and back it keeps clear of the hull, going round it if
 its way lies on the far side (coming in, the other way round).

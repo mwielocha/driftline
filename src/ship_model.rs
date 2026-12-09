@@ -1275,6 +1275,12 @@ fn build_modular(
                 commands.entity(root).add_child(head);
                 build_turret(commands, head, meshes, materials, mk.clamp(1, 4));
             }
+            Kind::Drone => {
+                // the drone's cradle (the drone itself: drone.rs)
+                let cradle = commands.spawn((crate::drone::cradle_mount(f, slot), Visibility::Inherited)).id();
+                commands.entity(root).add_child(cradle);
+                crate::drone::build_cradle(commands, cradle, meshes, materials, mk, Some((root, i)));
+            }
             Kind::FuelTank => {
                 // an extra tank strapped along the hull over its port: a
                 // banded drum on two saddles
