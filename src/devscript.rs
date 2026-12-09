@@ -12,7 +12,7 @@
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
-//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `gallery` (the spy telescope designs, side by side), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
+//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `scanner N` / `jammer N` (fit one of mark N), `gallery` (the spy telescope designs, side by side), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
@@ -61,6 +61,7 @@ impl Plugin for DevScriptPlugin {
 fn key(name: &str) -> Option<KeyCode> {
     Some(match name {
         "Tab" => KeyCode::Tab,
+        "Slash" => KeyCode::Slash,
         "Enter" => KeyCode::Enter,
         "Shift" => KeyCode::ShiftLeft,
         "Ctrl" => KeyCode::ControlLeft,
@@ -309,6 +310,11 @@ fn run(
             }
             // fit a drone
             // a drone (of mark N, 1 by default) in slot 2
+            // a scanner (or a jammer) of mark N: `scanner 3`, `jammer 2`
+            "scanner" | "jammer" => {
+                let k = if verb == "scanner" { crate::modules::Kind::Scanner } else { crate::modules::Kind::Jammer };
+                ship.fit.set(k, arg.trim().parse().unwrap_or(1));
+            }
             "drone" => {
                 ship.fit.put(1, crate::modules::Kind::Drone, arg.trim().parse().unwrap_or(1));
             }

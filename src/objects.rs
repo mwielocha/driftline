@@ -460,7 +460,7 @@ pub fn services(mut objects: ResMut<Objects>, ship: Res<Ship>) {
 
 /// A dish: a shallow paraboloid of radius `r` and depth `depth`, opening
 /// up +Y, its rim at y = depth.
-fn dish(r: f32, depth: f32) -> Mesh {
+pub(crate) fn dish(r: f32, depth: f32) -> Mesh {
     let (rings, segs) = (8u32, 32u32);
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut nrm: Vec<[f32; 3]> = Vec::new();

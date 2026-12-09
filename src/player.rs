@@ -233,6 +233,9 @@ pub struct Ship {
     /// bumps into a station this frame, for collide.rs to take off the
     /// hull: how fast it struck, m/s, its change of speed, where, into what
     pub bumps: Vec<(f64, f64, DVec3, String)>,
+    /// a scan going on (scan.rs): of which ship, begun and done when
+    /// (game time)
+    pub scan: Option<(u32, f64, f64)>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -557,6 +560,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         objects_destroyed: Vec::new(),
         object_done: Vec::new(),
         bumps: Vec::new(),
+        scan: None,
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],

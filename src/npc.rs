@@ -217,6 +217,14 @@ pub struct Npc {
     /// the bounty on it, paid to whoever brings it down, cr (0: none)
     pub bounty: i64,
     rng: Rng,
+    /// scanned by the player since it last docked: its cargo and where it
+    /// is bound known
+    #[serde(default)]
+    pub scanned: bool,
+    /// one of a station's defence force: it keeps by its station, and goes
+    /// back to it after a hunt
+    #[serde(default)]
+    pub post: bool,
 }
 
 /// What a ship carries to fight with, in its external slots: missile
@@ -234,6 +242,9 @@ pub struct Arms {
     pub drive: u8,
     /// drones aboard, to fetch the cargo of what it brings down
     pub drones: u8,
+    /// its signal jammer's mark (0: none): scans of it fail the more
+    #[serde(default)]
+    pub jammer: u8,
 }
 
 impl Arms {
@@ -257,6 +268,14 @@ impl Arms {
         a.engines = (stock as i64 + if r < 0.15 { -1 } else if r > 0.8 { 1 } else { 0 }).clamp(1, 3) as u8;
         let r = rng.f64();
         a.drive = if r < 0.7 { 1 } else if r < 0.95 { 2 } else { 3 };
+        // a jammer now and then: warships more often, and better ones (its
+        // own draw, the rest of its fit as it was)
+        let mut jr = Rng::new((id as u64).wrapping_mul(0xD1B5_4A32_D192_ED03) ^ 0x7A33);
+        let military = CLASSES[class].spec().role == crate::ships::Role::Military;
+        let (p, best) = if military { (0.35, 3) } else { (0.15, 2) };
+        if jr.f64() < p {
+            a.jammer = jr.int(1, best) as u8;
+        }
         if CLASSES[class].spec().role == crate::ships::Role::Military {
             // a warship: always armed; a railgun more often than not, half
             // its ports bays, the rest turrets, better ones; its racks full
@@ -650,6 +669,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 raider: false,
                 bounty: 0,
                 rng: Rng::new(rng.next_u64()),
+                scanned: false,
+                post: false,
             });
             // a merchant house's freighters fly its own quick drives, some
             // of them (by the ship's id, so the rest is as it was)
@@ -691,6 +712,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     raider: false,
                     bounty: 0,
                     rng: Rng::new(rng.next_u64()),
+                    scanned: false,
+                    post: false,
                 });
             }
         }
@@ -723,6 +746,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     // (some wanted: a bounty on them, 2,000 to 15,000 cr)
                     bounty: if rng.f64() < 0.4 { rng.int(4, 30) * 500 } else { 0 },
                     rng: Rng::new(rng.next_u64()),
+                    scanned: false,
+                    post: false,
                 });
             }
         }
@@ -876,6 +901,9 @@ impl Fleet {
                             // (its hull mended in port)
                             npc.hull = 1.0;
                             npc.leg = Leg::Docked { sys, until: dock_at + stay };
+                            // (docked: what it carries and where it goes next
+                            // unknown again)
+                            npc.scanned = false;
                         } else {
                             // all ports taken: wait for one
                             npc.leg = Leg::Approaching { sys, dock_at: dock_at + RETRY };
@@ -1233,6 +1261,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     (l.pos, l.vel, l.rot) = (p, v, q);
                     l.spin = DVec3::ZERO;
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
@@ -1346,6 +1375,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                         traded[g] += npc.cargo[g] as i64;
                     }
                     npc.cargo = [0; market::N_GOODS];
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at, until };
                 } else if load_at >= 0.0 && t >= load_at {
                     // load for the next run (a miner: none; it is off to
@@ -1354,6 +1384,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     for g in 0..market::N_GOODS {
                         traded[g] -= npc.cargo[g] as i64;
                     }
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at: -1.0, until };
                 } else if t >= until {
                     let (_, dir) = model.port_frame(hub(model), port, t);
@@ -1672,6 +1703,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.mode = Mode::Docking(d);
                 if cmd.latched {
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
@@ -1922,6 +1954,8 @@ impl Fleet {
                 raider: false,
                 bounty: 0,
                 rng: Rng::new(rng.next_u64()),
+                scanned: false,
+                post: false,
             });
             // (ships fly only in systems with a station)
             if self.system == sys && model.hub.is_some() {
