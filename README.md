@@ -1289,7 +1289,11 @@ space within three jumps, one to three offers a week:
 - **Sabotage** (SABOTAGE): destroy another faction's object, by any
   weapon; paid at once.
 
-The last three may be guarded by a defence force of up to five warships;
+The last three may be guarded by a defence force of up to five warships
+of the object's owners (posted round it as you take the work on: they
+got wind of it), each armed its own way, holding a few km off it and
+moving with it until the work's time is up; come within 12 km and they
+come for you (a defence force only flies in a system with a station);
 the more guards, the more they pay (some 3,000 cr a warship), and the
 further, the more too: a repair 2,000 cr and 700 a jump, a hack 6,500 and
 900 a jump, data theft 4,500 and 1,300 a jump (the trip back as well),

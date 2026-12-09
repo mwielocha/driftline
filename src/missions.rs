@@ -53,12 +53,12 @@ pub enum Task {
     /// repair an object of the giver's (damaged on taking it on: `primed`)
     Repair { o: ObjRef, primed: bool },
     /// hack another faction's object: it goes over to the giver's
-    Hack { o: ObjRef, guards: u8 },
+    Hack { o: ObjRef, guards: u8, primed: bool },
     /// download another faction's object's data (`got`), and bring it back
     /// to the giving station
-    Download { o: ObjRef, guards: u8, got: bool, home: usize },
+    Download { o: ObjRef, guards: u8, got: bool, home: usize, primed: bool },
     /// destroy another faction's object
-    Destroy { o: ObjRef, guards: u8 },
+    Destroy { o: ObjRef, guards: u8, primed: bool },
 }
 
 /// An object in space a mission is about: which, where (its system, the
@@ -436,9 +436,9 @@ impl Missions {
             let (jf, g) = (j as f64, guards as f64);
             let (task, reward, secs) = match what {
                 0 => (Task::Repair { o, primed: false }, 2000.0 + 700.0 * jf, 86_400.0 + trip_secs(j)),
-                1 => (Task::Hack { o, guards }, 6500.0 + 900.0 * jf + 3200.0 * g, 86_400.0 + trip_secs(j)),
-                2 => (Task::Download { o, guards, got: false, home: station }, 4500.0 + 1300.0 * jf + 2800.0 * g, 86_400.0 + 2.0 * trip_secs(j)),
-                _ => (Task::Destroy { o, guards }, 4000.0 + 800.0 * jf + 2800.0 * g + s.kind.strength() as f64 * 20.0, 86_400.0 + trip_secs(j)),
+                1 => (Task::Hack { o, guards, primed: false }, 6500.0 + 900.0 * jf + 3200.0 * g, 86_400.0 + trip_secs(j)),
+                2 => (Task::Download { o, guards, got: false, home: station, primed: false }, 4500.0 + 1300.0 * jf + 2800.0 * g, 86_400.0 + 2.0 * trip_secs(j)),
+                _ => (Task::Destroy { o, guards, primed: false }, 4000.0 + 800.0 * jf + 2800.0 * g + s.kind.strength() as f64 * 20.0, 86_400.0 + trip_secs(j)),
             };
             let lv = level(g + jf * 0.5);
             out.push(Mission {
@@ -689,8 +689,8 @@ fn bump(ship: &mut Ship, f: u8, by: f32) {
 pub fn track(
     clock: Res<SimClock>,
     galaxy: Res<Galaxy>,
-    model: Res<SystemModel>,
-    fleet: Res<Fleet>,
+    mut model: ResMut<SystemModel>,
+    mut fleet: ResMut<Fleet>,
     mut ship: ResMut<Ship>,
     mut missions: ResMut<Missions>,
     mut msg: ResMut<Message>,
@@ -715,6 +715,16 @@ pub fn track(
                 msg.mission(format!("Data of {} aboard: bring it back to {}.", m.name, m.station));
             }
             _ => {}
+        }
+        // the defence force posted round the object, as the work is taken
+        // on (its owners got wind of it)
+        if let Task::Hack { o, guards, primed } | Task::Download { o, guards, primed, .. } | Task::Destroy { o, guards, primed } = &mut m.task {
+            if !*primed {
+                *primed = true;
+                if *guards > 0 {
+                    fleet.post_guards(&mut model, o.sys, o.id, o.owner, *guards, m.deadline, t, m.id);
+                }
+            }
         }
     }
     // the drones' loads off the rocks named

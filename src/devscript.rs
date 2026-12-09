@@ -371,10 +371,13 @@ fn run(
                 if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
                     use crate::missions::{Mission, ObjRef, Task};
                     let r = ObjRef { id: o.id, sys: model.index, parent: o.parent, near: model.bodies[o.parent].name.clone(), kind: o.kind, owner: o.owner };
-                    let task = match arg.trim() {
-                        "hack" => Task::Hack { o: r, guards: 0 },
-                        "download" => Task::Download { o: r, guards: 0, got: false, home: ship.station },
-                        "destroy" => Task::Destroy { o: r, guards: 0 },
+                    // (and a defence force of G: `objmission hack 3`)
+                    let mut w = arg.split_whitespace();
+                    let (what, g) = (w.next().unwrap_or(""), w.next().and_then(|g| g.parse::<u8>().ok()).unwrap_or(0));
+                    let task = match what {
+                        "hack" => Task::Hack { o: r, guards: g, primed: false },
+                        "download" => Task::Download { o: r, guards: g, got: false, home: ship.station, primed: false },
+                        "destroy" => Task::Destroy { o: r, guards: g, primed: false },
                         _ => Task::Repair { o: r, primed: false },
                     };
                     let faction = (o.owner + 1) % 6;

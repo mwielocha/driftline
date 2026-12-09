@@ -394,16 +394,41 @@ pub fn name(id: u32) -> String {
 }
 
 /// the names of the objects generated so far, by id (systems run on
-/// several threads: one table for all)
+/// several threads: one table for all); and the objects themselves
 static NAMES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, String>>> = std::sync::LazyLock::new(Default::default);
+static SPECS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, Spec>>> = std::sync::LazyLock::new(Default::default);
 
-/// Remember the names of `specs` (for `name`).
+/// Remember `specs` (for `name`, `position`).
 pub fn remember(specs: &[Spec]) {
     if let Ok(mut n) = NAMES.lock() {
         for s in specs {
             n.insert(s.id, s.name.clone());
         }
     }
+    if let Ok(mut m) = SPECS.lock() {
+        for s in specs {
+            m.insert(s.id, s.clone());
+        }
+    }
+}
+
+/// Where object `id` of the system `model` is of is at `t`, and how it
+/// moves (None: not of this system).
+pub fn position(model: &SystemModel, id: u32, t: f64) -> Option<(DVec3, DVec3)> {
+    if !is_object(id) || system_of(id) != model.index {
+        return None;
+    }
+    let known = SPECS.lock().ok().and_then(|m| m.get(&id).cloned());
+    let s = match known {
+        Some(s) => s,
+        None => {
+            let all = generate(model);
+            remember(&all);
+            all.into_iter().find(|s| s.id == id)?
+        }
+    };
+    let (p, v, _) = state(model, &s, t);
+    Some((p, v))
 }
 
 /// See to the work the drones finished at the objects: a repaired one's
