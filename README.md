@@ -104,6 +104,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
+| / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
@@ -437,6 +438,8 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Missile bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
+| Scanner Mk1 / Mk2 / Mk3 | 7,000 / 15,000 / 30,000 | scans a ship (its cargo and where it is bound) within 5 / 10 / 20 km in 12 / 7 / 4 s (a dish on an arm out from the cabin's side, looking ahead, bigger with the mark) |
+| Signal jammer Mk1 / Mk2 / Mk3 | 9,000 / 20,000 / 42,000 | a scan of the ship (customs', another's) fails 30 / 50 / 70% of the time (inside: a finned box with whip antennas) |
 
 Each model looks a little different: stripes and bands in its mark's
 colour (green Mk1, amber Mk2, red Mk3); turrets with four, six or eight
@@ -1286,6 +1289,49 @@ freighter only when hated (below -60); one that does comes for you as
 if fired on ("... is coming for you!"). At -40 or below, a faction's
 stations turn you away: no docking, by hand, with L or the autopilot.
 
+## Scanning, smuggling and the stations' defence
+
+**Scanning.** What another ship carries and where it is bound aren't
+known until it is scanned: the Target window gives its class, arms and
+what it is doing, and "cargo and destination unknown" until then. With
+a scanner fitted, target it and Scan (the Target window, or /): the
+scan takes 12, 7 or 4 s by the scanner's mark (SCANNING and how far
+along in the Target window), the ship kept within its reach (5, 10 or
+20 km) meanwhile; done, its cargo shows, and where it is bound, until
+it next docks (or loads or unloads: what it carries is news again).
+Some ships carry signal jammers (warships the more often, and better
+ones): a scan of one may fail ("its signals are jammed": try again).
+
+**Contraband.** Four goods are outlawed by some factions: narcotics
+(by every faction but the pirates, and at independent stations too),
+small arms (Deepcore,
+Meridian, Aegis), combat stims (Lantern, Aegis) and unlicensed AI
+cores (Halvorsen, Meridian, Aegis, Vanguard); Aegis outlaws them all,
+the pirates none. A station sells only what is legal where it is (its
+market marks the rest ILLEGAL, none in stock), but buys anything: what
+is outlawed there for two and a half times its price. Some of the
+traffic smuggles too (the raiding factions' ships, and one independent
+in twelve), from where a good is legal to where it is dear: a scan
+finds them out.
+
+**Defence forces.** A station of any size but the smallest, held by a
+faction, keeps a defence force: two to five of its faction's gunships
+(the lighter classes at the smaller stations) on guard a few km off it
+for good, "on guard by the station". Coming within 10 km of the
+system's station, your ship may be scanned by its customs ("...
+customs are scanning your ship..."): the chance is some 35% at a
+standing of 0 with the station's faction, less the better liked (8% at
+the least), more the worse (60% at the most), once an approach (again
+once you have been 25 km off, or docked). The scan takes a few seconds;
+a jammer may foil it. Contraband found (outlawed by the station's
+faction), its faction thinks the worse of you (as for firing on one of
+its ships) and the defence force comes for you, warships hunting as a
+patrol does; and the station shuts its ports to you while they are
+after you. Firing on anything within 15 km of the station brings them
+the same way (far enough in that a ship leaving can still be caught
+well before it jumps). Once the hunt is over they fly back to their
+places by the station.
+
 ## Objects in space
 
 Most systems have a few man-made objects in orbit round their moons and
@@ -1449,6 +1495,8 @@ title screen says which version wrote it.
   of space so nothing overlaps.
 - `hud.rs`: what the HUD windows show, and the markers and labels in the
   view.
+- `scan.rs`: scanning ships (the scanner, jammers), the stations' customs
+  scans and their defence forces called out.
 - `collide.rs`: collisions between ships, stations and the objects in
   space: the bounce, momentum shared by mass, and the hulls' damage by
   their change of speed.

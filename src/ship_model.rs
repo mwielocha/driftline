@@ -305,11 +305,13 @@ pub struct Marks {
     /// the rockets in the bays' racks, bay by bay: their marks + 1 (0:
     /// empty)
     pub loaded: [[u8; crate::weapons::SLOTS]; 6],
+    /// its scanner's mark (0: none): a dish on the cabin's side
+    pub scanner: u8,
 }
 
 impl Marks {
     /// the standard fit, Mk1s, nothing outside
-    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, slots: crate::modules::Slots([None; crate::modules::SLOTS]), loaded: [[0; crate::weapons::SLOTS]; 6] };
+    pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, slots: crate::modules::Slots([None; crate::modules::SLOTS]), loaded: [[0; crate::weapons::SLOTS]; 6], scanner: 0 };
 
     /// the player's ship as it is: its modules, and the rockets in its racks
     pub fn of_ship(ship: &Ship) -> Marks {
@@ -323,7 +325,7 @@ impl Marks {
     }
 
     pub fn of(fit: &crate::modules::Fit) -> Marks {
-        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), slots: *fit.slots(), loaded: [[0; crate::weapons::SLOTS]; 6] }
+        Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), slots: *fit.slots(), loaded: [[0; crate::weapons::SLOTS]; 6], scanner: fit.mk(Kind::Scanner) }
     }
 }
 
@@ -859,6 +861,19 @@ fn build_modular(
         let (m, t) = beam(foot, tip, 0.025 * k.max(0.8));
         part(commands, m, &metal, t, meshes);
         part(commands, Sphere::new(0.05 * k.max(0.8)).mesh().uv(8, 6), &accent, Transform::from_translation(tip), meshes);
+    }
+    // the scanner: a dish on an arm out from the cabin's side, below the
+    // antennas, looking ahead
+    if marks.scanner > 0 {
+        let a = -0.55f32;
+        let out = Vec3::new(a.cos(), a.sin(), 0.0);
+        let foot = out * (r * 0.92) + Vec3::Z * (c1 - 0.55 * r);
+        let reach = 0.55 + 0.1 * marks.scanner as f32;
+        let dish = commands.spawn((Transform::from_translation(foot + out * reach), Visibility::Inherited)).id();
+        commands.entity(root).add_child(dish);
+        build_scanner(commands, dish, meshes, materials, marks.scanner);
+        let (m, t) = beam(foot, foot + out * reach, 0.07);
+        part(commands, m, &dark, t, meshes);
     }
     joint(commands, meshes, c1, lay.retro_from);
 
@@ -1528,6 +1543,39 @@ fn rack_slot_raw(k: usize, tubes: usize) -> Vec3 {
     let (col, layer, end) = ((k % cols) as f32, ((k / cols) % 2) as f32, (k / (cols * 2)).min(ends - 1));
     let z = if ends == 1 { 0.0 } else { RACK_ENDS[end] };
     Vec3::new((layer - 0.5) * RACK_LAYER, (col - (cols as f32 - 1.0) * 0.5) * RACK_COL, z)
+}
+
+/// A scanner's dish under `parent`, looking ahead (-Z): the dish on a
+/// gimbal ring, its feed on three struts out in front, a back housing; the
+/// bigger the better its mark, a band of the mark's colour round the rim.
+pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8) {
+    let mk = mk.clamp(1, 3);
+    let r = 0.32 + 0.1 * mk as f32;
+    let white = materials.add(StandardMaterial { base_color: Color::srgb(0.82, 0.83, 0.85), metallic: 0.2, perceptual_roughness: 0.45, double_sided: true, cull_mode: None, ..default() });
+    let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
+    let steel = mat(materials, [0.6, 0.61, 0.63], 0.9, 0.3);
+    let band = mark_material(materials, Kind::Scanner, mk);
+    let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
+        commands.entity(parent).add_child(e);
+    };
+    let face = Quat::from_rotation_x(-FRAC_PI_2);
+    let depth = r * 0.35;
+    // the dish, opening forward
+    add(commands, crate::objects::dish(r, depth), &white, Transform::from_xyz(0.0, 0.0, depth).with_rotation(face));
+    add(commands, Mesh::from(Torus::new(r * 0.97, r * 1.03)), &band, Transform::from_xyz(0.0, 0.0, 0.0).with_rotation(face));
+    // the feed out in front, on three struts from the rim
+    let feed = Vec3::new(0.0, 0.0, -r * 0.8);
+    add(commands, Mesh::from(Cylinder::new(r * 0.09, r * 0.2)), &dark, Transform::from_translation(feed).with_rotation(face));
+    for k in 0..3 {
+        let a = k as f32 / 3.0 * TAU + FRAC_PI_2;
+        let rim = Vec3::new(a.cos() * r * 0.95, a.sin() * r * 0.95, 0.0);
+        let (m, t) = beam(rim, feed, 0.012);
+        add(commands, m, &steel, t);
+    }
+    // the housing behind, and the gimbal ring it turns in
+    add(commands, Mesh::from(Cylinder::new(r * 0.35, r * 0.4)), &dark, Transform::from_xyz(0.0, 0.0, depth + r * 0.2).with_rotation(face));
+    add(commands, Mesh::from(Torus::new(r * 0.42, r * 0.5)), &steel, Transform::from_xyz(0.0, 0.0, depth + r * 0.2));
 }
 
 /// A missile bay's rack under `parent`: an open launch rack against the

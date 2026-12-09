@@ -138,6 +138,8 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
         Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
         Kind::FuelPump => "pumps fuel from the hold into the tank".to_string(),
+        Kind::Scanner => format!("scans ships (the Target window): within {}, in {:.0} s", crate::hud::fmt_dist(crate::modules::scan_range(mk.max(1))), crate::modules::scan_secs(mk.max(1))),
+        Kind::Jammer => format!("a scan of the ship fails {:.0}% of the time", crate::modules::jam_chance(mk.max(1)) * 100.0),
         Kind::FuelTank => format!("{:.0} t more fuel in its tanks", ship.fit.extra_fuel()),
     };
     if mk > 0 {
