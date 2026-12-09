@@ -86,7 +86,7 @@ behind (no target picked, no camera turned).
 | Space | fire the railguns that are on and charged (click a gun's picture in the Weapon control window, or All on) |
 | Enter | fire a missile at the locked ship, from each bay in turn: the orders queue, each missile waiting its turn and then arming for its bay's delay (a click on a missile in the Weapon control window orders it the same way; a click on one waiting or arming calls it off, those behind it moving up) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
-| M | star map open; open, the next view (galaxy, system, profile, round again; shift+M back); Esc closes it; F2 galaxy, F3 system, F4 profile |
+| M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
 
 Time runs at x1 to x10,000: the TIME buttons at the right end of the
