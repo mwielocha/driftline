@@ -435,6 +435,42 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
+/// the Target window's scan bar: its fill, and its word
+#[derive(Component)]
+pub struct ScanFill;
+#[derive(Component)]
+pub struct ScanWord;
+#[derive(Component)]
+pub struct ScanRow;
+
+/// The scan bar: how far the scan of the targeted ship has gone, or
+/// whether it is scanned.
+#[allow(clippy::type_complexity)]
+pub fn scan_bar(ship: Res<Ship>, fleet: Res<crate::npc::Fleet>, clock: Res<crate::player::SimClock>, mut fill: Single<&mut Node, (With<ScanFill>, Without<ScanRow>)>, mut row: Single<&mut Node, (With<ScanRow>, Without<ScanFill>)>, mut word: Single<&mut Text, With<ScanWord>>) {
+    let target = ship.target_ship.and_then(|id| fleet.npc(id).map(|n| (id, n.scanned)));
+    // (shown with a ship targeted)
+    let want = if target.is_some() { Display::Flex } else { Display::None };
+    if row.display != want {
+        row.display = want;
+    }
+    let (k, s) = match target {
+        None => (0.0, "no ship targeted".to_string()),
+        Some(_) if !ship.fit.has(crate::modules::Kind::Scanner) => (0.0, "no scanner".to_string()),
+        Some((id, scanned)) => match crate::scan::progress(&ship, id, clock.t) {
+            Some(k) => (k as f32, format!("scanning {:.0}%", k * 100.0)),
+            None if scanned => (1.0, "scanned".to_string()),
+            None => (0.0, "not scanned".to_string()),
+        },
+    };
+    let w = Val::Percent(k * 100.0);
+    if fill.width != w {
+        fill.width = w;
+    }
+    if word.0 != s {
+        word.0 = s;
+    }
+}
+
 /// the Flight window's headlights switch: lit while they are on
 #[derive(Component)]
 pub struct HeadlightButton;
@@ -947,6 +983,19 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                         r.spawn((Text::new(""), text(12.0, GREEN), Node { width: Val::Px(44.0), ..default() }, TargetBarValue(k)));
                     });
                 }
+                // a ship targeted: the scan, its button and a bar filling
+                // as it goes
+                card.spawn((Node { column_gap: Val::Px(6.0), height: Val::Px(22.0), margin: UiRect::top(Val::Px(2.0)), display: Display::None, ..default() }, ScanRow)).with_children(|r| {
+                    win::key_button_small(r, "Scan (/)", &[K::Slash], Avail::Scan);
+                    r.spawn((
+                        Node { flex_grow: 1.0, border: UiRect::all(Val::Px(1.0)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() },
+                        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
+                    ))
+                    .with_children(|bar| {
+                        bar.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgba(0.3, 0.8, 1.0, 0.45)), ScanFill));
+                        bar.spawn((Text::new(""), text(12.0, Color::srgb(0.6, 0.85, 1.0)), ScanWord));
+                    });
+                });
                 // (scrolling, with a bar, when there is more than fits)
                 crate::scroll::scroll_box(
                     card,
@@ -987,9 +1036,6 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             win::button_row(b, |r| {
                 key_button(r, "Nearest hostile (H)", &[K::KeyH]);
                 win::key_button_with(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK], false, Avail::LockedShip);
-            });
-            win::button_row(b, |r| {
-                win::key_button_with(r, "Scan (/)", &[K::Slash], false, Avail::Scan);
             });
         });
     });
@@ -1414,10 +1460,8 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         if known {
             let goods: Vec<String> = (0..market::N_GOODS).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
             s += &if goods.is_empty() { "hold empty\n".to_string() } else { format!("cargo {}\n", goods.join(", ")) };
-        } else if let Some(k) = crate::scan::progress(&ship, id, t) {
-            s += &format!("SCANNING {:.0}%\n", k * 100.0);
         } else {
-            s += "cargo and destination unknown: scan it (/)\n";
+            s += "cargo and destination unknown: scan it\n";
         }
     } else {
         let i = ship.target?;

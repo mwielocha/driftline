@@ -573,7 +573,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         customs_rolled: false,
         customs_due: None,
         wanted: None,
-        lights: true,
+        lights: false,
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],
