@@ -85,11 +85,20 @@ impl ObjKind {
     /// orbits), and the way out of it
     pub fn port(self) -> (Vec3, Vec3) {
         match self {
-            ObjKind::Surveillance => (Vec3::new(0.0, 0.0, 1.75), Vec3::Z),
-            ObjKind::Relay => (Vec3::new(0.0, 0.0, 2.6), Vec3::Z),
-            ObjKind::Telescope => (Vec3::new(0.0, 4.4, 1.55), Vec3::Z),
+            // (on the hull's face: the bus's, the hub's end, the bus's)
+            ObjKind::Surveillance => (Vec3::new(0.0, 0.0, 1.5), Vec3::Z),
+            ObjKind::Relay => (Vec3::new(0.0, 0.0, 2.0), Vec3::Z),
+            ObjKind::Telescope => (Vec3::new(0.0, 4.4, 1.3), Vec3::Z),
         }
     }
+}
+
+/// Where an object's drone cradle sits, in its own frame: on its port,
+/// turned as a ship's on its hull (out along +Z), so a drone docks into
+/// it as it does at home.
+pub fn port_frame(kind: ObjKind) -> Transform {
+    let (at, out) = kind.port();
+    Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -out))
 }
 
 /// An object as generated: what, round which body, how, whose.
@@ -363,6 +372,9 @@ pub fn damage(mut fx: crate::weapons::Fx, clock: Res<crate::player::SimClock>, m
         }
         let was = st.hull;
         st.hull = (st.hull - share).max(0.0);
+        if st.hull < crate::weapons::HULL_GONE {
+            st.hull = 0.0;
+        }
         if mine && was >= 0.999 {
             crate::factions::on_attack(&mut ship.standing, Some(owner));
         }
@@ -484,6 +496,11 @@ fn dish(r: f32, depth: f32) -> Mesh {
 /// Build an object's model under `root`: its own frame, -Y down to what
 /// it orbits, Z along its way.
 pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, kind: ObjKind) {
+    // the drones' docking port: a drone cradle as on a ship's hull (its
+    // frame out along +Z, as a ship's: `port_frame`)
+    let cradle = commands.spawn((port_frame(kind), Visibility::Inherited)).id();
+    commands.entity(root).add_child(cradle);
+    crate::drone::build_cradle(commands, cradle, meshes, materials, 1, None);
     let mat = |materials: &mut Assets<StandardMaterial>, c: Color, metal: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: c, metallic: metal, perceptual_roughness: rough, double_sided: true, cull_mode: None, ..default() })
     };
@@ -509,11 +526,6 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         let e = commands.spawn((Mesh3d(meshes.add(Sphere::new(0.18))), MeshMaterial3d(red.clone()), Transform::from_translation(at), NotShadowCaster, ObjBeacon, Visibility::Hidden)).id();
         commands.entity(root).add_child(e);
     };
-    // the docking port: a collar and a ring round it
-    let (port, _) = kind.port();
-    let port_tr = Transform::from_translation(port - Vec3::Z * 0.25).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2));
-    part(commands, Cylinder::new(0.55, 0.5).into(), &grey, port_tr);
-    part(commands, Torus::new(0.45, 0.62).into(), &white, Transform::from_translation(port).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
     match kind {
         ObjKind::Surveillance => {
             // the bus, in foil; wings either side; the camera looking down

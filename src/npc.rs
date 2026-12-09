@@ -2259,6 +2259,10 @@ impl Fleet {
         self.live_ship(id)?;
         let n = self.npcs.get_mut(id as usize)?;
         n.hull = (n.hull - share).max(0.0);
+        // (what would read 0% is nothing left)
+        if n.hull < crate::weapons::HULL_GONE {
+            n.hull = 0.0;
+        }
         Some(n.hull)
     }
 
