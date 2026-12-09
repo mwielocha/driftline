@@ -624,7 +624,13 @@ impl Missions {
     /// offer `k` of the board of station `station` in system `sys` (this
     /// week's, as drawn up)
     pub fn offer(&self, sys: usize, station: &str, k: usize) -> Option<&Mission> {
-        self.boards.iter().find(|b| b.sys == sys && b.station == station)?.offers.get(k)
+        self.boards.iter().find(|b| b.sys == sys && b.station == station)?.offers.iter().filter(|m| self.open(m)).nth(k)
+    }
+
+    /// An offer still to be had: not taken on, nor taken on and ended
+    /// (done, failed, abandoned) this week; the board shows only these.
+    pub fn open(&self, m: &Mission) -> bool {
+        !self.active.iter().any(|a| a.id == m.id) && !self.done.iter().any(|o| o.mission.as_ref().is_some_and(|d| d.id == m.id))
     }
 
     /// A mission on to hack object `id`: for whom (the faction it is to go
@@ -902,7 +908,7 @@ pub fn page(pages: &mut ChildSpawnerCommands) {
                             });
                     }
                 });
-                l.spawn((Text::new("Green: easy, amber: harder, red: hard. New work every week. Taken on, a mission's clock starts; see the missions on from the ship screen (Y)."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+                l.spawn((Text::new("Green: easy, amber: harder, red: hard. New work every week (a game week). Taken on, a mission leaves the board and its clock starts; see the missions on from the ship screen (Y)."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
             });
             row.spawn(panel(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(14.0)), flex_grow: 1.0, min_height: Val::Px(0.0), ..default() })).with_children(|d| {
                 d.spawn(Node { flex_shrink: 0.0, ..default() }).with_children(|b| {
@@ -951,6 +957,8 @@ pub fn board_ui(
     let st = model.station_info(ship.station);
     let owner = crate::factions::station_owner(st);
     let offers: Vec<Mission> = missions.board(&galaxy, &model, &fleet, &ship, &deposits, &objects, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+    // (those taken on, or done with, gone from it)
+    let offers: Vec<Mission> = offers.into_iter().filter(|m| missions.open(m)).collect();
     // (up and down the board with the arrow keys)
     let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
     if by != 0 && !offers.is_empty() {
