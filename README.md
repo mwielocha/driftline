@@ -71,11 +71,13 @@ what the ship is doing whoever flies it: the grip where the thrusters
 are pushing it across, an amber ring on the stick's gate where it is
 turning (the arrows, right-drag steering, the autopilot), the lever's
 handle its push ahead or astern, the main engine's too, and the knob
-turning as it rolls, up to 60 degrees at full rate. Under them the main
-engine's switch, Main engine off / on, lit amber while it is off, and
-the Headlights switch (9), lit while they are on),
+turning as it rolls, up to 60 degrees at full rate; under them a line
+on the main engine),
 Systems (the ship's profile, its hull and each system's durability,
-credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
+credits and cargo; on the profile two switches, a box round the engines,
+ENGINE, that switches the main engine off and on (amber while off), and
+one round the front of the cabin, LIGHTS, the headlights (lit while on);
+a click elsewhere on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is, in a short box
@@ -98,7 +100,7 @@ behind (no target picked, no camera turned).
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
 | A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Controls window |
 | Z / X | fire the bottom / top thruster: the ship goes up / down (held, each thruster on the keys builds up to full thrust in 1.2 s, and stops when let go) |
-| 0 | main engine off / on (or Main engine off / on in the Controls window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
+| 0 | main engine off / on (or a click on the ENGINE box round the engines on the Systems window's profile, amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -124,7 +126,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or Headlights in the Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from two lamps on the cabin's flanks that glow while they are on |
+| 9 | the headlights on / off (or a click on the LIGHTS box at the front of the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from two lamps on the cabin's flanks that glow while they are on |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |

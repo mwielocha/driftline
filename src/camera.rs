@@ -139,8 +139,7 @@ pub fn headlight(
     clock: Res<crate::player::SimClock>,
 ) {
     if keys.just_pressed(KeyCode::Digit9) {
-        ship.lights = !ship.lights;
-        msg.show(if ship.lights { "Headlights on." } else { "Headlights off." });
+        crate::player::switch_lights(&mut ship, &mut msg);
     }
     let (ref mut tr, ref mut vis, ref mut spot) = *light;
     let on = ship.lights && ship.wrecked.is_none();

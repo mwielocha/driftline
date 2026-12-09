@@ -793,12 +793,7 @@ pub fn controls(
 
     // 0: the main engine off (W and S on the thrusters) or on
     if keys.just_pressed(KeyCode::Digit0) {
-        if ship.docked {
-            msg.show("The main engine comes on when you undock.");
-        } else {
-            ship.engine_on = !ship.engine_on;
-            msg.show(if ship.engine_on { "Main engine on." } else { "Main engine off: W and S push on the thrusters." });
-        }
+        switch_engine(&mut ship, &mut msg);
     }
     ship.push = DVec3::ZERO;
     if ship.docked {
@@ -1917,4 +1912,21 @@ mod tests {
         let dearest = CLASSES.iter().map(|c| c.price()).max().unwrap();
         assert!(START_CREDITS >= dearest, "{START_CREDITS} < {dearest}");
     }
+}
+
+/// The main engine off (W and S on the thrusters) or on: 0, or a click
+/// on the engines in the Systems window.
+pub fn switch_engine(ship: &mut Ship, msg: &mut Message) {
+    if ship.docked {
+        msg.show("The main engine comes on when you undock.");
+    } else {
+        ship.engine_on = !ship.engine_on;
+        msg.show(if ship.engine_on { "Main engine on." } else { "Main engine off: W and S push on the thrusters." });
+    }
+}
+
+/// The headlights on or off: 9, or a click on them in the Systems window.
+pub fn switch_lights(ship: &mut Ship, msg: &mut Message) {
+    ship.lights = !ship.lights;
+    msg.show(if ship.lights { "Headlights on." } else { "Headlights off." });
 }

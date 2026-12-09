@@ -47,6 +47,13 @@ pub struct SysPct(Sys);
 pub struct Marker(Sys);
 #[derive(Component)]
 pub struct Footer;
+/// a switch on the profile: a box round the engines (the main engine on
+/// or off), one round the headlamps at the front (the lights)
+#[derive(Component, Clone, Copy, PartialEq)]
+pub enum Switch {
+    Engine,
+    Lights,
+}
 
 /// The window's body, in the Systems window `b`.
 pub fn spawn(b: &mut ChildSpawnerCommands) {
@@ -117,6 +124,22 @@ pub struct Job {
     mapping: Mapping,
     /// the markers' systems, as built
     marked: Vec<Sys>,
+}
+
+/// A switch's box on the profile (px, top left and size), on the parts
+/// between `z0` and `z1` along the ship (its whole height there).
+fn switch_box(lines: &[(Vec3, Vec3, bool)], mapping: &Mapping, z0: f32, z1: f32) -> Option<(Vec2, Vec2)> {
+    let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+    for (a, b, _) in lines {
+        for p in [a, b] {
+            if p.z >= z0 && p.z <= z1 {
+                let q = mapping.at(*p);
+                lo = lo.min(q);
+                hi = hi.max(q);
+            }
+        }
+    }
+    (lo.x <= hi.x).then(|| (lo - Vec2::splat(3.0), hi - lo + Vec2::splat(6.0)))
 }
 
 /// Draw the profile anew when the ship changes (from a hidden copy of its
@@ -201,6 +224,11 @@ pub fn profile(
     }
     let image = images.add(c.image());
     job.mapping = mapping;
+    // the switches: the engine section to the tail; the front of the
+    // cabin, where the headlamps are
+    let lay = crate::ships::CLASSES[ship.class].spec().layout();
+    let front = lo.x + (lay.cabin_end - lo.x) * 0.4;
+    let switches = [(Switch::Engine, switch_box(&lines, &mapping, lay.engine_from, hi.x)), (Switch::Lights, switch_box(&lines, &mapping, lo.x, front))];
     // a marker on each system out on the hull, in each picture of it
     let fitted = ship.fitted();
     job.marked.clear();
@@ -221,6 +249,47 @@ pub fn profile(
                     BackgroundColor(GREEN),
                     Marker(*s),
                 ));
+            }
+            // (the switches in the Systems window's, not a bigger copy)
+            if scale.is_none() {
+                for (sw, b) in switches {
+                    let Some((at, size)) = b else { continue };
+                    h.spawn((
+                        Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), width: Val::Px(size.x), height: Val::Px(size.y), border: UiRect::all(Val::Px(1.0)), ..default() },
+                        BorderColor::all(DIM),
+                        BackgroundColor(Color::NONE),
+                        sw,
+                    ))
+                    .observe(move |mut ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
+                        // (not the ship screen, as a click elsewhere on it)
+                        ev.propagate(false);
+                        if ev.button != bevy::picking::pointer::PointerButton::Primary {
+                            return;
+                        }
+                        match sw {
+                            Switch::Engine => crate::player::switch_engine(&mut ship, &mut msg),
+                            Switch::Lights => crate::player::switch_lights(&mut ship, &mut msg),
+                        }
+                    })
+                    .observe(|mut ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut BackgroundColor, With<Switch>>| {
+                        ev.propagate(false);
+                        if let Ok(mut bg) = q.get_mut(ev.entity) {
+                            bg.0 = Color::srgba(0.55, 1.0, 0.65, 0.12);
+                        }
+                    })
+                    .observe(|mut ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut BackgroundColor, With<Switch>>| {
+                        ev.propagate(false);
+                        if let Ok(mut bg) = q.get_mut(ev.entity) {
+                            bg.0 = Color::NONE;
+                        }
+                    });
+                    // its word, over the box
+                    let word = match sw {
+                        Switch::Engine => "ENGINE",
+                        Switch::Lights => "LIGHTS",
+                    };
+                    h.spawn((Text::new(word), text(9.0, DIM), Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px((at.y - 11.0).max(0.0)), ..default() }, bevy::picking::Pickable::IGNORE, SwitchWord(sw)));
+                }
             }
         });
     }
@@ -273,6 +342,20 @@ fn edges(mesh: &Mesh, tf: &GlobalTransform, out: &mut Vec<(Vec3, Vec3, bool)>) {
     }
 }
 
+#[derive(Component)]
+pub struct SwitchWord(Switch);
+
+/// A switch's colour: bright while on, dim while off (the main engine off
+/// in flight: amber, as it matters).
+fn switch_colour(sw: Switch, ship: &Ship) -> Color {
+    match sw {
+        Switch::Engine if ship.engine_on || ship.docked => GREEN,
+        Switch::Engine => Color::srgb(1.0, 0.7, 0.2),
+        Switch::Lights if ship.lights => GREEN,
+        Switch::Lights => DIM,
+    }
+}
+
 /// Fill in the hull, the systems' list (laid out again when what is
 /// fitted changes) and the markers' colours.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -287,6 +370,8 @@ pub fn update(
     mut markers: Query<(&Marker, &mut BackgroundColor), Without<SysFill>>,
     mut footer: Single<&mut Text, (With<Footer>, Without<HullText>, Without<SysPct>, Without<SysName>)>,
     mut picture: Query<&mut ImageNode, With<ProfileImage>>,
+    mut boxes: Query<(&Switch, &mut BorderColor)>,
+    mut words: Query<(&SwitchWord, &mut TextColor), (Without<HullText>, Without<SysPct>, Without<SysName>)>,
 ) {
     let systems = ship.fitted().systems();
     // (laid out again when the systems change, or the list is new: a new
@@ -340,6 +425,16 @@ pub fn update(
     }
     for (m, mut bg) in markers.iter_mut() {
         bg.0 = systems::colour(ship.health.get(m.0));
+    }
+    // the switches: bright while on (the engine off: amber)
+    for (sw, mut border) in boxes.iter_mut() {
+        let c = switch_colour(*sw, &ship);
+        if *border != BorderColor::all(c) {
+            *border = BorderColor::all(c);
+        }
+    }
+    for (w, mut tc) in words.iter_mut() {
+        tc.0 = switch_colour(w.0, &ship);
     }
     let s = format!("credits {}   cargo {} / {} t", ship.credits, ship.cargo_used(), ship.capacity());
     if footer.0 != s {
