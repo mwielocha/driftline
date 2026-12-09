@@ -294,7 +294,8 @@ pub fn grudges(clock: Res<crate::player::SimClock>, ship: Res<crate::player::Shi
     for id in near {
         let Some(n) = fleet.npc(id) else { continue };
         let Some(f) = n.faction else { continue };
-        if n.alert_until > t || !(n.arms.railgun > 0 || !n.arms.missiles.is_empty() || !n.arms.turrets.is_empty()) {
+        // (a pirate with a bounty on it keeps its head down)
+        if fleet.quarry.contains(&id) || n.alert_until > t || !(n.arms.railgun > 0 || !n.arms.missiles.is_empty() || !n.arms.turrets.is_empty()) {
             continue;
         }
         let s = ship.standing[f as usize];

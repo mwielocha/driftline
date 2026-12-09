@@ -989,9 +989,12 @@ turret or two, as many as their external slots hold; their models show
 them. Their turrets always shoot at missiles coming for them (and, once they
 have been fired on, at you when you come within 3 km), and once a
 missile is within some 4 km a ship with turrets stops dodging and
-turns its nose on it, so they all bear (a docked ship can't). Fired on
-by the player (a missile at them, or gunfire), a ship fights back for
-ten minutes: it dodges each missile coming for it, burning hard across
+turns its nose on it, so they all bear (a docked ship can't). Locked on by
+the player (it feels the lock coming on, and takes it as an attack: "...
+has seen your lock coming on"), or fired on, a ship fights back for
+ten minutes (and the warships near take up the hunt). A pirate you have
+a bounty on doesn't fall on you unprovoked (no ambush, no grudge): it
+keeps its head down till you lock on it or fire. Provoked, a ship fights back: it dodges each missile coming for it, burning hard across
 its path and jinking every few seconds (giving up docking to do it),
 and if it has missiles it fires one at you every 12 s or so, two at a
 time at most, while you are within 100 km. You see them come ("MISSILE:
