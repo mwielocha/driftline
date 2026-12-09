@@ -657,10 +657,11 @@ pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<
     commands.entity(root).add_child(e);
     // attitude jets round the body behind the nose, each pushing the nose
     // the other way
+    let puff_mesh = meshes.add(crate::ship_model::puff());
     for d in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
         let e = commands
             .spawn((
-                Mesh3d(flame_mesh.clone()),
+                Mesh3d(puff_mesh.clone()),
                 MeshMaterial3d(flame_mat.clone()),
                 Transform::from_translation(d * 0.19 - Vec3::Z * 0.6).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)),
                 Visibility::Hidden,
