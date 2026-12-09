@@ -993,8 +993,9 @@ profile, a wireframe drawn from its own 3D model (each part's outline
 and sharp edges from the side), green turning through amber to red as
 the hull is damaged, with a marker on each part out on the
 hull, coloured by its durability from green through amber to red; the
-hull, and every system with a bar and its percentage; credits and
-cargo. The Target window lists a ship's damaged systems. The
+hull, and every system with a bar and its percentage (in a list of
+fixed height, scrolling when there are more than fit: the window keeps
+its size); credits and cargo. The Target window lists a ship's damaged systems. The
 shipyard's Repairs tab shows the ship's profile (as in the Systems
 window, bigger, its systems marked by how whole they are) beside a list
 of all that needs mending, the hull first and then each damaged system,

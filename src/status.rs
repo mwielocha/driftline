@@ -14,6 +14,8 @@ use bevy::prelude::*;
 /// the profile's size on screen, px
 const PW: f32 = 350.0;
 const PH: f32 = 110.0;
+/// the systems list's height, px (some nine lines; more scroll)
+const LIST_H: f32 = 154.0;
 const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
 const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 
@@ -69,7 +71,9 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
         bar(r, HullFill);
         r.spawn((Text::new(""), text(13.0, GREEN), HullText));
     });
-    b.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(1.0), ..default() }, SysList));
+    // the systems, scrolling in a list of fixed height (the window keeps
+    // its size whatever is fitted)
+    crate::scroll::scroll_box(b, Node { height: Val::Px(LIST_H), width: Val::Px(PW), flex_shrink: 0.0, ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(1.0), ..default() }, SysList, |_| {});
     b.spawn((Text::new(""), text(13.0, DIM), Node { margin: UiRect::top(Val::Px(4.0)), ..default() }, Footer));
 }
 
