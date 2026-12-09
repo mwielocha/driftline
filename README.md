@@ -386,7 +386,7 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
 | Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
-| Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids and fetching containers (below): reaches 5 / 10 / 20 km, mines a load in 120 / 80 / 50 s |
+| Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids (from orbit round one, any model) and fetching containers (below): mines a load in 120 / 80 / 50 s, fetches containers within 5 / 10 / 20 km |
 | Missile bay Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a rack of eight missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
@@ -409,8 +409,8 @@ among them). They are trimmed in the faction's colour:
 | Sprint engines | Lantern | 58,000 | thrust x1.95 at a third more fuel (four bells) |
 | Steadfast thrusters | Meridian | 22,000 | turning x2.2, side push x3.4, for docking (quads on long arms) |
 | Kestrel thrusters | Lantern | 26,000 | turning x3.2, side push x2.2 (eight quads, paired and canted) |
-| Excavator drone | Deepcore | 34,000 | mines a load in 30 s, reaches 10 km (orange, a toothed cutting head) |
-| Longreach drone | Halvorsen | 32,000 | reaches 40 km, mines a load in 60 s (yellow, drop tanks, a survey mast) |
+| Excavator drone | Deepcore | 34,000 | mines a load in 30 s, fetches containers within 10 km (orange, a ring of cutting teeth) |
+| Longreach drone | Halvorsen | 32,000 | mines a load in 60 s, fetches containers within 40 km (yellow, a survey mast with a dish) |
 | Bulwark turret | Aegis | 30,000 | 26 rounds a second of heavier rounds (0.11), the best tracking, cools fast (ten barrels, armoured cheeks) |
 | Warden bay | Aegis | 38,000 | releases in 0.1 s, warheads x1.3 (white plating, nose fairings) |
 | Hammer bay | Vanguard | 42,000 | warheads x1.5, releases in 0.3 s (armoured skirts) |
@@ -683,9 +683,9 @@ The Drone control window draws each one, says what it is doing and
 gives it orders, each a button, lit while it is in force and dimmed
 when it can't be given now (clicking one then says why):
 
-- **Mine**, while the ship is near an asteroid, within the drone's
-  reach of its surface and slow (the targeted one, or else the nearest
-  in reach): it mines as below,
+- **Mine**, while the ship is in orbit round an asteroid (anywhere out
+  to where the autopilot parks, slow; the targeted one, or else the
+  nearest so): any model mines from there, as below,
   trip after trip, until the hold is full (allowing for what the drones
   out will bring) or the asteroid is mined out; then it stays aboard.
 - **Collect**, with a cargo container targeted within the drone's

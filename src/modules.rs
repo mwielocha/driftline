@@ -300,7 +300,7 @@ pub const MODULES: [Module; 40] = [
         mk: 1,
         name: "Drone Mk1",
         price: 6_000,
-        about: "A small lander that rides on the side of your cabin. Near an\nasteroid, send it down (G): it lands, mines a load of 2 t in two\nminutes and flies it back. It reaches rocks and containers\nwithin 5 km.",
+        about: "A mining drone that rides in its cradle on your hull. In orbit\nround an asteroid, send it down: it mines a load of 2 t in two\nminutes and flies it back. It fetches containers within 5 km.",
         faction: None,
     },
     Module {
@@ -308,7 +308,7 @@ pub const MODULES: [Module; 40] = [
         mk: 2,
         name: "Drone Mk2",
         price: 12_000,
-        about: "A lander with a bigger tank and a faster drill: it reaches\nrocks and containers within 10 km and mines a load in 80 s.",
+        about: "A faster drill and a bigger tank: it mines a load in 80 s and\nfetches containers within 10 km.",
         faction: None,
     },
     Module {
@@ -316,7 +316,7 @@ pub const MODULES: [Module; 40] = [
         mk: 3,
         name: "Drone Mk3",
         price: 21_000,
-        about: "A long-range lander with twin drills: it reaches rocks and\ncontainers within 20 km and mines a load in 50 s.",
+        about: "Twin drills and long legs: it mines a load in 50 s and fetches\ncontainers within 20 km.",
         faction: None,
     },
     Module {
@@ -428,7 +428,7 @@ pub const MODULES: [Module; 40] = [
         mk: 4,
         name: "Deepcore Excavator drone",
         price: 34_000,
-        about: "Deepcore Extraction's own lander, a cutting head under a\nheavy frame: it mines a load in 30 s, and reaches rocks and\ncontainers within 10 km.",
+        about: "Deepcore Extraction's own, a ring of cutting teeth under a\nheavy frame: it mines a load in 30 s, and fetches containers\nwithin 10 km.",
         faction: Some(0),
     },
     Module {
@@ -436,7 +436,7 @@ pub const MODULES: [Module; 40] = [
         mk: 5,
         name: "Halvorsen Longreach drone",
         price: 32_000,
-        about: "Halvorsen Minerals' prospecting lander, with drop tanks and\na survey mast: it reaches rocks and containers within 40 km,\nand mines a load in 60 s.",
+        about: "Halvorsen Minerals' prospecting drone, with a survey mast:\nit fetches containers within 40 km, and mines a load in 60 s.",
         faction: Some(1),
     },
     Module {

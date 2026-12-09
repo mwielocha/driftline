@@ -41,8 +41,8 @@ pub(crate) const HOVER: f64 = 4.0;
 /// game seconds on the surface, and taking hold of a container
 pub(crate) const MINE_SECS: f64 = 90.0;
 
-/// how far a drone of this model reaches, from the ship: a rock's surface,
-/// a container, m
+/// how far a drone of this model goes for a container, from the ship, m
+/// (mining, any model works from orbit round the rock)
 pub fn drone_range(mk: u8) -> f64 {
     match mk {
         2 => 10_000.0,
@@ -483,14 +483,17 @@ const SLOT_SHARE: f64 = 0.12;
 /// The asteroid for drone `i` to mine: the targeted one, or else the
 /// nearest the ship is near enough (within the drone's reach of its
 /// surface) and slow enough by. Or why there is none.
-fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, i: usize) -> Result<usize, String> {
-    let reach = drone_range(drone_mk(ship, i));
+fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, _i: usize) -> Result<usize, String> {
     let bound_to = |i: usize| {
         let b = &model.bodies[i];
         let (ap, av) = model.state(i, t);
         let d = (ship.pos - ap).length();
         let v = (ship.vel - av).length();
-        d < b.radius + reach && v < (2.0 * b.mu / d.max(1.0)).sqrt() + 15.0
+        // (in orbit round it: anywhere out to where the autopilot parks,
+        // whatever the rock's size, a little beyond for a margin; the
+        // drone's model doesn't matter, only how fast it mines)
+        let orbit = crate::autopilot::stop_distance(model, i) * 1.25;
+        d < orbit && v < (2.0 * b.mu / d.max(1.0)).sqrt() + 15.0
     };
     let minable = |i: usize| model.bodies[i].kind == BodyKind::Asteroid && model.bodies[i].ore.is_some();
     let pick = ship.target.filter(|&i| ship.target_ship.is_none() && minable(i)).or_else(|| {
@@ -505,7 +508,7 @@ fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, i: us
     };
     let b = &model.bodies[i];
     if !bound_to(i) {
-        return Err(format!("get near {} (within {} of its surface, slow)", b.name, crate::hud::fmt_dist(reach)));
+        return Err(format!("get into orbit round {} (the autopilot parks there)", b.name));
     }
     if deposits.left(model.index, i, b.radius) == 0 {
         return Err(format!("{} is mined out", b.name));
