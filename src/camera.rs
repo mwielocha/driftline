@@ -104,7 +104,45 @@ pub struct FillLight;
 /// illuminance of the fill light on the ship, lux (sunlight is 12000)
 const FILL_LUX: f32 = 250.0;
 
+/// The ship's headlights: a spotlight from its nose, straight ahead, to
+/// see the rocks and the objects in space by, out of the sun.
+#[derive(Component)]
+pub struct HeadLight;
+
+/// its light (bright enough to light a rock's night side plainly at a few
+/// hundred metres, dimly at a couple of km), its reach, m, and its cone,
+/// rad (half angle)
+const HEAD_LUMENS: f32 = 4.0e12;
+const HEAD_RANGE: f32 = 6_000.0;
+const HEAD_CONE: f32 = 0.4;
+
+/// Keep the headlights at the ship's nose, pointing ahead, on or off (9).
+pub fn headlight(keys: Res<ButtonInput<KeyCode>>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>, mut light: Single<(&mut Transform, &mut Visibility), With<HeadLight>>) {
+    if keys.just_pressed(KeyCode::Digit9) {
+        ship.lights = !ship.lights;
+        msg.show(if ship.lights { "Headlights on." } else { "Headlights off." });
+    }
+    let (ref mut tr, ref mut vis) = *light;
+    let on = ship.lights && ship.wrecked.is_none();
+    let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+    if **vis != want {
+        **vis = want;
+    }
+    let nose = crate::ships::CLASSES[ship.class].nose as f32;
+    let rot = ship.rot.as_quat();
+    tr.translation = rot * Vec3::new(0.0, 0.0, -nose - 1.0);
+    tr.rotation = rot;
+}
+
 pub fn setup(mut commands: Commands) {
+    commands.spawn((
+        SpotLight { intensity: HEAD_LUMENS, range: HEAD_RANGE, outer_angle: HEAD_CONE, inner_angle: HEAD_CONE * 0.6, shadow_maps_enabled: false, color: Color::srgb(1.0, 0.96, 0.88), ..default() },
+        Transform::default(),
+        Visibility::Hidden,
+        // (on the scene, not the ship's own hull behind it)
+        RenderLayers::layer(0),
+        HeadLight,
+    ));
     commands.spawn((
         PointLight {
             intensity: 0.0,

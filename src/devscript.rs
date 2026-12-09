@@ -91,7 +91,7 @@ fn key(name: &str) -> Option<KeyCode> {
                 'V' => KeyCode::KeyV, 'W' => KeyCode::KeyW, 'X' => KeyCode::KeyX,
                 'Y' => KeyCode::KeyY, 'Z' => KeyCode::KeyZ,
                 '1' => KeyCode::Digit1, '2' => KeyCode::Digit2, '3' => KeyCode::Digit3,
-                '4' => KeyCode::Digit4, '0' => KeyCode::Digit0,
+                '4' => KeyCode::Digit4, '5' => KeyCode::Digit5, '6' => KeyCode::Digit6, '7' => KeyCode::Digit7, '8' => KeyCode::Digit8, '9' => KeyCode::Digit9, '0' => KeyCode::Digit0,
                 _ => return None,
             }
         }
@@ -264,6 +264,20 @@ fn run(
                 if let Ok(n) = arg.trim().parse::<f32>() {
                     scroll.unit = MouseScrollUnit::Line;
                     scroll.delta = Vec2::new(0.0, n);
+                }
+            }
+            // D m off the targeted body's night side (away from the star),
+            // at rest with it, facing it: `shadow D`
+            "shadow" => {
+                if let (Ok(d), Some(t)) = (arg.trim().parse::<f64>(), ship.target) {
+                    let (tp, tv) = model.state(t, clock.t);
+                    let (sp, _) = model.state(0, clock.t);
+                    let away = (tp - sp).try_normalize().unwrap_or(bevy::math::DVec3::X);
+                    ship.docked = false;
+                    ship.port = None;
+                    ship.pos = tp + away * (model.bodies[t].radius + d);
+                    ship.vel = tv;
+                    ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -away);
                 }
             }
             "warp" => {

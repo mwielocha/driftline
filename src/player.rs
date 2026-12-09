@@ -243,6 +243,8 @@ pub struct Ship {
     /// the system whose station's defence force is after the ship (its
     /// ports shut to it meanwhile)
     pub wanted: Option<usize>,
+    /// the headlights on (every ship has them): 9, or the Flight window
+    pub lights: bool,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -571,6 +573,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         customs_rolled: false,
         customs_due: None,
         wanted: None,
+        lights: true,
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],
