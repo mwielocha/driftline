@@ -588,7 +588,7 @@ pub fn stick(
     // the thrusters across (the ship's own frame: x right, y up)
     let across = Vec2::new(ship.rcs.x as f32, ship.rcs.y as f32).clamp_length_max(1.0);
     set(&mut knob, (g - k) * 0.5 + across.x * travel, (g - k) * 0.5 - across.y * travel);
-    // rolling: the yoke tilts the way the ship rolls, up to 60 degrees
+    // rolling: the knob turns the way the ship rolls, up to 60 degrees
     // at full rate (how fast it rolls against how fast it can, whoever
     // rolls it)
     let rate = (ship.spin.z / ship.perf().turn_rate.max(1e-3)).clamp(-1.0, 1.0) as f32;
@@ -675,7 +675,7 @@ FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thruster
           A D: left / right thruster (the ship goes right / left)
           Z X: bottom / top thruster (the ship goes up / down)
           (held, the thrusters build up to full thrust in about a second)
-          or the stick, the lever and the yoke in the Thrusters window: drag them
+          or the stick, the lever and the roll knob in the Thrusters window: drag them
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
@@ -804,9 +804,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                                 st.lever_held = true;
                             }
                         });
-                    // the roll control: a yoke seen from behind, under a
-                    // scale; dragged left or right it rolls the ship that
-                    // way, tilting as the ship rolls
+                    // the roll control: a ridged knob under a scale; dragged
+                    // left or right it rolls the ship that way, turning as
+                    // the ship rolls
                     let (rw, rh) = (crate::wire::ROLL_W as f32, crate::wire::ROLL_H as f32);
                     let (yw, yh) = (crate::wire::YOKE.0 as f32, crate::wire::YOKE.1 as f32);
                     row.spawn((ImageNode::new(pics.roll.clone()), Node { width: Val::Px(rw), height: Val::Px(rh), ..default() }))

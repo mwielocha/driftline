@@ -794,7 +794,7 @@ pub fn fly(
                 msg.show(format!("Drone {} away to the container.", i + 1));
             }
             Order::Service(id, sv) => {
-                let Some((pp, _)) = ship.objects.iter().find(|o| o.id == id).map(port_of) else {
+                let Some((pp, _, _)) = ship.objects.iter().find(|o| o.id == id).map(port_of) else {
                     drones.units[i].order = Order::Idle;
                     msg.show(format!("Drone {}: the object is gone.", i + 1));
                     continue;
@@ -1067,7 +1067,7 @@ pub fn fly(
                 let port = ship.objects.iter().find(|o| o.id == id).map(|o| (port_of(o), o.vel));
                 match u.phase {
                     Phase::Outbound => {
-                        let Some(((pp, out), _)) = port else {
+                        let Some(((pp, out, side), _)) = port else {
                             u.grab = (u.pos, u.vel, t);
                             u.phase = Phase::Returning;
                             u.order = Order::Idle;
@@ -1076,8 +1076,11 @@ pub fn fly(
                             msg.show(format!("Drone {}: the object is gone; coming back.", i + 1));
                             continue;
                         };
-                        let dock = pp + out * (SHIELD_Z as f64 + 0.05);
+                        // (in the cradle as at home: its middle that far
+                        // off the hull, turned to its arms)
+                        let dock = pp + out * CRADLE_DROP as f64;
                         let beyond = dock + out * (12.0 * (1.0 - smooth((k - 0.7) / 0.3)));
+                        upright = Some(side);
                         let side = (dock - home).any_orthonormal_vector();
                         let bow = side * (std::f64::consts::PI * k).sin() * 10.0;
                         let p = home.lerp(beyond, smooth(k)) + bow;
@@ -1092,7 +1095,7 @@ pub fn fly(
                         (p, face)
                     }
                     Phase::Working => {
-                        let Some(((pp, out), vel)) = port else {
+                        let Some(((pp, out, side), vel)) = port else {
                             u.grab = (u.pos, u.vel, t);
                             u.phase = Phase::Returning;
                             u.order = Order::Idle;
@@ -1101,7 +1104,8 @@ pub fn fly(
                             msg.show(format!("Drone {}: the object is gone; coming back.", i + 1));
                             continue;
                         };
-                        let dock = pp + out * (SHIELD_Z as f64 + 0.05);
+                        let dock = pp + out * CRADLE_DROP as f64;
+                        upright = Some(side);
                         if k >= 1.0 {
                             // done: what it did, for objects.rs and the
                             // missions to see to
@@ -1194,14 +1198,7 @@ pub fn fly(
         }
         u.last_t = t;
         u.pos = pos;
-        u.rot = match upright {
-            Some(side) => {
-                let z = -face.normalize_or(DVec3::NEG_Z).as_vec3();
-                let x = side.as_vec3().cross(z).normalize_or(Vec3::X);
-                Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
-            }
-            None => Quat::from_rotation_arc(Vec3::NEG_Z, face.normalize_or(DVec3::NEG_Z).as_vec3()),
-        };
+        u.rot = pose(face, upright);
         // the view's frame: standing, up along its tower (away from the
         // ground)
         u.view = match (upright, u.job) {
@@ -1246,9 +1243,13 @@ pub fn fly(
 
 /// An object's drone docking port, where it is now (system frame), and
 /// the way out of it.
-fn port_of(o: &crate::objects::ObjTrack) -> (DVec3, DVec3) {
+/// An object's drone port: where it is on the hull, the way out of it,
+/// and its cradle's side (its +Y: a drone docked turns its own to it,
+/// to sit in the cradle's arms as at home).
+fn port_of(o: &crate::objects::ObjTrack) -> (DVec3, DVec3, DVec3) {
     let (at, out) = o.kind.port();
-    (o.pos + o.rot * at.as_dvec3(), o.rot * out.as_dvec3())
+    let frame = crate::objects::port_frame(o.kind).rotation.as_dquat();
+    (o.pos + o.rot * at.as_dvec3(), o.rot * out.as_dvec3(), o.rot * frame * DVec3::Y)
 }
 
 /// Send a drone aboard (one with no order, or between mining trips, that
@@ -2169,6 +2170,19 @@ const VERTICAL: f64 = 0.25;
 
 /// `a` turned toward `b` by `k` (0..1) of the angle between them, round
 /// the shorter way.
+/// A drone's attitude: its tower (-Z) along `face`, and, given, its side
+/// (+Y) toward `side`.
+fn pose(face: DVec3, side: Option<DVec3>) -> Quat {
+    match side {
+        Some(side) => {
+            let z = -face.normalize_or(DVec3::NEG_Z).as_vec3();
+            let x = side.as_vec3().cross(z).normalize_or(Vec3::X);
+            Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
+        }
+        None => Quat::from_rotation_arc(Vec3::NEG_Z, face.normalize_or(DVec3::NEG_Z).as_vec3()),
+    }
+}
+
 fn turn_toward(a: DVec3, b: DVec3, k: f64) -> DVec3 {
     let angle = a.angle_between(b);
     if angle < 1e-9 {
@@ -2211,6 +2225,36 @@ pub(crate) fn route_len(far: DVec3, low: DVec3, clear: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drone docked at an object's port sits in its cradle as one does
+    /// in a ship's: as far off the hull, turned to the cradle's arms.
+    #[test]
+    fn docks_in_an_objects_cradle() {
+        use crate::objects::{ObjKind, ObjTrack, port_frame};
+        for kind in [ObjKind::Surveillance, ObjKind::Relay, ObjKind::Telescope] {
+            let rot = DQuat::from_euler(EulerRot::YXZ, 0.7, -0.4, 1.9);
+            let o = ObjTrack { id: 1, kind, name: String::new(), parent: 0, pos: DVec3::new(100.0, -20.0, 5.0), vel: DVec3::ZERO, rot, owner: 0, hull: 1.0 };
+            let (pp, out, side) = port_of(&o);
+            let dock = pp + out * CRADLE_DROP as f64;
+            let drone = pose(-out, Some(side));
+            // the cradle, in the system's frame
+            let frame = port_frame(kind);
+            let cradle_at = o.pos + rot * frame.translation.as_dvec3();
+            let cradle_rot = rot.as_quat() * frame.rotation;
+            // as on a ship: the drone its CRADLE_DROP out from the cradle,
+            // turned as the cradle is
+            assert!((dock - (cradle_at + (cradle_rot * Vec3::Z).as_dvec3() * CRADLE_DROP as f64)).length() < 1e-4);
+            assert!(drone.angle_between(cradle_rot) < 1e-3, "{kind:?}: {}", drone.angle_between(cradle_rot));
+        }
+        // and a ship's: the mount and the cradle the same way
+        let class = crate::ships::start_class();
+        let Design::Modular(f) = &CLASSES[class].design;
+        let slot = 0;
+        let (at, q) = mount(class, slot);
+        let c = cradle_mount(f, slot);
+        assert!((at - (c.translation + c.rotation * Vec3::Z * CRADLE_DROP)).length() < 1e-4);
+        assert!(q.angle_between(c.rotation) < 1e-3);
+    }
 
     /// From anywhere round an asteroid to a spot on the far side and back,
     /// the drone stays outside it all the way down to the ground, which it

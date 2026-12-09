@@ -1179,6 +1179,9 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
 /// what it carries
 const RESCUE_SHARE: f64 = 0.15;
 
+/// a hull with less than this left (it would read 0%) is gone
+pub const HULL_GONE: f32 = 0.005;
+
 /// `points` of damage to the player's ship, at `at`: a blast; at no hull
 /// left it is lost (and the player starts again, docked).
 #[allow(clippy::too_many_arguments)]
@@ -1196,6 +1199,9 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
     let r = crate::systems::hit(&mut ship.health, class, &fitted, local, points, k, rng.f64(), rng.f64());
     let share = (r.hull_points / CLASSES[ship.class].hull_strength()) as f32;
     ship.hull = (ship.hull - share).max(0.0);
+    if ship.hull < HULL_GONE {
+        ship.hull = 0.0;
+    }
     ship.hit(t, by);
     if ship.hull > 0.0 {
         if !quiet {

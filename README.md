@@ -41,17 +41,18 @@ them to a system whose economy pays more, sell, repeat.
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
 Thrusters (a flight stick drawn from above, a thrust lever and a roll
-yoke: press on one and move the mouse, the pointer held still and
+knob: press on one and move the mouse, the pointer held still and
 hidden meanwhile (the view doesn't turn). The stick pushes the ship any
 way across, as hard as it is pushed, the thrusters on the far side
 firing; the lever pushes it ahead or astern on the thrusters fore and
-aft (the main engine left to W and S); the yoke, dragged left or right,
-rolls it that way. Let go, they spring back to the middle. All show
+aft (the main engine left to W and S); the roll knob (ridged all round,
+a bar across its face, under a scale to 60 degrees either way), dragged
+left or right, rolls it that way. Let go, they spring back to the middle. All show
 what the ship is doing whoever flies it: the grip where the thrusters
 are pushing it across, an amber ring on the stick's gate where it is
 turning (the arrows, right-drag steering, the autopilot), the lever's
-handle its push ahead or astern, the main engine's too, and the yoke
-tilting as it rolls, up to 60 degrees at full rate. Under them the main
+handle its push ahead or astern, the main engine's too, and the knob
+turning as it rolls, up to 60 degrees at full rate. Under them the main
 engine's switch, Main engine off / on, lit amber while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
@@ -759,8 +760,9 @@ under Auto, each sending a drone that is free (aboard, with no order or
 between mining trips) and reaches it: **Repair** (only a damaged one:
 its hull made good), **Hack** (it goes over to the faction a mission of
 yours is for) and **Download** (its data copied, for a mission). The
-drone flies out to its docking port, comes round to face it, docks plate
-first, stays docked for a minute or so (repair 60 s, download 75, hack
+drone flies out to its docking port, comes round to face it, settles
+plate first into the cradle there as it does at home (as far off the
+hull, turned to the cradle's arms), stays docked for a minute or so (repair 60 s, download 75, hack
 90, game time) and comes home.
 
 **Auto** (the switch over the drones' cards): the drones aboard go for
@@ -1297,7 +1299,8 @@ with stations there; never the pirates):
   turned out to the other systems, smaller dishes at the truss ends;
 - **spy telescopes**: a long tube looking down, its sunshade cut aslant.
 
-Each blinks a red light, carries a drone docking port, and can be
+Each blinks a red light, carries a drone docking port (a drone cradle
+on its hull, the same as a ship's), and can be
 targeted (Tab, the Objects filter, or a click on it or its label,
 lilac, its name and its faction's tag): the Target window gives its
 kind, its owner, its hull and what it orbits. They can be locked on (K)

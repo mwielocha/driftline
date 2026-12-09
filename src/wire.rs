@@ -350,14 +350,14 @@ pub fn lever_handle() -> Image {
     c.image()
 }
 
-/// the roll control's face and its yoke, px on screen; where the yoke's
+/// the roll control's face and its knob, px on screen; where the yoke's
 /// hub sits on the face (a share of its height)
 pub const ROLL_W: u32 = 100;
 pub const ROLL_H: u32 = STICK_GATE;
-pub const YOKE: (u32, u32) = (84, 44);
+pub const YOKE: (u32, u32) = (64, 64);
 pub const YOKE_AT: f32 = 0.62;
 
-/// The roll control's face: a scale on an arc over the yoke, a tick each
+/// The roll control's face: a scale on an arc round the knob, a tick each
 /// 15 degrees out to 60 either way, the upright bolder; curved arrows at
 /// its ends for rolling left and right; a plate round it.
 pub fn roll_gate() -> Image {
@@ -402,34 +402,33 @@ pub fn roll_gate() -> Image {
     c.image()
 }
 
-/// The yoke from behind, as a pilot holds it: a bar across with a grip
-/// rising at each end, the hub in the middle on its column, an upright
-/// mark on the hub to read the roll by.
+/// The roll knob from the front: a rim ridged all round for the fingers,
+/// a raised bar across its face to turn it by (its upper end the
+/// pointer, a dimple in it), the hub in the middle.
 pub fn roll_yoke() -> Image {
     let (w, h) = YOKE;
     let mut c = Canvas::new(w, h);
     let (sw, sh) = ((w * 2) as f32, (h * 2) as f32);
     let (cx, cy) = (sw * 0.5, sh * 0.5);
     let tau = std::f32::consts::TAU;
-    // the bar across, two lines
-    let (x0, x1) = (sw * 0.16, sw * 0.84);
-    c.line((x0, cy - sh * 0.06), (x1, cy - sh * 0.06), GREEN);
-    c.line((x0, cy + sh * 0.06), (x1, cy + sh * 0.06), GREEN);
-    // the grips: rounded uprights at the ends, rising and falling past
-    // the bar
-    for x in [sw * 0.1, sw * 0.9] {
-        let (gw, top, bot) = (sw * 0.06, sh * 0.12, sh * 0.88);
-        c.line((x - gw, top + gw), (x - gw, bot - gw), GREEN);
-        c.line((x + gw, top + gw), (x + gw, bot - gw), GREEN);
-        c.arc((x, top + gw), gw, std::f32::consts::PI, tau, GREEN);
-        c.arc((x, bot - gw), gw, 0.0, std::f32::consts::PI, GREEN);
-        // the thumb switch on its top
-        c.arc((x, top + gw * 2.2), gw * 0.45, 0.0, tau, FAINT);
+    let r = sw.min(sh) * 0.46;
+    // the rim and its ridges
+    c.arc((cx, cy), r, 0.0, tau, GREEN);
+    c.arc((cx, cy), r * 0.8, 0.0, tau, FAINT);
+    for i in 0..28 {
+        let a = i as f32 / 28.0 * tau;
+        let (s, co) = a.sin_cos();
+        c.line((cx + co * r * 0.82, cy + s * r * 0.82), (cx + co * r * 0.98, cy + s * r * 0.98), FAINT);
     }
-    // the hub, and the mark on it
-    c.arc((cx, cy), sh * 0.2, 0.0, tau, GREEN);
-    c.arc((cx, cy), sh * 0.1, 0.0, tau, FAINT);
-    c.line((cx, cy - sh * 0.2), (cx, cy - sh * 0.42), GREEN);
+    // the bar across the face, up and down: two lines, rounded ends
+    let (bw, bl) = (r * 0.16, r * 0.66);
+    c.line((cx - bw, cy - bl + bw), (cx - bw, cy + bl - bw), GREEN);
+    c.line((cx + bw, cy - bl + bw), (cx + bw, cy + bl - bw), GREEN);
+    c.arc((cx, cy - bl + bw), bw, std::f32::consts::PI, tau, GREEN);
+    c.arc((cx, cy + bl - bw), bw, 0.0, std::f32::consts::PI, GREEN);
+    // the pointer's dimple at its upper end, the hub
+    c.arc((cx, cy - bl + bw * 2.2), bw * 0.55, 0.0, tau, GREEN);
+    c.arc((cx, cy), r * 0.12, 0.0, tau, FAINT);
     c.image()
 }
 
