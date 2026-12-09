@@ -86,6 +86,16 @@ pub fn hold_still(d: &mut Debris) {
     d.spin = DVec3::ZERO;
 }
 
+/// A container let go of: adrift from `pos` at `vel` (game time `t`),
+/// lying as `rot`, still.
+pub fn set_adrift(d: &mut Debris, pos: DVec3, vel: DVec3, rot: DQuat, t: f64) {
+    d.pos = pos;
+    d.vel = vel;
+    d.rot = rot;
+    d.t = t;
+    d.spin = DVec3::ZERO;
+}
+
 /// For testing: a container to put this far ahead of the ship.
 #[derive(Resource, Default)]
 pub struct DevCrate(pub Option<f64>);
@@ -112,9 +122,11 @@ pub fn dev_kill(mut fx: Fx, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut fl
 }
 
 /// For testing: put a container ahead of the ship, drifting with it.
-pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: ResMut<DevCrate>) {
+pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: ResMut<DevCrate>, mut made: Local<u32>) {
     let Some(d) = req.0.take() else { return };
-    let pos = ship.pos + ship.rot * DVec3::new(0.0, 0.0, -d);
+    // (each its own, a little to the side of the last)
+    *made += 1;
+    let pos = ship.pos + ship.rot * DVec3::new((*made as f64 - 1.0) * 30.0, 0.0, -d);
     let e = fx
         .commands
         .spawn((
@@ -122,7 +134,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
             Visibility::Inherited,
             Debris { pos, t: clock.t, vel: ship.vel, rot: ship.rot, spin: DVec3::new(0.05, 0.1, 0.02), radius: 2.0 },
             SystemEntity,
-            Crate { id: CRATE_IDS + 1, good: 1 },
+            Crate { id: CRATE_IDS + *made, good: 1 },
         ))
         .id();
     let Fx { commands, meshes, materials, images, .. } = &mut fx;

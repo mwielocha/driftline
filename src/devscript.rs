@@ -387,6 +387,8 @@ fn run(
                     };
                 }
             }
+            // the drones on auto
+            "autodrones" => extra.0.auto = true,
             // target the nearest container
             "tcrate" => {
                 let near = ship.crates.iter().min_by(|a, b| (a.pos - ship.pos).length().partial_cmp(&(b.pos - ship.pos).length()).unwrap()).map(|c| c.id);

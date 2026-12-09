@@ -171,6 +171,11 @@ pub struct Unit {
     label: Entity,
     /// the model its pod was built as
     built_mk: u8,
+    /// bringing a container in: the hold looked at yet (just before it
+    /// comes aboard), and how big the container is drawn (it shrinks
+    /// away as the drone comes in, not to pass through the hull)
+    hold_checked: bool,
+    pub held_scale: f32,
 }
 
 impl Unit {
@@ -200,6 +205,8 @@ impl Unit {
             entity: Entity::PLACEHOLDER,
             label: Entity::PLACEHOLDER,
             built_mk: 0,
+            hold_checked: false,
+            held_scale: 1.0,
         }
     }
 
@@ -261,6 +268,10 @@ impl Unit {
 pub struct Drones {
     pub units: Vec<Unit>,
     next_launch: f64,
+    /// auto: the drones aboard go for the containers in reach (each its
+    /// own, the nearest first), and else mine the asteroid the ship is in
+    /// orbit round, while they can
+    pub auto: bool,
 }
 
 impl Drones {
@@ -617,7 +628,18 @@ pub fn give_order(drones: &mut Drones, i: usize, which: u8, model: &SystemModel,
         },
         _ => Order::Idle,
     };
+    // a manual recall: auto off (else it would send the drone straight out
+    // again)
+    if order == Order::Idle && drones.auto {
+        drones.auto = false;
+        msg.show("Drones: auto off.");
+    }
     let Some(u) = drones.units.get_mut(i) else { return };
+    // one out for a container keeps to it until it is in (or recalled)
+    if let (Order::Collect(_), Job::Salvage(_), Phase::Outbound | Phase::Working) = (order, u.job, u.phase) {
+        msg.show(format!("Drone {}: it is out for its container; recall it first.", i + 1));
+        return;
+    }
     let busy_elsewhere = match (order, u.job) {
         (Order::Idle, _) => true,
         (Order::Mine, Job::Mine(_)) => false,
@@ -654,7 +676,7 @@ pub fn fly(
     bodies: Query<(&BodyVisual, &Transform)>,
     mut deposits: ResMut<Deposits>,
     mut crates: Query<(Entity, &crate::weapons::Crate, &mut crate::weapons::Debris)>,
-    held: Query<(Entity, &crate::weapons::HeldBy)>,
+    mut held: Query<(Entity, &crate::weapons::HeldBy, &mut crate::weapons::Debris), Without<crate::weapons::Crate>>,
 ) {
     let t = clock.t;
     let class = ship.class;
@@ -665,6 +687,11 @@ pub fn fly(
     // room in the hold, less what the drones out will bring
     let coming = drones.units.iter().filter(|u| u.out()).count() as u32 * LOAD_T;
     let mut room = ship.capacity().saturating_sub(ship.cargo_used()).saturating_sub(coming);
+
+    // ---- auto: orders for the drones aboard
+    if drones.auto && !ship.docked {
+        auto_orders(&mut drones, &ship, &model, &deposits, t, room);
+    }
 
     // ---- set off
     let n = drones.units.len();
@@ -705,6 +732,8 @@ pub fn fly(
                 };
                 let u = &mut drones.units[i];
                 u.job = Job::Salvage(id);
+                u.hold_checked = false;
+                u.held_scale = 1.0;
                 u.phase = Phase::Outbound;
                 u.from = start;
                 u.t0 = t;
@@ -914,9 +943,42 @@ pub fn fly(
                         let from = gp + gv * (t - gt);
                         let p = from.lerp(home, smooth(k));
                         let to_home = (home - from).normalize_or(DVec3::NEG_Z);
+                        // how near the slot, or the hull (whichever is
+                        // nearer)
+                        let q = ship.rot;
+                        let near = CLASSES[ship.class].spheres.iter().map(|&(z, r)| (p - (ship.pos + q * DVec3::new(0.0, 0.0, z))).length() - r as f64).fold((p - home).length(), f64::min);
+                        // just before it comes in: room in the hold for it?
+                        // If not, the container is left adrift by the ship
+                        if u.carrying.is_some() && !u.hold_checked && near < HOLD_CHECK {
+                            u.hold_checked = true;
+                            if ship.capacity().saturating_sub(ship.cargo_used()) < LOAD_T {
+                                let good = u.carrying.take().unwrap_or(0);
+                                let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };
+                                let rot = (u.rot * Quat::from_mat3(&r)).as_dquat();
+                                // (where it was last frame, carried on to now:
+                                // fast in orbit, a frame is a long way)
+                                let at = u.pos + u.vel * (t - u.last_t) + (u.rot * Vec3::NEG_Z * HOLD_D).as_dvec3();
+                                for (e, h, mut d) in held.iter_mut() {
+                                    if h.0 == i {
+                                        crate::weapons::set_adrift(&mut d, at, ship.vel, rot, t);
+                                        commands.entity(e).remove::<crate::weapons::HeldBy>().insert(crate::weapons::Crate { id, good });
+                                    }
+                                }
+                                u.order = Order::Idle;
+                                u.held_scale = 1.0;
+                                msg.show(format!("Drone {}: no room in the hold for the container; left adrift by the ship.", i + 1));
+                            }
+                        }
                         if u.carrying.is_some() {
                             // pushing the container ahead of it, all the way
-                            // in, turning it toward the ship
+                            // in, turning it toward the ship; the last few
+                            // metres it shrinks away (stowed, not through
+                            // the hull)
+                            // (by how near the hull its path comes, which
+                            // may cut across the ship before it is steered
+                            // round it; once going, it doesn't come back)
+                            let s = ((near - HIDE_NEAR) / (HIDE_FAR - HIDE_NEAR)).clamp(0.0, 1.0) as f32;
+                            u.held_scale = u.held_scale.min(s);
                             let face = turn_toward(-u.hold_face, to_home, smooth(k / 0.2));
                             upright = Some(side_for(face, u.hold_long));
                             (p, face)
@@ -936,7 +998,7 @@ pub fn fly(
             u.phase = Phase::Stowed;
             if let Job::Salvage(_) = u.job {
                 // the container's in: that order done
-                for (e, h) in held.iter() {
+                for (e, h, _) in held.iter() {
                     if h.0 == i {
                         commands.entity(e).despawn();
                     }
@@ -1039,6 +1101,59 @@ pub fn fly(
         .collect();
 }
 
+/// bringing a container in: the hold looked at this far from the slot,
+/// m; the container shrinking away from this far from the hull to this
+const HOLD_CHECK: f64 = 60.0;
+const HIDE_FAR: f64 = 25.0;
+const HIDE_NEAR: f64 = 10.0;
+
+/// Auto: the drones aboard (with no order, or between mining trips) sent
+/// for the containers in reach, the nearest first, each to its own, while
+/// the hold has room; the rest to mine, with the ship in orbit round an
+/// asteroid that has ore left.
+fn auto_orders(drones: &mut Drones, ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, room: u32) {
+    // (what the orders already given and not yet under way will bring)
+    let pending = drones.units.iter().filter(|u| !u.out() && u.order != Order::Idle).count() as u32 * LOAD_T;
+    let mut room = room.saturating_sub(pending);
+    let taken = |drones: &Drones, id: u32| drones.units.iter().any(|u| u.order == Order::Collect(id) || (u.out() && u.job == Job::Salvage(id)));
+    let mut crates: Vec<(f64, u32)> = ship.crates.iter().map(|c| ((c.pos - ship.pos).length(), c.id)).collect();
+    crates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (d, id) in crates {
+        if taken(drones, id) {
+            continue;
+        }
+        // a drone aboard that reaches it: one with no order first (then
+        // room is taken), else one between mining trips (its room already
+        // counted)
+        let free = |u: &Unit| !u.out();
+        let idle = (0..drones.units.len()).find(|&i| free(&drones.units[i]) && drones.units[i].order == Order::Idle && d <= drone_range(drone_mk(ship, i)));
+        let pick = match idle {
+            Some(i) if room >= LOAD_T => {
+                room -= LOAD_T;
+                Some(i)
+            }
+            _ => (0..drones.units.len()).find(|&i| free(&drones.units[i]) && drones.units[i].order == Order::Mine && d <= drone_range(drone_mk(ship, i))),
+        };
+        if let Some(i) = pick {
+            drones.units[i].order = Order::Collect(id);
+            drones.units[i].idle.clear();
+        }
+    }
+    // mining: in orbit round an asteroid with ore left (beyond what the
+    // drones on it will take)
+    let Ok(b) = asteroid(ship, model, deposits, t, 0) else { return };
+    let body = &model.bodies[b];
+    let mut left = deposits.left(model.index, b, body.radius).saturating_sub(drones.units.iter().filter(|u| u.out() && u.job == Job::Mine(b)).count() as u32 * LOAD_T);
+    for u in drones.units.iter_mut() {
+        if !u.out() && u.order == Order::Idle && room >= LOAD_T && left >= 1 {
+            u.order = Order::Mine;
+            u.idle.clear();
+            room -= LOAD_T;
+            left = left.saturating_sub(LOAD_T);
+        }
+    }
+}
+
 /// where a held container's middle is, under the drone, m (+Z)
 const HOLD_D: f32 = TOP_Z + 0.02 + CONTAINER_W * 0.5;
 
@@ -1050,7 +1165,7 @@ pub fn place(
     ship: Res<Ship>,
     drones: Res<Drones>,
     mut models: Query<(&DroneModel, &mut Transform, &mut Visibility, &mut Propagate<RenderLayers>)>,
-    mut held: Query<(&crate::weapons::HeldBy, &mut Transform), Without<DroneModel>>,
+    mut held: Query<(&crate::weapons::HeldBy, &mut Transform, &mut Visibility), Without<DroneModel>>,
     camera: Single<(&Camera, &GlobalTransform), With<ShipCamera>>,
     mut labels: Query<(&DroneLabel, &mut Node, &mut Text, &mut TextColor)>,
 ) {
@@ -1076,14 +1191,18 @@ pub fn place(
         }
     }
     // a container being pushed: against the drone's flat top, across it
-    for (h, mut tr) in held.iter_mut() {
+    for (h, mut tr, mut vis) in held.iter_mut() {
         let Some(u) = drones.units.get(h.0) else { continue };
+        let want = if u.held_scale <= 0.0 { Visibility::Hidden } else { Visibility::Inherited };
+        if *vis != want {
+            *vis = want;
+        }
         tr.translation = (u.pos - ship.pos).as_vec3() + u.rot * Vec3::NEG_Z * HOLD_D;
         // (its long axis along the drone's X, the face it pushes on
         // against the top: as it lay when taken)
         let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };
         tr.rotation = u.rot * Quat::from_mat3(&r);
-        tr.scale = Vec3::ONE;
+        tr.scale = Vec3::splat(u.held_scale.max(0.001));
     }
     for (l, mut node, mut text, mut colour) in labels.iter_mut() {
         node.display = Display::None;
@@ -1240,6 +1359,22 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
     b.spawn(Node { height: Val::Px(34.0), overflow: Overflow::clip(), ..default() }).with_children(|h| {
         h.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.8, 0.4)), MiningText));
     });
+    // auto: every drone fetching containers in reach, else mining
+    b.spawn((
+        Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
+        BackgroundColor(ORDER_OFF),
+        AutoButton,
+    ))
+    .with_children(|b| {
+        b.spawn((Text::new(""), text(13.0, LABEL_ON), bevy::picking::Pickable::IGNORE, AutoLabel));
+    })
+    .observe(|ev: On<bevy::picking::events::PointerClick>, mut drones: ResMut<Drones>, mut msg: ResMut<Message>| {
+        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+            drones.auto = !drones.auto;
+            msg.show(if drones.auto { "Drones: auto on: they fetch the containers in reach, and mine while in orbit round an asteroid." } else { "Drones: auto off." });
+        }
+    });
     for i in 0..MAX_DRONES {
         // a card for each: its picture in a frame (click it: targeted),
         // what it is doing in a word and a line, how far along its leg,
@@ -1304,6 +1439,28 @@ pub fn window_body(b: &mut ChildSpawnerCommands, pod: Handle<Image>) {
                 });
             });
         });
+    }
+}
+
+/// the Drone control window's Auto switch, and its label
+#[derive(Component)]
+pub struct AutoButton;
+#[derive(Component)]
+pub struct AutoLabel;
+
+/// The Auto switch lit while on.
+pub fn auto_button(drones: Res<Drones>, mut button: Query<&mut BackgroundColor, With<AutoButton>>, mut label: Query<&mut Text, With<AutoLabel>>) {
+    let c = if drones.auto { ORDER_ON } else { ORDER_OFF };
+    for mut bg in button.iter_mut() {
+        if bg.0 != c {
+            bg.0 = c;
+        }
+    }
+    let s = if drones.auto { "Auto: on (containers, then mining)" } else { "Auto: off" };
+    for mut t in label.iter_mut() {
+        if t.0 != s {
+            t.0 = s.into();
+        }
     }
 }
 
