@@ -579,6 +579,8 @@ pub fn stick(
         st.roll = 0.0;
     }
     let set = |n: &mut Node, left: f32, top: f32| {
+        // (whatever the ship's figures say, a place on the panel)
+        let (left, top) = (if left.is_finite() { left } else { 0.0 }, if top.is_finite() { top } else { 0.0 });
         let (l, t) = (Val::Px(left), Val::Px(top));
         if n.left != l || n.top != t {
             n.left = l;

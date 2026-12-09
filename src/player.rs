@@ -1223,7 +1223,7 @@ pub fn physics(
                 slew(&mut ship, cmd.aim, h);
             }
             a += cmd.accel;
-            ship.rcs = ship.rot.inverse() * cmd.accel / perf.rcs;
+            ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(cmd.accel, perf.rcs);
             ship.thrust = 0.0;
             steered = true;
             d.phase = cmd.phase;
@@ -1278,7 +1278,7 @@ pub fn physics(
                     };
                     let push = ((away * 25.0 - (ship.vel - sv)) / 1.5).clamp_length_max(perf.rcs);
                     a += push;
-                    ship.rcs = ship.rot.inverse() * push / perf.rcs;
+                    ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(push, perf.rcs);
                     false
                 } else {
                     true
