@@ -27,14 +27,43 @@ pub struct ShipModel;
 pub struct HeadLamp(pub Entity);
 
 /// The player's headlamps glow while the headlights are on.
-pub fn head_lamps(ship: Res<Ship>, own: Query<Entity, With<ShipModel>>, mut lamps: Query<(&HeadLamp, &mut Visibility)>) {
+pub fn head_lamps(ship: Res<Ship>, own: Query<Entity, With<ShipModel>>, roots: Query<&GlobalTransform, Without<HeadLamp>>, mut lamps: Query<(&HeadLamp, &mut Visibility, Option<&LampHalo>, &mut Transform)>, camera: Query<&GlobalTransform, (With<crate::player::ShipCamera>, Without<HeadLamp>)>) {
     let Ok(own) = own.single() else { return };
-    for (l, mut v) in lamps.iter_mut() {
+    let cam = camera.single().ok().map(|c| c.rotation());
+    for (l, mut v, halo, mut tr) in lamps.iter_mut() {
         let want = if l.0 == own && ship.lights && ship.wrecked.is_none() { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {
             *v = want;
         }
+        // (the halo face on to the camera)
+        // (it hangs off the model's root)
+        if let (Some(_), Some(cam), true, Ok(root)) = (halo, cam, want == Visibility::Inherited, roots.get(l.0)) {
+            tr.rotation = root.rotation().inverse() * cam;
+        }
     }
+}
+
+/// a headlamp's halo, turned to the camera
+#[derive(Component)]
+pub struct LampHalo;
+
+/// A soft round glow: white, fading from the middle out to nothing at
+/// the edge (made once).
+fn halo_image(images: &mut Assets<Image>) -> Handle<Image> {
+    static HALO: std::sync::OnceLock<Handle<Image>> = std::sync::OnceLock::new();
+    HALO.get_or_init(|| {
+        let n = 64usize;
+        let mut data = vec![0u8; n * n * 4];
+        for y in 0..n {
+            for x in 0..n {
+                let (dx, dy) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+                let r = (dx * dx + dy * dy).sqrt();
+                let a = (1.0 - r).clamp(0.0, 1.0).powf(1.8);
+                data[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[255, 255, 255, (a * 255.0) as u8]);
+            }
+        }
+        images.add(Image::new(bevy::render::render_resource::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, data, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default()))
+    }).clone()
 }
 
 /// What a ship model's engines are doing, on its root: the main engine
@@ -878,24 +907,31 @@ fn build_modular(
         part(commands, m, &metal, t, meshes);
         part(commands, Sphere::new(0.05 * k.max(0.8)).mesh().uv(8, 6), &accent, Transform::from_translation(tip), meshes);
     }
-    // the headlamps: a pod either side of the cabin, near its widest,
-    // looking ahead; a dark lens, and the lit one over it (head_lamps)
+    // the headlamp: one pod under the cabin, near its widest, looking
+    // ahead; a dark lens, and over it the lit one with a halo round it and
+    // a light on the hull near (head_lamps)
     {
         let lens = mat(materials, [0.08, 0.09, 0.1], 0.9, 0.08);
-        let glow = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.85), emissive: LinearRgba::rgb(60.0, 56.0, 44.0), unlit: true, ..default() });
+        let glow = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.85), emissive: LinearRgba::rgb(160.0, 150.0, 120.0), unlit: true, ..default() });
+        let halo = materials.add(StandardMaterial { base_color: Color::srgb(1.6, 1.48, 1.2), base_color_texture: Some(halo_image(images)), unlit: true, alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, ..default() });
         let z = c1 - (c1 - z0) * 0.22;
-        for a in [-0.12f32, pi + 0.12] {
-            let out = Vec3::new(a.cos(), a.sin(), 0.0);
-            let at = out * (r * 0.97 + 0.36 * k) + Vec3::Z * z;
-            let (m, t) = beam(out * (r * 0.85) + Vec3::Z * z, at, 0.12 * k);
-            part(commands, m, &dark, t, meshes);
-            let fwd = Quat::from_rotation_x(-FRAC_PI_2);
-            part(commands, Mesh::from(Cylinder::new(0.4 * k, 0.6 * k)), &dark, Transform::from_translation(at).with_rotation(fwd), meshes);
-            part(commands, Mesh::from(Torus::new(0.3 * k, 0.42 * k)), &metal, Transform::from_translation(at - Vec3::Z * 0.3 * k).with_rotation(fwd), meshes);
-            part(commands, Mesh::from(Cylinder::new(0.31 * k, 0.02)), &lens, Transform::from_translation(at - Vec3::Z * 0.31 * k).with_rotation(fwd), meshes);
-            let e = commands.spawn((Mesh3d(meshes.add(Cylinder::new(0.31 * k, 0.02))), MeshMaterial3d(glow.clone()), Transform::from_translation(at - Vec3::Z * 0.33 * k).with_rotation(fwd), NotShadowCaster, Visibility::Hidden, HeadLamp(root))).id();
-            commands.entity(root).add_child(e);
-        }
+        let k = k * 1.3;
+        let out = Vec3::NEG_Y;
+        let at = out * (r * 0.97 + 0.36 * k) + Vec3::Z * z;
+        let (m, t) = beam(out * (r * 0.85) + Vec3::Z * z, at, 0.12 * k);
+        part(commands, m, &dark, t, meshes);
+        let fwd = Quat::from_rotation_x(-FRAC_PI_2);
+        part(commands, Mesh::from(Cylinder::new(0.4 * k, 0.6 * k)), &dark, Transform::from_translation(at).with_rotation(fwd), meshes);
+        part(commands, Mesh::from(Torus::new(0.3 * k, 0.42 * k)), &metal, Transform::from_translation(at - Vec3::Z * 0.3 * k).with_rotation(fwd), meshes);
+        part(commands, Mesh::from(Cylinder::new(0.31 * k, 0.02)), &lens, Transform::from_translation(at - Vec3::Z * 0.31 * k).with_rotation(fwd), meshes);
+        let lit = at - Vec3::Z * 0.33 * k;
+        let e = commands.spawn((Mesh3d(meshes.add(Cylinder::new(0.31 * k, 0.02))), MeshMaterial3d(glow), Transform::from_translation(lit).with_rotation(fwd), NotShadowCaster, Visibility::Hidden, HeadLamp(root))).id();
+        commands.entity(root).add_child(e);
+        // (the halo: a soft round glow, turned to the camera: head_lamps)
+        let e = commands.spawn((Mesh3d(meshes.add(Rectangle::new(2.1 * k, 2.1 * k))), MeshMaterial3d(halo), Transform::from_translation(lit - Vec3::Z * 0.25 * k), NotShadowCaster, bevy::light::NotShadowReceiver, Visibility::Hidden, HeadLamp(root), LampHalo)).id();
+        commands.entity(root).add_child(e);
+        let e = commands.spawn((PointLight { color: Color::srgb(1.0, 0.94, 0.8), intensity: 40_000.0 * k * k, range: 6.0 * k, shadow_maps_enabled: false, ..default() }, Transform::from_translation(lit - Vec3::Z * 0.4 * k), Visibility::Hidden, HeadLamp(root))).id();
+        commands.entity(root).add_child(e);
     }
     // the scanner: a dish on an arm out from the cabin's side, below the
     // antennas, looking ahead

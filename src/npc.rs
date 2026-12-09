@@ -3166,3 +3166,31 @@ mod tests {
         println!("near avg {}", near.iter().sum::<usize>() as f64 / near.len() as f64);
     }
 }
+
+/// Every ship of the traffic coming into sensor range says so in the
+/// messages: its name, and what it is. (Those already in range on
+/// arriving in a system, or at the start, are taken as seen; one docked
+/// is only seen once it leaves its port; one must go a little past the
+/// range again before it can come in anew.)
+pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>)>) {
+    let fresh = seen.0 != model.index || !seen.1;
+    if fresh {
+        seen.0 = model.index;
+        seen.1 = true;
+        seen.2.clear();
+    }
+    for (id, p, _, _, docked) in fleet.live_states() {
+        let d = (p - ship.pos).length();
+        if d > SENSOR_RANGE * 1.05 {
+            seen.2.remove(&id);
+            continue;
+        }
+        if docked || d > SENSOR_RANGE || !seen.2.insert(id) || fresh {
+            continue;
+        }
+        let Some(n) = fleet.npc(id) else { continue };
+        let c = &CLASSES[n.class];
+        let owner = n.faction.map_or("independent".to_string(), |f| crate::factions::FACTIONS[f as usize].name.to_string());
+        msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+    }
+}

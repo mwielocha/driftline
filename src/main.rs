@@ -148,6 +148,7 @@ fn main() {
         // the drone: launched, flown, drawn, reported
         .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::cradles, drone::dust, drone::status, drone::auto_button).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
+        .add_systems(Update, npc::contacts.after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (scan::scanning, scan::customs).after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (camera::headlight, hud::scan_bar, ship_model::head_lamps).after(player::physics).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, collide::collide.after(npc::simulate).before(player::place_visuals).run_if(in_state(start::AppState::Game)))

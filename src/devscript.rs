@@ -741,6 +741,12 @@ fn run(
                     ship.target_ship = near;
                 }
             }
+            // the farthest ship in flight targeted
+            "tfar" => {
+                if let Some(f) = fleet.as_ref() {
+                    ship.target_ship = f.live_states().filter(|s| !s.4).max_by(|a, b| (a.1 - ship.pos).length().total_cmp(&(b.1 - ship.pos).length())).map(|s| s.0);
+                }
+            }
             // the targeted ship fired on (the warships near take up the hunt)
             "provoke" => {
                 if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
