@@ -40,8 +40,9 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Thrusters (a flight stick drawn from above: press on it and drag, and
-the ship is pushed that way, any way across, as hard as the stick is
+Thrusters (a flight stick drawn from above: press on it and move the
+mouse, the pointer held still and hidden meanwhile (the view doesn't
+turn), and the ship is pushed that way, any way across, as hard as the stick is
 pushed, the thrusters on the far side firing; let go, it springs back to
 the middle; its grip also shows what the keys are doing. Under it the
 main engine's switch, Main engine off / on, lit amber while it is off),

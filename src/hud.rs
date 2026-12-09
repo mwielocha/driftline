@@ -479,17 +479,21 @@ pub fn engine_button(ship: Res<Ship>, mut q: Query<(Entity, &mut BackgroundColor
     }
 }
 
-/// The flight stick: while held, pushed toward the pointer (within its
-/// travel); let go, back to the middle. Its grip drawn where the
-/// thrusters push (the keys' too).
+/// The flight stick: while held, the cursor is locked in place (and
+/// hidden) and the mouse's motion pushes the stick (within its travel);
+/// let go, the cursor is back where it was and the stick in the middle.
+/// Its grip drawn where the thrusters push (the keys' too).
+#[allow(clippy::too_many_arguments)]
 pub fn stick(
     mut st: ResMut<Stick>,
     mouse: Res<ButtonInput<MouseButton>>,
-    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
-    gate: Single<(&bevy::ui::UiGlobalTransform, &ComputedNode), With<StickGate>>,
+    motion: Res<bevy::input::mouse::AccumulatedMouseMotion>,
+    mut cursor: Single<&mut bevy::window::CursorOptions>,
+    mut grabbed: Local<bool>,
     mut knob: Single<&mut Node, With<StickKnob>>,
     ship: Res<Ship>,
 ) {
+    use bevy::window::CursorGrabMode;
     let (g, k) = (crate::wire::STICK_GATE as f32, crate::wire::STICK_KNOB as f32);
     // (the travel: to the gate's ring, 0.4 of it across from the middle)
     let travel = g * 0.4;
@@ -497,14 +501,21 @@ pub fn stick(
         st.held = false;
     }
     if st.held {
-        if let Some(p) = window.cursor_position() {
-            let (tr, node) = *gate;
-            let centre = tr.translation * node.inverse_scale_factor;
-            let d = (p - centre) / travel;
+        if !*grabbed {
+            *grabbed = true;
+            cursor.grab_mode = CursorGrabMode::Locked;
+            cursor.visible = false;
+        } else {
             // (screen y down; the stick's up is the ship's)
-            st.at = Vec2::new(d.x, -d.y).clamp_length_max(1.0);
+            let d = motion.delta;
+            st.at = (st.at + Vec2::new(d.x, -d.y) / travel).clamp_length_max(1.0);
         }
     } else {
+        if *grabbed {
+            *grabbed = false;
+            cursor.grab_mode = CursorGrabMode::None;
+            cursor.visible = true;
+        }
         st.at = Vec2::ZERO;
     }
     let shown = Vec2::new(ship.push.x as f32, ship.push.y as f32).clamp_length_max(1.0);

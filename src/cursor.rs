@@ -79,9 +79,10 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, window: 
 }
 
 /// The pointer shows (and is free) whenever the right button isn't held to
-/// steer: on every screen, after anything.
-pub fn keep_visible(mouse: Res<ButtonInput<MouseButton>>, mut cursor: Single<&mut CursorOptions>) {
-    if !mouse.pressed(MouseButton::Right) && (!cursor.visible || cursor.grab_mode != CursorGrabMode::None) {
+/// steer, nor the Thrusters window's stick: on every screen, after
+/// anything.
+pub fn keep_visible(mouse: Res<ButtonInput<MouseButton>>, stick: Res<crate::hud::Stick>, mut cursor: Single<&mut CursorOptions>) {
+    if !mouse.pressed(MouseButton::Right) && !(stick.held && mouse.pressed(MouseButton::Left)) && (!cursor.visible || cursor.grab_mode != CursorGrabMode::None) {
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
