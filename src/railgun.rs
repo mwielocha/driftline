@@ -77,6 +77,10 @@ pub struct Rail {
     /// the nose on the lead (a slug fired now would hit the target):
     /// targeting assistance's (`lead`)
     pub aligned: bool,
+    /// the shot at the target (`lead`): how far it is, m, the slug's time
+    /// to it, s, how far the nose is off the lead, degrees, and whether it
+    /// is on it; None without one in reach
+    pub aim: Option<(f64, f64, f64, bool)>,
     /// each charged, 0..1
     pub charge: [f64; GUNS],
     /// the gun Space fires next (round they go, one a shot), and Fire
@@ -92,7 +96,7 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], next: 0, fire_request: false, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: [false; GUNS], aligned: false, aim: None, charge: [1.0; GUNS], next: 0, fire_request: false, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
@@ -272,13 +276,26 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
                 }
             });
         });
+        // the shot at the target: range, the slug's time, the nose off the
+        // lead
+        card.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), RailAimText));
+        // the guns: a tile each, sharing the row (a few: wide, with their
+        // figures and a charge bar beside the picture; many: compact, the
+        // picture over its mark and charge); a click switches it on or off
         card.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
             for i in 0..GUNS {
-                row.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(2.0), ..default() }, RailGun(i))).with_children(|g| {
+                row.spawn((
+                    Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), align_items: AlignItems::Center, column_gap: Val::Px(8.0), row_gap: Val::Px(2.0), padding: UiRect::all(Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.2)),
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.15)),
+                    RailGun(i),
+                ))
+                .with_children(|g| {
                     g.spawn((
-                        Node { width: Val::Px(ICON.0 + 6.0), height: Val::Px(ICON.1 + 4.0), border: UiRect::all(Val::Px(2.0)), ..default() },
+                        Node { width: Val::Px(ICON.0 + 6.0), height: Val::Px(ICON.1 + 4.0), flex_shrink: 0.0, border: UiRect::all(Val::Px(2.0)), ..default() },
                         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.5)),
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                        bevy::picking::Pickable::IGNORE,
                         RailPicture(i),
                     ))
                     .with_children(|p| {
@@ -294,20 +311,45 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
                             bevy::picking::Pickable::IGNORE,
                             RailImage(i),
                         ));
-                    })
-                    .observe(move |ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
-                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                            rail.on[i] = !rail.on[i];
-                            msg.show(if rail.on[i] { format!("Railgun {} on: Space fires it.", i + 1) } else { format!("Railgun {} off.", i + 1) });
-                        }
                     });
-                    g.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TextLayout::justify(Justify::Center), RailPct(i)));
+                    // its figures, and (wide) a charge bar under them
+                    g.spawn((Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: Val::Px(4.0), ..default() }, bevy::picking::Pickable::IGNORE, RailDetail)).with_children(|d| {
+                        d.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), bevy::picking::Pickable::IGNORE, RailPct(i)));
+                        d.spawn((
+                            Node { height: Val::Px(6.0), width: Val::Percent(100.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
+                            bevy::picking::Pickable::IGNORE,
+                            RailBarBox,
+                        ))
+                        .with_children(|b| {
+                            b.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgb(0.3, 1.0, 0.4)), bevy::picking::Pickable::IGNORE, RailBar(i)));
+                        });
+                    });
+                })
+                .observe(move |ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>| {
+                    if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                        rail.on[i] = !rail.on[i];
+                        msg.show(if rail.on[i] { format!("Railgun {} on: Space fires it.", i + 1) } else { format!("Railgun {} off.", i + 1) });
+                    }
                 });
             }
         });
-        card.spawn((Text::new("click a gun: on / off     SPACE or Fire: the next gun fires"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
     });
 }
+
+/// a gun's figures and charge bar (beside its picture, or under it), the
+/// bar's box and fill; the aim line
+#[derive(Component)]
+pub struct RailDetail;
+#[derive(Component)]
+pub struct RailBarBox;
+#[derive(Component)]
+pub struct RailBar(usize);
+#[derive(Component)]
+pub struct RailAimText;
+
+/// this many guns or fewer: wide tiles, their figures beside the picture
+const WIDE_GUNS: usize = 2;
 
 /// the railguns' card's "all on / off" button, and its word
 #[derive(Component)]
@@ -720,8 +762,12 @@ pub fn status(
     mut fills: Query<(&RailFill, &mut Node, &mut BackgroundColor), (Without<RailRow>, Without<RailGun>)>,
     mut pictures: Query<(&RailPicture, &mut BorderColor), Without<RailRow>>,
     mut images: Query<(&RailImage, &mut ImageNode)>,
-    mut pcts: Query<(&RailPct, &mut Text, &mut TextColor), (Without<RailText>, Without<RailAllText>)>,
+    mut pcts: Query<(&RailPct, &mut Text, &mut TextColor), (Without<RailText>, Without<RailAllText>, Without<RailAimText>)>,
     icons: Res<crate::weapons::MissileIcons>,
+    mut parts: Query<(&mut Node, Option<&RailDetail>, Option<&RailBarBox>, Option<&RailBar>), (Without<RailRow>, Without<RailGun>, Without<RailFill>, Or<(With<RailDetail>, With<RailBarBox>, With<RailBar>)>)>,
+    mut bars: Query<(&RailBar, &mut BackgroundColor), Without<RailFill>>,
+    mut aim: Single<(&mut Text, &mut TextColor), (With<RailAimText>, Without<RailText>, Without<RailAllText>, Without<RailPct>)>,
+    mut tiles: Query<(&RailGun, &mut BorderColor), (Without<RailRow>, Without<RailPicture>)>,
 ) {
     let marks = ship.fit.marks(crate::modules::Kind::Railgun);
     let n = marks.len().min(GUNS);
@@ -743,12 +789,60 @@ pub fn status(
         all.0 = s.to_string();
     }
     **cborder = BorderColor::all(if on { Color::srgba(0.3, 1.0, 0.4, 0.6) } else { Color::srgba(0.55, 1.0, 0.65, 0.3) });
+    // a few guns: wide tiles, the figures beside the picture; many:
+    // compact, the picture over them
+    let wide = n <= WIDE_GUNS;
     for (g, mut node) in guns.iter_mut() {
         let want = if g.0 < n { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;
         }
+        let dir = if wide { FlexDirection::Row } else { FlexDirection::Column };
+        if node.flex_direction != dir {
+            node.flex_direction = dir;
+        }
     }
+    for (mut node, detail, bar_box, bar) in parts.iter_mut() {
+        if detail.is_some() {
+            let a = if wide { AlignItems::Stretch } else { AlignItems::Center };
+            if node.align_items != a {
+                node.align_items = a;
+            }
+        } else if bar_box.is_some() {
+            let want = if wide { Display::Flex } else { Display::None };
+            if node.display != want {
+                node.display = want;
+            }
+        } else if let Some(b) = bar {
+            let w = Val::Percent(rail.charge[b.0.min(GUNS - 1)] as f32 * 100.0);
+            if node.width != w {
+                node.width = w;
+            }
+        }
+    }
+    for (b, mut bg) in bars.iter_mut() {
+        let c = rail.charge[b.0.min(GUNS - 1)] as f32;
+        let a = if rail.on[b.0.min(GUNS - 1)] { 1.0 } else { 0.4 };
+        bg.0 = if c >= 1.0 { Color::srgba(0.3, 1.0, 0.4, a) } else { Color::srgba(1.0, 0.8, 0.3, a) };
+    }
+    for (g, mut b) in tiles.iter_mut() {
+        let c = if g.0 < n && rail.on[g.0] { Color::srgba(0.55, 1.0, 0.65, 0.45) } else { Color::srgba(0.55, 1.0, 0.65, 0.15) };
+        if b.top != c {
+            *b = BorderColor::all(c);
+        }
+    }
+    // the shot at the target
+    let (ref mut at, ref mut ac) = *aim;
+    let (s, c) = match rail.aim {
+        Some((d, tof, _, true)) => (format!("ON THE LEAD   target {}, slug {tof:.1} s", crate::hud::fmt_dist(d)), Color::srgb(0.35, 0.95, 1.0)),
+        Some((d, tof, off, false)) => (format!("target {}, slug {tof:.1} s, {off:.1}\u{b0} off the lead", crate::hud::fmt_dist(d)), Color::srgb(1.0, 0.8, 0.3)),
+        None if !on => ("guns off: click one, or All on".to_string(), Color::srgb(0.5, 0.65, 0.58)),
+        None => ("no target in the slugs' reach".to_string(), Color::srgb(0.5, 0.65, 0.58)),
+    };
+    if at.0 != s {
+        at.0 = s;
+    }
+    ac.0 = c;
     // each one's colour: off dim; charging amber; ready green, the one up
     // next pulsing
     let up_next = (0..n).map(|k| (rail.next % n + k) % n).find(|&i| rail.on[i] && rail.charge[i] >= 1.0);
@@ -795,7 +889,21 @@ pub fn status(
     for (p, mut t, mut tc) in pcts.iter_mut() {
         let Some(&mk) = marks.get(p.0) else { continue };
         let c = rail.charge[p.0];
-        let s = format!("{}\n{:>3.0}%", crate::modules::mark_label(crate::modules::Kind::Railgun, mk), c * 100.0);
+        let label = crate::modules::mark_label(crate::modules::Kind::Railgun, mk);
+        let s = if wide {
+            // its model and punch, its state, its health
+            let state = if !rail.on[p.0] {
+                "off".to_string()
+            } else if c >= 1.0 {
+                "READY".to_string()
+            } else {
+                format!("ready in {:.1} s", (1.0 - c) * recycle(mk))
+            };
+            let health = ship.health.of(crate::modules::Kind::Railgun, p.0);
+            format!("{label}, {:.0} pts\n{state}\nhealth {:.0}%", slug_points(mk), health * 100.0)
+        } else {
+            format!("{label}\n{:>3.0}%", c * 100.0)
+        };
         if t.0 != s {
             t.0 = s;
         }
@@ -884,6 +992,7 @@ pub fn lead(
     let (ref mut node, ref mut border, kids) = *marker;
     let (ref mut lnode, ref mut ltext, ref mut lcolour) = *label;
     rail.aligned = false;
+    rail.aim = None;
     let hide = |node: &mut Node, lnode: &mut Node| {
         if node.display != Display::None {
             node.display = Display::None;
@@ -918,6 +1027,15 @@ pub fn lead(
     // the way to point: to where the target will be, from the muzzle
     let aim = r + v * t;
     let at = muzzle + aim;
+    // (for the Weapon control window, on screen or not)
+    {
+        let fwd = ship.rot * DVec3::NEG_Z;
+        let radius = fleet.npc(id).map_or(15.0, |n| CLASSES[n.class].length as f64 * 0.35);
+        let miss = (aim - fwd * aim.dot(fwd)).length();
+        let on = aim.dot(fwd) > 0.0 && miss < radius;
+        rail.aligned = on;
+        rail.aim = Some((r.length(), t, fwd.angle_between(aim).to_degrees(), on));
+    }
     let local = cam_gt.rotation().inverse() * (at.as_vec3() - cam_gt.translation());
     let Some(p) = (local.z < 0.0).then(|| cam.world_to_viewport(cam_gt, at.as_vec3()).ok()).flatten() else {
         hide(node, lnode);

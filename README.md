@@ -1007,11 +1007,18 @@ the capacitors then take a while to charge:
 
 Each gun charges and switches on of its own; Space fires every one that
 is on and charged at once. The Weapon control window's railguns card
-draws the guns from above, big, left to right (front first), each
-filling from the bottom like a loading bar as it charges, red through
-amber to green; click one to switch it on or off (its border dim when
-off, amber while it charges, green and pulsing when it is ready, its
-mark and charge under it), or All on / All off for all of them. With one
+says under its name what the shot at the target would be: its range,
+the slug's flight time and how far the nose is off the lead (ON THE
+LEAD in cyan when it is on it), or that nothing is in reach. Under that
+each gun has a tile, the tiles sharing the card's width, left to right
+(front first): a gun's picture from above, filling from the bottom like
+a loading bar as it charges, red through amber to green (its border dim
+when off, amber while it charges, green and pulsing when it is ready).
+With one or two guns the tiles are wide and give beside the picture its
+model and warhead points, READY or the seconds until it is, its health,
+and a charge bar; with more they are compact, the mark and charge under
+the picture. Click a tile to switch that gun on or off, or All on / All
+off for all of them. With one
 on, a crosshair shows in the middle of the view, a ring with
 four ticks, red while the gun charges, turning through amber to green
 when it is ready, RAIL and the charge under it. With a working
