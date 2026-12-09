@@ -772,9 +772,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
-            // the headlights, on and off
-            win::button_row(b, |r| {
-                win::key_button_with(r, "Headlights (9)", &[K::Digit9], false, HeadlightButton);
+            // the headlights, on and off (a small switch, at the right)
+            b.spawn(Node { justify_content: JustifyContent::FlexEnd, margin: UiRect::top(Val::Px(3.0)), ..default() }).with_children(|r| {
+                win::key_button_small(r, "lights (9)", &[K::Digit9], HeadlightButton);
             });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),

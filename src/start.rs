@@ -2,8 +2,9 @@
 //! in the dark with a few of its own worlds going round it (as they look
 //! in the game), the camera drifting slowly round; over it the title and
 //! a choice of how to start: Default (the cheapest ship, next to nothing),
-//! Mining, Trading or Combat, each its own ship and fit. Game time stands
-//! still until one is picked (a click, or 1 to 4).
+//! Mining, Trading, Combat or Pirating, each its own ship and fit (and the
+//! miner, the fighter and the pirate each a station of their own kind to
+//! start at). Game time stands still until one is picked (a click, or 1 to 5).
 //!
 //! No game is loaded while it shows: picking one builds the game (the
 //! app's state goes from Start to Game), and when the run ends the game is
@@ -31,10 +32,11 @@ pub enum Loadout {
     Mining,
     Trading,
     Combat,
+    Pirating,
 }
 
 impl Loadout {
-    const ALL: [Loadout; 4] = [Loadout::Default, Loadout::Mining, Loadout::Trading, Loadout::Combat];
+    const ALL: [Loadout; 5] = [Loadout::Default, Loadout::Mining, Loadout::Trading, Loadout::Combat, Loadout::Pirating];
 
     fn title(self) -> &'static str {
         match self {
@@ -42,15 +44,17 @@ impl Loadout {
             Loadout::Mining => "MINING",
             Loadout::Trading => "TRADING",
             Loadout::Combat => "COMBAT",
+            Loadout::Pirating => "PIRATING",
         }
     }
 
     fn blurb(self) -> &'static str {
         match self {
             Loadout::Default => "The cheapest ship there is, an autopilot and a jump drive Mk1, and 100 credits to your name. Everything else you will have to earn.",
-            Loadout::Mining => "A Sokol courier with two drones to mine asteroids for ice and ore and to salvage containers from wrecks. Autopilot to park in orbit round a rock, targeting computer, jump drive Mk1 and a point defence turret.",
+            Loadout::Mining => "A Sokol courier with two drones to mine asteroids for ice and ore and to salvage containers from wrecks. Autopilot to park in orbit round a rock, targeting computer, jump drive Mk1 and a point defence turret. You start at a mining station.",
             Loadout::Trading => "A Drayman freighter with a 36 t hold to haul goods between stations. Autopilot, targeting computer, jump drive Mk2 for longer trade routes, and two point defence turrets against pirates' missiles.",
-            Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a missile bay of Mk3 missiles, two point defence turrets and a drone to salvage the wrecks. Autopilot Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters.",
+            Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a missile bay of Mk3 missiles, two point defence turrets and a drone to salvage the wrecks. Autopilot Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters. You start at a navy's station.",
+            Loadout::Pirating => "A Kestrel patrol boat out of a pirates' haven: a scanner to see what a ship carries, a jammer against customs, a missile bay of six Mk2s and a point defence turret to take it, a drone to fetch the cargo, and a few tonnes of narcotics to sell where they are outlawed. Autopilot Mk2 to intercept, jump drive Mk1.",
         }
     }
 }
@@ -101,12 +105,50 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
             fit.set(Kind::Drone, 1);
             bays[0] = [Some(2); crate::weapons::SLOTS];
         }
+        Loadout::Pirating => {
+            ship.class = class_named("Kestrel");
+            fit.set(Kind::Autopilot, 2);
+            for k in [Kind::Targeting, Kind::JumpDrive, Kind::Scanner, Kind::Jammer] {
+                fit.set(k, 1);
+            }
+            fit.set(Kind::Drone, 1);
+            fit.add_marked(Kind::MissileBay, 61);
+            fit.add_marked(Kind::Pds, 1);
+            for t in bays[0].iter_mut().take(6) {
+                *t = Some(1);
+            }
+            // (a few tonnes of what a haven sells, to sell where it is outlawed)
+            ship.cargo[crate::market::CONTRABAND] = 3;
+        }
     }
     ship.fit = fit;
     ship.bays = bays;
     ship.pds_ammo = [crate::pds::MAGAZINE; 6];
     ship.hull = 1.0;
     ship.fuel = ship.fuel_cap();
+}
+
+/// The system a run starts in for loadout `l`: a miner at the nearest
+/// mining station, a fighter at the nearest navy's (Aegis, Vanguard), a
+/// pirate at the nearest haven; the rest where the galaxy starts.
+pub fn home(galaxy: &galaxy::Galaxy, l: Loadout) -> usize {
+    let fits = |st: &galaxy::StationInfo| {
+        let owner = crate::factions::station_owner(st);
+        match l {
+            Loadout::Mining => st.produce.is_some() || matches!(owner, Some(0 | 1)),
+            Loadout::Combat => matches!(owner, Some(4 | 5)),
+            Loadout::Pirating => owner == Some(crate::factions::PIRATES),
+            _ => true,
+        }
+    };
+    if matches!(l, Loadout::Default | Loadout::Trading) {
+        return galaxy.start;
+    }
+    let from = galaxy.systems[galaxy.start].pos;
+    (0..galaxy.systems.len())
+        .filter(|&i| galaxy::generate_system(&galaxy.systems[i]).hub().is_some_and(fits))
+        .min_by(|&a, &b| galaxy.systems[a].pos.distance(from).partial_cmp(&galaxy.systems[b].pos.distance(from)).unwrap())
+        .unwrap_or(galaxy.start)
 }
 
 /// Where the app is: the start screen (no game loaded), or a run.
@@ -142,7 +184,7 @@ pub struct StartCamera;
 #[derive(Component)]
 pub struct Circling(f32, f32, f32);
 
-/// Turn the worlds and the camera; 1 to 4 to pick, C to continue the
+/// Turn the worlds and the camera; 1 to 5 to pick, C to continue the
 /// latest game, L to the games to load (there 1 to 5 loads one, B or Esc
 /// backs out), Q to quit. A game to load (from the game menu's Load
 /// game): on to it at once.
@@ -467,10 +509,10 @@ pub fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mater
             });
             s.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(10.0), margin: UiRect::bottom(Val::Px(48.0)), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|bottom| {
                 bottom.spawn((Text::new("CHOOSE HOW TO START"), TextFont::from_font_size(14.0), TextColor(DIM), bevy::picking::Pickable::IGNORE));
-                bottom.spawn((Node { column_gap: Val::Px(16.0), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
+                bottom.spawn((Node { column_gap: Val::Px(12.0), ..default() }, bevy::picking::Pickable::IGNORE)).with_children(|row| {
                     for (k, l) in Loadout::ALL.iter().copied().enumerate() {
                         row.spawn((
-                            Node { width: Val::Px(250.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(14.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            Node { width: Val::Px(228.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(12.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
                             BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.6)),
                             BackgroundColor(PANEL),
                             StartCard,
@@ -579,3 +621,23 @@ fn title_button<'a>(p: &'a mut ChildSpawnerCommands, label: &str) -> EntityComma
 /// a choice on the menu, lit under the pointer
 #[derive(Component)]
 pub struct StartCard;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each start at a station of its kind: the miner's a mining one, the
+    /// fighter's a navy's, the pirate's a haven; the rest where the galaxy
+    /// starts.
+    #[test]
+    fn careers_start_at_their_kind_of_station() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        assert_eq!(home(&g, Loadout::Default), g.start);
+        assert_eq!(home(&g, Loadout::Trading), g.start);
+        let hub = |l| galaxy::generate_system(&g.systems[home(&g, l)]).hub().cloned().expect("a station");
+        let m = hub(Loadout::Mining);
+        assert!(m.produce.is_some() || matches!(crate::factions::station_owner(&m), Some(0 | 1)));
+        assert!(matches!(crate::factions::station_owner(&hub(Loadout::Combat)), Some(4 | 5)));
+        assert_eq!(crate::factions::station_owner(&hub(Loadout::Pirating)), Some(crate::factions::PIRATES));
+    }
+}
