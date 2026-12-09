@@ -22,7 +22,8 @@ the title and a choice of how to start (click one, or 1 to 5):
   jump drive Mk1, and 100 credits; everything else is to be earned.
 - **Mining**: a Sokol courier with two drones (to mine asteroids and
   salvage containers), autopilot, targeting computer, jump drive Mk1
-  and a point defence turret; starting at the nearest mining station.
+  and a point defence turret; starting at the nearest mining station
+  with a shipyard (a mining world's or a mining company's, rocks about it).
 - **Trading**: a Drayman freighter (a 36 t hold) with autopilot,
   targeting computer, jump drive Mk2 for longer routes and two point
   defence turrets.
@@ -30,8 +31,10 @@ the title and a choice of how to start (click one, or 1 to 5):
   railgun, a missile bay of Mk3 missiles, two point defence turrets, a
   drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters;
-  starting at the nearest navy's station (Aegis, Vanguard).
-- **Pirating**: a Kestrel patrol boat out of the nearest pirates' haven,
+  starting at the nearest navy's station (Aegis, Vanguard) with a
+  shipyard.
+- **Pirating**: a Kestrel patrol boat out of the nearest pirates' haven
+  with a shipyard,
   with a scanner (what ships carry), a signal jammer (against customs),
   a six-tube missile bay of Mk2s, a point defence turret, a drone (to
   fetch the cargo), Autopilot Mk2 (to intercept), targeting computer,
@@ -1333,7 +1336,7 @@ small arms (Deepcore,
 Meridian, Aegis), combat stims (Lantern, Aegis) and unlicensed AI
 cores (Halvorsen, Meridian, Aegis, Vanguard); Aegis outlaws them all,
 the pirates none. A station sells only what is legal where it is (its
-market marks the rest ILLEGAL, none in stock), but buys anything: what
+market lists the rest in red, ILLEGAL in place of a price, none in stock), but buys anything: what
 is outlawed there for two and a half times its price. Some of the
 traffic smuggles too (the raiding factions' ships, and one independent
 in twelve), from where a good is legal to where it is dear: a scan

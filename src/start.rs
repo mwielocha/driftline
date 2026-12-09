@@ -130,12 +130,18 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
 
 /// The system a run starts in for loadout `l`: a miner at the nearest
 /// mining station, a fighter at the nearest navy's (Aegis, Vanguard), a
-/// pirate at the nearest haven; the rest where the galaxy starts.
+/// pirate at the nearest haven, each with a shipyard; the rest where the
+/// galaxy starts (which has one).
 pub fn home(galaxy: &galaxy::Galaxy, l: Loadout) -> usize {
-    let fits = |st: &galaxy::StationInfo| {
+    let fits = |info: &galaxy::SystemInfo, st: &galaxy::StationInfo| {
         let owner = crate::factions::station_owner(st);
+        if !st.shipyard {
+            return false;
+        }
         match l {
-            Loadout::Mining => st.produce.is_some() || matches!(owner, Some(0 | 1)),
+            // (a mining world's or a mining company's station, with rocks
+            // to mine about it)
+            Loadout::Mining => (st.economy == galaxy::Economy::Mining || st.produce.is_some() || matches!(owner, Some(0 | 1))) && info.asteroids.iter().any(|a| a.ore.is_some()),
             Loadout::Combat => matches!(owner, Some(4 | 5)),
             Loadout::Pirating => owner == Some(crate::factions::PIRATES),
             _ => true,
@@ -146,7 +152,10 @@ pub fn home(galaxy: &galaxy::Galaxy, l: Loadout) -> usize {
     }
     let from = galaxy.systems[galaxy.start].pos;
     (0..galaxy.systems.len())
-        .filter(|&i| galaxy::generate_system(&galaxy.systems[i]).hub().is_some_and(fits))
+        .filter(|&i| {
+            let info = galaxy::generate_system(&galaxy.systems[i]);
+            info.hub().is_some_and(|st| fits(&info, st))
+        })
         .min_by(|&a, &b| galaxy.systems[a].pos.distance(from).partial_cmp(&galaxy.systems[b].pos.distance(from)).unwrap())
         .unwrap_or(galaxy.start)
 }
@@ -640,8 +649,13 @@ mod tests {
         assert_eq!(home(&g, Loadout::Default), g.start);
         assert_eq!(home(&g, Loadout::Trading), g.start);
         let hub = |l| galaxy::generate_system(&g.systems[home(&g, l)]).hub().cloned().expect("a station");
+        // (every start with a shipyard)
+        for l in Loadout::ALL {
+            assert!(hub(l).shipyard, "{l:?}");
+        }
         let m = hub(Loadout::Mining);
-        assert!(m.produce.is_some() || matches!(crate::factions::station_owner(&m), Some(0 | 1)));
+        assert!(m.economy == galaxy::Economy::Mining || m.produce.is_some() || matches!(crate::factions::station_owner(&m), Some(0 | 1)));
+        assert_ne!(home(&g, Loadout::Mining), g.start);
         assert!(matches!(crate::factions::station_owner(&hub(Loadout::Combat)), Some(4 | 5)));
         assert_eq!(crate::factions::station_owner(&hub(Loadout::Pirating)), Some(crate::factions::PIRATES));
     }
