@@ -1367,10 +1367,10 @@ pub enum PodUse {
 
 /// from the drone's middle to its flat top (the docking plate it pushes a
 /// container with, and turns to the rock it mines), m
-const TOP_Z: f32 = 0.72;
+const TOP_Z: f32 = 0.8 * SCALE;
 /// the drone's size against the design it is built to (its parts' sizes
 /// below)
-const SCALE: f32 = 0.9;
+const SCALE: f32 = 0.81;
 
 /// A drone under `root`: its middle at the origin, its docking plate at
 /// -Z, its arms up +Z, its eye looking out along -Y and a little down.

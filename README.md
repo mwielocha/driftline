@@ -813,7 +813,7 @@ three times in four in the end, a Mk3 all but always). When missiles
 start flying anywhere in the system, time drops to x1, once, so the fight isn't missed; any rate may be picked again after.
 
 Point defence turrets (an external slot each, like the bays) are
-gatlings: a ball turret raised 0.8 m off the capsule on a squat mount
+gatlings: a ball turret raised about 1 m off the hull on a squat mount
 (a square base plate bolted to the hull, an eight-sided housing
 tapering up from it, braced by ribs, an access panel in one face, the
 bearing ring the ball turns in on top), the ball turning every way, its sensor's window in it and its

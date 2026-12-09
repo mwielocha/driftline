@@ -559,7 +559,7 @@ pub fn guns(
                 // spread through the frame, so a burst isn't one clump;
                 // out of the barrels' ends, where the turret points
                 let back = gun.owed / rate;
-                let tip = s.pos + s.rot * (*at + gun.aim * crate::ship_model::TURRET_MUZZLE as f64);
+                let tip = s.pos + s.rot * (*at + gun.aim * (crate::ship_model::TURRET_MUZZLE * crate::ship_model::PDS_SCALE) as f64);
                 fired.push(Round { pos: tip + d * MUZZLE * back, vel: s.vel + d * MUZZLE, until: t1 + ROUND_SECS - back, owner: s.side, points: sp.points, kill: kill_chance(sp.tracking) });
                 gun.heat += sp.heat;
                 if gun.heat >= HOT {
