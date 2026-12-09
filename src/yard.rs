@@ -252,7 +252,7 @@ pub fn rack_room(ship: &Ship, b: usize, k: usize) -> Result<(usize, i64), String
     if b >= racks(ship) {
         return Err("No missile rack fitted: fit a missile bay first (Weapons & modules).".into());
     }
-    let free = ship.bays[b].iter().filter(|t| t.is_none()).count();
+    let free = ship.bays[b].iter().take(crate::weapons::tubes_of(ship, b)).filter(|t| t.is_none()).count();
     if free == 0 {
         return Err(format!("Rack {} is full.", b + 1));
     }
@@ -274,7 +274,8 @@ pub fn rack_load(ship: &mut Ship, b: usize, k: usize, want: usize, msg: &mut Mes
             let ty = &MISSILES[k];
             let n = n.min(want);
             let mut put = 0;
-            for t in ship.bays[b].iter_mut() {
+            let size = crate::weapons::tubes_of(ship, b);
+            for t in ship.bays[b].iter_mut().take(size) {
                 if put == n {
                     break;
                 }
@@ -285,7 +286,7 @@ pub fn rack_load(ship: &mut Ship, b: usize, k: usize, want: usize, msg: &mut Mes
             }
             ship.credits -= put as i64 * ty.price;
             let full = ship.bays[b].iter().filter(|t| t.is_some()).count();
-            msg.show(format!("{put} {} loaded in rack {} for {} ({full} / {TUBES} loaded).", ty.name, b + 1, cr(put as i64 * ty.price)));
+            msg.show(format!("{put} {} loaded in rack {} for {} ({full} / {size} loaded).", ty.name, b + 1, cr(put as i64 * ty.price)));
         }
     }
 }
@@ -417,7 +418,7 @@ fn figures(m: &Module) -> Vec<(String, String)> {
             let g = crate::pds::spec(m.mk);
             vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a missile", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
         }
-        Kind::MissileBay => vec![r("tubes", format!("{TUBES}")), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
+        Kind::MissileBay => vec![r("tubes", format!("{}", crate::modules::bay_tubes(m.mk))), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
         Kind::FuelPump => vec![r("pumps", "fuel from the hold into the tank".into())],
         Kind::FuelTank => vec![r("holds", format!("{:.0} t of fuel", modules::tank_t(m.mk)))],
         Kind::Railgun => vec![r("a hit", format!("{:.0} warhead points", crate::railgun::slug_points(m.mk))), r("charges in", format!("{:.0} s", crate::railgun::recycle(m.mk)))],
@@ -520,8 +521,9 @@ fn missile_details(ship: &Ship, k: usize, rack: usize) -> Details {
     } else {
         let here = ship.bays[rack].iter().filter(|t| **t == Some(k as u8)).count();
         let full = ship.bays[rack].iter().filter(|t| t.is_some()).count();
-        rows.push((format!("rack {}", rack + 1), format!("{full} / {TUBES} loaded, {here} of these")));
-        (if full == TUBES { format!("RACK {} FULL", rack + 1) } else { format!("rack {}: {} tubes empty", rack + 1, TUBES - full) }, false)
+        let size = crate::weapons::tubes_of(ship, rack);
+        rows.push((format!("rack {}", rack + 1), format!("{full} / {size} loaded, {here} of these")));
+        (if full >= size { format!("RACK {} FULL", rack + 1) } else { format!("rack {}: {} tubes empty", rack + 1, size - full) }, false)
     };
     Details { title: format!("{} MISSILE", ty.name.to_uppercase()), colour: AMBER, about: ty.about.replace('\n', " "), rows, status: status.0, warn: status.1 }
 }
@@ -970,7 +972,7 @@ pub fn update(
                 let slot = ship.fit.slot_of(Kind::MissileBay, b);
                 let mk = ship.fit.marks(Kind::MissileBay)[b];
                 let full = ship.bays[b].iter().filter(|t| t.is_some()).count();
-                (format!("RACK {}  in slot {}\n  {} bay: {full} / {TUBES} loaded", b + 1, slot + 1, modules::mark_label(Kind::MissileBay, mk)), GREEN)
+                (format!("RACK {}  in slot {}\n  {} bay: {full} / {} loaded", b + 1, slot + 1, modules::mark_label(Kind::MissileBay, mk), modules::bay_tubes(mk)), GREEN)
             }
             YardText::Turret(p) if p < turrets(&ship) => {
                 let mk = ship.fit.turrets()[p];

@@ -432,17 +432,45 @@ pub fn scroll_messages(
     pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
-/// the Flight window's main engine switch: lit while the engine is off
+/// the Thrusters window's main engine switch: lit while the engine is
+/// off; its picture; the line under the pad
 #[derive(Component)]
 pub struct EngineButton;
+#[derive(Component)]
+pub struct EngineIcon;
+#[derive(Component)]
+pub struct ThrusterLine;
 
-/// Light the engine switch while the main engine is off.
-pub fn engine_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>) {
-    let want = if ship.engine_on || ship.docked { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
+/// The Thrusters window's pictures: the arrows (right, down, left, up),
+/// the engine on and off.
+#[derive(Resource, Clone)]
+pub struct ThrusterIcons {
+    pub arrows: [Handle<Image>; 4],
+    pub engine_on: Handle<Image>,
+    pub engine_off: Handle<Image>,
+}
+
+/// Light the engine switch while the main engine is off (its picture
+/// struck through); say what the thrusters are doing.
+pub fn engine_button(ship: Res<Ship>, icons: Res<ThrusterIcons>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>, mut pic: Query<&mut ImageNode, With<EngineIcon>>, mut line: Query<&mut Text, With<ThrusterLine>>) {
+    let on = ship.engine_on || ship.docked;
+    let want = if on { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
     for (mut bg, mut c) in q.iter_mut() {
         if c.0 != want {
             c.0 = want;
             bg.0 = want;
+        }
+    }
+    let img = if on { &icons.engine_on } else { &icons.engine_off };
+    for mut p in pic.iter_mut() {
+        if &p.image != img {
+            p.image = img.clone();
+        }
+    }
+    let s = if on { "main engine on: W / S burn it" } else { "MAIN ENGINE OFF: W / S on the thrusters" };
+    for mut t in line.iter_mut() {
+        if t.0 != s {
+            t.0 = s.into();
         }
     }
 }
@@ -513,7 +541,9 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
-FLIGHT    W thrust   S retro   A D: thrust left / right   0: main engine off / on
+FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thrusters)
+          A D: left / right thruster (the ship goes right / left)
+          shift+W shift+S: bottom / top thruster (the ship goes up / down)
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
@@ -566,7 +596,7 @@ fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
 const VIEW_H: f32 = 170.0;
 
 /// The windows and the taskbar.
-fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons) {
+fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, thr: &ThrusterIcons) {
     use KeyCode as K;
     // (down the left, wrapping into a second column when the windows open
     // there don't fit above the taskbar)
@@ -587,13 +617,6 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
     .with_children(|c| {
         win::window(c, Win::Flight, true, left(), |b| {
             crate::flight_panel::spawn(b);
-            // the thrusters by hand: sideways (held), the main engine off
-            // and on
-            win::button_row(b, |r| {
-                win::key_button_with(r, "< Thrust (A)", &[KeyCode::KeyA], true, ());
-                win::key_button_with(r, "Engine (0)", &[KeyCode::Digit0], false, EngineButton);
-                win::key_button_with(r, "Thrust (D) >", &[KeyCode::KeyD], true, ());
-            });
             b.spawn((
                 Text::new("REAR VIEW: the middle is behind the engine (B: forward)"),
                 text(13.0, AMBER),
@@ -601,6 +624,34 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 crate::camera::RearLabel,
             ));
             b.spawn((Text::new("lined up to brake: burn W"), text(13.0, YELLOW), Node { display: Display::None, ..default() }, BrakeHint));
+        });
+        // the thrusters by hand, laid out as they sit round the ship: each
+        // button a thruster (held), its arrow the way it pushes the ship;
+        // the main engine's switch in the middle
+        win::window(c, Win::Thrusters, true, left(), |b| {
+            let (w, h, sz) = (100.0, 44.0, crate::wire::THRUST_ICON as f32);
+            let blank = |r: &mut ChildSpawnerCommands| {
+                r.spawn(Node { width: Val::Px(w), height: Val::Px(h), ..default() });
+            };
+            b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(6.0)), ..default() }).with_children(|pad| {
+                let row = Node { column_gap: Val::Px(4.0), ..default() };
+                pad.spawn(row.clone()).with_children(|r| {
+                    blank(r);
+                    win::key_icon_button(r, thr.arrows[1].clone(), sz, "top  shift+S", &[K::ShiftLeft, K::KeyS], true, (), (), w, h);
+                    blank(r);
+                });
+                pad.spawn(row.clone()).with_children(|r| {
+                    win::key_icon_button(r, thr.arrows[0].clone(), sz, "left  A", &[K::KeyA], true, (), (), w, h);
+                    win::key_icon_button(r, thr.engine_on.clone(), sz, "engine  0", &[K::Digit0], false, EngineButton, EngineIcon, w, h);
+                    win::key_icon_button(r, thr.arrows[2].clone(), sz, "right  D", &[K::KeyD], true, (), (), w, h);
+                });
+                pad.spawn(row).with_children(|r| {
+                    blank(r);
+                    win::key_icon_button(r, thr.arrows[3].clone(), sz, "bottom  shift+W", &[K::ShiftLeft, K::KeyW], true, (), (), w, h);
+                    blank(r);
+                });
+            });
+            b.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), Node { margin: UiRect::axes(Val::Px(6.0), Val::Px(2.0)), ..default() }, ThrusterLine));
         });
         win::window(c, Win::Ship, true, left(), |b| {
             crate::status::spawn(b);
@@ -779,7 +830,13 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         ShipCamera,
     ));
 
-    spawn_windows(&mut commands, view_image.0.clone(), &icons);
+    let thr = ThrusterIcons {
+        arrows: [0, 1, 2, 3].map(|d| images.add(crate::wire::arrow(d))),
+        engine_on: images.add(crate::wire::engine(true)),
+        engine_off: images.add(crate::wire::engine(false)),
+    };
+    commands.insert_resource(thr.clone());
+    spawn_windows(&mut commands, view_image.0.clone(), &icons, &thr);
 
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)

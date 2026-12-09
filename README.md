@@ -40,6 +40,10 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
+Thrusters (the thrusters by hand, laid out as they sit round the ship:
+top, left, right and bottom, each button held to fire that thruster, its
+arrow the way it pushes the ship; the main engine's switch in the
+middle, a bell nozzle struck through and lit amber while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
@@ -62,8 +66,9 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | thrust left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
-| 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
+| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); also buttons in the Thrusters window, held |
+| shift+W / shift+S | fire the bottom / top thruster: the ship goes up / down |
+| 0 | main engine off / on (or its switch in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -90,7 +95,7 @@ behind (no target picked, no camera turned).
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
-| Enter | fire a missile at the locked ship, from each bay in turn: the orders queue, each missile waiting its turn and then arming for its bay's delay (a click on a missile in the Weapon control window orders it the same way; a click on one waiting or arming calls it off, those behind it moving up) |
+| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive) |
 | M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile |
 | F1 | help window open / close |
@@ -393,7 +398,9 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids (from orbit round one, any model) and fetching containers (below): mines a load in 120 / 80 / 50 s, fetches containers within 5 / 10 / 20 km |
-| Missile bay Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a rack of eight missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
+| Missile bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
+| Missile bay (6) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of six, three abreast: the same by mark |
+| Missile bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
 
@@ -541,8 +548,11 @@ drifts back to the usual level.
 
 Other freighters ply the trade routes. Each system has its own fleet, two
 ships for an outpost and up to fourteen for a big world (bigger worlds see
-bigger ships), in the same ten designs. A ship docks at a free port,
-unloads, loads for its next run (a neighbouring system in jump range, with
+bigger ships), in the same ten designs. A ship docks at a free port
+(one nobody holds and with no other ship close in front of it, within
+400 m out and 80 m off its line: a ship backing out, waiting, or the
+player's hanging about there keeps it reserved, and your autopilot's
+docking passes it over the same way), unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
 show), and leaves 3 to 10 minutes after docking: it backs out of the
 port, burns clear of the planet and jumps. Ships jump in some 30 radii
@@ -801,15 +811,19 @@ the stars and their orbit show in the star map's details.
 Combat is with homing missiles. Every ship has external slots, its
 body's ports: three on a short body (the Skiff, the Sokol, the small
 freighters), six on a long one (the big freighters and the warships).
-Each drone takes one, and so does each missile bay (Mk1 9,000, Mk2
-15,000, Mk3 24,000 cr; a missile leaves 0.6, 0.35 or 0.15 s after the
-order to fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing amber while it arms; bought as many times as there are slots; one sells back for half
-once its tubes are empty): an open launch rack of eight in a port on the
-cabin's side, a mounting beam along the hull, frames across its ends
-and middle like the rungs of a ladder, rails along its corners, and its
-rockets hung each on a launch rail of its own, noses forward: two side
-by side, two layers out from the hull, two end to end, each shown while
-it is aboard. A ship with more drone and bays than a new one has slots can't
+Each drone takes one, and so does each missile bay. Bays come in three
+sizes, four, six or eight tubes, each in Mk1 to Mk3 (eight: Mk1 9,000,
+Mk2 15,000, Mk3 24,000 cr; six: 7,000, 12,000, 19,000; four: 5,000,
+8,500, 14,000; a missile leaves 0.6, 0.35 or 0.15 s after the order to
+fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing
+amber while it is released; bought as many times as there are slots;
+one sells back for half once its tubes are empty): an open launch rack
+in a port on the cabin's side, a mounting beam along the hull, frames
+across it like the rungs of a ladder, rails along its corners, and its
+rockets hung each on a launch rail of its own, noses forward, two
+layers out from the hull: a four's two side by side, a six's three
+abreast (both short), an eight's two side by side at either end; each
+shown while it is aboard. A ship with more drone and bays than a new one has slots can't
 be part-exchanged for it. Missiles are bought in the Ordnance tab, into
 the rack picked (and sold back for half). They are all Wyverns, in
 three marks:
@@ -827,10 +841,13 @@ whatever else you target, until it goes out of range; K on it again lets
 go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
-bays two to a line, each a row of eight tubes, a wireframe picture of the
+bays two to a line, each a row of its tubes, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
-outline in an empty one: click a missile to fire it at the locked ship,
-and its tube shows empty. A missile is thrown out of its place in the rack sideways,
+outline in an empty one. A bay fires only when armed, and every bay
+starts disarmed: click its name (B1 and its mark) to arm it, lit red,
+or disarm it, its missiles dimmed; Arm all (Disarm all once all are)
+does every bay, as the railguns' All on. Click a missile in an armed
+bay to fire it at the locked ship, and its tube shows empty. A missile is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume and its attitude jets
 showing: each moment it works out when it would meet the target burning
 flat out (the soonest such time) and pushes that way, so it hits at full

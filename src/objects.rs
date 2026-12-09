@@ -549,19 +549,396 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
             beacon(commands, meshes, Vec3::new(13.2, 0.0, 0.0));
         }
         ObjKind::Telescope => {
-            // the tube, looking down, its sunshade cut aslant; the bus on
-            // top with its wings
-            part(commands, Cylinder::new(1.6, 12.0).into(), &white, Transform::from_xyz(0.0, -2.0, 0.0));
-            part(commands, Cylinder::new(1.62, 0.3).into(), &grey, Transform::from_xyz(0.0, -7.6, 0.0));
-            part(commands, Cylinder::new(1.45, 0.05).into(), &dark, Transform::from_xyz(0.0, -6.5, 0.0));
-            part(commands, Cuboid::new(3.6, 0.05, 3.6).into(), &foil, Transform::from_xyz(0.0, -8.6, 0.6).with_rotation(Quat::from_rotation_x(0.5)));
-            part(commands, Cuboid::new(2.6, 2.4, 2.6).into(), &foil, Transform::from_xyz(0.0, 5.2, 0.0));
-            for s in [-1.0f32, 1.0] {
-                part(commands, Cuboid::new(6.0, 0.05, 2.0).into(), &cells, Transform::from_xyz(s * 4.7, 5.2, 0.0));
-            }
-            part(commands, dish(0.8, 0.25), &white, Transform::from_xyz(0.0, 6.45, -0.6));
-            beacon(commands, meshes, Vec3::new(0.0, 6.6, 1.0));
+            let mut kit = Kit { commands, meshes, root, mats: [foil, white, grey, dark, cells, red, Handle::default(), Handle::default(), Handle::default(), Handle::default()] };
+            kit.extra(materials);
+            telescope(&mut kit, 0);
         }
+    }
+}
+
+/// what a part is made of (`Kit::mats`)
+#[derive(Clone, Copy)]
+enum M {
+    Foil,
+    White,
+    Grey,
+    Dark,
+    Cells,
+    Red,
+    /// a polished mirror
+    Mirror,
+    /// gold-coated mirror segments
+    Gold,
+    /// sunshield membrane, silvery violet
+    Kapton,
+    /// a radiator's white paint, matt
+    Radiator,
+}
+
+/// What an object's model is built with: its parts go under `root`.
+struct Kit<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    meshes: &'a mut Assets<Mesh>,
+    root: Entity,
+    mats: [Handle<StandardMaterial>; 10],
+}
+
+impl Kit<'_, '_, '_> {
+    /// the materials past the first six
+    fn extra(&mut self, materials: &mut Assets<StandardMaterial>) {
+        let mat = |materials: &mut Assets<StandardMaterial>, c: Color, metal: f32, rough: f32| {
+            materials.add(StandardMaterial { base_color: c, metallic: metal, perceptual_roughness: rough, double_sided: true, cull_mode: None, ..default() })
+        };
+        self.mats[M::Mirror as usize] = mat(materials, Color::srgb(0.8, 0.84, 0.92), 1.0, 0.08);
+        self.mats[M::Gold as usize] = mat(materials, Color::srgb(1.0, 0.76, 0.3), 1.0, 0.15);
+        self.mats[M::Kapton as usize] = mat(materials, Color::srgb(0.78, 0.72, 0.85), 0.8, 0.3);
+        self.mats[M::Radiator as usize] = mat(materials, Color::srgb(0.86, 0.88, 0.9), 0.05, 0.8);
+    }
+
+    fn p(&mut self, mesh: Mesh, m: M, tr: Transform) {
+        let e = self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(self.mats[m as usize].clone()), tr, NotShadowCaster)).id();
+        self.commands.entity(self.root).add_child(e);
+    }
+
+    /// a rod `r` thick from `a` to `b`
+    fn rod(&mut self, a: Vec3, b: Vec3, r: f32, m: M) {
+        let d = b - a;
+        self.p(Cylinder::new(r, d.length()).into(), m, Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize())));
+    }
+
+    /// a blinking red light
+    fn beacon(&mut self, at: Vec3) {
+        let e = self.commands.spawn((Mesh3d(self.meshes.add(Sphere::new(0.18))), MeshMaterial3d(self.mats[M::Red as usize].clone()), Transform::from_translation(at), NotShadowCaster, ObjBeacon, Visibility::Hidden)).id();
+        self.commands.entity(self.root).add_child(e);
+    }
+
+    /// a group under the root, placed by `tr`: what is built until
+    /// `ungroup` goes in it
+    fn group(&mut self, tr: Transform) -> Entity {
+        let old = self.root;
+        let e = self.commands.spawn((tr, Visibility::Inherited)).id();
+        self.commands.entity(old).add_child(e);
+        self.root = e;
+        old
+    }
+
+    fn ungroup(&mut self, old: Entity) {
+        self.root = old;
+    }
+}
+
+fn at(x: f32, y: f32, z: f32) -> Transform {
+    Transform::from_xyz(x, y, z)
+}
+
+fn cyl(r: f32, h: f32) -> Mesh {
+    Cylinder::new(r, h).into()
+}
+
+fn hex(r: f32, h: f32) -> Mesh {
+    Cylinder::new(r, h).mesh().resolution(6).build()
+}
+
+fn bx(x: f32, y: f32, z: f32) -> Mesh {
+    Cuboid::new(x, y, z).into()
+}
+
+/// how many spy telescope designs there are (`telescope`)
+pub const TELESCOPES: u8 = 12;
+
+/// A spy telescope of design `v` (its aperture down, -Y, to what it
+/// orbits).
+fn telescope(k: &mut Kit, v: u8) {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let (rx, ry, rz) = (Quat::from_rotation_x, Quat::from_rotation_y, Quat::from_rotation_z);
+    // a tube's open end: a grey lip and the dark inside
+    let mouth = |k: &mut Kit, r: f32, y: f32| {
+        k.p(cyl(r + 0.03, 0.3), M::Grey, at(0.0, y, 0.0));
+        k.p(cyl(r - 0.12, 0.05), M::Dark, at(0.0, y + 0.9, 0.0));
+    };
+    // a wing either side at height `y`, out from `x0`: (span, chord)
+    let wings = |k: &mut Kit, x0: f32, y: f32, span: f32, chord: f32| {
+        for s in [-1.0f32, 1.0] {
+            k.rod(Vec3::new(s * x0, y, 0.0), Vec3::new(s * (x0 + 0.8), y, 0.0), 0.06, M::Grey);
+            k.p(bx(span, 0.05, chord), M::Cells, at(s * (x0 + 0.8 + span * 0.5), y, 0.0));
+        }
+    };
+    match v {
+        // the first: a tube, its sunshade cut aslant, the bus on top with
+        // its wings
+        0 => {
+            k.p(cyl(1.6, 12.0), M::White, at(0.0, -2.0, 0.0));
+            k.p(cyl(1.62, 0.3), M::Grey, at(0.0, -7.6, 0.0));
+            k.p(cyl(1.45, 0.05), M::Dark, at(0.0, -6.5, 0.0));
+            k.p(bx(3.6, 0.05, 3.6), M::Foil, at(0.0, -8.6, 0.6).with_rotation(rx(0.5)));
+            k.p(bx(2.6, 2.4, 2.6), M::Foil, at(0.0, 5.2, 0.0));
+            for s in [-1.0f32, 1.0] {
+                k.p(bx(6.0, 0.05, 2.0), M::Cells, at(s * 4.7, 5.2, 0.0));
+            }
+            k.p(dish(0.8, 0.25), M::White, at(0.0, 6.45, -0.6));
+            k.beacon(Vec3::new(0.0, 6.6, 1.0));
+        }
+        // a door hinged open at the mouth, long wings along the tube, two
+        // dishes on booms
+        1 => {
+            k.p(cyl(1.5, 11.0), M::White, at(0.0, -1.5, 0.0));
+            k.p(cyl(1.75, 3.0), M::White, at(0.0, 5.5, 0.0));
+            k.p(cyl(1.78, 0.2), M::Grey, at(0.0, 4.0, 0.0));
+            mouth(k, 1.5, -7.0);
+            let a = 1.75f32;
+            k.p(cyl(1.5, 0.1), M::White, at(1.5 - 1.5 * a.cos(), -7.05 - 1.5 * a.sin(), 0.0).with_rotation(rz(a)));
+            for s in [-1.0f32, 1.0] {
+                k.rod(Vec3::new(s * 1.5, 1.0, 0.0), Vec3::new(s * 2.7, 1.0, 0.0), 0.07, M::Grey);
+                k.p(bx(2.4, 10.0, 0.05), M::Cells, at(s * 3.9, 0.0, 0.0));
+                k.rod(Vec3::new(0.0, 1.0, s * 1.5), Vec3::new(0.0, 1.0, s * 3.8), 0.06, M::Grey);
+                k.p(dish(0.9, 0.25), M::White, at(0.0, 1.0, s * 3.9).with_rotation(rx(s * FRAC_PI_2)));
+            }
+            k.beacon(Vec3::new(0.0, 7.2, 0.0));
+        }
+        // segmented gold mirror under a layered sunshield
+        2 => {
+            for i in 0..4 {
+                let f = 1.0 - 0.05 * i as f32;
+                k.p(bx(14.0 * f, 0.04, 8.0 * f), M::Kapton, at(0.0, 1.05 - 0.35 * i as f32, 0.0).with_rotation(ry(PI / 4.0)));
+            }
+            k.p(bx(2.4, 1.6, 2.4), M::Grey, at(0.0, 2.2, 0.0));
+            k.p(bx(1.2, 0.05, 4.0), M::Cells, at(0.0, 2.2, -3.4));
+            k.p(cyl(0.4, 2.3), M::Grey, at(0.0, -0.4, 0.0));
+            k.p(bx(4.6, 0.3, 4.6), M::Dark, at(0.0, -1.35, 0.0));
+            let d = 1.5f32;
+            for q in -2i32..=2 {
+                for r in -2i32..=2 {
+                    let s3 = -q - r;
+                    let dist = q.abs().max(r.abs()).max(s3.abs());
+                    if dist == 0 || dist > 2 {
+                        continue;
+                    }
+                    let x = d * (q as f32 + r as f32 * 0.5);
+                    let z = d * r as f32 * 3f32.sqrt() * 0.5;
+                    k.p(hex(0.84, 0.12), M::Gold, at(x, -1.6, z).with_rotation(ry(PI / 6.0)));
+                }
+            }
+            for i in 0..3 {
+                let a = i as f32 * TAU / 3.0 + FRAC_PI_2;
+                k.rod(Vec3::new(3.2 * a.cos(), -1.6, 3.2 * a.sin()), Vec3::new(0.0, -7.0, 0.0), 0.06, M::Grey);
+            }
+            k.p(cyl(0.4, 0.15), M::Mirror, at(0.0, -7.0, 0.0));
+            k.beacon(Vec3::new(0.0, 3.1, 0.0));
+        }
+        // a long baffle cut aslant, radiator fins along the tube, one big
+        // wing
+        3 => {
+            k.p(cyl(1.4, 13.0), M::White, at(0.0, -1.5, 0.0));
+            mouth(k, 1.4, -8.0);
+            k.p(bx(3.2, 0.05, 5.5), M::Foil, at(0.0, -9.6, 1.0).with_rotation(rx(0.95)));
+            for i in 0..4 {
+                let a = PI / 4.0 + i as f32 * FRAC_PI_2;
+                k.p(bx(1.2, 8.0, 0.06), M::Radiator, at(2.0 * a.cos(), -1.0, 2.0 * a.sin()).with_rotation(ry(-a)));
+            }
+            k.p(hex(1.9, 3.0), M::Foil, at(0.0, 6.5, 0.0));
+            k.rod(Vec3::new(1.7, 6.5, 0.0), Vec3::new(5.0, 6.5, 0.0), 0.08, M::Grey);
+            k.p(bx(7.0, 0.05, 3.0), M::Cells, at(8.5, 6.5, 0.0));
+            k.beacon(Vec3::new(0.0, 8.2, 0.0));
+        }
+        // twin tubes on one bus
+        4 => {
+            for s in [-1.0f32, 1.0] {
+                let g = k.group(at(s * 1.3, 0.0, 0.0));
+                k.p(cyl(1.1, 11.0), M::White, at(0.0, -1.5, 0.0));
+                mouth(k, 1.1, -7.0);
+                k.ungroup(g);
+            }
+            for y in [-4.0f32, 1.0] {
+                k.p(bx(4.8, 0.4, 0.4), M::Grey, at(0.0, y, 0.0));
+            }
+            k.p(bx(5.0, 2.4, 2.8), M::Foil, at(0.0, 5.2, 0.0));
+            wings(k, 2.5, 5.2, 5.0, 2.2);
+            k.p(dish(0.8, 0.25), M::White, at(0.0, 6.45, -0.6));
+            k.beacon(Vec3::new(0.0, 6.6, 1.0));
+        }
+        // a skirt of panels round the bus
+        5 => {
+            k.p(cyl(1.5, 12.0), M::White, at(0.0, -2.0, 0.0));
+            mouth(k, 1.5, -8.0);
+            k.p(cyl(1.8, 2.6), M::Foil, at(0.0, 5.0, 0.0));
+            for i in 0..10 {
+                let a = i as f32 * TAU / 10.0;
+                k.p(bx(3.2, 0.05, 1.1), M::Cells, at(3.4 * a.cos(), 3.95, 3.4 * a.sin()).with_rotation(ry(-a) * rz(-0.25)));
+            }
+            k.p(dish(0.7, 0.2), M::White, at(0.0, 6.3, 0.0));
+            k.beacon(Vec3::new(0.0, 6.9, 0.8));
+        }
+        // an open truss tube: mirror box above, the secondary on a spider
+        6 => {
+            k.p(hex(2.2, 1.4), M::Grey, at(0.0, 2.5, 0.0));
+            k.p(dish(2.0, 0.35), M::Mirror, at(0.0, 1.75, 0.0).with_rotation(rx(PI)));
+            k.p(Torus::new(1.9, 2.1).into(), M::Grey, at(0.0, 1.6, 0.0));
+            k.p(Torus::new(1.6, 1.8).into(), M::Grey, at(0.0, -7.5, 0.0));
+            for i in 0..8 {
+                let a = i as f32 * TAU / 8.0;
+                let top = Vec3::new(2.0 * a.cos(), 1.6, 2.0 * a.sin());
+                for d in [-1.0f32, 1.0] {
+                    let b = a + d * TAU / 16.0;
+                    k.rod(top, Vec3::new(1.7 * b.cos(), -7.5, 1.7 * b.sin()), 0.05, M::White);
+                }
+            }
+            k.p(bx(3.4, 0.06, 0.06), M::Grey, at(0.0, -7.5, 0.0));
+            k.p(bx(0.06, 0.06, 3.4), M::Grey, at(0.0, -7.5, 0.0));
+            k.p(cyl(0.45, 0.4), M::Dark, at(0.0, -7.3, 0.0));
+            k.p(bx(2.6, 1.8, 2.6), M::Foil, at(0.0, 4.2, 0.0));
+            wings(k, 1.3, 4.2, 5.0, 2.0);
+            k.beacon(Vec3::new(0.0, 5.3, 0.9));
+        }
+        // a long tube, a foil bus, four wings crosswise
+        7 => {
+            k.p(cyl(1.7, 14.0), M::White, at(0.0, -2.5, 0.0));
+            mouth(k, 1.7, -9.5);
+            k.p(bx(3.8, 0.05, 3.8), M::Grey, at(0.0, -10.4, 0.7).with_rotation(rx(0.4)));
+            k.p(cyl(1.75, 4.0), M::Foil, at(0.0, 6.5, 0.0));
+            for i in 0..4 {
+                let a = PI / 4.0 + i as f32 * FRAC_PI_2;
+                let (c, s) = (a.cos(), a.sin());
+                k.rod(Vec3::new(1.7 * c, 6.5, 1.7 * s), Vec3::new(3.0 * c, 6.5, 3.0 * s), 0.06, M::Grey);
+                k.p(bx(5.0, 0.05, 1.8), M::Cells, at(5.5 * c, 6.5, 5.5 * s).with_rotation(ry(-a)));
+            }
+            k.beacon(Vec3::new(0.0, 8.7, 0.0));
+        }
+        // a squat wide tube, its shade petals opened out like a flower
+        8 => {
+            k.p(cyl(2.4, 6.0), M::White, at(0.0, -1.0, 0.0));
+            mouth(k, 2.4, -4.0);
+            for i in 0..10 {
+                let a = i as f32 * TAU / 10.0;
+                let (c, s) = (a.cos(), a.sin());
+                let tilt = 0.5f32;
+                let dir = Vec3::new(c * tilt.sin(), -tilt.cos(), s * tilt.sin());
+                let t = Vec3::new(-s, 0.0, c);
+                let rot = Quat::from_mat3(&Mat3::from_cols(t, dir, t.cross(dir)));
+                k.p(bx(1.5, 3.6, 0.04), M::Foil, Transform::from_translation(Vec3::new(2.4 * c, -4.0, 2.4 * s) + dir * 1.8).with_rotation(rot));
+            }
+            k.p(bx(2.6, 2.0, 2.6), M::Foil, at(0.0, 3.0, 0.0));
+            wings(k, 1.3, 3.0, 5.0, 2.0);
+            k.beacon(Vec3::new(0.0, 4.2, 0.9));
+        }
+        // a tube on trunnions in a yoke under a long bus, turned to look
+        // aslant; radiators on top, a wing behind
+        9 => {
+            k.p(bx(2.2, 2.0, 7.0), M::Grey, at(0.0, 4.0, 0.0));
+            for x in [-0.6f32, 0.6] {
+                k.p(bx(0.05, 2.5, 5.0), M::Radiator, at(x, 6.25, 0.0));
+            }
+            for s in [-1.0f32, 1.0] {
+                k.p(bx(0.4, 4.4, 0.6), M::Grey, at(s * 1.75, 1.0, 0.0));
+                k.p(cyl(0.35, 0.5), M::Dark, at(s * 1.5, -0.6, 0.0).with_rotation(rz(FRAC_PI_2)));
+            }
+            let g = k.group(at(0.0, -0.6, 0.0).with_rotation(rx(0.45)));
+            k.p(cyl(1.3, 10.0), M::White, at(0.0, -1.5, 0.0));
+            mouth(k, 1.3, -6.5);
+            k.ungroup(g);
+            k.rod(Vec3::new(0.0, 4.0, -3.5), Vec3::new(0.0, 4.0, -6.0), 0.07, M::Grey);
+            k.p(bx(3.0, 0.05, 6.0), M::Cells, at(0.0, 4.0, -9.0));
+            k.beacon(Vec3::new(0.0, 5.1, 3.0));
+        }
+        // a long tube ringed with baffles, a dish on a boom, one wing
+        // and a radiator
+        10 => {
+            k.p(cyl(1.3, 14.0), M::White, at(0.0, -2.0, 0.0));
+            mouth(k, 1.3, -9.0);
+            for i in 0..6 {
+                k.p(cyl(1.55, 0.25), M::Grey, at(0.0, -8.3 + i as f32 * 2.4, 0.0));
+            }
+            k.p(bx(2.4, 2.4, 2.4), M::Foil, at(0.0, 6.2, 0.0));
+            k.rod(Vec3::new(0.0, 6.2, -1.2), Vec3::new(0.0, 6.2, -5.5), 0.07, M::Grey);
+            k.p(dish(1.5, 0.4), M::White, at(0.0, 6.2, -5.7).with_rotation(rx(-FRAC_PI_2)));
+            k.rod(Vec3::new(-1.2, 6.2, 0.0), Vec3::new(-2.6, 6.2, 0.0), 0.06, M::Grey);
+            k.p(bx(6.0, 0.05, 2.2), M::Cells, at(-5.6, 6.2, 0.0));
+            k.rod(Vec3::new(1.2, 6.2, 0.0), Vec3::new(2.0, 6.2, 0.0), 0.06, M::Grey);
+            k.p(bx(4.0, 0.05, 2.2), M::Radiator, at(4.0, 6.2, 0.0));
+            k.beacon(Vec3::new(0.0, 7.6, 0.0));
+        }
+        // a hexagonal tube with radiator panels on three faces, V wings
+        _ => {
+            k.p(hex(1.8, 12.0), M::Grey, at(0.0, -2.0, 0.0));
+            for i in 0..3 {
+                let a = PI / 6.0 + i as f32 * TAU / 3.0;
+                k.p(bx(0.05, 10.0, 1.5), M::Radiator, at(1.6 * a.cos(), -2.0, 1.6 * a.sin()).with_rotation(ry(-a)));
+            }
+            k.p(hex(1.85, 0.3), M::White, at(0.0, -8.0, 0.0));
+            k.p(hex(1.6, 0.05), M::Dark, at(0.0, -7.1, 0.0));
+            k.p(hex(1.9, 2.6), M::Foil, at(0.0, 5.3, 0.0));
+            for s in [-1.0f32, 1.0] {
+                k.rod(Vec3::new(s * 1.6, 5.3, 0.0), Vec3::new(s * 2.2, 5.3, 0.0), 0.07, M::Grey);
+                for z in [-1.0f32, 1.0] {
+                    k.p(bx(5.0, 0.05, 1.9), M::Cells, at(s * 4.7, 5.3 + 0.3, z * 0.95).with_rotation(rx(-z * 0.3)));
+                }
+            }
+            k.beacon(Vec3::new(0.0, 6.8, 0.0));
+        }
+    }
+}
+
+/// Set by the developer script (`gallery`): the spy telescope designs
+/// laid out side by side in a view of their own.
+pub static GALLERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// the render layer the gallery is drawn on
+const GALLERY_LAYER: usize = 12;
+
+/// The gallery of spy telescope designs: four by three, numbered left to
+/// right and top to bottom, far from everything, seen by a camera of its
+/// own over the ship's view.
+pub fn gallery(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut done: Local<bool>) {
+    use bevy::camera::visibility::RenderLayers;
+    if *done || !GALLERY.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    *done = true;
+    let c = Vec3::new(0.0, 100_000.0, 0.0);
+    commands.spawn((
+        Camera3d::default(),
+        Camera { order: 5, clear_color: ClearColorConfig::Custom(Color::srgb(0.02, 0.02, 0.03)), ..default() },
+        Projection::Perspective(PerspectiveProjection { fov: 45f32.to_radians(), ..default() }),
+        bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
+        AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: 250.0, ..default() },
+        Transform::from_translation(c),
+        RenderLayers::layer(GALLERY_LAYER),
+    ));
+    // (a backdrop: the ship's view shows through otherwise)
+    let back = materials.add(StandardMaterial { base_color: Color::srgb(0.03, 0.03, 0.04), unlit: true, ..default() });
+    commands.spawn((Mesh3d(meshes.add(Cuboid::new(600.0, 400.0, 0.1))), MeshMaterial3d(back), Transform::from_translation(c + Vec3::new(0.0, 0.0, -200.0)), RenderLayers::layer(GALLERY_LAYER)));
+    commands.spawn((DirectionalLight { illuminance: crate::world::DAYLIGHT, ..default() }, Transform::from_xyz(-1.0, 0.3, 1.2).looking_at(Vec3::ZERO, Vec3::Y), RenderLayers::layer(GALLERY_LAYER)));
+    for v in 0..TELESCOPES {
+        let (col, row) = ((v % 4) as f32, (v / 4) as f32);
+        let pos = c + Vec3::new((col - 1.5) * 24.0, (1.0 - row) * 26.0, -100.0);
+        let root = commands.spawn((Transform::from_translation(pos).with_rotation(Quat::from_rotation_x(-0.5) * Quat::from_rotation_y(0.65)), Visibility::Inherited, bevy::app::Propagate(RenderLayers::layer(GALLERY_LAYER)))).id();
+        let red = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.1, 0.05), emissive: LinearRgba::rgb(40.0, 2.0, 1.0), unlit: true, ..default() });
+        let mat = |materials: &mut Assets<StandardMaterial>, c: Color, metal: f32, rough: f32| {
+            materials.add(StandardMaterial { base_color: c, metallic: metal, perceptual_roughness: rough, double_sided: true, cull_mode: None, ..default() })
+        };
+        let cells = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.5, 0.55, 0.75),
+            base_color_texture: Some(images.add(crate::textures::solar_cells())),
+            metallic: 0.3,
+            perceptual_roughness: 0.35,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
+        let mats = [
+            mat(&mut materials, Color::srgb(0.85, 0.62, 0.22), 0.9, 0.35),
+            mat(&mut materials, Color::srgb(0.62, 0.63, 0.66), 0.2, 0.55),
+            mat(&mut materials, Color::srgb(0.35, 0.36, 0.38), 0.6, 0.45),
+            mat(&mut materials, Color::srgb(0.04, 0.04, 0.05), 0.2, 0.2),
+            cells,
+            red,
+            Handle::default(),
+            Handle::default(),
+            Handle::default(),
+            Handle::default(),
+        ];
+        let mut kit = Kit { commands: &mut commands, meshes: &mut meshes, root, mats };
+        kit.extra(&mut materials);
+        telescope(&mut kit, v);
     }
 }
 

@@ -229,3 +229,52 @@ pub fn warning() -> Image {
     }
     c.image()
 }
+
+/// size of the thruster window's pictures, px on screen
+pub const THRUST_ICON: u32 = 22;
+
+/// An arrow the way a thruster pushes the ship: 0 right, 1 down, 2 left,
+/// 3 up (as the screen has them).
+pub fn arrow(dir: u8) -> Image {
+    let n = THRUST_ICON;
+    let mut c = Canvas::new(n, n);
+    let s = (n * 2) as f32;
+    // drawn pointing right, then turned
+    let turn = |(x, y): (f32, f32)| -> (f32, f32) {
+        let (x, y) = (x - 0.5, y - 0.5);
+        let (x, y) = match dir % 4 {
+            0 => (x, y),
+            1 => (-y, x),
+            2 => (-x, -y),
+            _ => (y, -x),
+        };
+        ((x + 0.5) * s, (y + 0.5) * s)
+    };
+    let pts = [(0.12, 0.4), (0.55, 0.4), (0.55, 0.2), (0.88, 0.5), (0.55, 0.8), (0.55, 0.6), (0.12, 0.6)];
+    for i in 0..pts.len() {
+        c.line(turn(pts[i]), turn(pts[(i + 1) % pts.len()]), GREEN);
+    }
+    c.image()
+}
+
+/// The main engine: a bell nozzle, its throat at the top, a flame under
+/// it; struck through when it is off (`on` false).
+pub fn engine(on: bool) -> Image {
+    let n = THRUST_ICON;
+    let mut c = Canvas::new(n, n);
+    let s = (n * 2) as f32;
+    let p = |x: f32, y: f32| (x * s, y * s);
+    // the chamber, the throat, the bell flaring out
+    for (a, b) in [((0.4, 0.08), (0.6, 0.08)), ((0.4, 0.08), (0.42, 0.28)), ((0.6, 0.08), (0.58, 0.28)), ((0.42, 0.28), (0.2, 0.62)), ((0.58, 0.28), (0.8, 0.62)), ((0.2, 0.62), (0.8, 0.62))] {
+        c.line(p(a.0, a.1), p(b.0, b.1), GREEN);
+    }
+    if on {
+        for (a, b) in [((0.3, 0.68), (0.5, 0.94)), ((0.7, 0.68), (0.5, 0.94)), ((0.42, 0.68), (0.5, 0.82)), ((0.58, 0.68), (0.5, 0.82))] {
+            c.line(p(a.0, a.1), p(b.0, b.1), GREEN);
+        }
+    } else {
+        c.line(p(0.1, 0.92), p(0.9, 0.08), [255, 190, 80, 255]);
+        c.line(p(0.12, 0.94), p(0.92, 0.1), [255, 190, 80, 255]);
+    }
+    c.image()
+}

@@ -77,7 +77,8 @@ pub fn lost(ship: &mut Ship, by: &str) {
 fn choose_port(model: &SystemModel, st: usize, ship: &Ship, t: f64) -> Option<usize> {
     // ports NPC ships hold are taken
     let dock = model.dock(st);
-    (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none())).min_by(|&a, &b| {
+    // (and those with another ship close in front of them)
+    (0..dock.ports.len()).filter(|&i| dock.occupied.get(i).is_none_or(|o| o.is_none()) && dock.near.get(i).is_none_or(|n| n.is_none_or(|n| n == crate::world::PLAYER_NEAR))).min_by(|&a, &b| {
         let reach = |i: usize| {
             let (face, dir) = model.port_frame(st, i, t);
             (face + dir * 50.0 - ship.pos).length()
@@ -935,10 +936,16 @@ pub fn controls(
         ship.match_velocity = false;
         return;
     }
-    let ahead = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
-    // A / D: sideways on the thrusters, left and right as the forward view
-    // has them
-    ship.push.x = (keys.pressed(KeyCode::KeyD) as i32 - keys.pressed(KeyCode::KeyA) as i32) as f64;
+    // shift with W / S: the bottom and top thrusters; without, the main
+    // engine (or, with it off, the thrusters fore and aft)
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ws = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
+    let ahead = if shift { 0 } else { ws };
+    // A / D: the left and right thrusters, pushing the ship the other
+    // way (the left one fired, it goes right, as the forward view has
+    // it); shift+W / shift+S: the bottom one (up), the top one (down)
+    ship.push.x = (keys.pressed(KeyCode::KeyA) as i32 - keys.pressed(KeyCode::KeyD) as i32) as f64;
+    ship.push.y = if shift { ws as f64 } else { 0.0 };
     if ship.engine_on {
         ship.thrust = ahead as f64;
     } else {
