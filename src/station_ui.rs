@@ -71,6 +71,8 @@ pub enum Yard {
     Weapons,
     /// the missile racks
     Ordnance,
+    /// the hull and the systems mended
+    Repair,
 }
 
 /// A 3D view's orbit round its model.
@@ -116,6 +118,8 @@ pub struct StationScreen {
     pub(crate) mission: usize,
     /// the good picked on the market (with the arrow keys, or the pointer)
     pub(crate) good: usize,
+    /// the line picked on the Repairs tab
+    pub(crate) repair: usize,
     /// the last click on a slot, rack or turret: when (real time) and on
     /// what, to tell a double click
     pub(crate) last_click: (f64, usize),
@@ -132,13 +136,18 @@ impl StationScreen {
     pub fn dev_page(&mut self, k: usize) {
         self.open = true;
         self.tab = if k == 6 { Tab::Missions } else { [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)] };
-        self.yard = [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)];
+        self.yard = if k == 7 { Yard::Repair } else { [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)] };
     }
 
     /// on the shipyard
     /// on the mission board
     pub(crate) fn on_missions(&self) -> bool {
         self.tab == Tab::Missions
+    }
+
+    /// on the shipyard's Repairs tab
+    pub(crate) fn on_repairs(&self) -> bool {
+        self.tab == Tab::Shipyard && self.yard == Yard::Repair
     }
 
     pub(crate) fn on_shipyard(&self) -> bool {
@@ -160,6 +169,7 @@ impl StationScreen {
                 self.turret = None;
             }
             Yard::Ships => self.pick = k,
+            Yard::Repair => {}
         }
     }
 
@@ -213,6 +223,7 @@ impl Default for StationScreen {
             last_click: (0.0, usize::MAX),
             mission: 0,
             good: 0,
+            repair: 0,
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -923,19 +934,13 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
         .spawn((Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
         .with_children(|p| {
             p.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|t| {
-                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Systems, "Systems"), (Yard::Weapons, "Weapons & modules"), (Yard::Ordnance, "Ordnance")] {
+                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Systems, "Systems"), (Yard::Weapons, "Weapons & modules"), (Yard::Ordnance, "Ordnance"), (Yard::Repair, "Repairs")] {
                     button(t, label, YardButton(yard)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                         if left(&ev) {
                             screen.yard = yard;
                         }
                     });
                 }
-                // the hull mended here too
-                button(t, "", (DynLabel::Repair, Gate::Repair)).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                    if left(&ev) && ship.docked {
-                        repair(&mut ship, &mut msg);
-                    }
-                });
             });
             // ships: the list, and the one picked in 3D
             p.spawn((Node { column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, YardPage(Yard::Ships))).with_children(|row| {
@@ -1200,7 +1205,7 @@ impl Trade<'_> {
 
 /// what mending the hull costs, cr: by the damage and the hull's size
 /// Mend the hull, for its cost.
-fn repair(ship: &mut Ship, msg: &mut Message) {
+pub(crate) fn repair(ship: &mut Ship, msg: &mut Message) {
     let cost = repair_cost(ship);
     if cost == 0 {
         msg.show("The hull is sound.");
@@ -1213,7 +1218,7 @@ fn repair(ship: &mut Ship, msg: &mut Message) {
     }
 }
 
-fn repair_cost(ship: &Ship) -> i64 {
+pub(crate) fn repair_cost(ship: &Ship) -> i64 {
     let missing = (1.0 - ship.hull as f64).max(0.0);
     (missing * 100.0 * CLASSES[ship.class].hull_strength() * 0.4).ceil() as i64
 }

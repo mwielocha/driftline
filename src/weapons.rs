@@ -797,7 +797,7 @@ pub fn input(
     // Enter: a missile from the next bay round with one loaded (and not
     // already arming)
     let n_bays = bays(&ship);
-    if keys.just_pressed(KeyCode::Enter) && request.0.is_none() && n_bays > 0 {
+    if keys.just_pressed(KeyCode::Enter) && request.0.is_none() && n_bays > 0 && !ship.docked {
         let arming = |b: usize, tube: usize, m: &Missiles| m.pending.iter().any(|p| p.0 == b && p.1 == tube);
         let pick = (0..n_bays).map(|k| (missiles.next_bay + k) % n_bays).find_map(|b| {
             (0..SLOTS).rev().find(|&tube| ship.bays[b][tube].is_some() && !arming(b, tube, &missiles)).map(|tube| (b, tube))

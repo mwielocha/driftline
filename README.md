@@ -348,8 +348,7 @@ change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the autopilot, the jump drive, the fuel pump), one of each kind; for
-  engines and thrusters, how your ship would fly with it; the systems'
-  repairs beside.
+  engines and thrusters, how your ship would fly with it.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
@@ -364,6 +363,8 @@ change.
   picked and a missile type: Buy one into that rack, Fill rack (its empty
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
+- **Repairs**: the ship's profile and all that needs mending (the hull,
+  the damaged systems), each with its price, and Repair all.
 
 The lists go with the arrow keys too: up and down the list on each tab
 (the ships, what is for sale), left and right through the slots (or the
@@ -988,9 +989,12 @@ the hull is damaged, with a marker on each part out on the
 hull, coloured by its durability from green through amber to red; the
 hull, and every system with a bar and its percentage; credits and
 cargo. The Target window lists a ship's damaged systems. The
-shipyard's Systems tab repairs them, each or all at once, for the
-damaged share of a new one's price; a new mark or a new ship comes
-whole.
+shipyard's Repairs tab shows the ship's profile (as in the Systems
+window, bigger, its systems marked by how whole they are) beside a list
+of all that needs mending, the hull first and then each damaged system,
+each with its price, and Repair all; a click, or the arrow keys and
+Enter, mends one. A system costs the damaged share of a new one's
+price; a new mark or a new ship comes whole.
 
 Point defence can be aimed at the locked ship's hull (its middle), its
 weapons (racks, turrets, the railgun still working, the nearest first)
@@ -1001,7 +1005,7 @@ Your hull can be hit now: a missile takes its warhead, a point defence
 round 0.06 (the guns are for missiles; against ships they only
 scratch, so a fight is won with missiles),
 a railgun slug 110, over your hull's strength off it. A station mends
-it (the Repair hull button on the station screen, and in the shipyard, by the damage and the hull's size: a
+it (the Repair hull button on the station screen, and the shipyard's Repairs tab, by the damage and the hull's size: a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed and the run is over: it blows up and breaks apart as any
 ship does, its pieces tumbling off (whoever was after you breaks off
