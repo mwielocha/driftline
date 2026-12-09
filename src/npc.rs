@@ -71,6 +71,12 @@ fn come_dist(secs: f64, accel: f64) -> f64 {
 }
 
 impl Npc {
+    /// a smuggler: the raiders' factions' ships, and one independent in
+    /// twelve, carry contraband
+    pub fn smuggler(&self) -> bool {
+        self.faction.is_some_and(|f| crate::factions::FACTIONS[f as usize].raids) || (self.faction.is_none() && self.id % 12 == 5)
+    }
+
     /// fuel a jump of `ly` takes it, laden as it is, t
     fn jump_fuel(&self, ly: f64) -> f32 {
         let mass = CLASSES[self.class].mass(self.cargo.iter().sum()) + self.fuel as f64;
@@ -446,6 +452,8 @@ struct Port {
     has_station: bool,
     /// what its rocks yield (its miners bring it home)
     ore: Option<usize>,
+    /// whose its station is (what is outlawed there)
+    owner: Option<u8>,
 }
 
 impl Port {
@@ -506,7 +514,18 @@ fn plan(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
         }
         let there = market::prices(ports[to].economy, ports[to].seed);
         for g in 0..market::N_GOODS {
-            best.push((market::sell_price(there[g]) - here[g], to, g));
+            // contraband: only a smuggler carries it, from where it is
+            // legal, and best to where it is outlawed (dear there)
+            let mut sell = market::sell_price(there[g]);
+            if g >= market::CONTRABAND {
+                if !npc.smuggler() || market::illegal(ports[sys].owner, g) {
+                    continue;
+                }
+                if market::illegal(ports[to].owner, g) {
+                    sell = (sell as f64 * market::SMUGGLE_K) as i64;
+                }
+            }
+            best.push((sell - here[g], to, g));
         }
     }
     if best.is_empty() {
@@ -631,6 +650,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             arrival: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1e7, |p| p.radius) * ARRIVAL_RADII,
             has_station: hub.is_some(),
             ore: info.asteroids.iter().find_map(|a| a.ore),
+            owner: hub.and_then(crate::factions::station_owner),
         });
         let count = if hub.is_some() { 2 + (size * 12.0).round() as usize } else { 0 };
         for _ in 0..count {

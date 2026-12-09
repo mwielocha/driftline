@@ -429,7 +429,8 @@ fn can_buy_good(ship: &Ship, model: &SystemModel, stocks: &mut Stocks, t: f64, g
     let price = market::station_prices(model.station_info(here))[g];
     let usual = market::usual_stock_at(model, here);
     let stock = stocks.get(market::stock_key(model.index, model.station_no(here)), usual, t)[g];
-    stock > 0 && ship.capacity() > ship.cargo_used() && ship.credits >= price
+    let outlawed = market::illegal(crate::factions::station_owner(model.station_info(here)), g);
+    !outlawed && stock > 0 && ship.capacity() > ship.cargo_used() && ship.credits >= price
 }
 
 /// Whether the ship can change to ship class `class` (as `buy_ship`).
@@ -1146,8 +1147,12 @@ impl Trade<'_> {
         let stock = self.stocks.get(key, usual, self.clock.t)[g].max(0) as u32;
         let room = self.ship.capacity() - self.ship.cargo_used();
         let afford = (self.ship.credits.max(0) / price) as u32;
-        let n = want.min(stock).min(room).min(afford);
         let good = market::GOODS[g];
+        if market::illegal(crate::factions::station_owner(st), g) {
+            self.msg.show(format!("{good} is outlawed here: nobody sells it openly. It is bought where it is legal."));
+            return;
+        }
+        let n = want.min(stock).min(room).min(afford);
         if n == 0 {
             self.msg.show(if stock == 0 {
                 format!("{} has no {good} left.", st.name)
@@ -1595,7 +1600,7 @@ pub fn update(
         } else if ship_m.is_some() {
             ship_info.clone()
         } else if let Some(&MarketCell(g, col)) = market_m {
-            market_cell(g, col, &prices, &stock, &ship)
+            market_cell(g, col, &prices, &stock, &ship, market::illegal(crate::factions::station_owner(st), g))
         } else {
             continue;
         };
@@ -1720,9 +1725,12 @@ fn module_labels(ship: &Ship, m: &modules::Module) -> (String, String) {
 }
 
 /// A cell of the market: good `g` (fuel past the goods), column `col`.
-fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i64; market::N_GOODS], ship: &Ship) -> String {
+fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i64; market::N_GOODS], ship: &Ship, outlawed: bool) -> String {
     match col {
+        // (outlawed here: not sold, and bought dear, on the quiet)
+        0 if outlawed => format!("{}  ILLEGAL", market::GOODS[g]),
         0 => market::GOODS[g].to_string(),
+        1 if outlawed => "-".to_string(),
         1 => prices[g].to_string(),
         2 => market::sell_price(prices[g]).to_string(),
         3 => stock[g].to_string(),

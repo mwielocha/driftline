@@ -516,7 +516,7 @@ impl Missions {
                 let n_offers = rng.int(3, 5) as usize;
                 for k in 0..n_offers.min(dests.len()) {
                     let (to, j) = dests[rng.int(0, dests.len() as i64 - 1) as usize];
-                    let mut good = rng.int(0, market::N_GOODS as i64 - 1) as usize;
+                    let mut good = rng.int(0, market::CONTRABAND as i64 - 1) as usize;
                     if good == market::FUEL {
                         good = (good + 1) % market::N_GOODS;
                     }
