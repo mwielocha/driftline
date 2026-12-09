@@ -12,7 +12,7 @@
 //! nearest asteroid that can be mined), `park` (a circular orbit round the
 //! target, 1.6 radii out), `drone` (fit a drone), `fitall` (fit every optional
 //! module), `marks E T` (engines and thrusters of marks E and T), `system N`
-//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
+//! (jump to system N, however far), `missiles` (two of each type aboard), `bays 41 62 3` (missile bays of those models: 4x = four tubes, 6x = six, x = eight), `armbays` (arm them all), `gallery` (the spy telescope designs, side by side), `weaken` (the targeted ship's hull to 10%), `nearship D` (D m from the
 //! targeted ship, at rest relative to it, facing it), `holdoff D` (the targeted
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
@@ -783,6 +783,8 @@ fn run(
                 }
                 ship.bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
             }
+            // the spy telescope designs side by side, over the view
+            "gallery" => crate::objects::GALLERY.store(true, std::sync::atomic::Ordering::Relaxed),
             // arm all the missile bays
             "armbays" => {
                 let n = crate::weapons::bays(&ship);
