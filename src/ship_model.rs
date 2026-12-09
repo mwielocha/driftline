@@ -1268,10 +1268,10 @@ fn build_modular(
             Kind::Pds => {
                 let (pivot, out) = turret_mount(f, slot);
                 // raised on its mount off the hull, clear of it
-                let mount = commands.spawn((Transform::from_translation(pivot - out * TURRET_RISE).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
+                let mount = commands.spawn((Transform::from_translation(pivot - out * TURRET_RISE * PDS_SCALE).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)).with_scale(Vec3::splat(PDS_SCALE)), Visibility::Inherited)).id();
                 commands.entity(root).add_child(mount);
                 build_turret_mount(commands, mount, meshes, materials);
-                let head = commands.spawn((Transform::from_translation(pivot).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, out)), Visibility::Inherited, TurretHead(i))).id();
+                let head = commands.spawn((Transform::from_translation(pivot).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, out)).with_scale(Vec3::splat(PDS_SCALE)), Visibility::Inherited, TurretHead(i))).id();
                 commands.entity(root).add_child(head);
                 build_turret(commands, head, meshes, materials, mk.clamp(1, 4));
             }
@@ -1679,8 +1679,12 @@ pub fn slot_angle(k: usize) -> f32 {
 /// the pivot of its head, and which way is out.
 pub fn turret_mount(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
     let (at, out) = hardpoint(f, slot);
-    (at + out * TURRET_RISE, out)
+    (at + out * TURRET_RISE * PDS_SCALE, out)
 }
+
+/// how much bigger a point defence turret is on a ship than it is built
+/// (to sit beside a drone in its cradle at about its size)
+pub const PDS_SCALE: f32 = 1.3;
 
 /// how far out from a point defence turret's pivot its barrels end, m
 pub const TURRET_MUZZLE: f32 = 1.42;
