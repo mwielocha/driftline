@@ -31,7 +31,7 @@ the title and a choice of how to start (click one, or 1 to 4):
   drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters.
 
-The title screen also has a Quit button. Game time stands still until you pick. (A dev script skips the screen,
+The title screen also has a Quit button. Game time stands still until you pick. Between it and the game a loading screen says what is being made ready (the galaxy, the system, the traffic, the markets, your ship) while the game is built, a second or so. (A dev script skips the screen,
 starting as before, unless DRIFTLINE_START is set.)
 
 You start docked at the start system's station with 100,000 credits

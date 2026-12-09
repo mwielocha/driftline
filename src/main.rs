@@ -92,6 +92,10 @@ fn main() {
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
+        // the loading screen, while the game is built
+        .add_systems(OnEnter(start::AppState::Loading), start::spawn_loading)
+        .add_systems(Update, start::loading.run_if(in_state(start::AppState::Loading)))
+        .add_systems(OnExit(start::AppState::Loading), start::despawn_loading)
         // the game, built once a loadout is picked, and torn down when the
         // run ends
         .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, missions::spawn_screen, gamemenu::spawn, factions::spawn_screen, start::begin_run).chain())
