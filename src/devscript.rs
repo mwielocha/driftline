@@ -308,7 +308,10 @@ fn run(
                 }
             }
             // fit a drone
-            "drone" => ship.fit.set(crate::modules::Kind::Drone, 1),
+            // a drone (of mark N, 1 by default) in slot 2
+            "drone" => {
+                ship.fit.put(1, crate::modules::Kind::Drone, arg.trim().parse().unwrap_or(1));
+            }
             // every optional module
             "fitall" => {
                 for k in [crate::modules::Kind::Targeting, crate::modules::Kind::Autopilot, crate::modules::Kind::JumpDrive, crate::modules::Kind::Drone, crate::modules::Kind::MissileBay] {

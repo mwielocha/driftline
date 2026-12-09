@@ -228,13 +228,13 @@ pub fn fly(
         }
         *vis = Visibility::Inherited;
         let normal = u.normal.as_dvec3();
-        // tower first in flight; near the ground, engine down, tower up
+        // plate first in flight; near the ground, its plate (and eye) down
         let face = match u.leg {
-            Leg::Work => normal,
+            Leg::Work => -normal,
             _ => {
                 let ahead = at((k + 0.01).min(1.0)) - at((k - 0.01).max(0.0));
                 let near = (at(k) - ground(u)).length() < (r * 0.1).min(300.0);
-                if near { normal } else { ahead.normalize_or(normal) }
+                if near { -normal } else { ahead.normalize_or(-normal) }
             }
         };
         tr.translation = (rp + drot * at(k) - ship.pos).as_vec3();

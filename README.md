@@ -393,8 +393,8 @@ to any ship you change to (moved up into its slots, if it has fewer).
 Each model looks a little different: stripes and bands in its mark's
 colour (green Mk1, amber Mk2, red Mk3); turrets with four, six or eight
 barrels; railguns bigger with each mark; racks open at Mk1, covered on
-top at Mk2 and top and bottom at Mk3; drones with a dish from Mk2 on,
-longer antennas, and at Mk3 twin drills under the heat shield.
+top at Mk2 and top and bottom at Mk3; drones with a dish on the hub
+from Mk2 on and longer antennas.
 
 The corporations sell their own makes, better than any mark and dearer,
 each only at that faction's stations and only to a pilot standing +30
@@ -655,17 +655,19 @@ what the tank takes (with the tank full, it says so).
 
 Drones take external slots, as many as a ship has free, each its own
 mark:
-small capsules in the manner of the re-entry capsules of the late
-sixties, with no windows (they fly themselves): a white cone over a
-rounded brown heat shield, its shoulder banded, panel lines round the
-cone and a hatch; on its top the docking tunnel, ending in a flat
-docking plate with orange latches; four thruster pods on its sides,
-each with jets out, forward and aft; two long straight antennas
-sticking out sideways and a short one up; and under the heat shield a
-wide engine bell. It flies top first, its engine speeding it up and
-its pods' forward jets slowing it down,
-the flames and puffs showing. Each rides in its slot on the capsule,
-docked by its flat top, its engine out. Going out it backs straight
+a dark sphere with one dark red eye, caged in a steel wire twelve-sided
+die (its edges doubled, a node at each corner), the eye looking down
+and out through the middle of one of the die's faces. On top of the
+sphere a hub, and from it four dark tapering lattice arms, each out
+through one of the die's upper corners (clamped there) to a white
+thruster block that fires every way: out, both sides, up and down;
+under the die, on a mast off the sphere, a flat docking plate with
+latches; an antenna up off the hub. The trim is the model's colour
+(Deepcore's Excavator has a ring of cutting teeth round the mast,
+Halvorsen's Longreach a long mast with a dish). It flies plate first,
+its blocks' upward thrusters pushing it and their downward ones
+slowing it, the side ones steering, the puffs showing. Each rides in
+its slot, docked by its plate, its arms out. Going out it backs straight
 out of its slot and turns round once clear, and it never flies through
 the ship: out and back it keeps clear of the hull, going round it if
 its way lies on the far side (coming in, the other way round).
@@ -711,9 +713,9 @@ denser kinds weigh more for their size (metal some 5.3 t a cubic metre,
 stone 2.7, ice 1.8, the porous C-types 1.7). The Target window says
 which kind a rock is and what it holds. Get into orbit round one (the autopilot parks
 there) and order drones to Mine: each flies down to a spot on the
-surface below the ship, turning engine down as it comes, and hovers
-over the ground as drawn (the rock's facets, not the smooth shape they
-approximate), its heat shield four metres up, locked to the rock and
+surface below the ship, plate (and eye) down, and hovers over the
+ground as drawn (the rock's facets, not the smooth shape they
+approximate), its plate four metres up, locked to the rock and
 riding round with it as the asteroid tumbles, turning slowly about its
 own axis, a thick cloud of dust blasted up from the rock under it
 (the rock's own: brown stone, black carbonaceous dust, grey metal,
