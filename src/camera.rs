@@ -1,5 +1,5 @@
 //! The cockpit view (forward, or with B looking back past the engine) and
-//! the outside view. X switches between them. Outside,
+//! the outside view. C switches between them. Outside,
 //! the camera orbits the ship: hold the left mouse button and drag to go
 //! round it, scroll to zoom. The orbit is fixed to the stars, not to the
 //! ship, so you see the ship turn. (The target has a view of its own, in
@@ -137,7 +137,7 @@ pub fn controls(
         view.yaw = back.x.atan2(back.z);
         view.pitch = -back.y.asin();
     };
-    if keys.just_pressed(KeyCode::KeyX) {
+    if keys.just_pressed(KeyCode::KeyC) {
         view.external = !view.external;
         view.auto = false;
         if view.external {
@@ -173,7 +173,7 @@ pub fn controls(
         return;
     }
     // (the Thrusters window's stick held: the mouse is its)
-    if mouse.pressed(MouseButton::Left) && !view.press_on_ui && !stick.held {
+    if mouse.pressed(MouseButton::Left) && !view.press_on_ui && !stick.busy() {
         let d = motion.delta;
         view.drag += d.length();
         view.yaw -= d.x * DRAG_TURN;

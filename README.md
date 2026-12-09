@@ -40,12 +40,18 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Thrusters (a flight stick drawn from above: press on it and move the
-mouse, the pointer held still and hidden meanwhile (the view doesn't
-turn), and the ship is pushed that way, any way across, as hard as the stick is
-pushed, the thrusters on the far side firing; let go, it springs back to
-the middle; its grip also shows what the keys are doing. Under it the
-main engine's switch, Main engine off / on, lit amber while it is off),
+Thrusters (a flight stick drawn from above and, beside it, a thrust
+lever: press on either and move the mouse, the pointer held still and
+hidden meanwhile (the view doesn't turn). The stick pushes the ship any
+way across, as hard as it is pushed, the thrusters on the far side
+firing; the lever pushes it ahead or astern on the thrusters fore and
+aft (the main engine left to W and S). Let go, they spring back to the
+middle. Both show what the ship is doing whoever flies it: the grip
+where the thrusters are pushing it across, an amber ring on the gate
+where it is turning (the arrows, right-drag steering, the autopilot),
+the lever's handle its push ahead or astern, the main engine's too.
+Under them the main engine's switch, Main engine off / on, lit amber
+while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
@@ -68,8 +74,8 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | fire the right / left thruster: the ship goes left / right (as the forward view has it); or drag the stick in the Thrusters window |
-| Z / C | fire the top / bottom thruster: the ship goes down / up |
+| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Thrusters window |
+| Z / X | thrust down / up (the top / bottom thruster) |
 | 0 | main engine off / on (or Main engine off / on in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
@@ -81,7 +87,7 @@ behind (no target picked, no camera turned).
 | V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
-| X | cockpit / outside view |
+| C | cockpit / outside view |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |

@@ -82,7 +82,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, window: 
 /// steer, nor the Thrusters window's stick: on every screen, after
 /// anything.
 pub fn keep_visible(mouse: Res<ButtonInput<MouseButton>>, stick: Res<crate::hud::Stick>, mut cursor: Single<&mut CursorOptions>) {
-    if !mouse.pressed(MouseButton::Right) && !(stick.held && mouse.pressed(MouseButton::Left)) && (!cursor.visible || cursor.grab_mode != CursorGrabMode::None) {
+    if !mouse.pressed(MouseButton::Right) && !(stick.busy() && mouse.pressed(MouseButton::Left)) && (!cursor.visible || cursor.grab_mode != CursorGrabMode::None) {
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }

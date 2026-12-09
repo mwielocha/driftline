@@ -442,14 +442,39 @@ pub struct ThrusterLine;
 pub struct StickGate;
 #[derive(Component)]
 pub struct StickKnob;
+/// the ring on the stick's gate showing which way the ship turns; the
+/// thrust lever's handle
+#[derive(Component)]
+pub struct TurnRing;
+#[derive(Component)]
+pub struct LeverHandle;
 
-/// The flight stick in the Thrusters window: held (the left button down
-/// on it), and where it is pushed, -1..1 each way (x right, y up: the way
-/// the ship goes); back in the middle when let go.
+/// the Thrusters window's pictures
+pub struct StickPics {
+    pub gate: Handle<Image>,
+    pub knob: Handle<Image>,
+    pub ring: Handle<Image>,
+    pub lever: Handle<Image>,
+    pub handle: Handle<Image>,
+}
+
+/// The flight stick and the thrust lever in the Thrusters window: held
+/// (the left button down on them), and where they are pushed, -1..1 (the
+/// stick: x right, y up, the way the ship goes; the lever: ahead); back
+/// in the middle when let go.
 #[derive(Resource, Default)]
 pub struct Stick {
     pub held: bool,
     pub at: Vec2,
+    pub lever_held: bool,
+    pub lever: f32,
+}
+
+impl Stick {
+    /// either held: the mouse is theirs
+    pub fn busy(&self) -> bool {
+        self.held || self.lever_held
+    }
 }
 
 /// The engine switch: its words and colour (lit while the engine is off);
@@ -479,51 +504,79 @@ pub fn engine_button(ship: Res<Ship>, mut q: Query<(Entity, &mut BackgroundColor
     }
 }
 
-/// The flight stick: while held, the cursor is locked in place (and
-/// hidden) and the mouse's motion pushes the stick (within its travel);
-/// let go, the cursor is back where it was and the stick in the middle.
-/// Its grip drawn where the thrusters push (the keys' too).
-#[allow(clippy::too_many_arguments)]
+/// The flight stick and the thrust lever: while one is held, the cursor
+/// is locked in place (and hidden) and the mouse's motion pushes it
+/// (within its travel); let go, the cursor is back where it was and it is
+/// back in the middle. Each drawn where the ship's thrusters and engine
+/// are pushing it, whoever flies it (the keys, the stick, the autopilot,
+/// the docking computer), and the ring where it is turning.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn stick(
     mut st: ResMut<Stick>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<bevy::input::mouse::AccumulatedMouseMotion>,
     mut cursor: Single<&mut bevy::window::CursorOptions>,
     mut grabbed: Local<bool>,
-    mut knob: Single<&mut Node, With<StickKnob>>,
+    mut knob: Single<&mut Node, (With<StickKnob>, Without<TurnRing>, Without<LeverHandle>)>,
+    mut ring: Single<&mut Node, (With<TurnRing>, Without<StickKnob>, Without<LeverHandle>)>,
+    mut handle: Single<&mut Node, (With<LeverHandle>, Without<StickKnob>, Without<TurnRing>)>,
     ship: Res<Ship>,
 ) {
     use bevy::window::CursorGrabMode;
     let (g, k) = (crate::wire::STICK_GATE as f32, crate::wire::STICK_KNOB as f32);
-    // (the travel: to the gate's ring, 0.4 of it across from the middle)
+    let (lw, lh) = (crate::wire::LEVER_W as f32, crate::wire::LEVER_H as f32);
+    let (hw, hh) = (crate::wire::HANDLE.0 as f32, crate::wire::HANDLE.1 as f32);
+    // (the travels: to the gate's ring, 0.4 of it from the middle; the
+    // lever 0.4 of its slot's height either way)
     let travel = g * 0.4;
+    let lever_travel = lh * 0.4;
     if !mouse.pressed(MouseButton::Left) {
         st.held = false;
+        st.lever_held = false;
     }
-    if st.held {
+    if st.busy() {
         if !*grabbed {
             *grabbed = true;
             cursor.grab_mode = CursorGrabMode::Locked;
             cursor.visible = false;
         } else {
-            // (screen y down; the stick's up is the ship's)
+            // (screen y down; the stick's up is the ship's, the lever's
+            // up is ahead)
             let d = motion.delta;
-            st.at = (st.at + Vec2::new(d.x, -d.y) / travel).clamp_length_max(1.0);
+            if st.held {
+                st.at = (st.at + Vec2::new(d.x, -d.y) / travel).clamp_length_max(1.0);
+            }
+            if st.lever_held {
+                st.lever = (st.lever - d.y / lever_travel).clamp(-1.0, 1.0);
+            }
         }
-    } else {
-        if *grabbed {
-            *grabbed = false;
-            cursor.grab_mode = CursorGrabMode::None;
-            cursor.visible = true;
-        }
+    } else if *grabbed {
+        *grabbed = false;
+        cursor.grab_mode = CursorGrabMode::None;
+        cursor.visible = true;
+    }
+    if !st.held {
         st.at = Vec2::ZERO;
     }
-    let shown = Vec2::new(ship.push.x as f32, ship.push.y as f32).clamp_length_max(1.0);
-    let (left, top) = (Val::Px((g - k) * 0.5 + shown.x * travel), Val::Px((g - k) * 0.5 - shown.y * travel));
-    if knob.left != left || knob.top != top {
-        knob.left = left;
-        knob.top = top;
+    if !st.lever_held {
+        st.lever = 0.0;
     }
+    let set = |n: &mut Node, left: f32, top: f32| {
+        let (l, t) = (Val::Px(left), Val::Px(top));
+        if n.left != l || n.top != t {
+            n.left = l;
+            n.top = t;
+        }
+    };
+    // the thrusters across (the ship's own frame: x right, y up)
+    let across = Vec2::new(ship.rcs.x as f32, ship.rcs.y as f32).clamp_length_max(1.0);
+    set(&mut knob, (g - k) * 0.5 + across.x * travel, (g - k) * 0.5 - across.y * travel);
+    // the turn: yaw across (left when turning left), pitch up and down
+    let turn = Vec2::new(-ship.torque.y as f32, ship.torque.x as f32).clamp_length_max(1.0);
+    set(&mut ring, (g - 14.0) * 0.5 + turn.x * travel, (g - 14.0) * 0.5 - turn.y * travel);
+    // ahead and astern: the thrusters fore and aft, and the main engine
+    let ahead = (-ship.rcs.z as f32 + ship.thrust as f32).clamp(-1.0, 1.0);
+    set(&mut handle, (lw - hw) * 0.5, (lh - hh) * 0.5 - ahead * lever_travel);
 }
 
 /// The latest message, shown on the screens that hide the HUD (and its
@@ -593,12 +646,12 @@ const HELP: &str = "\
 Flying is on the keys; the windows have buttons for the rest.
 
 FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thrusters)
-          A D: right / left thruster (the ship goes left / right)
-          Z C: top / bottom thruster (the ship goes down / up)
-          or the stick in the Thrusters window: drag it the way to go
+          A D: left / right thruster (the ship goes right / left)
+          Z X: thrust down / up (the top / bottom thruster)
+          or the stick and the lever in the Thrusters window: drag them
           arrows: turn   Q E: roll
           right mouse drag: steer
-          B: rear view   X: outside view (left drag: look round, scroll: zoom)
+          B: rear view   C: outside view (left drag: look round, scroll: zoom)
           , .: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
 AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
@@ -648,7 +701,7 @@ fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
 const VIEW_H: f32 = 170.0;
 
 /// The windows and the taskbar.
-fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, stick: &(Handle<Image>, Handle<Image>)) {
+fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, pics: &StickPics) {
     use KeyCode as K;
     // (down the left, wrapping into a second column when the windows open
     // there don't fit above the taskbar)
@@ -678,26 +731,52 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             b.spawn((Text::new("lined up to brake: burn W"), text(13.0, YELLOW), Node { display: Display::None, ..default() }, BrakeHint));
         });
         // the thrusters by hand: a flight stick seen from above, its grip
-        // dragged any way (the ship goes that way, the thrusters on the
-        // other side firing), back to the middle when let go; the main
-        // engine's switch under it
+        // dragged any way across (the ship goes that way, the thrusters on
+        // the other side firing), and beside it a thrust lever for the
+        // thrusters fore and aft; both back to the middle when let go, and
+        // both showing what the ship is doing, whoever flies it; the main
+        // engine's switch under them
         win::window(c, Win::Thrusters, true, left(), |b| {
             let (g, k) = (crate::wire::STICK_GATE as f32, crate::wire::STICK_KNOB as f32);
+            let (lw, lh) = (crate::wire::LEVER_W as f32, crate::wire::LEVER_H as f32);
+            let (hw, hh) = (crate::wire::HANDLE.0 as f32, crate::wire::HANDLE.1 as f32);
             b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..default() }).with_children(|col| {
-                col.spawn((ImageNode::new(stick.0.clone()), Node { width: Val::Px(g), height: Val::Px(g), ..default() }, StickGate))
-                    .with_children(|gate| {
-                        gate.spawn((
-                            ImageNode::new(stick.1.clone()),
-                            Node { position_type: PositionType::Absolute, width: Val::Px(k), height: Val::Px(k), left: Val::Px((g - k) * 0.5), top: Val::Px((g - k) * 0.5), ..default() },
-                            Pickable::IGNORE,
-                            StickKnob,
-                        ));
-                    })
-                    .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
-                        if ev.button == bevy::picking::pointer::PointerButton::Primary {
-                            st.held = true;
-                        }
-                    });
+                col.spawn(Node { column_gap: Val::Px(18.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                    row.spawn((ImageNode::new(pics.gate.clone()), Node { width: Val::Px(g), height: Val::Px(g), ..default() }, StickGate))
+                        .with_children(|gate| {
+                            gate.spawn((
+                                ImageNode::new(pics.ring.clone()),
+                                Node { position_type: PositionType::Absolute, width: Val::Px(14.0), height: Val::Px(14.0), left: Val::Px((g - 14.0) * 0.5), top: Val::Px((g - 14.0) * 0.5), ..default() },
+                                Pickable::IGNORE,
+                                TurnRing,
+                            ));
+                            gate.spawn((
+                                ImageNode::new(pics.knob.clone()),
+                                Node { position_type: PositionType::Absolute, width: Val::Px(k), height: Val::Px(k), left: Val::Px((g - k) * 0.5), top: Val::Px((g - k) * 0.5), ..default() },
+                                Pickable::IGNORE,
+                                StickKnob,
+                            ));
+                        })
+                        .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                st.held = true;
+                            }
+                        });
+                    row.spawn((ImageNode::new(pics.lever.clone()), Node { width: Val::Px(lw), height: Val::Px(lh), ..default() }))
+                        .with_children(|l| {
+                            l.spawn((
+                                ImageNode::new(pics.handle.clone()),
+                                Node { position_type: PositionType::Absolute, width: Val::Px(hw), height: Val::Px(hh), left: Val::Px((lw - hw) * 0.5), top: Val::Px((lh - hh) * 0.5), ..default() },
+                                Pickable::IGNORE,
+                                LeverHandle,
+                            ));
+                        })
+                        .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                st.lever_held = true;
+                            }
+                        });
+                });
                 col.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), ThrusterLine));
                 win::button_row(col, |r| {
                     win::key_button_with(r, "Main engine off (0)", &[K::Digit0], false, EngineButton);
@@ -881,8 +960,14 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         ShipCamera,
     ));
 
-    let stick = (images.add(crate::wire::stick_gate()), images.add(crate::wire::stick_knob()));
-    spawn_windows(&mut commands, view_image.0.clone(), &icons, &stick);
+    let pics = StickPics {
+        gate: images.add(crate::wire::stick_gate()),
+        knob: images.add(crate::wire::stick_knob()),
+        ring: images.add(crate::wire::turn_ring()),
+        lever: images.add(crate::wire::lever_gate()),
+        handle: images.add(crate::wire::lever_handle()),
+    };
+    spawn_windows(&mut commands, view_image.0.clone(), &icons, &pics);
 
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)

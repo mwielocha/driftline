@@ -818,7 +818,7 @@ pub fn controls(
     // flying by hand switches the autopilot off: turning, its facing and
     // turning round; the engine, everything
     let turning = want != DVec3::ZERO;
-    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyC].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO;
+    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyX].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO || stick.lever != 0.0;
     let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
         msg.show("Autopilot off.");
@@ -943,21 +943,23 @@ pub fn controls(
     }
     // W / S: the main engine (or, with it off, the thrusters fore and aft)
     let ahead = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
-    // the thrusters across, each pushing the ship away from its side: A
-    // the right one (the ship goes left, as the forward view has it), D
-    // the left one; Z the top one (down), C the bottom one (up); and the
-    // Thrusters window's stick, the way it is pushed
+    // the thrusters across, each pushing the ship away from its side: D
+    // the right one (the ship goes left, as the forward view has it), A
+    // the left one (right); Z down (the top one), X up (the bottom one);
+    // and the Thrusters window's stick, the way it is pushed; its lever,
+    // the thrusters fore and aft
     let key = |k: KeyCode| keys.pressed(k) as i32 as f64;
-    let x = key(KeyCode::KeyD) - key(KeyCode::KeyA) + stick.at.x as f64;
-    let y = key(KeyCode::KeyC) - key(KeyCode::KeyZ) + stick.at.y as f64;
+    let x = key(KeyCode::KeyA) - key(KeyCode::KeyD) + stick.at.x as f64;
+    let y = key(KeyCode::KeyX) - key(KeyCode::KeyZ) + stick.at.y as f64;
     ship.push.x = x.clamp(-1.0, 1.0);
     ship.push.y = y.clamp(-1.0, 1.0);
+    ship.push.z = -stick.lever as f64;
     if ship.engine_on {
         ship.thrust = ahead as f64;
     } else {
         // the engine off: forward and back on the thrusters
         ship.thrust = 0.0;
-        ship.push.z = -ahead as f64;
+        ship.push.z = (ship.push.z - ahead as f64).clamp(-1.0, 1.0);
     }
     ship.match_velocity = false;
 }

@@ -292,3 +292,71 @@ pub fn stick_knob() -> Image {
     c.arc((m, m), s * 0.38, 0.3, std::f32::consts::PI - 0.3, FAINT);
     c.image()
 }
+
+/// the thrust lever's slot and its handle, px on screen
+pub const LEVER_W: u32 = 44;
+pub const LEVER_H: u32 = STICK_GATE;
+pub const HANDLE: (u32, u32) = (40, 16);
+
+/// The thrust lever's quadrant from the side: the slot it runs in, ticks
+/// along it, the detent in the middle, arrows for ahead and astern.
+pub fn lever_gate() -> Image {
+    let (w, h) = (LEVER_W, LEVER_H);
+    let mut c = Canvas::new(w, h);
+    let (sw, sh) = ((w * 2) as f32, (h * 2) as f32);
+    let m = sw * 0.5;
+    let k = sw * 0.08;
+    // the plate
+    for (a, b) in [((k, k), (sw - k, k)), ((sw - k, k), (sw - k, sh - k)), ((sw - k, sh - k), (k, sh - k)), ((k, sh - k), (k, k))] {
+        c.line(a, b, FAINT);
+    }
+    // the slot, its travel 0.4 of the height either way
+    let (top, bot) = (sh * 0.1, sh * 0.9);
+    for x in [m - sw * 0.06, m + sw * 0.06] {
+        c.line((x, top), (x, bot), GREEN);
+    }
+    c.line((m - sw * 0.06, top), (m + sw * 0.06, top), GREEN);
+    c.line((m - sw * 0.06, bot), (m + sw * 0.06, bot), GREEN);
+    // ticks, and the detent at the middle
+    for i in -4..=4 {
+        let y = sh * 0.5 + i as f32 * sh * 0.1;
+        let l = if i == 0 { sw * 0.3 } else { sw * 0.16 };
+        c.line((m - sw * 0.1 - l, y), (m - sw * 0.1, y), if i == 0 { GREEN } else { FAINT });
+        c.line((m + sw * 0.1, y), (m + sw * 0.1 + l, y), if i == 0 { GREEN } else { FAINT });
+    }
+    // ahead at the top, astern at the foot
+    let arrow = |c: &mut Canvas, y: f32, d: f32| {
+        c.line((m, y), (m - sw * 0.1, y + d * sw * 0.1), GREEN);
+        c.line((m, y), (m + sw * 0.1, y + d * sw * 0.1), GREEN);
+    };
+    arrow(&mut c, sh * 0.035, 1.0);
+    arrow(&mut c, sh * 0.965, -1.0);
+    c.image()
+}
+
+/// The thrust lever's handle from the side: a grip across the slot, its
+/// ends rounded.
+pub fn lever_handle() -> Image {
+    let (w, h) = HANDLE;
+    let mut c = Canvas::new(w, h);
+    let (sw, sh) = ((w * 2) as f32, (h * 2) as f32);
+    let r = sh * 0.4;
+    let pi = std::f32::consts::PI;
+    c.line((r + 2.0, sh * 0.1), (sw - r - 2.0, sh * 0.1), GREEN);
+    c.line((r + 2.0, sh * 0.9), (sw - r - 2.0, sh * 0.9), GREEN);
+    c.arc((r + 2.0, sh * 0.5), r, pi * 0.5, pi * 1.5, GREEN);
+    c.arc((sw - r - 2.0, sh * 0.5), r, -pi * 0.5, pi * 0.5, GREEN);
+    c.line((sw * 0.5, sh * 0.25), (sw * 0.5, sh * 0.75), GREEN);
+    c.image()
+}
+
+/// A small ring: where the ship is turning, on the stick's gate.
+pub fn turn_ring() -> Image {
+    let n = 14;
+    let mut c = Canvas::new(n, n);
+    let s = (n * 2) as f32;
+    c.arc((s * 0.5, s * 0.5), s * 0.4, 0.0, std::f32::consts::TAU, [255, 200, 90, 255]);
+    c.line((s * 0.5, s * 0.2), (s * 0.5, s * 0.8), [255, 200, 90, 255]);
+    c.line((s * 0.2, s * 0.5), (s * 0.8, s * 0.5), [255, 200, 90, 255]);
+    c.image()
+}
