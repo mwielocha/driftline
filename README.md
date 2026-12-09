@@ -42,9 +42,10 @@ The title screen also has Gallery (G) and Quit buttons. Game time stands still u
 starting as before, unless DRIFTLINE_START is set.)
 
 **The gallery** (Gallery, or G, on the title screen or the game menu)
-shows every model in the game, eight to a page, four to a row, each
+shows every model in the game, six to a page, three to a row, each
 turning slowly in a picture of its own with its name and a line on what
-it is: the ships (fully loaded, nothing fitted), the modules and the
+it is (drag one to turn it, the wheel to zoom in and out; handled, it
+stops turning by itself): the ships (fully loaded, nothing fitted), the modules and the
 missiles, the objects in space (three of each kind, each built its own
 way) and stations of three sizes. The arrows (or Previous / Next) turn
 the pages; Esc closes it.
@@ -553,8 +554,13 @@ loaded, drone and all (drag to turn it, scroll to zoom); its figures down
 the left (length, masses empty, now and full, the hold and what is in
 it, fuel and the jump range it gives, the main engine's and retros'
 acceleration and the turn rates now, empty and full, the side push, and
-what the yard would give for it); and down the right every kind of
-module, what is fitted and what it does, or what it would.
+what the yard would give for it); and down the right its external
+slots, then every kind of module, what is fitted and what it does, or
+what it would. Pick a slot (a click on its line or on its marker over
+the ship, or Up / Down): its line is lit, the view turns to look at it,
+its marker there big and yellow, and what sits in it is told under the
+list; a double click closes in on it, as on the shipyard's Weapons &
+modules tab (a click on the ship lets go).
 
 The hold keeps what its goods cost you: each good's tonnes and what was
 paid for them all told (what your drones mined or salvaged cost

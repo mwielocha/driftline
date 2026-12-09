@@ -27,7 +27,7 @@ const OWN_VIEW: Vec2 = Vec2::new(440.0, 290.0);
 const ITEM_VIEW: Vec2 = Vec2::new(420.0, 220.0);
 const SYSTEM_VIEW: Vec2 = Vec2::new(480.0, 300.0);
 /// the yellow of the slot picked
-const PICKED: Color = Color::srgb(1.0, 0.85, 0.2);
+pub(crate) const PICKED: Color = Color::srgb(1.0, 0.85, 0.2);
 
 /// a line of text on these tabs, and what it shows
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +85,7 @@ pub fn slot_name(slot: usize) -> String {
 }
 
 /// what sits in a slot, in words
-fn item_name(it: Option<(Kind, u8)>) -> String {
+pub(crate) fn item_name(it: Option<(Kind, u8)>) -> String {
     match it {
         None => "empty".into(),
         Some((k, mk)) => modules::module(k, mk).map_or_else(|| format!("{} Mk{mk}", k.label()), |m| m.name.to_string()),
@@ -798,9 +798,26 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
     });
 }
 
+/// Where slot `slot`'s marker goes on a view of the ship (design `f`)
+/// `size` across, from camera `cam`: none if it is behind the camera or
+/// round the far side of the hull.
+pub(crate) fn slot_on_view(cam: &Transform, size: Vec2, f: &crate::ships::ShipSpec, slot: usize) -> Option<Vec2> {
+    let (at, out) = crate::ship_model::hardpoint(f, slot);
+    let p = cam.rotation.inverse() * (at + out * 0.4 - cam.translation);
+    let facing = out.dot((cam.translation - at).normalize_or_zero()) > -0.15;
+    if p.z >= -0.1 || !facing {
+        return None;
+    }
+    let tan = (VIEW_FOV * 0.5).tan();
+    let aspect = size.x / size.y.max(1.0);
+    let x = (p.x / -p.z) / (tan * aspect);
+    let y = (p.y / -p.z) / tan;
+    Some(Vec2::new((x + 1.0) * 0.5 * size.x, (1.0 - y) * 0.5 * size.y))
+}
+
 /// a click on slot `slot` (its line, its marker, its rack's or turret's
 /// line): whether it is the second of a double click
-fn double(screen: &mut StationScreen, now: f64, slot: usize) -> bool {
+pub(crate) fn double(screen: &mut StationScreen, now: f64, slot: usize) -> bool {
     let (t, s) = screen.last_click;
     let d = s == slot && now - t < 0.4;
     screen.last_click = if d { (0.0, usize::MAX) } else { (now, slot) };
@@ -809,7 +826,7 @@ fn double(screen: &mut StationScreen, now: f64, slot: usize) -> bool {
 
 /// Centre the ship's view on what sits in slot `slot`, facing it (from
 /// out over it, a little ahead), close.
-fn focus_on(screen: &mut StationScreen, ship: &Ship, slot: usize) {
+pub(crate) fn focus_on(screen: &mut StationScreen, ship: &Ship, slot: usize) {
     let c = &CLASSES[ship.class];
     let (at, out) = crate::ship_model::hardpoint(c.spec(), slot);
     let d = (out - Vec3::Z * 0.35).normalize();
@@ -921,8 +938,9 @@ pub fn update(
     cameras: Query<(&PreviewCamera, &Transform)>,
     views: Query<&ComputedNode, With<ShipView>>,
 ) {
-    // (centred on an item only on the tabs that pick them)
-    let picking = screen.shown(&map) && screen.on_yard_tabs() && matches!(screen.yard, Yard::Weapons | Yard::Ordnance);
+    // (centred on an item only on the tabs that pick them, or the ship
+    // screen's slots)
+    let picking = (screen.shown(&map) && screen.on_yard_tabs() && matches!(screen.yard, Yard::Weapons | Yard::Ordnance)) || screen.ship_shown(&map);
     if !picking && screen.orbit_mut(Preview::Own).focus != Vec3::ZERO {
         let o = screen.orbit_mut(Preview::Own);
         o.focus = Vec3::ZERO;

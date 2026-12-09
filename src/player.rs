@@ -647,10 +647,12 @@ pub fn controls(
     missions: Option<Res<crate::missions::MissionScreen>>,
     stick: Res<crate::hud::Stick>,
     mut ramp: Local<DVec3>,
+    station: Res<crate::station_ui::StationScreen>,
 ) {
     let dt = time.delta_secs();
     // (the missions screen or the map up, the arrow keys are theirs)
-    let arrows = !missions.is_some_and(|m| m.open) && !map.open;
+    // (and the ship screen's list of slots)
+    let arrows = !missions.is_some_and(|m| m.open) && !map.open && !station.ship_shown(&map);
     if ship.wrecked.is_some() {
         return;
     }
