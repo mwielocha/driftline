@@ -120,7 +120,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or Headlights in the Flight window): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km |
+| 9 | the headlights on / off (or lights in the Flight window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
@@ -1320,8 +1320,8 @@ stations turn you away: no docking, by hand, with L or the autopilot.
 known until it is scanned: the Target window gives its class, arms and
 what it is doing, and "cargo and destination unknown" until then. With
 a scanner fitted, target it and Scan (the Target window, or /): the
-scan takes 12, 7 or 4 s by the scanner's mark (SCANNING and how far
-along in the Target window), the ship kept within its reach (5, 10 or
+scan takes 12, 7 or 4 s by the scanner's mark (a bar beside the Scan
+button fills as it goes, saying how far along; then "scanned"), the ship kept within its reach (5, 10 or
 20 km) meanwhile; done, its cargo shows, and where it is bound, until
 it next docks (or loads or unloads: what it carries is news again).
 Some ships carry signal jammers (warships the more often, and better
