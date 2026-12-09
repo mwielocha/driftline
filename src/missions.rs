@@ -348,7 +348,9 @@ impl Missions {
                     m.task = Task::Cargo { good, tonnes, to, deposit };
                     m.name = crate::galaxy::generate_system(&galaxy.systems[to]).hub().map_or_else(String::new, |h| h.name.clone());
                     m.level = level(tonnes as f64 / 16.0 + j as f64 * 0.6, 2.0, 4.0);
-                    m.secs = trip_secs(j);
+                    // (a day to find the cargo and room for it, then twice
+                    // the trip: cargo runs aren't to be rushed)
+                    m.secs = 86_400.0 + 2.0 * trip_secs(j);
                     m.reward = ((400.0 + tonnes as f64 * 45.0 + j as f64 * 900.0 + deposit as f64 * 0.08) / 50.0).round() as i64 * 50;
                     m.standing = [0.0, 2.0, 4.0, 6.0][m.level as usize];
                     out.push(m);
