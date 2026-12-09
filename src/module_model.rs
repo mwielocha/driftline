@@ -115,7 +115,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         let pod = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(-FRAC_PI_2)), Visibility::Inherited)).id();
         commands.entity(root).add_child(pod);
         crate::drone::build_pod(commands, pod, meshes, materials, crate::drone::PodUse::Still, m.mk);
-        return 1.5;
+        return 1.35;
     }
     let mut p = Parts { commands, root, meshes, materials };
     match m.kind {
