@@ -63,6 +63,8 @@ impl Sys {
             Kind::Railgun => format!("Railgun {n}"),
             Kind::FuelPump => "Fuel pump".into(),
             Kind::FuelTank => format!("Fuel tank {n}"),
+            Kind::Scanner => "Scanner".into(),
+            Kind::Jammer => "Signal jammer".into(),
         }
     }
 }

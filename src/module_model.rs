@@ -131,9 +131,37 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::Autopilot => autopilot(&mut p),
         Kind::JumpDrive => jump_drive(&mut p, m.mk),
         Kind::FuelPump => fuel_pump(&mut p),
+        Kind::Scanner => {
+            let dish = p.commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.6)), Visibility::Inherited)).id();
+            p.commands.entity(p.root).add_child(dish);
+            crate::ship_model::build_scanner(p.commands, dish, p.meshes, p.materials, m.mk);
+            1.6
+        }
+        Kind::Jammer => jammer(&mut p, m.mk),
         Kind::FuelTank => fuel_tank(&mut p, m.mk),
         Kind::Drone | Kind::MissileBay | Kind::Pds | Kind::Railgun => unreachable!(),
     }
+}
+
+/// The signal jammer: a finned box, a row of whip antennas along its top
+/// (more with the mark), a warning stripe in the mark's colour.
+fn jammer(p: &mut Parts, mk: u8) -> f32 {
+    let body = p.mat([0.22, 0.24, 0.27], 0.6, 0.45);
+    let fin = p.mat([0.5, 0.51, 0.53], 0.9, 0.3);
+    let stripe = p.mat(crate::module_model::mark_colour(mk), 0.3, 0.5);
+    let lamp = p.glow([1.0, 0.3, 0.2], 0.6);
+    p.add(Cuboid::new(1.5, 0.7, 1.0), &body, Transform::from_xyz(0.0, -0.4, 0.0));
+    p.add(Cuboid::new(1.52, 0.1, 1.02), &stripe, Transform::from_xyz(0.0, -0.15, 0.0));
+    for k in 0..6 {
+        p.add(Cuboid::new(0.04, 0.6, 1.1), &fin, Transform::from_xyz(-0.6 + k as f32 * 0.24, -0.45, 0.0));
+    }
+    let n = 1 + mk.clamp(1, 3) as usize;
+    for k in 0..n {
+        let x = -0.5 + k as f32 * (1.0 / (n - 1).max(1) as f32);
+        p.rod(Vec3::new(x, -0.05, 0.25), Vec3::new(x + 0.05, 0.9, 0.25), 0.02, &fin);
+        p.add(Sphere::new(0.05), &lamp, Transform::from_xyz(x + 0.05, 0.92, 0.25));
+    }
+    1.8
 }
 
 /// The fuel pump: a motor driving a pump body on a base plate, its lines

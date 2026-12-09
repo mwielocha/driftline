@@ -29,9 +29,44 @@ pub enum Kind {
     FuelPump,
     /// an extra fuel tank, in an external slot: 2, 4 or 6 t by its mark
     FuelTank,
+    /// a sensor dish for scanning ships (their cargo and where they are
+    /// bound): reach and speed by its mark
+    Scanner,
+    /// a signal jammer: scans of the ship fail the more often the better
+    /// its mark
+    Jammer,
 }
 
-const N_KINDS: usize = 11;
+const N_KINDS: usize = 13;
+
+/// how far a scanner of mark `mk` reaches, m, and how long it takes to
+/// scan a ship, s (game time)
+pub fn scan_range(mk: u8) -> f64 {
+    match mk {
+        2 => 10_000.0,
+        3.. => 20_000.0,
+        _ => 5_000.0,
+    }
+}
+
+pub fn scan_secs(mk: u8) -> f64 {
+    match mk {
+        2 => 7.0,
+        3.. => 4.0,
+        _ => 12.0,
+    }
+}
+
+/// how likely a jammer of mark `mk` is to make a scan of its ship fail
+/// (0: none fitted)
+pub fn jam_chance(mk: u8) -> f64 {
+    match mk {
+        0 => 0.0,
+        1 => 0.3,
+        2 => 0.5,
+        _ => 0.7,
+    }
+}
 
 /// A missile bay's model byte holds its size as well as its mark: 41 to
 /// 43 a rack of four, Mk1 to Mk3; 61 to 63 a rack of six; 1 to 3 (and
@@ -84,6 +119,8 @@ impl Kind {
             Kind::Railgun => "railgun",
             Kind::FuelPump => "fuel pump",
             Kind::FuelTank => "fuel tank",
+            Kind::Scanner => "scanner",
+            Kind::Jammer => "signal jammer",
         }
     }
 }
@@ -182,7 +219,7 @@ pub fn mark_label(kind: Kind, mk: u8) -> String {
     }
 }
 
-pub const MODULES: [Module; 46] = [
+pub const MODULES: [Module; 52] = [
     Module {
         kind: Kind::Engines,
         mk: 1,
@@ -237,6 +274,54 @@ pub const MODULES: [Module; 46] = [
         name: "Fuel pump",
         price: 3_500,
         about: "A transfer pump and its lines between the hold and the tank.\nWithout one, fuel carried as cargo stays in the hold: with it\nthe ship screen's Refuel from hold pumps it into the tank.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Scanner,
+        mk: 1,
+        name: "Scanner Mk1",
+        price: 7_000,
+        about: "A sensor dish on the capsule's side, looking ahead. Target a\nship and Scan (the Target window): its cargo and where it is\nbound. Within 5 km, in 12 s; a docked ship is scanned anew.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Scanner,
+        mk: 2,
+        name: "Scanner Mk2",
+        price: 15_000,
+        about: "A bigger dish and a quicker processor: within 10 km, in 7 s.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Scanner,
+        mk: 3,
+        name: "Scanner Mk3",
+        price: 30_000,
+        about: "A phased dish and a military processor: within 20 km, in 4 s.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Jammer,
+        mk: 1,
+        name: "Signal jammer Mk1",
+        price: 9_000,
+        about: "Floods the scanners' bands with noise: a scan of the ship\n(a station's customs, another's) fails three times in ten.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Jammer,
+        mk: 2,
+        name: "Signal jammer Mk2",
+        price: 20_000,
+        about: "A wider band and more power: a scan fails half the time.",
+        faction: None,
+    },
+    Module {
+        kind: Kind::Jammer,
+        mk: 3,
+        name: "Signal jammer Mk3",
+        price: 42_000,
+        about: "Answers each scan with a false echo: seven in ten fail.",
         faction: None,
     },
     Module {

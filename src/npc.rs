@@ -71,6 +71,12 @@ fn come_dist(secs: f64, accel: f64) -> f64 {
 }
 
 impl Npc {
+    /// a smuggler: the raiders' factions' ships, and one independent in
+    /// twelve, carry contraband
+    pub fn smuggler(&self) -> bool {
+        self.faction.is_some_and(|f| crate::factions::FACTIONS[f as usize].raids) || (self.faction.is_none() && self.id % 12 == 5)
+    }
+
     /// fuel a jump of `ly` takes it, laden as it is, t
     fn jump_fuel(&self, ly: f64) -> f32 {
         let mass = CLASSES[self.class].mass(self.cargo.iter().sum()) + self.fuel as f64;
@@ -217,6 +223,14 @@ pub struct Npc {
     /// the bounty on it, paid to whoever brings it down, cr (0: none)
     pub bounty: i64,
     rng: Rng,
+    /// scanned by the player since it last docked: its cargo and where it
+    /// is bound known
+    #[serde(default)]
+    pub scanned: bool,
+    /// one of a station's defence force: it keeps by its station, and goes
+    /// back to it after a hunt
+    #[serde(default)]
+    pub post: bool,
 }
 
 /// What a ship carries to fight with, in its external slots: missile
@@ -234,6 +248,9 @@ pub struct Arms {
     pub drive: u8,
     /// drones aboard, to fetch the cargo of what it brings down
     pub drones: u8,
+    /// its signal jammer's mark (0: none): scans of it fail the more
+    #[serde(default)]
+    pub jammer: u8,
 }
 
 impl Arms {
@@ -257,6 +274,14 @@ impl Arms {
         a.engines = (stock as i64 + if r < 0.15 { -1 } else if r > 0.8 { 1 } else { 0 }).clamp(1, 3) as u8;
         let r = rng.f64();
         a.drive = if r < 0.7 { 1 } else if r < 0.95 { 2 } else { 3 };
+        // a jammer now and then: warships more often, and better ones (its
+        // own draw, the rest of its fit as it was)
+        let mut jr = Rng::new((id as u64).wrapping_mul(0xD1B5_4A32_D192_ED03) ^ 0x7A33);
+        let military = CLASSES[class].spec().role == crate::ships::Role::Military;
+        let (p, best) = if military { (0.35, 3) } else { (0.15, 2) };
+        if jr.f64() < p {
+            a.jammer = jr.int(1, best) as u8;
+        }
         if CLASSES[class].spec().role == crate::ships::Role::Military {
             // a warship: always armed; a railgun more often than not, half
             // its ports bays, the rest turrets, better ones; its racks full
@@ -427,6 +452,8 @@ struct Port {
     has_station: bool,
     /// what its rocks yield (its miners bring it home)
     ore: Option<usize>,
+    /// whose its station is (what is outlawed there)
+    owner: Option<u8>,
 }
 
 impl Port {
@@ -487,7 +514,18 @@ fn plan(npc: &mut Npc, sys: usize, ports: &[Port]) -> Option<usize> {
         }
         let there = market::prices(ports[to].economy, ports[to].seed);
         for g in 0..market::N_GOODS {
-            best.push((market::sell_price(there[g]) - here[g], to, g));
+            // contraband: only a smuggler carries it, from where it is
+            // legal, and best to where it is outlawed (dear there)
+            let mut sell = market::sell_price(there[g]);
+            if g >= market::CONTRABAND {
+                if !npc.smuggler() || market::illegal(ports[sys].owner, g) {
+                    continue;
+                }
+                if market::illegal(ports[to].owner, g) {
+                    sell = (sell as f64 * market::SMUGGLE_K) as i64;
+                }
+            }
+            best.push((sell - here[g], to, g));
         }
     }
     if best.is_empty() {
@@ -612,6 +650,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             arrival: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1e7, |p| p.radius) * ARRIVAL_RADII,
             has_station: hub.is_some(),
             ore: info.asteroids.iter().find_map(|a| a.ore),
+            owner: hub.and_then(crate::factions::station_owner),
         });
         let count = if hub.is_some() { 2 + (size * 12.0).round() as usize } else { 0 };
         for _ in 0..count {
@@ -650,6 +689,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                 raider: false,
                 bounty: 0,
                 rng: Rng::new(rng.next_u64()),
+                scanned: false,
+                post: false,
             });
             // a merchant house's freighters fly its own quick drives, some
             // of them (by the ship's id, so the rest is as it was)
@@ -691,6 +732,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     raider: false,
                     bounty: 0,
                     rng: Rng::new(rng.next_u64()),
+                    scanned: false,
+                    post: false,
                 });
             }
         }
@@ -723,6 +766,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
                     // (some wanted: a bounty on them, 2,000 to 15,000 cr)
                     bounty: if rng.f64() < 0.4 { rng.int(4, 30) * 500 } else { 0 },
                     rng: Rng::new(rng.next_u64()),
+                    scanned: false,
+                    post: false,
                 });
             }
         }
@@ -773,6 +818,55 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             }
             let come = ports[sys].come_secs(npc);
             npc.leg = Leg::Approaching { sys, dock_at: npc.rng.range(0.0, come) };
+        }
+    }
+    // the stations' defence forces: gunships of the station's faction,
+    // keeping by it, more and heavier the bigger it is (none at the
+    // smallest, nor at an independent one)
+    let mut navy_by_size = navy.clone();
+    navy_by_size.sort_by(|&a, &b| CLASSES[a].dry_t.partial_cmp(&CLASSES[b].dry_t).unwrap());
+    for (i, sys) in galaxy.systems.iter().enumerate() {
+        let info = galaxy::generate_system(sys);
+        let Some(hub) = info.hub() else { continue };
+        let Some(owner) = crate::factions::station_owner(hub) else { continue };
+        let size = hub.size();
+        let n = if size < 0.25 {
+            0
+        } else if size < 0.5 {
+            rng.int(1, 2)
+        } else if size < 0.75 {
+            rng.int(2, 3)
+        } else {
+            rng.int(3, 5)
+        };
+        // (the lighter classes for the smaller stations)
+        let top = ((size * navy_by_size.len() as f32).ceil() as usize).clamp(1, navy_by_size.len());
+        for _ in 0..n {
+            let id = npcs.len() as u32;
+            let class = navy_by_size[rng.int(0, top as i64 - 1) as usize];
+            npcs.push(Npc {
+                id,
+                name: format!("SDF {}", galaxy::make_name(&mut rng)),
+                class,
+                cargo: [0; market::N_GOODS],
+                leg: Leg::Guarding { sys: i, obj: STATION_POST, until: f64::INFINITY },
+                hull: 1.0,
+                arms: Arms::for_ship(id, class),
+                alert_until: 0.0,
+                health: crate::systems::Health::default(),
+                next_fire: 0.0,
+                next_rail: 0.0,
+                fuel: tank(class),
+                patrol: None,
+                faction: Some(owner),
+                home: i,
+                miner: false,
+                raider: false,
+                bounty: 0,
+                rng: Rng::new(rng.next_u64()),
+                scanned: false,
+                post: true,
+            });
         }
     }
     // every ship's registration after its name: its faction's tag (IND
@@ -876,6 +970,9 @@ impl Fleet {
                             // (its hull mended in port)
                             npc.hull = 1.0;
                             npc.leg = Leg::Docked { sys, until: dock_at + stay };
+                            // (docked: what it carries and where it goes next
+                            // unknown again)
+                            npc.scanned = false;
                         } else {
                             // all ports taken: wait for one
                             npc.leg = Leg::Approaching { sys, dock_at: dock_at + RETRY };
@@ -1032,9 +1129,9 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
             (p, v, DQuat::from_rotation_arc(DVec3::NEG_Z, dir), Mode::Departing { to, out: dir }, to)
         }
         Leg::Guarding { obj, until, .. } => {
-            // by its object, a few km off, moving with it
-            let off = random_dir(&mut rng) * rng.range(1_500.0, 4_000.0);
-            match crate::objects::position(model, obj, t) {
+            // by its object (or its station), a few km off, moving with it
+            let off = if obj == STATION_POST { post_off(npc.id) } else { random_dir(&mut rng) * rng.range(1_500.0, 4_000.0) };
+            match post_position(model, obj, t) {
                 Some((op, ov)) => (op + off, ov, DQuat::from_rotation_arc(DVec3::NEG_Z, (-off).normalize()), Mode::Guarding { obj, off, until }, npc.home),
                 None => return,
             }
@@ -1233,6 +1330,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     (l.pos, l.vel, l.rot) = (p, v, q);
                     l.spin = DVec3::ZERO;
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
@@ -1346,6 +1444,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                         traded[g] += npc.cargo[g] as i64;
                     }
                     npc.cargo = [0; market::N_GOODS];
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at, until };
                 } else if load_at >= 0.0 && t >= load_at {
                     // load for the next run (a miner: none; it is off to
@@ -1354,6 +1453,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     for g in 0..market::N_GOODS {
                         traded[g] -= npc.cargo[g] as i64;
                     }
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port, unload_at: -1.0, load_at: -1.0, until };
                 } else if t >= until {
                     let (_, dir) = model.port_frame(hub(model), port, t);
@@ -1584,14 +1684,25 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 }
             }
             Mode::Guarding { obj, off, until } => {
-                // holding by its object, moving with it, facing it; the
-                // object gone or the watch over, it stands down
-                match crate::objects::position(model, obj, tp).filter(|_| t < until) {
+                // holding by its object (or its station), moving with it,
+                // facing it (flying back to its place first, if away from
+                // it); the object gone or the watch over, it stands down
+                match post_position(model, obj, tp).filter(|_| t < until) {
                     Some((op, ov)) => {
-                        l.pos = op + off;
-                        l.vel = ov;
-                        l.spin = DVec3::ZERO;
-                        turn(l, (-off).normalize_or(DVec3::NEG_Z), p, h);
+                        let err = op + off - l.pos;
+                        let d = err.length();
+                        if d < 30.0 {
+                            l.pos = op + off;
+                            l.vel = ov;
+                            l.spin = DVec3::ZERO;
+                            turn(l, (-off).normalize_or(DVec3::NEG_Z), p, h);
+                        } else {
+                            // (on its way back: as fast as it can, easing in)
+                            let speed = (d / 8.0).min(400.0);
+                            l.vel = ov + err / d * speed;
+                            turn(l, err / d, p, h);
+                            l.thrust = 0.5;
+                        }
                         a = DVec3::ZERO;
                     }
                     None => {
@@ -1641,8 +1752,11 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.rcs = l.rot.inverse() * push / p.rcs.max(1e-6);
                 }
                 if t > npc.alert_until {
-                    // the hunt is over: on its way again
-                    l.mode = if l.to != model.index {
+                    // the hunt is over: on its way again (a station's
+                    // defence back to its post)
+                    l.mode = if npc.post {
+                        Mode::Guarding { obj: STATION_POST, off: post_off(npc.id), until: f64::INFINITY }
+                    } else if l.to != model.index {
                         let planet = model.bodies[station].orbit.unwrap().parent;
                         Mode::Departing { to: l.to, out: (l.pos - model.state(planet, t).0).normalize_or(DVec3::X) }
                     } else {
@@ -1672,6 +1786,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 l.mode = Mode::Docking(d);
                 if cmd.latched {
                     let stay = npc.rng.range(STAY_MIN, STAY_MAX);
+                    npc.scanned = false;
                     l.mode = Mode::Docked { port: d.port, unload_at: t + stay * 0.3, load_at: t + stay * 0.35, until: t + stay };
                     continue;
                 }
@@ -1759,7 +1874,7 @@ impl Fleet {
         // guards: the player come near what they guard, they come for it
         for l in self.live.iter() {
             let n = &mut self.npcs[l.idx];
-            if matches!(l.mode, Mode::Guarding { .. }) && n.alert_until < t0 && (l.pos - self.player.0).length() < GUARD_RANGE {
+            if matches!(l.mode, Mode::Guarding { obj, .. } if obj != STATION_POST) && n.alert_until < t0 && (l.pos - self.player.0).length() < GUARD_RANGE {
                 n.alert_until = t0 + ALERT_SECS;
                 n.next_fire = n.next_fire.max(t0 + 4.0);
                 self.news.push(format!("WARNING: {} is coming for you!", n.name));
@@ -1884,6 +1999,29 @@ fn path_clear(model: &SystemModel, port: usize, from: DVec3, me: u32, r: f64, ob
     })
 }
 
+/// what a station's defence force guards (in place of an object's id)
+pub const STATION_POST: u32 = u32::MAX - 3;
+
+/// Where what a guard keeps by is: an object, or (`STATION_POST`) the
+/// system's station.
+fn post_position(model: &SystemModel, obj: u32, t: f64) -> Option<(DVec3, DVec3)> {
+    if obj == STATION_POST {
+        model.hub.map(|h| {
+            let (p, v, _) = model.station_frame(h, t);
+            (p, v)
+        })
+    } else {
+        crate::objects::position(model, obj, t)
+    }
+}
+
+/// where a station's defender keeps, from the station: its own place, by
+/// its id, 2.5 to 4.5 km off
+fn post_off(id: u32) -> DVec3 {
+    let mut rng = Rng::new((id as u64).wrapping_mul(0x2545_F491_4F6C_DD1D) ^ 0x5D5F);
+    random_dir(&mut rng) * rng.range(2_500.0, 4_500.0)
+}
+
 /// a defence force comes for the player this near, m
 const GUARD_RANGE: f64 = 12_000.0;
 
@@ -1922,6 +2060,8 @@ impl Fleet {
                 raider: false,
                 bounty: 0,
                 rng: Rng::new(rng.next_u64()),
+                scanned: false,
+                post: false,
             });
             // (ships fly only in systems with a station)
             if self.system == sys && model.hub.is_some() {
@@ -2228,8 +2368,41 @@ impl Fleet {
             Mode::Raiding { prey, .. } => (format!("attacking {}", self.npc(prey).map_or("a ship", |n| n.name.as_str())), None),
             Mode::Salvaging { .. } => ("its drone out, fetching the cargo".into(), None),
             Mode::Fleeing { .. } => ("RUNNING FROM RAIDERS".into(), None),
+            Mode::Guarding { obj, .. } if obj == STATION_POST => ("on guard by the station".into(), None),
             Mode::Guarding { obj, .. } => (format!("guarding {}", crate::objects::name(obj)), None),
         })
+    }
+
+    /// The station's defence force (those of it flying here) comes for
+    /// the player, for `why`: whether there is one.
+    pub fn rouse_defence(&mut self, t: f64, why: &str) -> bool {
+        let mut any = false;
+        let Fleet { npcs, live, news, .. } = self;
+        for l in live.iter() {
+            let n = &mut npcs[l.idx];
+            if !n.post {
+                continue;
+            }
+            if n.alert_until < t {
+                n.next_fire = n.next_fire.max(t + 4.0);
+            }
+            n.alert_until = t + ALERT_SECS;
+            any = true;
+        }
+        if any {
+            news.push(format!("WARNING: {why} The station's defence force is coming for you!"));
+        }
+        any
+    }
+
+    /// the station's defence force after the player already
+    pub fn defence_roused(&self, t: f64) -> bool {
+        self.live.iter().any(|l| self.npcs[l.idx].post && self.npcs[l.idx].alert_until > t)
+    }
+
+    /// the station's defence force flying here, any of it
+    pub fn defence_here(&self) -> bool {
+        self.live.iter().any(|l| self.npcs[l.idx].post)
     }
 
     /// Ship `id` has been fired on by the player: the warships flying
@@ -2587,6 +2760,44 @@ mod tests {
         assert!(avoid(1, DVec3::ZERO, DVec3::ZERO, 10.0, &head_on, 0.0).is_none());
     }
 
+    /// (lists the stations' defence forces, near the start first)
+    #[test]
+    #[ignore]
+    fn dump_defence() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let fleet = generate(&g);
+        let info = galaxy::generate_system(&g.systems[g.start]);
+        println!("start {} station size {:?} owner {:?}", g.start, info.hub().map(|h| h.size()), info.hub().and_then(crate::factions::station_owner));
+        for (j, _) in galaxy::neighbours(&g.systems, g.start, 12.0).into_iter().take(8) {
+            let n = fleet.npcs.iter().filter(|n| n.post && n.home == j).count();
+            println!("system {j} ({}): {n} defenders", g.systems[j].name);
+        }
+    }
+
+    /// The bigger stations keep defence forces of their own faction's
+    /// warships, on guard by them for good; the smallest none.
+    #[test]
+    fn stations_keep_defence_forces() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let fleet = generate(&g);
+        let posts: Vec<&Npc> = fleet.npcs.iter().filter(|n| n.post).collect();
+        assert!(posts.len() > 10, "{}", posts.len());
+        for n in &posts {
+            assert!(n.is_warship() && n.patrol.is_none());
+            let Leg::Guarding { sys, obj, until } = n.leg else { panic!("{}: {:?}", n.name, n.leg) };
+            assert_eq!(obj, STATION_POST);
+            assert!(until.is_infinite());
+            let info = galaxy::generate_system(&g.systems[sys]);
+            let hub = info.hub().expect("a station to guard");
+            assert_eq!(n.faction, crate::factions::station_owner(hub));
+            assert!(hub.size() >= 0.25);
+        }
+        // a week on, still there
+        let mut fleet = fleet;
+        fleet.run_timetable(7.0 * 86_400.0);
+        assert!(fleet.npcs.iter().filter(|n| n.post).all(|n| matches!(n.leg, Leg::Guarding { .. })));
+    }
+
     /// A ship sitting on the way in to a port shuts it; one behind the
     /// ship coming in does not.
     #[test]
@@ -2685,7 +2896,7 @@ mod tests {
     fn patrols_go_round() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
         let mut fleet = generate(&g);
-        let warships: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].is_warship() && !fleet.npcs[i].raider).collect();
+        let warships: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].is_warship() && !fleet.npcs[i].raider && !fleet.npcs[i].post).collect();
         assert!(!warships.is_empty());
         for &i in &warships {
             let n = &fleet.npcs[i];

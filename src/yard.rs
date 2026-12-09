@@ -420,6 +420,8 @@ fn figures(m: &Module) -> Vec<(String, String)> {
         }
         Kind::MissileBay => vec![r("tubes", format!("{}", crate::modules::bay_tubes(m.mk))), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
         Kind::FuelPump => vec![r("pumps", "fuel from the hold into the tank".into())],
+        Kind::Scanner => vec![r("reaches", crate::hud::fmt_dist(modules::scan_range(m.mk))), r("scans a ship in", format!("{:.0} s", modules::scan_secs(m.mk)))],
+        Kind::Jammer => vec![r("a scan fails", format!("{:.0}% of the time", modules::jam_chance(m.mk) * 100.0))],
         Kind::FuelTank => vec![r("holds", format!("{:.0} t of fuel", modules::tank_t(m.mk)))],
         Kind::Railgun => vec![r("a hit", format!("{:.0} warhead points", crate::railgun::slug_points(m.mk))), r("charges in", format!("{:.0} s", crate::railgun::recycle(m.mk)))],
         _ => vec![],

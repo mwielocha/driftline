@@ -133,6 +133,8 @@ pub enum Avail {
     Hold,
     /// a ship locked
     LockedShip,
+    /// a scanner, and a ship targeted
+    Scan,
 }
 
 /// Dim the HUD's buttons that can do nothing now.
@@ -169,6 +171,7 @@ pub fn gate_avail(
             Avail::FaceAway => pilot && (target || ship.face_away),
             Avail::Hold => pilot && (target || ship.hold.is_some()),
             Avail::LockedShip => ship.lock.is_some_and(|id| crate::weapons::target_of(&fleet, &ship, id).is_some()),
+            Avail::Scan => ship.fit.has(crate::modules::Kind::Scanner) && ship.target_ship.is_some_and(|id| fleet.npc(id).is_some()),
         };
         if on && off {
             commands.entity(e).remove::<win::Disabled>();
@@ -694,6 +697,7 @@ SHIP      I: the ship screen (your ship in 3D, its figures and modules)
 WEAPONS   (missile bays, point defence, a targeting computer) K: lock the target; in the
           Weapon control window click a missile to fire it, set the turrets' mode
           (Off, Defence: missiles only, Offence: the locked ship only, Auto: both)
+SCAN      /: scan the targeted ship (with a scanner): its cargo and where it is bound
 RAILGUN   click a gun's tile in the Weapon control window to switch it on (or All on):
           a crosshair in the middle, red while it charges, green when ready; Space or
           Fire fires the next gun charged, straight ahead
@@ -963,6 +967,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             win::button_row(b, |r| {
                 key_button(r, "Nearest hostile (H)", &[K::KeyH]);
                 win::key_button_with(r, "Locked ship (shift+K)", &[K::ShiftLeft, K::KeyK], false, Avail::LockedShip);
+            });
+            win::button_row(b, |r| {
+                win::key_button_with(r, "Scan (/)", &[K::Slash], false, Avail::Scan);
             });
         });
     });
@@ -1365,10 +1372,17 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         if n.bounty > 0 {
             s += &format!("BOUNTY {} cr\n", n.bounty);
         }
-        s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
+        // (what it carries and where it is bound: known once scanned)
+        let known = n.scanned;
+        if known {
+            s += &format!("mass {:.0} t ({:.0} t + {load} t cargo)\n", c.mass(load), c.dry_t);
+        } else {
+            s += &format!("mass {:.0} t and its cargo\n", c.dry_t);
+        }
         if let Some((what, bound)) = fleet.activity(id) {
             s += &format!("{what}\n");
             match bound {
+                _ if !known => {}
                 Some(to) => {
                     let ly = galaxy.systems[to].pos.distance(galaxy.systems[model.index].pos);
                     s += &format!("bound for {} ({ly:.1} ly)\n", galaxy.systems[to].name);
@@ -1377,8 +1391,14 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
                 None => {}
             }
         }
-        let goods: Vec<String> = (0..market::N_GOODS).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
-        s += &if goods.is_empty() { "hold empty\n".to_string() } else { format!("cargo {}\n", goods.join(", ")) };
+        if known {
+            let goods: Vec<String> = (0..market::N_GOODS).filter(|&g| n.cargo[g] > 0).map(|g| format!("{} t {}", n.cargo[g], market::GOODS[g])).collect();
+            s += &if goods.is_empty() { "hold empty\n".to_string() } else { format!("cargo {}\n", goods.join(", ")) };
+        } else if let Some(k) = crate::scan::progress(&ship, id, t) {
+            s += &format!("SCANNING {:.0}%\n", k * 100.0);
+        } else {
+            s += "cargo and destination unknown: scan it (/)\n";
+        }
     } else {
         let i = ship.target?;
         let b = &model.bodies[i];

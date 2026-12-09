@@ -6,7 +6,7 @@ use crate::rng::Rng;
 use bevy::prelude::Resource;
 use std::collections::HashMap;
 
-pub const N_GOODS: usize = 23;
+pub const N_GOODS: usize = 27;
 pub const GOODS: [&str; N_GOODS] = [
     "Grain",
     "Machinery",
@@ -31,7 +31,43 @@ pub const GOODS: [&str; N_GOODS] = [
     "Computers",
     "Semiconductors",
     "Robots",
+    "Narcotics",
+    "Small arms",
+    "Combat stims",
+    "AI cores",
 ];
+
+/// the first of the contraband: goods some factions outlaw (`illegal`)
+pub const CONTRABAND: usize = 23;
+
+/// what a station pays for a good that is illegal there, against its
+/// usual price: the risk is paid for
+pub const SMUGGLE_K: f64 = 2.5;
+
+/// Whether good `g` is outlawed where faction `owner` holds the station
+/// (None: an independent one). Each faction outlaws its own: the miners
+/// narcotics and arms (Halvorsen AI cores), the traders narcotics and
+/// what spoils trust (Meridian arms and AI cores, Lantern stims), Aegis
+/// the lot, Vanguard what it can't control (narcotics, AI cores); an
+/// independent station only narcotics; the pirates nothing.
+pub fn illegal(owner: Option<u8>, g: usize) -> bool {
+    if g < CONTRABAND {
+        return false;
+    }
+    let k = g - CONTRABAND;
+    // narcotics, small arms, combat stims, AI cores
+    let outlaws: [bool; 4] = match owner {
+        Some(0) => [true, true, false, false],
+        Some(1) => [true, false, false, true],
+        Some(2) => [true, true, false, true],
+        Some(3) => [true, false, true, false],
+        Some(4) => [true, true, true, true],
+        Some(5) => [true, false, false, true],
+        Some(_) => [false; 4],
+        None => [true, false, false, false],
+    };
+    outlaws[k]
+}
 /// the goods asteroids are mined for, by their kind (as the astronomers
 /// sort them): water ice from the icy bodies out past the frost line,
 /// and from the coldest of them volatiles (ammonia and methane ices);
@@ -53,10 +89,11 @@ pub const PLATINUM: usize = 10;
 const BASE_PRICE: [f64; N_GOODS] = [
     20.0, 120.0, 200.0, 70.0, 55.0, 95.0, 40.0, 30.0, 60.0, 85.0, 700.0, // the first goods
     240.0, 90.0, 160.0, 60.0, 50.0, 80.0, 260.0, 70.0, 130.0, 450.0, 320.0, 950.0,
+    600.0, 450.0, 380.0, 1100.0, // the contraband
 ];
 /// how much of each good a station keeps, against the rest: the dear
 /// goods are scarce everywhere
-const PLENTY: [f64; N_GOODS] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.04, 0.5, 1.0, 0.5, 1.0, 1.0, 1.0, 0.4, 1.0, 0.8, 0.3, 0.3, 0.15];
+const PLENTY: [f64; N_GOODS] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.04, 0.5, 1.0, 0.5, 1.0, 1.0, 1.0, 0.4, 1.0, 0.8, 0.3, 0.3, 0.15, 0.12, 0.15, 0.15, 0.06];
 
 /// What a station sells at, by its buying price: what it pays for a
 /// good, a share of what it asks.
@@ -102,6 +139,12 @@ const FACTORS: [[f64; 4]; N_GOODS] = [
     [1.5, 0.55, 1.5, 1.7],  // computers
     [1.3, 1.6, 1.4, 0.5],   // semiconductors
     [1.6, 1.6, 1.7, 0.55],  // robots
+    // (the contraband: much the same everywhere it is sold openly; the
+    // money is in selling it where it is outlawed)
+    [0.9, 1.1, 1.2, 1.0],   // narcotics
+    [1.1, 0.8, 1.2, 1.1],   // small arms
+    [1.1, 1.0, 1.2, 0.85],  // combat stims
+    [1.2, 1.1, 1.2, 0.8],   // AI cores
 ];
 
 /// what each economy pays for each good, relative to its base price
@@ -140,6 +183,10 @@ pub const ABOUT: [&str; N_GOODS] = [
     "computers: industry to high tech and the mines",
     "semiconductors: high tech to industry",
     "robots: high tech to industry and the mines",
+    "narcotics: outlawed nearly everywhere; dear where they are",
+    "small arms: outlawed by Deepcore, Meridian and Aegis",
+    "combat stims: outlawed by Lantern and Aegis",
+    "AI cores, unlicensed: outlawed by Halvorsen, Meridian, Aegis, Vanguard",
 ];
 
 /// what each good costs to buy at a station with this economy
@@ -177,6 +224,13 @@ pub fn usual_stock_at(model: &crate::world::SystemModel, b: usize) -> [i64; N_GO
     if let Some(g) = st.produce {
         s[g] = s[g].max(200) * 3;
     }
+    // (none of what is outlawed here)
+    let owner = crate::factions::station_owner(st);
+    for (g, n) in s.iter_mut().enumerate() {
+        if illegal(owner, g) {
+            *n = 0;
+        }
+    }
     s
 }
 
@@ -192,6 +246,13 @@ pub fn station_prices(st: &crate::galaxy::StationInfo) -> [i64; N_GOODS] {
     let mut p = prices(st.economy, st.seed);
     if let Some(g) = st.produce {
         p[g] = ((p[g] as f64) * 0.6).round().max(1.0) as i64;
+    }
+    // (what is outlawed here, sold on the quiet, fetches far more)
+    let owner = crate::factions::station_owner(st);
+    for (g, x) in p.iter_mut().enumerate() {
+        if illegal(owner, g) {
+            *x = ((*x as f64) * SMUGGLE_K).round() as i64;
+        }
     }
     p
 }
@@ -286,14 +347,32 @@ mod tests {
     }
 
     /// Every good runs somewhere: made cheap at one kind of station, wanted
-    /// dear at another, enough to pay for the run.
+    /// dear at another, enough to pay for the run (the contraband's money
+    /// is in selling it where it is outlawed: below).
     #[test]
     fn every_good_has_a_run() {
-        for g in 0..N_GOODS {
+        for g in 0..CONTRABAND {
             let f = FACTORS[g];
             let lo = f.iter().cloned().fold(f64::MAX, f64::min);
             let hi = f.iter().cloned().fold(0.0, f64::max);
             assert!(hi * SELL_FACTOR > lo * 1.8, "{}: {f:?}", GOODS[g]);
         }
+    }
+
+    /// Each piece of contraband is outlawed somewhere and legal somewhere
+    /// (to buy it); the pirates outlaw nothing; and selling it where it is
+    /// outlawed pays for the run.
+    #[test]
+    fn contraband_runs_pay() {
+        for g in CONTRABAND..N_GOODS {
+            let owners: Vec<Option<u8>> = (0..crate::factions::N_FACTIONS as u8).map(Some).chain([None]).collect();
+            assert!(owners.iter().any(|&o| illegal(o, g)), "{}", GOODS[g]);
+            assert!(owners.iter().any(|&o| !illegal(o, g)), "{}", GOODS[g]);
+            assert!(!illegal(Some(crate::factions::PIRATES), g));
+            let f = FACTORS[g];
+            let lo = f.iter().cloned().fold(f64::MAX, f64::min);
+            assert!(lo * SMUGGLE_K * SELL_FACTOR > lo * 1.8);
+        }
+        assert!((0..CONTRABAND).all(|g| (0..7).all(|o| !illegal(Some(o), g))));
     }
 }
