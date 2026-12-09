@@ -128,6 +128,7 @@ pub fn controls(
     mut view: ResMut<View>,
     map: Res<crate::map::MapState>,
     over_ui: Res<crate::hud::PointerOverUi>,
+    stick: Res<crate::hud::Stick>,
     screen: Res<crate::station_ui::StationScreen>,
 ) {
     let behind = |view: &mut View| {
@@ -171,7 +172,8 @@ pub fn controls(
     if !view.external || map.open || screen.covers() {
         return;
     }
-    if mouse.pressed(MouseButton::Left) && !view.press_on_ui {
+    // (the Thrusters window's stick held: the mouse is its)
+    if mouse.pressed(MouseButton::Left) && !view.press_on_ui && !stick.held {
         let d = motion.delta;
         view.drag += d.length();
         view.yaw -= d.x * DRAG_TURN;
