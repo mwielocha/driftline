@@ -1724,13 +1724,28 @@ fn module_labels(ship: &Ship, m: &modules::Module) -> (String, String) {
     (module_buy, module_sell)
 }
 
+/// The market's lines in red for what is outlawed at the station docked
+/// at (green the rest).
+pub fn market_colours(ship: Res<Ship>, model: Res<SystemModel>, mut cells: Query<(&MarketCell, &mut TextColor)>) {
+    if !ship.docked {
+        return;
+    }
+    let owner = crate::factions::station_owner(model.station_info(ship.station));
+    for (c, mut col) in cells.iter_mut() {
+        let want = if c.0 < market::N_GOODS && market::illegal(owner, c.0) { Color::srgb(1.0, 0.35, 0.3) } else { GREEN };
+        if col.0 != want {
+            col.0 = want;
+        }
+    }
+}
+
 /// A cell of the market: good `g` (fuel past the goods), column `col`.
 fn market_cell(g: usize, col: usize, prices: &[i64; market::N_GOODS], stock: &[i64; market::N_GOODS], ship: &Ship, outlawed: bool) -> String {
     match col {
         // (outlawed here: not sold, and bought dear, on the quiet)
-        0 if outlawed => format!("{}  ILLEGAL", market::GOODS[g]),
         0 => market::GOODS[g].to_string(),
-        1 if outlawed => "-".to_string(),
+        // (in place of the price it isn't sold for)
+        1 if outlawed => "ILLEGAL".to_string(),
         1 => prices[g].to_string(),
         2 => market::sell_price(prices[g]).to_string(),
         3 => stock[g].to_string(),
