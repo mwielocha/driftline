@@ -1703,6 +1703,20 @@ pub struct PdsText;
 /// a turret in the Weapon control window: its place, picture and heat
 #[derive(Component)]
 pub struct TurretIcon(usize);
+/// a turret tile's compact line (under the picture), its wide figures
+/// (beside it), those figures' words, and its heat bar
+#[derive(Component)]
+pub struct TurretSmall;
+#[derive(Component)]
+pub struct TurretWide;
+#[derive(Component)]
+pub struct TurretInfo(usize);
+#[derive(Component)]
+pub struct TurretHeatBar(usize);
+
+/// this many turrets or fewer: wide tiles, their figures beside the
+/// picture
+const WIDE_TURRETS: usize = 2;
 #[derive(Component)]
 pub struct TurretPicture(usize);
 #[derive(Component)]
@@ -1809,12 +1823,22 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
         // the turrets, each drawn from above in a box like a missile's
         // tube, flashing yellow while it fires and red while it pauses to cool;
         // its rate of fire under it
-        r.spawn(Node { column_gap: Val::Px(6.0), row_gap: Val::Px(4.0), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
+        // the turrets: a tile each, sharing the row (one or two: wide,
+        // their figures and a heat bar beside the picture; more: compact,
+        // the rate and the rounds left under it); each picture drawn from
+        // above in a box like a missile's tube, flashing yellow while it
+        // fires and red while it pauses to cool, its magazine a bar beside
+        // it, green to amber to red as it empties
+        r.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
             for k in 0..6 {
-                row.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(2.0), ..default() }, TurretIcon(k))).with_children(|t| {
-                    // the picture, and beside it its magazine: a bar,
-                    // green to amber to red as it empties
-                    t.spawn(Node { column_gap: Val::Px(3.0), ..default() }).with_children(|pic| {
+                row.spawn((
+                    Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), align_items: AlignItems::Center, column_gap: Val::Px(8.0), row_gap: Val::Px(2.0), padding: UiRect::all(Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                    BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.2)),
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.15)),
+                    TurretIcon(k),
+                ))
+                .with_children(|t| {
+                    t.spawn(Node { column_gap: Val::Px(3.0), flex_shrink: 0.0, ..default() }).with_children(|pic| {
                         pic.spawn((
                             ImageNode::new(icons.turrets[0].clone()),
                             Node { width: Val::Px(ICON.0 as f32 + 6.0), height: Val::Px(ICON.1 as f32 + 4.0), border: UiRect::all(Val::Px(1.0)), ..default() },
@@ -1831,10 +1855,17 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                             b.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), bottom: Val::Px(0.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::srgb(0.3, 1.0, 0.4)), AmmoFill(k)));
                         });
                     });
-                    // its rate of fire, and the rounds left
-                    t.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|l| {
+                    // compact: its rate of fire, and the rounds left
+                    t.spawn((Node { column_gap: Val::Px(6.0), ..default() }, TurretSmall)).with_children(|l| {
                         l.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TurretHeat(k)));
                         l.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), AmmoPct(k)));
+                    });
+                    // wide: its figures, and a heat bar under them
+                    t.spawn((Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, row_gap: Val::Px(4.0), ..default() }, TurretWide)).with_children(|d| {
+                        d.spawn((Text::new(""), text(11.0, Color::srgb(0.5, 0.65, 0.58)), TurretInfo(k)));
+                        d.spawn((Node { height: Val::Px(6.0), width: Val::Percent(100.0), border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)))).with_children(|b| {
+                            b.spawn((Node { height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgb(0.3, 1.0, 0.4)), TurretHeatBar(k)));
+                        });
                     });
                 });
             }
@@ -2041,11 +2072,14 @@ pub fn turret_icons(
     guns: Res<crate::pds::Guns>,
     icons: Res<MissileIcons>,
     time: Res<Time>,
-    mut turret_icons: Query<(&TurretIcon, &mut Node)>,
+    mut turret_icons: Query<(&TurretIcon, &mut Node, &mut BorderColor)>,
     mut turret_pictures: Query<(&TurretPicture, &mut ImageNode)>,
-    mut turret_heat: Query<(&TurretHeat, &mut Text, &mut TextColor), Without<AmmoPct>>,
-    mut ammo_fill: Query<(&AmmoFill, &mut Node, &mut BackgroundColor), Without<TurretIcon>>,
-    mut ammo_pct: Query<(&AmmoPct, &mut Text, &mut TextColor), Without<TurretHeat>>,
+    mut turret_heat: Query<(&TurretHeat, &mut Text, &mut TextColor), (Without<AmmoPct>, Without<TurretInfo>)>,
+    mut ammo_fill: Query<(&AmmoFill, &mut Node, &mut BackgroundColor), (Without<TurretIcon>, Without<TurretHeatBar>)>,
+    mut ammo_pct: Query<(&AmmoPct, &mut Text, &mut TextColor), (Without<TurretHeat>, Without<TurretInfo>)>,
+    mut parts: Query<(&mut Node, Has<TurretSmall>), (Or<(With<TurretSmall>, With<TurretWide>)>, Without<TurretIcon>, Without<AmmoFill>, Without<TurretHeatBar>)>,
+    mut heat_bars: Query<(&TurretHeatBar, &mut Node, &mut BackgroundColor), (Without<TurretIcon>, Without<AmmoFill>, Without<TurretSmall>, Without<TurretWide>)>,
+    mut infos: Query<(&TurretInfo, &mut Text, &mut TextColor), (Without<TurretHeat>, Without<AmmoPct>)>,
 ) {
     // each magazine: its bar, and the share left
     for (a, mut node, mut bg) in ammo_fill.iter_mut() {
@@ -2075,10 +2109,70 @@ pub fn turret_icons(
     let marks = ship.fit.turrets();
     let state = guns.player();
     let now = time.elapsed_secs();
-    for (i, mut node) in turret_icons.iter_mut() {
+    // one or two: wide tiles, the figures beside the picture; more:
+    // compact, the rate and rounds under it
+    let wide = marks.len() <= WIDE_TURRETS;
+    for (i, mut node, mut border) in turret_icons.iter_mut() {
         let want = if i.0 < marks.len() { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;
+        }
+        let dir = if wide { FlexDirection::Row } else { FlexDirection::Column };
+        if node.flex_direction != dir {
+            node.flex_direction = dir;
+        }
+        let busy = state.get(i.0).is_some_and(|g| g.firing || g.overheated);
+        let c = if busy { Color::srgba(1.0, 0.85, 0.3, 0.5) } else { Color::srgba(0.55, 1.0, 0.65, 0.2) };
+        if border.top != c {
+            *border = BorderColor::all(c);
+        }
+    }
+    for (mut node, small) in parts.iter_mut() {
+        let want = if small != wide { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    // the heat bars: how hot, green to amber to red; shut down, the wait
+    // left, red
+    for (b, mut node, mut bg) in heat_bars.iter_mut() {
+        let Some(&mk) = marks.get(b.0) else { continue };
+        let g = state.get(b.0);
+        let (k, c) = match g {
+            Some(g) if g.overheated => ((g.shut / crate::pds::spec(mk).shutdown).clamp(0.0, 1.0) as f32, Color::srgb(1.0, 0.25, 0.2)),
+            Some(g) => {
+                let k = (g.heat / 100.0).clamp(0.0, 1.0) as f32;
+                (k, if g.heat > crate::pds::SLOWING { Color::srgb(1.0, 0.8, 0.3) } else { Color::srgb(0.3, 1.0, 0.4) })
+            }
+            None => (0.0, Color::srgb(0.3, 1.0, 0.4)),
+        };
+        let w = Val::Percent(k * 100.0);
+        if node.width != w {
+            node.width = w;
+        }
+        if bg.0 != c {
+            bg.0 = c;
+        }
+    }
+    // the wide tiles' figures: its model and rate, what it is doing, its
+    // rounds and health
+    for (f, mut t, mut tc) in infos.iter_mut() {
+        let Some(&mk) = marks.get(f.0) else { continue };
+        let g = state.get(f.0);
+        let (doing, col) = match g {
+            Some(g) if g.overheated => (format!("COOLING, back in {:.1} s", g.shut.max(0.0)), Color::srgb(1.0, 0.3, 0.25)),
+            Some(g) if g.firing => (format!("FIRING {:.0}/s, heat {:.0}%", crate::pds::rounds_per_sec(mk, g.heat, false), g.heat), Color::srgb(1.0, 0.85, 0.3)),
+            Some(g) if g.heat > 1.0 => (format!("idle, heat {:.0}%", g.heat), Color::srgb(0.55, 1.0, 0.65)),
+            _ => ("idle".to_string(), Color::srgb(0.5, 0.65, 0.58)),
+        };
+        let rounds = ship.pds_ammo[f.0.min(5)] as f32 / crate::pds::MAGAZINE as f32;
+        let health = ship.health.of(crate::modules::Kind::Pds, f.0);
+        let s = format!("{}, {:.0} rounds/s\n{doing}\nrounds {:.0}%   health {:.0}%", crate::modules::mark_label(crate::modules::Kind::Pds, mk), crate::pds::spec(mk).rate, rounds * 100.0, health * 100.0);
+        if t.0 != s {
+            t.0 = s;
+        }
+        if tc.0 != col {
+            tc.0 = col;
         }
     }
     for (p, mut img) in turret_pictures.iter_mut() {

@@ -198,7 +198,8 @@ pub fn update(
     for (g, mut node, mut bg) in fills.iter_mut() {
         let (share, c) = match g {
             Gauge::ThrustFill => match ship.thrust {
-                0.0 if ship.push != bevy::math::DVec3::ZERO => (0.1, GREEN),
+                // (the thrusters alone: how hard they push)
+                0.0 => (ship.rcs.length().min(1.0) as f32, GREEN),
                 x => (x.abs() as f32, if x < 0.0 { AMBER } else { GREEN }),
             },
             Gauge::FuelFill => {
