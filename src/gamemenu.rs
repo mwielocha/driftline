@@ -124,6 +124,11 @@ pub fn spawn(mut commands: Commands) {
                         menu.slots = Some(false);
                     }
                 });
+                menu_button(p, "Gallery (G)").observe(move |ev: On<PointerClick>, mut g: ResMut<crate::gallery::Gallery>| {
+                    if left(&ev) {
+                        g.open = true;
+                    }
+                });
                 menu_button(p, "Exit to title screen (T)").observe(move |ev: On<PointerClick>, mut next: ResMut<NextState<crate::start::AppState>>| {
                     if left(&ev) {
                         next.set(crate::start::AppState::Start);
