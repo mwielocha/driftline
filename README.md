@@ -1218,8 +1218,9 @@ last seen, its ship, its arms), what it pays and the time allowed. The
 harder (more cargo, further, a better armed target), the more it pays,
 in credits and in standing with the faction (+2 to +8). The time allowed
 is what the trip takes, with a margin for refuelling: some 16 hours, and
-ten more for every jump (a hunt or a raid two days more, the target
-moving; a mining contract some 30 hours and an hour a tonne). Done, it
+ten more for every jump (a cargo run a day more and twice that, to buy
+the cargo and make room for it; a hunt or a raid two days more, the
+target moving; a mining contract some 30 hours and an hour a tonne). Done, it
 pays; the time up, it fails, and the standing it would have given is
 lost; abandoned, it costs a little standing (1 or 2); a target lost to
 someone else voids it, no harm done. Up to eight at once.
