@@ -982,15 +982,18 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                 }
                 // a ship targeted: the scan, its button and a bar filling
                 // as it goes
-                card.spawn((Node { column_gap: Val::Px(6.0), height: Val::Px(22.0), margin: UiRect::top(Val::Px(2.0)), display: Display::None, ..default() }, ScanRow)).with_children(|r| {
-                    win::key_button_small(r, "Scan (/)", &[K::Slash], Avail::Scan);
+                card.spawn((Node { column_gap: Val::Px(6.0), height: Val::Px(20.0), align_items: AlignItems::Stretch, margin: UiRect::top(Val::Px(2.0)), display: Display::None, ..default() }, ScanRow)).with_children(|r| {
+                    // (the button as tall as the bar, a set width)
+                    r.spawn(Node { width: Val::Px(76.0), flex_shrink: 0.0, ..default() }).with_children(|w| {
+                        win::key_button_small(w, "Scan (/)", &[K::Slash], Avail::Scan);
+                    });
                     r.spawn((
                         Node { flex_grow: 1.0, border: UiRect::all(Val::Px(1.0)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() },
                         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.4)),
                     ))
                     .with_children(|bar| {
                         bar.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(Color::srgba(0.3, 0.8, 1.0, 0.45)), ScanFill));
-                        bar.spawn((Text::new(""), text(12.0, Color::srgb(0.6, 0.85, 1.0)), ScanWord));
+                        bar.spawn((Text::new(""), text(11.0, Color::srgb(0.6, 0.85, 1.0)), ScanWord));
                     });
                 });
                 // (scrolling, with a bar, when there is more than fits)
