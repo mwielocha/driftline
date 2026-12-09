@@ -469,7 +469,8 @@ fn reach(ship: &Ship) -> f64 {
     ship.jump_range().min(ship.fuel_reach())
 }
 
-/// M opens and closes the map, F2-F4 pick a view; the pointer pans, zooms
+/// M opens the map and steps through its views, Esc closes it, F2-F4
+/// pick a view; the pointer pans, zooms
 /// and picks.
 #[allow(clippy::too_many_arguments)]
 pub fn input(
@@ -492,8 +493,19 @@ pub fn input(
         map.open = false;
     }
     map.was_flying = flying;
+    // M opens the map (on the view last shown), and with it open steps on
+    // to the next: galaxy, system, profile, round again (shift+M back)
     if keys.just_pressed(KeyCode::KeyM) {
-        map.open = !map.open;
+        if !map.open {
+            map.open = true;
+        } else {
+            let back = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+            map.mode = match (map.mode, back) {
+                (MapMode::Galaxy, false) | (MapMode::Profile, true) => MapMode::System,
+                (MapMode::System, false) | (MapMode::Galaxy, true) => MapMode::Profile,
+                (MapMode::Profile, false) | (MapMode::System, true) => MapMode::Galaxy,
+            };
+        }
     }
     if keys.just_pressed(KeyCode::Escape) {
         map.open = false;
@@ -902,7 +914,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: close".into();
+            help.0 = "left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   M: next map   Esc: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -1126,7 +1138,7 @@ pub fn draw(
         }
         MapMode::System => {
             fit_system(&mut map, shown, size);
-            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   map time: , . / backspace   F2: galaxy   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   map time: , slower  . faster  / play  backspace: now   M: close".into() };
+            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   map time: , . / backspace   F2: galaxy   M: next map   Esc: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   map time: , slower  . faster  / play  backspace: now   M: next map   Esc: close".into() };
             let spots = system_spots(&map, shown, &ship, t_map, size);
             // orbits
             for (i, b) in shown.bodies.iter().enumerate() {
@@ -1259,7 +1271,7 @@ pub fn draw(
             );
         }
         MapMode::Profile => {
-            help.0 = if remote.is_some() { "click: details   (jump here to fly to these)   F2: back to the galaxy   M: close".into() } else { "click: select a target   P or the button: autopilot   M: close".into() };
+            help.0 = if remote.is_some() { "click: details   (jump here to fly to these)   F2: back to the galaxy   M: next map   Esc: close".into() } else { "click: select a target   P or the button: autopilot   M: next map   Esc: close".into() };
             title.0 = format!(
                 "PROFILE   {}   bodies by distance from the star{}",
                 galaxy.systems[shown.index].name,
