@@ -447,6 +447,9 @@ pub struct Fleet {
     /// where the player is (system frame), how fast, and when: the hunters
     /// close on it
     player: (DVec3, DVec3, f64),
+    /// the player's ship out in space (not docked, not wrecked): how far
+    /// its hull reaches from its middle, m (for the ships keeping clear)
+    player_r: Option<f64>,
     /// news for the message log (warships taking up the hunt)
     pub news: Vec<String>,
     /// the player's standing with each faction (the raiders weigh it up
@@ -777,7 +780,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     for n in npcs.iter_mut() {
         n.name = format!("{} {}", n.name, registration(n.id, n.faction));
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new() }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new() }
 }
 
 /// How likely raiders of a faction the player stands at `s` with are to
@@ -970,11 +973,14 @@ pub fn held(ship: &Ship, model: &SystemModel) -> Held {
     [if ship.docked && at_hub(ship.station) { ship.port } else { None }, ship.docking.filter(|d| at_hub(d.station)).map(|d| d.port)]
 }
 
-/// a port nobody holds, NPC or player, and no other ship hangs about in
-/// front of; the nearest to `near`, for ship `me`
-fn free_port(model: &SystemModel, held: Held, near: DVec3, t: f64, me: u32) -> Option<usize> {
+/// a port nobody holds, NPC or player, no other ship hangs about in
+/// front of, and ship `me` (`r` m round, at `near`) can fly in to without
+/// passing another (`obstacles`); the nearest
+#[allow(clippy::too_many_arguments)]
+fn free_port(model: &SystemModel, held: Held, near: DVec3, t: f64, me: u32, r: f64, obstacles: &[Obstacle]) -> Option<usize> {
     (0..model.dock(hub(model)).ports.len())
         .filter(|&i| model.dock(hub(model)).free_for(i, me))
+        .filter(|&i| path_clear(model, i, near, me, r, obstacles, t))
         .filter(|&i| !held.contains(&Some(i)))
         .min_by(|&a, &b| {
             let d = |i: usize| {
@@ -1003,7 +1009,7 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
     let (pos, vel, rot, mode, to) = match npc.leg {
         // (never in a system)
         Leg::Lost => return,
-        Leg::Docked { until, .. } => match free_port(model, held, sp, t, npc.id) {
+        Leg::Docked { until, .. } => match free_port(model, held, sp, t, npc.id, 0.0, &[]) {
             Some(port) => {
                 let (p, v, q) = model.docked_pose(hub(model), port, t, nose);
                 model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
@@ -1209,7 +1215,7 @@ const WATCH_RANGE: f64 = 200_000.0;
 /// `watched`: the player is near enough the station to see it.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], player: (DVec3, DVec3, f64), others: &[(u32, DVec3, DVec3)], watched: bool, t0: f64, t1: f64) -> bool {
+fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: &[Port], traded: &mut [i64; market::N_GOODS], player: (DVec3, DVec3, f64), others: &[(u32, DVec3, DVec3)], obstacles: &[Obstacle], watched: bool, t0: f64, t1: f64) -> bool {
     let class = &CLASSES[npc.class];
     let station = hub(model);
     let mut t = t0;
@@ -1263,7 +1269,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     l.vel = sv1;
                     l.spin = DVec3::ZERO;
                     t = t1;
-                    if let Some(port) = free_port(model, held, l.pos, t, npc.id) {
+                    if let Some(port) = free_port(model, held, l.pos, t, npc.id, hull_reach(npc.class), obstacles) {
                         model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
                         l.mode = Mode::Docking(Docking::new(hub(model), port));
                     }
@@ -1651,7 +1657,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let push = ((sv - l.vel) / 2.0).clamp_length_max(p.rcs);
                 a += push;
                 l.rcs = l.rot.inverse() * push / p.rcs;
-                if let Some(port) = free_port(model, held, l.pos, t, npc.id) {
+                if let Some(port) = free_port(model, held, l.pos, t, npc.id, hull_reach(npc.class), obstacles) {
                     model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
                     l.mode = Mode::Docking(Docking::new(hub(model), port));
                 }
@@ -1682,6 +1688,25 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
             turn(l, dir, p, h);
             a = model.gravity(l.pos, tp) + dir * p.main * 0.8;
             l.thrust = 0.8;
+        }
+        // keeping clear of the other ships (and the player's), out in
+        // space and in short steps (not docked, nor coming in or backing
+        // out of a port: the ports keep those apart)
+        let r_me = hull_reach(npc.class);
+        if h <= 1.0 && !matches!(l.mode, Mode::Docked { .. } | Mode::Docking(_) | Mode::Undocking { .. }) {
+            if let Some(dir) = avoid(npc.id, l.pos, l.vel, r_me, obstacles, tp) {
+                let k = p.main.max(p.rcs) * 0.6;
+                a += dir * k;
+                l.rcs = l.rot.inverse() * dir;
+            }
+        }
+        // docking, and another ship come into its way in: it gives the port
+        // up and holds off, to try again
+        if let Mode::Docking(d) = l.mode {
+            if !path_clear(model, d.port, l.pos, npc.id, r_me, obstacles, tp) {
+                model.dock_mut(hub(model)).occupied[d.port] = None;
+                l.mode = Mode::Waiting;
+            }
         }
         l.vel += a * h;
         l.pos += l.vel * h;
@@ -1742,11 +1767,17 @@ impl Fleet {
         }
         // (where each ship flying here is, for the raiders after one)
         let others: Vec<(u32, DVec3, DVec3)> = self.live.iter().map(|l| (self.npcs[l.idx].id, l.pos, l.vel)).collect();
+        // (and those a ship keeps clear of: all out in space, the
+        // player's too; not those docked)
+        let mut obstacles: Vec<Obstacle> = self.live.iter().filter(|l| !matches!(l.mode, Mode::Docked { .. })).map(|l| Obstacle { id: self.npcs[l.idx].id, pos: l.pos, vel: l.vel, r: hull_reach(self.npcs[l.idx].class), at: t0 }).collect();
+        if let Some(r) = self.player_r {
+            obstacles.push(Obstacle { id: crate::world::PLAYER_NEAR, pos: self.player.0, vel: self.player.1, r, at: self.player.2 });
+        }
         let Fleet { npcs, live, ports, traded, player, .. } = self;
         let mut k = 0;
         while k < live.len() {
             let l = &mut live[k];
-            if fly(l, &mut npcs[l.idx], model, held, ports, traded, *player, &others, watched, t0, t_end) {
+            if fly(l, &mut npcs[l.idx], model, held, ports, traded, *player, &others, &obstacles, watched, t0, t_end) {
                 gone.push(live.remove(k).entity);
             } else {
                 k += 1;
@@ -1754,6 +1785,103 @@ impl Fleet {
         }
         gone
     }
+}
+
+/// A ship flying in the player's system, as collisions see it: where it
+/// is and how it moves, its class (its hull's spheres) and mass, t;
+/// `fixed`: docked, held by the station; `at_port`: docked, docking or
+/// backing out (the ports keep those apart).
+pub struct Body {
+    pub id: u32,
+    pub pos: DVec3,
+    pub vel: DVec3,
+    pub rot: DQuat,
+    pub class: usize,
+    pub mass: f64,
+    pub fixed: bool,
+    pub at_port: bool,
+}
+
+/// A ship another keeps clear of: where it was at time `at`, how it moves,
+/// how far its hull reaches from its middle.
+#[derive(Clone, Copy)]
+struct Obstacle {
+    id: u32,
+    pos: DVec3,
+    vel: DVec3,
+    r: f64,
+    at: f64,
+}
+
+impl Obstacle {
+    fn at(&self, t: f64) -> DVec3 {
+        self.pos + self.vel * (t - self.at)
+    }
+}
+
+/// how far a ship's hull reaches from its middle, m
+pub fn hull_reach(class: usize) -> f64 {
+    CLASSES[class].spheres.iter().map(|&(z, r)| z.abs() + r as f64).fold(0.0, f64::max)
+}
+
+/// ships keep at least this much clear of each other's hulls, m; they
+/// look this far ahead, s, at those within this range, m
+const AVOID_MARGIN: f64 = 40.0;
+const AVOID_HORIZON: f64 = 40.0;
+const AVOID_RANGE: f64 = 4_000.0;
+
+/// The way ship `me` (at `pos`, moving at `vel`, `r` m round) should push
+/// to keep clear of the others (strength up to 1), if any comes too close
+/// in the next `AVOID_HORIZON` seconds.
+fn avoid(me: u32, pos: DVec3, vel: DVec3, r: f64, obstacles: &[Obstacle], t: f64) -> Option<DVec3> {
+    let mut push = DVec3::ZERO;
+    for o in obstacles.iter().filter(|o| o.id != me) {
+        let rel = o.at(t) - pos;
+        if rel.length() > AVOID_RANGE {
+            continue;
+        }
+        // where it will be, against this ship, when they pass closest
+        let u = o.vel - vel;
+        let uu = u.length_squared();
+        let tc = if uu > 1e-6 { (-rel.dot(u) / uu).clamp(0.0, AVOID_HORIZON) } else { 0.0 };
+        let miss = rel + u * tc;
+        let margin = r + o.r + AVOID_MARGIN;
+        let m = miss.length();
+        if m >= margin {
+            continue;
+        }
+        // away from it then: the harder the closer and the sooner
+        let away = if m > 1e-3 { -miss / m } else { u.any_orthogonal_vector().normalize_or(DVec3::X) };
+        push += away * (1.0 - m / margin).max(0.1) * (1.0 - tc / AVOID_HORIZON).max(0.25);
+    }
+    (push.length_squared() > 1e-9).then(|| push.clamp_length_max(1.0))
+}
+
+/// how far the line-up point for docking is out in front of a port, m
+const LINE_UP: f64 = 150.0;
+
+/// Whether ship `me` (`r` m round, at `from`) can fly in to port `port`
+/// of the hub without passing another ship: from where it is to the point
+/// out in front of the port, and in from there.
+fn path_clear(model: &SystemModel, port: usize, from: DVec3, me: u32, r: f64, obstacles: &[Obstacle], t: f64) -> bool {
+    let (face, dir) = model.port_frame(hub(model), port, t);
+    let line_up = face + dir * LINE_UP;
+    // (the distance from a segment, and how far along it)
+    let seg = |p: DVec3, a: DVec3, b: DVec3| {
+        let ab = b - a;
+        let k = if ab.length_squared() > 1e-9 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+        ((p - (a + ab * k)).length(), k)
+    };
+    obstacles.iter().filter(|o| o.id != me).all(|o| {
+        let p = o.at(t);
+        // (one beside or behind it, not in its way, it keeps clear of as
+        // it flies: `avoid`)
+        let (d1, k1) = seg(p, from, line_up);
+        // (close in, the corridors of the ports side by side are narrow:
+        // the margin less there)
+        let (d2, _) = seg(p, line_up, face);
+        (d1 > r + o.r + 20.0 || k1 <= 0.0) && d2 > (r + o.r) * 0.6 + 5.0
+    })
 }
 
 /// a defence force comes for the player this near, m
@@ -1818,6 +1946,29 @@ impl Fleet {
     /// attitude.
     pub fn state(&self, id: u32) -> Option<(DVec3, DVec3, DQuat)> {
         self.live_ship(id).map(|l| (l.pos, l.vel, l.rot))
+    }
+
+    /// The ships flying in the player's system, for collisions.
+    pub fn bodies(&self) -> Vec<Body> {
+        self.live
+            .iter()
+            .map(|l| {
+                let n = &self.npcs[l.idx];
+                let at_port = matches!(l.mode, Mode::Docked { .. } | Mode::Docking(_) | Mode::Undocking { .. });
+                Body { id: n.id, pos: l.pos, vel: l.vel, rot: l.rot, class: n.class, mass: CLASSES[n.class].mass(n.cargo.iter().sum()), fixed: matches!(l.mode, Mode::Docked { .. }), at_port }
+            })
+            .collect()
+    }
+
+    /// Ship `id` moved `dp` and its velocity changed by `dv` (a bump).
+    pub fn nudge(&mut self, id: u32, dp: DVec3, dv: DVec3) {
+        if let Some(k) = self.live.iter().position(|l| self.npcs[l.idx].id == id) {
+            let l = &mut self.live[k];
+            if !matches!(l.mode, Mode::Docked { .. }) {
+                l.pos += dp;
+                l.vel += dv;
+            }
+        }
     }
 
     /// the ships in the player's system: id and position
@@ -2306,6 +2457,7 @@ pub fn simulate(
 ) {
     let targeted = ship.target_ship.filter(|&id| fleet.state(id).is_some());
     fleet.player = (ship.pos, ship.vel, clock.t);
+    fleet.player_r = (!ship.docked && ship.wrecked.is_none()).then(|| hull_reach(ship.class));
     fleet.standing = ship.standing;
     for news in std::mem::take(&mut fleet.news) {
         msg.show(news);
@@ -2415,6 +2567,43 @@ pub fn place(
 mod tests {
     use super::*;
 
+    /// A ship on a collision course is pushed aside; one passing wide is
+    /// left alone.
+    #[test]
+    fn ships_keep_clear() {
+        let o = |pos: DVec3, vel: DVec3| Obstacle { id: 1, pos, vel, r: 10.0, at: 0.0 };
+        // coming straight at it from 1 km, a little off its line
+        let head_on = [o(DVec3::new(5.0, 0.0, -1000.0), DVec3::new(0.0, 0.0, 50.0))];
+        let push = avoid(0, DVec3::ZERO, DVec3::ZERO, 10.0, &head_on, 0.0).expect("a push");
+        assert!(push.x < 0.0, "{push:?}");
+        // passing 500 m off
+        let wide = [o(DVec3::new(500.0, 0.0, -1000.0), DVec3::new(0.0, 0.0, 50.0))];
+        assert!(avoid(0, DVec3::ZERO, DVec3::ZERO, 10.0, &wide, 0.0).is_none());
+        // itself: no
+        assert!(avoid(1, DVec3::ZERO, DVec3::ZERO, 10.0, &head_on, 0.0).is_none());
+    }
+
+    /// A ship sitting on the way in to a port shuts it; one behind the
+    /// ship coming in does not.
+    #[test]
+    fn a_blocked_way_in_shuts_a_port() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        model.dock_mut(h).occupied = vec![None; ports.len()];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let (face, dir) = model.port_frame(h, 0, 0.0);
+        let from = face + dir * 2000.0;
+        let at = |p: DVec3| [Obstacle { id: 9, pos: p, vel: DVec3::ZERO, r: 10.0, at: 0.0 }];
+        assert!(path_clear(&model, 0, from, 1, 10.0, &[], 0.0));
+        assert!(!path_clear(&model, 0, from, 1, 10.0, &at(face + dir * 800.0), 0.0));
+        assert!(!path_clear(&model, 0, from, 1, 10.0, &at(face + dir * 60.0), 0.0));
+        assert!(path_clear(&model, 0, from, 1, 10.0, &at(face + dir * 2500.0), 0.0));
+    }
+
     /// A ship hanging close in front of a port keeps the traffic from
     /// docking there (and the player's ship from docking at another's).
     #[test]
@@ -2433,12 +2622,12 @@ mod tests {
         ship.docked = false;
         // the player 150 m out in front of the port the traffic would take
         let (face, dir) = model.port_frame(h, 0, 0.0);
-        let want = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7).unwrap();
+        let want = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7, 0.0, &[]).unwrap();
         let (face, dir) = model.port_frame(h, want, 0.0);
         ship.pos = face + dir * 150.0;
         crowd_ports(&mut model, &fleet, &ship, 0.0);
         assert_eq!(model.dock(h).near[want], Some(crate::world::PLAYER_NEAR));
-        let other = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7);
+        let other = free_port(&model, [None, None], face + dir * 1000.0, 0.0, 7, 0.0, &[]);
         assert!(other.is_some_and(|p| p != want), "{other:?}");
         // gone far off: free again
         ship.pos = face + dir * 3000.0;
@@ -2477,7 +2666,7 @@ mod tests {
             let Fleet { npcs, live, ports, traded, .. } = &mut fleet;
             let mut t = 0.0;
             while t < 12.0 * 3600.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
-                fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, (DVec3::ZERO, DVec3::ZERO, 0.0), &[], false, t, t + 60.0);
+                fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, (DVec3::ZERO, DVec3::ZERO, 0.0), &[], &[], false, t, t + 60.0);
                 t += 60.0;
             }
             let err = (t - expect).abs() / expect;

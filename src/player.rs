@@ -230,6 +230,9 @@ pub struct Ship {
     /// work the drones finished at objects this frame (objects.rs and the
     /// missions see to it)
     pub object_done: Vec<(u32, crate::drone::Service)>,
+    /// bumps into a station this frame, for collide.rs to take off the
+    /// hull: how fast it struck, m/s, its change of speed, where, into what
+    pub bumps: Vec<(f64, f64, DVec3, String)>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -553,6 +556,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         object_hits: Vec::new(),
         objects_destroyed: Vec::new(),
         object_done: Vec::new(),
+        bumps: Vec::new(),
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],
@@ -1491,12 +1495,15 @@ pub fn physics(
                         ship.rcs = DVec3::ZERO;
                         clock.wanted = 0;
                         msg.show(format!("Docked at {name}, port {} of {}.", i + 1, dock.ports.len()));
-                    } else if into > if port.is_some() { PORT_SPEED } else { CRASH_SPEED } {
-                        // into the station: wrecked
-                        lost(&mut ship, &format!("a collision with {name} at {into:.0} m/s"));
                     } else {
+                        // into the station: a touch stops it; faster, it
+                        // bounces off and the hull takes it (collide.rs)
                         ship.pos += n * depth as f64;
-                        if into > 0.0 {
+                        if into > CRASH_SPEED {
+                            let dv = into * (1.0 + crate::collide::BOUNCE);
+                            ship.vel += n * dv;
+                            ship.bumps.push((into, dv, at, name));
+                        } else if into > 0.0 {
                             ship.vel += n * into;
                         }
                     }
