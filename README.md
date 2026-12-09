@@ -59,7 +59,7 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Controls (a flight stick drawn from above, a thrust lever and a roll
+Maneuvering Thrusters (a flight stick drawn from above, a thrust lever and a roll
 knob: press on one and move the mouse, the pointer held still and
 hidden meanwhile (the view doesn't turn). The stick pushes the ship any
 way across, as hard as it is pushed, the thrusters on the far side
@@ -98,7 +98,7 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Controls window |
+| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Maneuvering Thrusters window |
 | Z / X | fire the bottom / top thruster: the ship goes up / down (held, each thruster on the keys builds up to full thrust in 1.2 s, and stops when let go) |
 | 0 | main engine off / on (or a click on the ENGINE box round the engines on the Systems window's profile, amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
