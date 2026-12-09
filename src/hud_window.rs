@@ -269,6 +269,25 @@ pub fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[K
     key_observers(spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold }, extra), true));
 }
 
+/// A small key button, for a minor switch: as wide as its label, its
+/// text smaller.
+pub fn key_button_small(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], extra: impl Bundle) {
+    let mut e = parent.spawn((
+        Node { padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        BorderColor::all(FRAME),
+        BackgroundColor(BUTTON),
+        ButtonColour(BUTTON),
+        KeyButton { keys: keys.to_vec(), hold: false },
+        extra,
+    ));
+    e.with_children(|b| {
+        b.spawn((Text::new(label), text(11.0, GREEN), Pickable::IGNORE));
+    })
+    .observe(hover_in)
+    .observe(hover_out);
+    key_observers(e);
+}
+
 /// a key button's presses: its keys pressed (held, or tapped) while the
 /// mouse button is down on it
 fn key_observers(mut e: EntityCommands) {

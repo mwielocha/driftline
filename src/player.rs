@@ -526,7 +526,7 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
     }
     let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
     bays[0] = [Some(2); crate::weapons::SLOTS];
-    let dest = galaxy::neighbours(&galaxy.systems, galaxy.start, JUMP_RANGE)
+    let dest = galaxy::neighbours(&galaxy.systems, model.index, JUMP_RANGE)
         .first()
         .map(|n| n.0);
     Ship {
@@ -600,10 +600,13 @@ pub fn setup(
     mut atmo_mats: ResMut<Assets<world::AtmosphereMaterial>>,
     mut images: ResMut<Assets<Image>>,
     pending: Option<Res<crate::savegame::PendingLoad>>,
+    chosen: Option<Res<crate::start::Chosen>>,
 ) {
     let galaxy = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
-    // a saved game: its system, its time, its ship (docked where it was)
-    let (index, t) = pending.as_ref().map_or((galaxy.start, 0.0), |p| (p.0.system, p.0.t));
+    // a saved game: its system, its time, its ship (docked where it was);
+    // a new one, where its loadout starts
+    let home = chosen.as_ref().map_or(galaxy.start, |c| crate::start::home(&galaxy, c.0));
+    let (index, t) = pending.as_ref().map_or((home, 0.0), |p| (p.0.system, p.0.t));
     let mut model = SystemModel::new(&galaxy, index);
     world::spawn_system_visuals(&mut commands, &mut model, &mut meshes, &mut materials, &mut world_mats, &mut atmo_mats, &mut images);
     let mut ship = new_ship(&galaxy, &model, t);

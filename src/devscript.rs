@@ -38,6 +38,10 @@ struct Script {
 
 pub struct DevScriptPlugin;
 
+/// the script's steps (keys it presses go before what reads them)
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScriptSet;
+
 impl Plugin for DevScriptPlugin {
     fn build(&self, app: &mut App) {
         let Ok(s) = std::env::var("DRIFTLINE_SCRIPT") else {
@@ -54,7 +58,7 @@ impl Plugin for DevScriptPlugin {
             steps,
             ..default()
         })
-        .add_systems(PreUpdate, (run.run_if(resource_exists::<crate::player::Ship>), run_start.run_if(not(resource_exists::<crate::player::Ship>))).after(InputSystems));
+        .add_systems(PreUpdate, (run.run_if(resource_exists::<crate::player::Ship>), run_start.run_if(not(resource_exists::<crate::player::Ship>))).after(InputSystems).in_set(ScriptSet));
     }
 }
 
@@ -62,6 +66,7 @@ fn key(name: &str) -> Option<KeyCode> {
     Some(match name {
         "Tab" => KeyCode::Tab,
         "Slash" => KeyCode::Slash,
+        "Escape" => KeyCode::Escape,
         "Enter" => KeyCode::Enter,
         "Shift" => KeyCode::ShiftLeft,
         "Ctrl" => KeyCode::ControlLeft,

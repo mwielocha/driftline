@@ -16,23 +16,38 @@ builds, so the first build takes a few minutes.
 The game opens on the start screen: one of the galaxy's stars, picked
 at random, glowing in the dark with a few of its own worlds going round
 it as they look in the game, the camera drifting slowly round; over it
-the title and a choice of how to start (click one, or 1 to 4):
+the title and a choice of how to start (click one, or 1 to 5):
 
 - **Default**: the cheapest ship there is (a Skiff), an autopilot and a
   jump drive Mk1, and 100 credits; everything else is to be earned.
 - **Mining**: a Sokol courier with two drones (to mine asteroids and
   salvage containers), autopilot, targeting computer, jump drive Mk1
-  and a point defence turret.
+  and a point defence turret; starting at the nearest mining station.
 - **Trading**: a Drayman freighter (a 36 t hold) with autopilot,
   targeting computer, jump drive Mk2 for longer routes and two point
   defence turrets.
 - **Combat**: a Lancer gunboat (armoured, six slots) with a Mk1
   railgun, a missile bay of Mk3 missiles, two point defence turrets, a
   drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
-  targeting computer, jump drive Mk1 and Mk2 engines and thrusters.
+  targeting computer, jump drive Mk1 and Mk2 engines and thrusters;
+  starting at the nearest navy's station (Aegis, Vanguard).
+- **Pirating**: a Kestrel patrol boat out of the nearest pirates' haven,
+  with a scanner (what ships carry), a signal jammer (against customs),
+  a six-tube missile bay of Mk2s, a point defence turret, a drone (to
+  fetch the cargo), Autopilot Mk2 (to intercept), targeting computer,
+  jump drive Mk1, and 3 t of narcotics in the hold to sell where they
+  are outlawed.
 
-The title screen also has a Quit button. Game time stands still until you pick. Between it and the game a loading screen says what is being made ready (the galaxy, the system, the traffic, the markets, your ship) while the game is built, a second or so. (A dev script skips the screen,
+The title screen also has Gallery (G) and Quit buttons. Game time stands still until you pick. Between it and the game a loading screen says what is being made ready (the galaxy, the system, the traffic, the markets, your ship) while the game is built, a second or so. (A dev script skips the screen,
 starting as before, unless DRIFTLINE_START is set.)
+
+**The gallery** (Gallery, or G, on the title screen or the game menu)
+shows every model in the game, eight to a page, four to a row, each
+turning slowly in a picture of its own with its name and a line on what
+it is: the ships (fully loaded, nothing fitted), the modules and the
+missiles, the objects in space (three of each kind, each built its own
+way) and stations of three sizes. The arrows (or Previous / Next) turn
+the pages; Esc closes it.
 
 You start docked at the start system's station with 100,000 credits
 (for now, enough to buy any ship in the shipyard). Buy goods cheap, fly
@@ -1343,11 +1358,25 @@ asteroids, low over them (a moon's some hundreds of km up, an
 asteroid's a few km), each built and held by a faction (mostly those
 with stations there; never the pirates):
 
-- **surveillance satellites**: a camera on a small foil-wrapped bus,
-  looking down at what it orbits, two solar wings;
-- **long-distance communication arrays**: a big dish on a long truss,
-  turned out to the other systems, smaller dishes at the truss ends;
-- **spy telescopes**: a long tube looking down, its sunshade cut aslant.
+- **surveillance satellites**: one or two cameras looking down at what
+  it orbits (baffle tubes, bezels, dark glass), now and then a radar
+  panel under it, a dish on a boom to talk home, one solar wing or a
+  pair;
+- **long-distance communication arrays**: a big dish on a mast turned
+  out to the other systems, a long braced truss across with a dish at
+  either end and broad wings hanging off it, smaller dishes round the
+  body;
+- **spy telescopes**: a long tube looking down, ringed with baffles,
+  the glass at its mouth, its sunshade cut aslant, star trackers on it,
+  a dish and a pair of wings on its body.
+
+Each is built of parts, its own way (by its id): a body (a box, a
+six- or eight-sided prism, or a drum, in gold foil, white or grey, with
+its seams), and on it a ribbed radiator at the back, star trackers on
+its top corners, thruster blocks at its lower corners (a nozzle each
+way out), whip antennas, and the drone cradle on a docking plate at
+the front; then what its kind carries. Wings are framed panels of cells
+on a yoke, hinged one to the next, two to four of them.
 
 Each blinks a red light, carries a drone docking port (a drone cradle
 on its hull, the same as a ship's), and can be
@@ -1454,7 +1483,7 @@ slots, what is in each (the ship, the system, the credits, the day, and
 how long ago it was saved; empty; or why it can't be loaded), and a
 click saves into one (over what was there) or loads it. The title
 screen has Continue (C: the game saved last) and Load game (L: the
-slots, 1 to 5 loads one, B or Esc backs out), 1 to 4 to start, and Quit
+slots, 1 to 5 loads one, B or Esc backs out), 1 to 5 to start, G the gallery, and Quit
 (Q).
 Each slot is a file, `~/.driftline/save1.bin` to `save5.bin` (an older
 single `save.bin` becomes slot 1): binary, a header (the magic
@@ -1499,6 +1528,8 @@ title screen says which version wrote it.
   of space so nothing overlaps.
 - `hud.rs`: what the HUD windows show, and the markers and labels in the
   view.
+- `gallery.rs`: the gallery of every model, each drawn by a camera of its
+  own into a picture, a page at a time.
 - `scan.rs`: scanning ships (the scanner, jammers), the stations' customs
   scans and their defence forces called out.
 - `collide.rs`: collisions between ships, stations and the objects in
