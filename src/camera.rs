@@ -116,13 +116,33 @@ const HEAD_LUMENS: f32 = 4.0e12;
 const HEAD_RANGE: f32 = 6_000.0;
 const HEAD_CONE: f32 = 0.4;
 
-/// Keep the headlights at the ship's nose, pointing ahead, on or off (9).
-pub fn headlight(keys: Res<ButtonInput<KeyCode>>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>, mut light: Single<(&mut Transform, &mut Visibility), With<HeadLight>>) {
+/// the headlights' power for each square metre of the distance to the
+/// nearest thing in the beam (light falls off as the square of the
+/// distance: so whatever it falls on is lit the same, a wall close by not
+/// burnt white nor a rock far off lost in the dark): for the man-made (a
+/// station's hull, a ship's, an object's), some 3,000 lux, a quarter of
+/// sunlight; the worlds and rocks, drawn by their own shader, take far
+/// more to show (found by eye: a rock's night side plainly lit)
+const HEAD_K: f32 = 3_000.0 * 4.0 * std::f32::consts::PI;
+const HEAD_K_WORLD: f32 = 1.2e7;
+
+/// Keep the headlights at the ship's nose, pointing ahead, on or off (9),
+/// their power set for how far off the nearest thing in the beam is.
+#[allow(clippy::too_many_arguments)]
+pub fn headlight(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut ship: ResMut<Ship>,
+    mut msg: ResMut<crate::player::Message>,
+    mut light: Single<(&mut Transform, &mut Visibility, &mut SpotLight), With<HeadLight>>,
+    model: Res<crate::world::SystemModel>,
+    fleet: Res<crate::npc::Fleet>,
+    clock: Res<crate::player::SimClock>,
+) {
     if keys.just_pressed(KeyCode::Digit9) {
         ship.lights = !ship.lights;
         msg.show(if ship.lights { "Headlights on." } else { "Headlights off." });
     }
-    let (ref mut tr, ref mut vis) = *light;
+    let (ref mut tr, ref mut vis, ref mut spot) = *light;
     let on = ship.lights && ship.wrecked.is_none();
     let want = if on { Visibility::Inherited } else { Visibility::Hidden };
     if **vis != want {
@@ -132,6 +152,81 @@ pub fn headlight(keys: Res<ButtonInput<KeyCode>>, mut ship: ResMut<Ship>, mut ms
     let rot = ship.rot.as_quat();
     tr.translation = rot * Vec3::new(0.0, 0.0, -nose - 1.0);
     tr.rotation = rot;
+    if !on {
+        return;
+    }
+    // the nearest surface in the beam: the stations, the worlds and
+    // rocks, the ships, the objects in space (each a ball round it)
+    let t = clock.t;
+    let fwd = ship.rot * bevy::math::DVec3::NEG_Z;
+    let cone = (HEAD_CONE as f64 * 1.2).tan();
+    let mut near = HEAD_RANGE as f64;
+    // (the nearest a world or a rock, not a thing made)
+    let mut world = false;
+    // (a ball `r` round `c`: how far off its surface is, if it is in
+    // the beam)
+    let ball = |c: bevy::math::DVec3, r: f64| -> f64 {
+        let rel = c - ship.pos;
+        let along = rel.dot(fwd);
+        let side = (rel - fwd * along).length();
+        if along <= -r || side > r + along.max(0.0) * cone {
+            return f64::MAX;
+        }
+        (rel.length() - r).max(8.0)
+    };
+    for (i, b) in model.bodies.iter().enumerate() {
+        if b.kind == crate::world::BodyKind::Station {
+            // (a station: out along the beam, step by step, to the first
+            // of its parts the beam meets)
+            let (p, _, q) = model.station_frame(i, t);
+            let shape = &model.dock(i).shape;
+            if (p - ship.pos).length() > shape.radius as f64 + HEAD_RANGE as f64 {
+                continue;
+            }
+            let sun = model.sun_at_station(i, t);
+            let mut d = 4.0f64;
+            while d < near {
+                let at = ship.pos + fwd * d;
+                let local = (q.inverse() * (at - p)).as_vec3();
+                if shape.contact(local, (d * cone * 0.5).max(1.0) as f32, sun).is_some() {
+                    if d < near {
+                        near = d;
+                        world = false;
+                    }
+                    break;
+                }
+                d *= 1.15;
+            }
+        } else {
+            let d = ball(model.state(i, t).0, b.radius);
+            if d < near {
+                near = d;
+                world = true;
+            }
+        }
+    }
+    for (_, p) in fleet.positions() {
+        let d = ball(p, 10.0);
+        if d < near {
+            near = d;
+            world = false;
+        }
+    }
+    for o in &ship.objects {
+        let d = ball(o.pos, o.kind.size() as f64 * 0.3);
+        if d < near {
+            near = d;
+            world = false;
+        }
+    }
+    // (a world or a rock: the distance to its rough surface is only
+    // roughly known, so the power follows it more gently, as set right at
+    // 300 m)
+    let d = near as f32;
+    let want = if world { HEAD_K_WORLD * 300.0 * d } else { HEAD_K * d * d }.min(HEAD_LUMENS);
+    if (spot.intensity - want).abs() > want * 0.02 {
+        spot.intensity = want;
+    }
 }
 
 pub fn setup(mut commands: Commands) {

@@ -124,7 +124,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or Headlights in the Ship Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km |
+| 9 | the headlights on / off (or Headlights in the Ship Controls window; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set for how far off the nearest thing in the beam is (a station's hull close by lit as gently as a rock far off) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's picture, or All on) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or Arm all): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
