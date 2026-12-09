@@ -576,9 +576,6 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
         });
         win::window(c, Win::Ship, true, left(), |b| {
             crate::status::spawn(b);
-            win::button_row(b, |r| {
-                key_button(r, "Ship screen (I)", &[K::KeyI]);
-            });
         });
         // the log, scrolling (the wheel over it), the latest at the foot
         win::window(c, Win::Messages, true, left(), |b| {

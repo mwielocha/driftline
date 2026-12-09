@@ -7,7 +7,7 @@
 //!
 //! Switched on (the Weapon control window), a crosshair shows in the
 //! middle of the view, red while the gun charges and green when it is
-//! ready; Space (or the Fire button) fires. The shot: a gun's blast at the
+//! ready; Space (or the Fire button) fires the next one round. The shot: a gun's blast at the
 //! muzzle (a flash, a tongue of flame, jets out of the muzzle brake, a
 //! puff of gas), the ship kicked back a little, and the slug flying out,
 //! a white-hot round with an orange tracer behind it; a hit flashes.
@@ -79,9 +79,10 @@ pub struct Rail {
     pub aligned: bool,
     /// each charged, 0..1
     pub charge: [f64; GUNS],
-    /// the guns ordered to fire, one after another: which, when (game
-    /// time)
-    queue: Vec<(usize, f64)>,
+    /// the gun Space fires next (round they go, one a shot), and Fire
+    /// clicked
+    pub next: usize,
+    pub fire_request: bool,
     slugs: Vec<Slug>,
     next_slug: u64,
     flown_to: f64,
@@ -91,7 +92,7 @@ pub struct Rail {
 
 impl Default for Rail {
     fn default() -> Self {
-        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], queue: Vec::new(), slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
+        Rail { on: [false; GUNS], aligned: false, charge: [1.0; GUNS], next: 0, fire_request: false, slugs: Vec::new(), next_slug: 0, flown_to: 0.0, system: usize::MAX, rng: Rng::new(0x5A11_6A11) }
     }
 }
 
@@ -257,6 +258,19 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
                     msg.show(s);
                 }
             });
+            t.spawn((
+                Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                BorderColor::all(Color::srgba(1.0, 0.45, 0.35, 0.8)),
+                BackgroundColor(Color::srgba(0.2, 0.05, 0.04, 1.0)),
+            ))
+            .with_children(|b| {
+                b.spawn((Text::new("Fire"), text(12.0, Color::srgb(1.0, 0.6, 0.5)), bevy::picking::Pickable::IGNORE));
+            })
+            .observe(|ev: On<bevy::picking::events::PointerClick>, mut rail: ResMut<Rail>| {
+                if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                    rail.fire_request = true;
+                }
+            });
         });
         card.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|row| {
             for i in 0..GUNS {
@@ -291,7 +305,7 @@ pub fn window_row(b: &mut ChildSpawnerCommands, icons: &crate::weapons::MissileI
                 });
             }
         });
-        card.spawn((Text::new("click a gun: on / off     SPACE: fire"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
+        card.spawn((Text::new("click a gun: on / off     SPACE or Fire: the next gun fires"), text(11.0, Color::srgb(0.5, 0.65, 0.58))));
     });
 }
 
@@ -306,11 +320,8 @@ pub struct RailGun(usize);
 #[derive(Component)]
 pub struct RailPct(usize);
 
-/// how long after one railgun the next fires, s (game time)
-const RIPPLE: f64 = 0.35;
-
-/// Charge the railguns, and fire them (Space): every one switched on
-/// and charged, one after another.
+/// Charge the railguns, and fire them (Space, or Fire): one gun a shot,
+/// round they go: the next one on and charged after the last fired.
 #[allow(clippy::too_many_arguments)]
 pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>, mut last_t: Local<f64>) {
     let marks: Vec<u8> = ship.fit.marks(crate::modules::Kind::Railgun).to_vec();
@@ -324,20 +335,8 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         rail.charge[i] = (rail.charge[i] + dt / recycle(mk)).min(1.0);
     }
     let t = clock.t;
-    // (docked, or a gun gone: the ripple stops)
-    if ship.docked {
-        rail.queue.clear();
-    }
-    rail.queue.retain(|q| q.0 < n);
-    let due: Vec<usize> = rail.queue.iter().filter(|q| q.1 <= t).map(|q| q.0).collect();
-    rail.queue.retain(|q| q.1 > t);
-    if !due.is_empty() {
-        fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, due, t);
-    }
-    if n == 0 || !keys.just_pressed(KeyCode::Space) {
-        return;
-    }
-    if !rail.queue.is_empty() {
+    let clicked = std::mem::take(&mut rail.fire_request);
+    if n == 0 || !(keys.just_pressed(KeyCode::Space) || clicked) {
         return;
     }
     if !rail.any_on(n) {
@@ -348,18 +347,16 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
         msg.show("Not while docked.");
         return;
     }
-    let ready: Vec<usize> = (0..n).filter(|&i| rail.on[i] && rail.charge[i] >= 1.0).collect();
+    // round from the one up next
+    let start = rail.next % n;
+    let ready: Vec<usize> = (0..n).map(|k| (start + k) % n).filter(|&i| rail.on[i] && rail.charge[i] >= 1.0).collect();
     if ready.is_empty() {
         msg.show(format!("The railguns are charging: {:.0}%.", rail.best(n) * 100.0));
         return;
     }
-    // the first now, the rest one after another (each charge held for
-    // its turn)
-    let first = ready[0];
-    for (k, &i) in ready.iter().enumerate().skip(1) {
-        rail.queue.push((i, t + RIPPLE * k as f64));
-    }
-    fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, vec![first], t);
+    let gun = ready[0];
+    rail.next = (gun + 1) % n;
+    fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, vec![gun], t);
 }
 
 /// Fire railguns `guns` now: their slugs away, their blasts, the kick.
@@ -421,7 +418,7 @@ fn fire_guns(fx: &mut Fx, ship: &mut Ship, rail: &mut Rail, msg: &mut Message, m
     msg.show(match (fired, said) {
         (0, Some(s)) => s,
         (0, None) => return,
-        (1, _) => "Railgun fired.".to_string(),
+        (1, _) => format!("Railgun {} fired.", rail.next.checked_sub(1).unwrap_or(marks.len().saturating_sub(1)) + 1),
         (k, _) => format!("{k} railguns fired."),
     });
 }
@@ -750,13 +747,17 @@ pub fn status(
             node.display = want;
         }
     }
-    // each one's colour: off dim; charging amber; ready green, pulsing
+    // each one's colour: off dim; charging amber; ready green, the one up
+    // next pulsing
+    let up_next = (0..n).map(|k| (rail.next % n + k) % n).find(|&i| rail.on[i] && rail.charge[i] >= 1.0);
     let colour = |i: usize| {
         let c = rail.charge[i] as f32;
         if !rail.on[i] {
             Color::srgba(0.55, 1.0, 0.65, 0.3)
-        } else if c >= 1.0 {
+        } else if c >= 1.0 && up_next == Some(i) {
             Color::srgb(0.3, 1.0, 0.4).with_alpha(0.75 + 0.25 * (time.elapsed_secs() * 4.0).sin())
+        } else if c >= 1.0 {
+            Color::srgba(0.3, 1.0, 0.4, 0.55)
         } else {
             Color::srgb(1.0, 0.8, 0.3)
         }
