@@ -311,8 +311,168 @@ fn fmt_secs(s: f64) -> String {
 pub fn mount(class: usize, slot: usize) -> (Vec3, Quat) {
     let Design::Modular(f) = &CLASSES[class].design;
     let (at, out) = crate::ship_model::hardpoint(f, slot);
-    (at + out * (TOP_Z + 0.04), Quat::from_rotation_arc(Vec3::NEG_Z, -out))
+    (at + out * (TOP_Z + CRADLE_H), Quat::from_rotation_arc(Vec3::NEG_Z, -out))
 }
+
+/// Where a drone's cradle sits in external slot `slot` of ship design
+/// `f`: on the hull, turned as the drone in it is.
+pub fn cradle_mount(f: &crate::ships::ShipSpec, slot: usize) -> Transform {
+    let (at, out) = crate::ship_model::hardpoint(f, slot);
+    Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::NEG_Z, -out))
+}
+
+/// how high a drone's cradle holds its plate off the hull, m; and from
+/// the drone's middle down to the hull under it
+const CRADLE_H: f32 = 0.2 * SCALE;
+pub const CRADLE_DROP: f32 = TOP_Z + CRADLE_H;
+
+/// A drone's cradle (part of the drone: fitted with it, left on the hull
+/// while it is out): which ship model (and which of its drones) it is
+/// for; its jaws (how far open), its lights, its umbilical.
+#[derive(Component)]
+pub struct DockJaw {
+    owner: Entity,
+    drone: usize,
+    base: Quat,
+    open: f32,
+}
+#[derive(Component)]
+pub struct DockLamp {
+    owner: Entity,
+    drone: usize,
+    green: Handle<StandardMaterial>,
+    amber: Handle<StandardMaterial>,
+}
+#[derive(Component)]
+pub struct DockHose {
+    owner: Entity,
+    drone: usize,
+}
+
+/// The drone's cradle under `root` (at the hull, the drone's frame: out
+/// along +Z): a low eight-sided plinth trimmed in the model's colour,
+/// status lights round it (green, the drone aboard; amber, out); a
+/// receiving collar its plate drops into; four jointed arms with pistons
+/// out on the diagonals to the cage's lower corners, their jaws closing
+/// over them (open while it is away); an umbilical (fuel and power) to a
+/// coupling on its leg. `owner`, its ship model and which drone: for the
+/// jaws, the lights and the hose to follow it.
+pub fn build_cradle(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8, owner: Option<(Entity, usize)>) {
+    let mk = mk.clamp(1, 5);
+    let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
+        materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
+    };
+    let trim = mat(materials, crate::modules::trim(crate::modules::Kind::Drone, mk), 0.4, 0.45);
+    let steel = mat(materials, [0.7, 0.71, 0.74], 0.45, 0.35);
+    let dark = mat(materials, [0.22, 0.23, 0.25], 0.5, 0.45);
+    let black = mat(materials, [0.04, 0.04, 0.05], 0.3, 0.6);
+    let arm_m = mat(materials, [0.05, 0.05, 0.06], 0.5, 0.45);
+    let green = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.2, 0.08), emissive: LinearRgba::rgb(0.2, 1.6, 0.4), ..default() });
+    let amber = materials.add(StandardMaterial { base_color: Color::srgb(0.2, 0.12, 0.02), emissive: LinearRgba::rgb(1.6, 0.9, 0.1), ..default() });
+    let model = commands.spawn((Transform::from_scale(Vec3::splat(SCALE)), Visibility::Inherited)).id();
+    commands.entity(root).add_child(model);
+    let (owner_e, drone) = owner.unwrap_or((Entity::PLACEHOLDER, usize::MAX));
+    let mut add = |commands: &mut Commands, parent: Entity, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr)).id();
+        commands.entity(parent).add_child(e);
+        e
+    };
+    // (designed Y up, out from the hull; here out is +Z)
+    let g = |v: Vec3| Vec3::new(v.x, -v.z, v.y);
+    let rod = |a: Vec3, b: Vec3, rad: f32| {
+        let (a, b) = (g(a), g(b));
+        let d = b - a;
+        (Mesh::from(Cylinder::new(rad, d.length())), Transform::from_translation((a + b) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize())))
+    };
+    let upright = Quat::from_rotation_x(FRAC_PI_2);
+    let at = |v: Vec3| Transform::from_translation(g(v));
+    // the drone's middle over the hull, and its plate's height
+    let dock_y = 0.2 + TOP_Z / SCALE;
+
+    // the plinth (sunk into the hull, for its curve), its trim, its lights
+    add(commands, model, ConicalFrustum { radius_top: 0.48, radius_bottom: 0.55, height: 0.44 }.mesh().resolution(8).build(), &dark, at(Vec3::new(0.0, -0.06, 0.0)).with_rotation(upright * Quat::from_rotation_y(std::f32::consts::PI / 8.0)));
+    add(commands, model, Mesh::from(Torus::new(0.485, 0.51)), &trim, at(Vec3::new(0.0, 0.12, 0.0)).with_rotation(upright));
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + TAU / 8.0;
+        let p = Vec3::new(a.cos() * 0.5, 0.06, a.sin() * 0.5);
+        let e = add(commands, model, Mesh::from(Cuboid::new(0.06, 0.03, 0.03)), &green, Transform::from_translation(g(p)).looking_at(g(Vec3::new(0.0, 0.06, 0.0)), Vec3::Z));
+        commands.entity(e).insert(DockLamp { owner: owner_e, drone, green: green.clone(), amber: amber.clone() });
+    }
+    // the receiving collar: a ring, the dark well the plate drops into
+    add(commands, model, Mesh::from(Cylinder::new(0.32, 0.06)), &steel, at(Vec3::new(0.0, 0.19, 0.0)).with_rotation(upright));
+    add(commands, model, Mesh::from(Cylinder::new(0.235, 0.02)), &black, at(Vec3::new(0.0, 0.215, 0.0)).with_rotation(upright));
+    add(commands, model, Mesh::from(Torus::new(0.254, 0.286)), &dark, at(Vec3::new(0.0, 0.22, 0.0)).with_rotation(upright));
+
+    // the cradle arms, to the cage's lower corners (the die's cube corners)
+    const S: f32 = 0.44;
+    for (x, z) in [(1.0f32, 1.0f32), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        let c = Vec3::new(x * S, dock_y - S, z * S);
+        let out = Vec3::new(x, 0.0, z).normalize();
+        let h = (c.x * c.x + c.z * c.z).sqrt();
+        let foot = out * 0.46 + Vec3::Y * 0.12;
+        let knee = out * (h + 0.16) + Vec3::Y * (c.y - 0.22);
+        let top = out * (h + 0.07) + Vec3::Y * (c.y - 0.02);
+        add(commands, model, Mesh::from(Cuboid::new(0.1, 0.08, 0.14)), &dark, Transform::from_translation(g(foot + Vec3::Y * 0.02)).looking_to(g(out), Vec3::Z));
+        let (m, t) = rod(foot, knee, 0.026);
+        add(commands, model, m, &arm_m, t);
+        let (m, t) = rod(knee, top, 0.022);
+        add(commands, model, m, &arm_m, t);
+        let (m, t) = rod(foot.lerp(knee, 0.15) + Vec3::Y * 0.02, knee.lerp(top, 0.4), 0.012);
+        add(commands, model, m, &steel, t);
+        add(commands, model, Sphere::new(0.035).mesh().uv(12, 8), &dark, at(knee));
+        // the jaw: hinged at the arm's top, a cup and a lip closing over
+        // the corner (turned back, open)
+        let base = Transform::from_translation(g(top)).looking_to(g(-out), Vec3::Z).rotation;
+        let jaw = commands.spawn((Transform::from_translation(g(top)).with_rotation(base), Visibility::Inherited, DockJaw { owner: owner_e, drone, base, open: 0.0 })).id();
+        commands.entity(model).add_child(jaw);
+        add(commands, jaw, Mesh::from(Cuboid::new(0.11, 0.05, 0.12)), &trim, Transform::from_xyz(0.0, 0.0, -0.05));
+        add(commands, jaw, Mesh::from(Cuboid::new(0.11, 0.09, 0.025)), &dark, Transform::from_xyz(0.0, 0.04, -0.11));
+    }
+
+    // the umbilical: a hose off the plinth up to a coupling on the leg
+    let pts = [Vec3::new(-0.38, 0.16, 0.18), Vec3::new(-0.42, 0.38, 0.12), Vec3::new(-0.2, 0.45, 0.06), Vec3::new(-0.07, dock_y - 0.712 + 0.12, 0.0)];
+    for w in pts.windows(2) {
+        let (m, t) = rod(w[0], w[1], 0.022);
+        let e = add(commands, model, m, &black, t);
+        commands.entity(e).insert(DockHose { owner: owner_e, drone });
+        let e = add(commands, model, Sphere::new(0.022).mesh().uv(8, 6), &black, at(w[1]));
+        commands.entity(e).insert(DockHose { owner: owner_e, drone });
+    }
+    let e = add(commands, model, Mesh::from(Cylinder::new(0.035, 0.06)), &trim, at(pts[3]).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    commands.entity(e).insert(DockHose { owner: owner_e, drone });
+}
+
+/// The player's drones' cradles follow them: the jaws open (and the hose
+/// let go, the lights amber) while the drone is out, shut on it home.
+pub fn cradles(
+    time: Res<Time>,
+    drones: Res<Drones>,
+    player: Query<(), With<crate::ship_model::ShipModel>>,
+    mut jaws: Query<(&mut DockJaw, &mut Transform)>,
+    mut lamps: Query<(&DockLamp, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut hoses: Query<(&DockHose, &mut Visibility)>,
+) {
+    let out = |owner: Entity, i: usize| player.get(owner).is_ok() && drones.units.get(i).is_some_and(|u| u.out());
+    let dt = time.delta_secs();
+    for (mut j, mut tr) in jaws.iter_mut() {
+        let want = if out(j.owner, j.drone) { 1.0 } else { 0.0 };
+        j.open += (want - j.open).clamp(-dt * 1.5, dt * 1.5);
+        tr.rotation = j.base * Quat::from_rotation_x(j.open * 1.1);
+    }
+    for (l, mut m) in lamps.iter_mut() {
+        let want = if out(l.owner, l.drone) { &l.amber } else { &l.green };
+        if &m.0 != want {
+            m.0 = want.clone();
+        }
+    }
+    for (h, mut v) in hoses.iter_mut() {
+        let want = if out(h.owner, h.drone) { Visibility::Hidden } else { Visibility::Inherited };
+        if *v != want {
+            *v = want;
+        }
+    }
+}
+
 
 /// how far out of the hull's spheres a drone keeps on the way out and
 /// back, m; and how much of a leg it takes to get clear of the slot (or

@@ -111,11 +111,16 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         return 1.6;
     }
     if m.kind == Kind::Drone {
-        // the drone as it hovers, arms up, its eye on us, a little turned
-        let pod = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.35) * Quat::from_rotation_x(-FRAC_PI_2)), Visibility::Inherited)).id();
+        // the drone in its cradle (the cradle comes with it), arms up, its
+        // eye on us, a little turned
+        let turn = Quat::from_rotation_y(0.35) * Quat::from_rotation_x(-FRAC_PI_2);
+        let pod = commands.spawn((Transform::from_xyz(0.0, 0.35, 0.0).with_rotation(turn), Visibility::Inherited)).id();
         commands.entity(root).add_child(pod);
         crate::drone::build_pod(commands, pod, meshes, materials, crate::drone::PodUse::Still, m.mk);
-        return 1.35;
+        let cradle = commands.spawn((Transform::from_xyz(0.0, 0.35 - crate::drone::CRADLE_DROP, 0.0).with_rotation(turn), Visibility::Inherited)).id();
+        commands.entity(root).add_child(cradle);
+        crate::drone::build_cradle(commands, cradle, meshes, materials, m.mk, None);
+        return 1.6;
     }
     let mut p = Parts { commands, root, meshes, materials };
     match m.kind {
