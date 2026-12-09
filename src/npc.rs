@@ -490,6 +490,9 @@ pub struct Fleet {
     /// station (positive) or loaded there (negative), not yet put to the
     /// station's stock
     pub traded: [i64; market::N_GOODS],
+    /// the pirates the player has a bounty on: they don't fall on it
+    /// unprovoked (they know it hunts them, and keep their heads down)
+    pub quarry: Vec<u32>,
 }
 
 impl Leg {
@@ -876,7 +879,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     for n in npcs.iter_mut() {
         n.name = format!("{} {}", n.name, registration(n.id, n.faction));
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new() }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new(), quarry: Vec::new() }
 }
 
 /// How likely raiders of a faction the player stands at `s` with are to
@@ -2149,7 +2152,7 @@ impl Fleet {
         let seen: Vec<(u32, Option<u8>)> = self
             .live
             .iter()
-            .filter(|l| matches!(l.mode, Mode::Lurking { .. }) && (l.pos - pp).length() < RAID_SEE && self.npcs[l.idx].alert_until < t)
+            .filter(|l| matches!(l.mode, Mode::Lurking { .. }) && (l.pos - pp).length() < RAID_SEE && self.npcs[l.idx].alert_until < t && !self.quarry.contains(&self.npcs[l.idx].id))
             .map(|l| (self.npcs[l.idx].id, self.npcs[l.idx].faction))
             .collect();
         let mut packs: Vec<(u32, Option<u8>)> = Vec::new();
@@ -2165,7 +2168,7 @@ impl Fleet {
             let mut names = Vec::new();
             for l in self.live.iter().filter(|l| matches!(l.mode, Mode::Lurking { .. })) {
                 let n = &mut self.npcs[l.idx];
-                if n.raider && n.faction == f && n.alert_until < t {
+                if n.raider && n.faction == f && n.alert_until < t && !self.quarry.contains(&n.id) {
                     n.next_fire = n.next_fire.max(t + 4.0);
                     n.alert_until = t + ALERT_SECS;
                     names.push(n.name.clone());
@@ -2197,12 +2200,12 @@ impl Fleet {
         // the player, out past the station's reach
         let (pp, _, _) = self.player;
         if (pp - sp).length() > WATCH_SAFE {
-            let near = watchers.iter().find(|w| (w.1 - pp).length() < WATCH_SEE && self.npcs[self.live[w.0].idx].alert_until < t).map(|w| (self.npcs[self.live[w.0].idx].id, w.2));
+            let near = watchers.iter().find(|w| (w.1 - pp).length() < WATCH_SEE && self.npcs[self.live[w.0].idx].alert_until < t && !self.quarry.contains(&self.npcs[self.live[w.0].idx].id)).map(|w| (self.npcs[self.live[w.0].idx].id, w.2));
             if let Some((_, f)) = near.filter(|&(key, f)| self.will_raid(key, f, t)) {
                 let mut names = Vec::new();
                 for &(k, _, wf) in &watchers {
                     let n = &mut self.npcs[self.live[k].idx];
-                    if wf == f && n.alert_until < t {
+                    if wf == f && n.alert_until < t && !self.quarry.contains(&n.id) {
                         n.next_fire = n.next_fire.max(t + 4.0);
                         n.alert_until = t + ALERT_SECS;
                         names.push(n.name.clone());
@@ -3161,5 +3164,33 @@ mod tests {
         println!("systems {n} hours at 1 g: min {:.1} median {:.1} p90 {:.1} max {:.1}", v[0], v[n / 2], v[n * 9 / 10], v[n - 1]);
         let near: Vec<usize> = f.ports.iter().map(|p| p.near.len()).collect();
         println!("near avg {}", near.iter().sum::<usize>() as f64 / near.len() as f64);
+    }
+}
+
+/// Every ship of the traffic coming into sensor range says so in the
+/// messages: its name, and what it is. (Those already in range on
+/// arriving in a system, or at the start, are taken as seen; one docked
+/// is only seen once it leaves its port; one must go a little past the
+/// range again before it can come in anew.)
+pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>)>) {
+    let fresh = seen.0 != model.index || !seen.1;
+    if fresh {
+        seen.0 = model.index;
+        seen.1 = true;
+        seen.2.clear();
+    }
+    for (id, p, _, _, docked) in fleet.live_states() {
+        let d = (p - ship.pos).length();
+        if d > SENSOR_RANGE * 1.05 {
+            seen.2.remove(&id);
+            continue;
+        }
+        if docked || d > SENSOR_RANGE || !seen.2.insert(id) || fresh {
+            continue;
+        }
+        let Some(n) = fleet.npc(id) else { continue };
+        let c = &CLASSES[n.class];
+        let owner = n.faction.map_or("independent".to_string(), |f| crate::factions::FACTIONS[f as usize].name.to_string());
+        msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
     }
 }

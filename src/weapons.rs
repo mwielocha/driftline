@@ -831,6 +831,15 @@ pub fn input(
                     ship.lock_t = 0.0;
                     let name = name_of(&fleet, &ship, id);
                     msg.show(format!("Locking on {name}..."));
+                    // a ship feels the lock coming on: it takes it as an
+                    // attack, and fights back (or runs) from now
+                    let calm = fleet.npc(id).is_some_and(|n| n.alert_until < clock.t);
+                    if fleet.npc(id).is_some() {
+                        alert(&mut fleet, id, clock.t);
+                        if calm {
+                            msg.show(format!("{name} has seen your lock coming on: it takes it as an attack!"));
+                        }
+                    }
                 }
                 Err(why) if why.is_empty() => msg.show("Target a ship to lock on (Tab, ctrl: ships)."),
                 Err(why) => msg.show(why),
@@ -1213,7 +1222,8 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
     crate::player::lost(ship, by);
 }
 
-/// Ship `id` has been fired on by the player: it fights back for a while.
+/// Ship `id` has been locked on (or fired on) by the player: it fights
+/// back (or runs) for a while.
 pub fn alert(fleet: &mut crate::npc::Fleet, id: u32, t: f64) {
     if let Some(n) = fleet.npc_mut(id) {
         if n.alert_until < t {

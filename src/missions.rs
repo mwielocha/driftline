@@ -713,6 +713,14 @@ pub fn track(
     mut objects: ResMut<crate::objects::Objects>,
 ) {
     let t = clock.t;
+    // (the pirates with a bounty on them: not hostile till provoked)
+    let quarry: Vec<u32> = missions.active.iter().filter_map(|m| match m.task {
+        Task::Bounty { target } => Some(target),
+        _ => None,
+    }).collect();
+    if fleet.quarry != quarry {
+        fleet.quarry = quarry;
+    }
     let killed = std::mem::take(&mut ship.killed);
     let destroyed = std::mem::take(&mut ship.objects_destroyed);
     let done = std::mem::take(&mut ship.object_done);

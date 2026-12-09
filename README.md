@@ -77,7 +77,7 @@ Systems (the ship's profile, its hull and each system's durability,
 credits and cargo; on the profile two switches, a box round the engines,
 ENGINE, that switches the main engine off and on (amber while off), and
 one round the front of the cabin, LIGHTS, the headlights (lit while on);
-a click elsewhere on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
+a click elsewhere on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; every ship of the traffic coming into sensor range, 100 km, gets a line, "In range: its name (class, kind, faction), how far", those docked only once they leave port; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is, in a short box
@@ -126,7 +126,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or a click on the LIGHTS box at the front of the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from two lamps on the cabin's flanks that glow while they are on |
+| 9 | the headlights on / off (or a click on the LIGHTS box at the front of the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from a lamp under the cabin that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
@@ -989,9 +989,12 @@ turret or two, as many as their external slots hold; their models show
 them. Their turrets always shoot at missiles coming for them (and, once they
 have been fired on, at you when you come within 3 km), and once a
 missile is within some 4 km a ship with turrets stops dodging and
-turns its nose on it, so they all bear (a docked ship can't). Fired on
-by the player (a missile at them, or gunfire), a ship fights back for
-ten minutes: it dodges each missile coming for it, burning hard across
+turns its nose on it, so they all bear (a docked ship can't). Locked on by
+the player (it feels the lock coming on, and takes it as an attack: "...
+has seen your lock coming on"), or fired on, a ship fights back for
+ten minutes (and the warships near take up the hunt). A pirate you have
+a bounty on doesn't fall on you unprovoked (no ambush, no grudge): it
+keeps its head down till you lock on it or fire. Provoked, a ship fights back: it dodges each missile coming for it, burning hard across
 its path and jinking every few seconds (giving up docking to do it),
 and if it has missiles it fires one at you every 12 s or so, two at a
 time at most, while you are within 100 km. You see them come ("MISSILE:
