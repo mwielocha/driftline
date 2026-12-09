@@ -327,11 +327,34 @@ the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). It then switches to the outside view; L
 again undocks, and springs push the ship gently off. Stations are solid:
-touching one gently (under 1 m/s) stops the ship, hitting it harder
-destroys it, ending the run. At the mouth of a free docking port (within
-10 m of it) it is kinder: coming in at up to 4 m/s, the latches catch
-and the ship docks there by hand; faster, it is destroyed. Flying into
-a planet, a moon or a rock destroys the ship too.
+touching one gently (under 1 m/s) stops the ship; harder, it bounces off
+and the hull takes the blow (see Collisions). At the mouth of a free
+docking port (within 10 m of it) coming in at up to 4 m/s, the latches
+catch and the ship docks there by hand. Flying into a planet, a moon or
+a rock destroys the ship.
+
+**Collisions.** Ships, stations and the objects in space are solid to
+each other: each ship's hull is the chain of spheres along it that the
+station collisions use. Two ships that touch while closing bounce apart
+(at 30% of the speed they closed at), the momentum shared by their
+masses, so a heavy freighter shoves a light ship aside; a ship docked is
+held fast by its station, and a station or an object in space does not
+move at all. Each hull takes the blow by the change of speed it gets:
+nothing under 2 m/s, then the square of it, all of it at 40 m/s (a
+Sokol meeting a station at 10 m/s loses about a tenth of its hull, at
+30 m/s it is gone; a docked ship rammed takes what it would have taken
+free). The traffic's ships collide with the player's, each other and
+the stations (not at the ports, which keep those apart); collisions
+anger no one. Planets, moons and rocks are still a crash.
+
+The traffic keeps clear: a ship flying (not docked, nor docking or
+backing out) looks 40 seconds ahead at every ship within 4 km, the
+player's too, and pushes away from any that would pass within 40 m of
+its hull, the harder the closer and sooner. A port is taken for a ship
+of the traffic when its way in is not clear: from where it is out to a
+point 150 m in front of the port and in from there, another ship
+(not docked) near that path shuts it; one coming in drops the port and
+holds off when another moves into its way.
 
 The station screen opens when you dock (O opens and closes it, Esc
 closes it, L or its Undock button undocks). It has three tabs:
@@ -1397,6 +1420,9 @@ title screen says which version wrote it.
   of space so nothing overlaps.
 - `hud.rs`: what the HUD windows show, and the markers and labels in the
   view.
+- `collide.rs`: collisions between ships, stations and the objects in
+  space: the bounce, momentum shared by mass, and the hulls' damage by
+  their change of speed.
 - `objects.rs`: the objects in space (satellites, communication arrays,
   telescopes): generated per system, tracked, drawn, labelled.
 - `hud_window.rs`: the windows, the taskbar, and the buttons that press
