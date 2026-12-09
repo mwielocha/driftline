@@ -1370,7 +1370,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 turn(l, l.rot * DVec3::NEG_Z, p, h);
                 let push = ((want - l.vel) / 2.0).clamp_length_max(p.rcs);
                 a += push;
-                l.rcs = l.rot.inverse() * push / p.rcs;
+                l.rcs = l.rot.inverse() * crate::ships::thrust_share(push, p.rcs);
                 if t >= until {
                     model.dock_mut(hub(model)).occupied[port] = None;
                     l.mode = if npc.is_warship() && npc.alert_until > t {
@@ -1656,7 +1656,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 turn(l, l.rot * DVec3::NEG_Z, p, h);
                 let push = ((sv - l.vel) / 2.0).clamp_length_max(p.rcs);
                 a += push;
-                l.rcs = l.rot.inverse() * push / p.rcs;
+                l.rcs = l.rot.inverse() * crate::ships::thrust_share(push, p.rcs);
                 if let Some(port) = free_port(model, held, l.pos, t, npc.id, hull_reach(npc.class), obstacles) {
                     model.dock_mut(hub(model)).occupied[port] = Some(npc.id);
                     l.mode = Mode::Docking(Docking::new(hub(model), port));
@@ -1667,7 +1667,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                 let cmd = docking::command(model, &d, l.pos, l.vel, fwd, tp, class.nose, p.rcs);
                 turn(l, cmd.aim, p, h);
                 a += cmd.accel;
-                l.rcs = l.rot.inverse() * cmd.accel / p.rcs;
+                l.rcs = l.rot.inverse() * crate::ships::thrust_share(cmd.accel, p.rcs);
                 d.phase = cmd.phase;
                 l.mode = Mode::Docking(d);
                 if cmd.latched {

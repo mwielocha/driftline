@@ -756,3 +756,10 @@ mod tests {
         }
     }
 }
+
+/// What share of thrusters pushing `rcs` m/s² at full an acceleration
+/// `accel` takes (each way; none with no push left: a dry tank, the
+/// thrusters wrecked).
+pub fn thrust_share(accel: bevy::math::DVec3, rcs: f64) -> bevy::math::DVec3 {
+    if rcs > 1e-9 && accel.is_finite() { accel / rcs } else { bevy::math::DVec3::ZERO }
+}
