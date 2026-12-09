@@ -44,7 +44,8 @@ Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
-targeting computer: the target drawn, and what it is), Autopilot (its
+targeting computer: the target drawn, and what it is, in a short box
+that scrolls with the wheel, a bar down its side when there is more), Autopilot (its
 orders, with an autopilot fitted: fly to the target, face it, match and
 hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column

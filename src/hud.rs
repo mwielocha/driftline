@@ -544,7 +544,7 @@ use crate::modules::Kind;
 const LEFT_W: f32 = 370.0;
 const RIGHT_W: f32 = 350.0;
 /// the target window's text box height, px
-const TARGET_TEXT_H: f32 = 150.0;
+const TARGET_TEXT_H: f32 = 78.0;
 
 /// A column of windows down one side of the screen.
 fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
@@ -691,27 +691,25 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                         r.spawn((Text::new(""), text(12.0, GREEN), Node { width: Val::Px(44.0), ..default() }, TargetBarValue(k)));
                     });
                 }
-                card.spawn((
-                    Node {
-                        height: Val::Px(TARGET_TEXT_H),
-                        overflow: Overflow::scroll_y(),
-                        flex_direction: FlexDirection::Column,
-                        margin: UiRect::top(Val::Px(2.0)),
-                        ..default()
-                    },
-                    ScrollPosition::default(),
+                // (scrolling, with a bar, when there is more than fits)
+                crate::scroll::scroll_box(
+                    card,
+                    Node { height: Val::Px(TARGET_TEXT_H), margin: UiRect::top(Val::Px(2.0)), ..default() },
+                    (),
+                    Node { flex_direction: FlexDirection::Column, ..default() },
                     TargetBox,
-                ))
-                .with_children(|t| {
-                    t.spawn((Text::new(""), text(13.0, Color::srgb(0.6, 0.75, 0.66)), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
-                });
+                    |t| {
+                        t.spawn((Text::new(""), text(13.0, Color::srgb(0.6, 0.75, 0.66)), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE, TargetText));
+                    },
+                );
             });
             // what Tab steps through: a chip for each sort (ctrl+Tab steps
             // them on)
             b.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(3.0), row_gap: Val::Px(3.0), margin: UiRect::vertical(Val::Px(3.0)), ..default() }).with_children(|r| {
                 for f in crate::player::TargetFilter::ALL {
+                    // (justified: the chips share out the row)
                     r.spawn((
-                        Node { padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                        Node { flex_grow: 1.0, justify_content: JustifyContent::Center, padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
                         BorderColor::all(Color::srgba(0.55, 1.0, 0.65, 0.45)),
                         BackgroundColor(CHIP_OFF),
                         FilterChip(f),
@@ -1027,33 +1025,13 @@ pub fn update(
     }
 }
 
-/// The scroll wheel over the target window scrolls it; a new target starts
-/// at the top.
-pub fn scroll_target(
-    scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
-    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
-    ship: Res<Ship>,
-    mut shown: Local<(Option<usize>, Option<u32>)>,
-    mut q: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TargetBox>>,
-) {
-    let (computed, transform, ref mut pos) = *q;
+/// A new target: the target window's text back at the top (the wheel
+/// scrolls it, as any scrolling box).
+pub fn scroll_target(ship: Res<Ship>, mut shown: Local<(Option<usize>, Option<u32>)>, mut q: Single<&mut ScrollPosition, With<TargetBox>>) {
     let target = (ship.target, ship.target_ship);
     if *shown != target {
         *shown = target;
-        pos.0.y = 0.0;
-    }
-    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
-    if !over {
-        return;
-    }
-    let lines = match scroll.unit {
-        bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
-        bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 18.0,
-    };
-    if lines != 0.0 {
-        // in logical pixels; the layout keeps it within the content
-        let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
-        pos.0.y = (pos.0.y - lines * 18.0).clamp(0.0, max);
+        q.0.y = 0.0;
     }
 }
 
