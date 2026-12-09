@@ -55,7 +55,7 @@ impl Win {
             Win::Weapons => "Weapon control",
             Win::Messages => "Messages",
             Win::Help => "Help",
-            Win::Thrusters => "Thrusters",
+            Win::Thrusters => "Ship Controls",
         }
     }
 }
