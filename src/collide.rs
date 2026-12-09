@@ -54,6 +54,32 @@ fn touch(a: (DVec3, DQuat, usize), b: (DVec3, DQuat, usize)) -> Option<(DVec3, f
     best
 }
 
+/// The deepest touch between ship hull `a` (where, how turned, its class)
+/// and object `o` (its id, where, how turned, its kind): the way out of
+/// the object for the ship, how deep, and where; the object as the
+/// spheres its parts fill (objects::shape).
+fn touch_object(a: (DVec3, DQuat, usize), o: (u32, DVec3, DQuat, crate::objects::ObjKind)) -> Option<(DVec3, f64, DVec3)> {
+    let (id, op, orot, kind) = o;
+    if (a.0 - op).length() > crate::npc::hull_reach(a.2) + kind.size() as f64 * 1.2 {
+        return None;
+    }
+    let parts = crate::objects::shape(kind, id);
+    let mut best: Option<(DVec3, f64, DVec3)> = None;
+    for &(za, ra) in &CLASSES[a.2].spheres {
+        let pa = a.0 + a.1 * DVec3::new(0.0, 0.0, za);
+        for &(c, rb) in parts.iter() {
+            let pb = op + orot * c.as_dvec3();
+            let d = pa - pb;
+            let depth = (ra + rb) as f64 - d.length();
+            if depth > 0.0 && best.is_none_or(|x| depth > x.1) {
+                let n = d.normalize_or((a.0 - op).normalize_or(DVec3::X));
+                best = Some((n, depth, pb + n * rb as f64));
+            }
+        }
+    }
+    best
+}
+
 /// Two things touching along `n` (out of b, toward a), with inverse
 /// masses `ia` and `ib` (0: held fast): how each one's velocity changes,
 /// if they are closing.
@@ -129,19 +155,9 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
             }
         }
         // and the objects in space (held on their orbits)
-        let objects: Vec<_> = ship.objects.iter().map(|o| (o.id, o.pos, o.vel, o.kind.size() as f64 * 0.35, o.name.clone())).collect();
-        for (id, op, ov, r, name) in objects {
-            let mut hit: Option<(DVec3, f64, DVec3)> = None;
-            for &(z, sr) in &CLASSES[ship.class].spheres {
-                let p = ship.pos + ship.rot * DVec3::new(0.0, 0.0, z);
-                let d = p - op;
-                let depth = r + sr as f64 - d.length();
-                if depth > 0.0 && hit.is_none_or(|h| depth > h.1) {
-                    let n = d.normalize_or(DVec3::X);
-                    hit = Some((n, depth, op + n * r));
-                }
-            }
-            let Some((n, depth, at)) = hit else { continue };
+        let objects: Vec<_> = ship.objects.iter().map(|o| (o.id, o.pos, o.vel, o.rot, o.kind, o.name.clone())).collect();
+        for (id, op, ov, orot, kind, name) in objects {
+            let Some((n, depth, at)) = touch_object((ship.pos, ship.rot, ship.class), (id, op, orot, kind)) else { continue };
             ship.pos += n * depth;
             let Some((dva, _)) = bounce(ship.vel, ov, n, 1.0, 0.0) else { continue };
             ship.vel += dva;
@@ -153,6 +169,7 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
             }
         }
     }
+    let mut object_blows: Vec<(u32, f32)> = Vec::new();
     // the traffic's ships against each other (those at the ports kept
     // apart by them), and against the stations, out in space
     for i in 0..bodies.len() {
@@ -173,6 +190,14 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
         if a.at_port {
             continue;
         }
+        // the objects in space (held on their orbits): the ship bounces
+        // off, both hurt
+        for o in &ship.objects {
+            let Some((n, depth, at)) = touch_object((a.pos, a.rot, a.class), (o.id, o.pos, o.rot, o.kind)) else { continue };
+            let dv = bounce(a.vel, o.vel, n, 1.0, 0.0).map_or(DVec3::ZERO, |d| d.0);
+            blows.push(Blow { id: a.id, dp: n * depth, dv, hurt: dv.length(), at, other: u32::MAX });
+            object_blows.push((o.id, (dv.length() / (1.0 + BOUNCE) / OBJECT_KILL).powi(2) as f32));
+        }
         let Some(st) = model.nearest_station(a.pos, t) else { continue };
         let (sp, sv, sq) = model.station_frame(st, t);
         let shape = &model.dock(st).shape;
@@ -189,6 +214,9 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
             blows.push(Blow { id: a.id, dp: n * depth as f64, dv, hurt: dv.length(), at: p, other: u32::MAX });
             break;
         }
+    }
+    for (id, share) in object_blows {
+        ship.object_hits.push((id, share, false));
     }
     // the blows: each ship moved apart, its speed changed, its hull hurt
     for b in blows {
@@ -211,6 +239,22 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ship touches an object where its parts are (out along a relay's
+    /// truss) and not where they aren't (beside its middle, clear of it).
+    #[test]
+    fn objects_are_solid_where_built() {
+        use crate::objects::{OBJECT_IDS, ObjKind, shape};
+        let id = OBJECT_IDS + 11;
+        let parts = shape(ObjKind::Relay, id);
+        let far = parts.iter().map(|(c, _)| *c).max_by(|a, b| a.x.abs().partial_cmp(&b.x.abs()).unwrap()).unwrap();
+        let o = (id, DVec3::ZERO, DQuat::IDENTITY, ObjKind::Relay);
+        let class = crate::ships::start_class();
+        // the ship's middle right on the truss's far end
+        assert!(touch_object((far.as_dvec3(), DQuat::IDENTITY, class), o).is_some());
+        // well above the truss's end, clear of everything
+        assert!(touch_object((far.as_dvec3() + DVec3::Y * 60.0, DQuat::IDENTITY, class), o).is_none());
+    }
 
     /// Two ships meeting head on part, momentum kept; a heavy one moves
     /// the light one more; one held fast sends the other back.

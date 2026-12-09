@@ -492,8 +492,28 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
     commands.entity(root).add_child(cradle);
     crate::drone::build_cradle(commands, cradle, meshes, materials, 1, None);
     let mats = kit_mats(materials, images);
-    let mut k = Kit { commands, meshes, root, mats };
+    let mut k = Kit { commands: Some(commands), meshes: Some(meshes), root, mats, shape: None, frames: Vec::new() };
     modular(&mut k, kind, id);
+}
+
+/// What object `id` (of `kind`) is solid as, for collisions: the spheres
+/// its parts fill, in its own frame (its drone cradle too); worked out
+/// once, by building it dry.
+pub fn shape(kind: ObjKind, id: u32) -> std::sync::Arc<Vec<(Vec3, f32)>> {
+    static SHAPES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, std::sync::Arc<Vec<(Vec3, f32)>>>>> = std::sync::LazyLock::new(Default::default);
+    if let Some(s) = SHAPES.lock().ok().and_then(|m| m.get(&id).cloned()) {
+        return s;
+    }
+    let mut k = Kit { commands: None, meshes: None, root: Entity::PLACEHOLDER, mats: std::array::from_fn(|_| Handle::default()), shape: Some(Vec::new()), frames: Vec::new() };
+    modular(&mut k, kind, id);
+    let mut v = k.shape.unwrap_or_default();
+    // (the cradle on its port)
+    v.push((port(kind, id).0 + Vec3::Z * 0.3, 0.7));
+    let s = std::sync::Arc::new(v);
+    if let Ok(mut m) = SHAPES.lock() {
+        m.insert(id, s.clone());
+    }
+    s
 }
 
 /// The materials an object is built of, as `M` orders them.
@@ -779,17 +799,52 @@ enum M {
 const N_MATS: usize = 11;
 
 /// What an object's model is built with: its parts go under `root`.
+/// (Or, dry, what it would be built of only: the spheres its parts fill,
+/// for collisions: `shape`.)
 struct Kit<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    meshes: &'a mut Assets<Mesh>,
+    commands: Option<&'a mut Commands<'w, 's>>,
+    meshes: Option<&'a mut Assets<Mesh>>,
     root: Entity,
     mats: [Handle<StandardMaterial>; N_MATS],
+    /// dry: the spheres so far, and the groups' frames
+    shape: Option<Vec<(Vec3, f32)>>,
+    frames: Vec<Transform>,
 }
 
 impl Kit<'_, '_, '_> {
     fn p(&mut self, mesh: Mesh, m: M, tr: Transform) {
-        let e = self.commands.spawn((Mesh3d(self.meshes.add(mesh)), MeshMaterial3d(self.mats[m as usize].clone()), tr, NotShadowCaster)).id();
-        self.commands.entity(self.root).add_child(e);
+        if let Some(shape) = self.shape.as_mut() {
+            // dry: the part as spheres along its longest side
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(ps)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { return };
+            let (lo, hi) = ps.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))));
+            if lo.x > hi.x {
+                return;
+            }
+            let frame = self.frames.last().copied().unwrap_or_default() * tr;
+            let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5 * tr.scale);
+            // (its sides largest to least: a grid of balls over the two
+            // largest, each as thick as the least side, so a rod is a row
+            // of them, a panel or a dish a sheet)
+            let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+            let mut by: [usize; 3] = [0, 1, 2];
+            by.sort_by(|&a, &b| h[b].partial_cmp(&h[a]).unwrap());
+            let (a, b, c3) = (by[0], by[1], by[2]);
+            let cell = h[c3].max(0.35);
+            let na = ((h[a] / cell).ceil() as usize).clamp(1, 12);
+            let nb = ((h[b] / cell).ceil() as usize).clamp(1, 12);
+            let (sa, sb) = (h[a] / na as f32, h[b] / nb as f32);
+            let r = (sa * sa + sb * sb + h[c3] * h[c3]).sqrt();
+            for i in 0..na {
+                for j in 0..nb {
+                    let local = c * tr.scale + axes[a] * (-h[a] + sa * (2 * i + 1) as f32) + axes[b] * (-h[b] + sb * (2 * j + 1) as f32);
+                    shape.push((frame.translation + frame.rotation * local, r));
+                }
+            }
+            return;
+        }
+        let (Some(commands), Some(meshes)) = (self.commands.as_mut(), self.meshes.as_mut()) else { return };
+        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(self.mats[m as usize].clone()), tr, NotShadowCaster)).id();
+        commands.entity(self.root).add_child(e);
     }
 
     /// a rod `r` thick from `a` to `b`
@@ -860,21 +915,26 @@ impl Kit<'_, '_, '_> {
 
     /// a blinking red light
     fn beacon(&mut self, at: Vec3) {
-        let e = self.commands.spawn((Mesh3d(self.meshes.add(Sphere::new(0.18))), MeshMaterial3d(self.mats[M::Red as usize].clone()), Transform::from_translation(at), NotShadowCaster, ObjBeacon, Visibility::Hidden)).id();
-        self.commands.entity(self.root).add_child(e);
+        let (Some(commands), Some(meshes)) = (self.commands.as_mut(), self.meshes.as_mut()) else { return };
+        let e = commands.spawn((Mesh3d(meshes.add(Sphere::new(0.18))), MeshMaterial3d(self.mats[M::Red as usize].clone()), Transform::from_translation(at), NotShadowCaster, ObjBeacon, Visibility::Hidden)).id();
+        commands.entity(self.root).add_child(e);
     }
 
     /// a group under the root, placed by `tr`: what is built until
     /// `ungroup` goes in it
     fn group(&mut self, tr: Transform) -> Entity {
         let old = self.root;
-        let e = self.commands.spawn((tr, Visibility::Inherited)).id();
-        self.commands.entity(old).add_child(e);
+        let frame = self.frames.last().copied().unwrap_or_default() * tr;
+        self.frames.push(frame);
+        let Some(commands) = self.commands.as_mut() else { return old };
+        let e = commands.spawn((tr, Visibility::Inherited)).id();
+        commands.entity(old).add_child(e);
         self.root = e;
         old
     }
 
     fn ungroup(&mut self, old: Entity) {
+        self.frames.pop();
         self.root = old;
     }
 }
@@ -1164,7 +1224,7 @@ pub fn gallery(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
         let pos = c + Vec3::new((col - 1.5) * 24.0, (1.0 - row) * 26.0, -100.0);
         let root = commands.spawn((Transform::from_translation(pos).with_rotation(Quat::from_rotation_x(-0.5) * Quat::from_rotation_y(0.65)), Visibility::Inherited, bevy::app::Propagate(RenderLayers::layer(GALLERY_LAYER)))).id();
         let mats = kit_mats(&mut materials, &mut images);
-        let mut kit = Kit { commands: &mut commands, meshes: &mut meshes, root, mats };
+        let mut kit = Kit { commands: Some(&mut commands), meshes: Some(&mut meshes), root, mats, shape: None, frames: Vec::new() };
         telescope(&mut kit, v);
     }
 }
@@ -1172,6 +1232,20 @@ pub fn gallery(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An object is solid as its parts are: a relay out along its truss,
+    /// a telescope down its tube; none of it a single ball round it.
+    #[test]
+    fn objects_solid_as_built() {
+        let relay = shape(ObjKind::Relay, OBJECT_IDS + 11);
+        assert!(relay.len() > 20, "{}", relay.len());
+        assert!(relay.iter().any(|(c, _)| c.x.abs() > 8.0), "the truss");
+        assert!(relay.iter().all(|(_, r)| *r < 7.0), "no part a huge ball");
+        let tel = shape(ObjKind::Telescope, OBJECT_IDS + 12);
+        assert!(tel.iter().any(|(c, _)| c.y < -3.0), "the tube");
+        // (the same each time)
+        assert_eq!(shape(ObjKind::Relay, OBJECT_IDS + 11).len(), relay.len());
+    }
 
     /// (lists the first systems' objects, to find one of each kind)
     #[test]
