@@ -1,5 +1,6 @@
 //! The gallery: every model in the game, page by page, four to a row and
-//! two rows to a page, each turning slowly in a picture of its own (a
+//! two rows to a page (three to a row), each turning slowly in a picture
+//! of its own (dragged to turn it, the wheel to zoom; a
 //! camera of its own, on a render layer of its own, drawing into an
 //! image), its name and a line on what it is under it. The ships fully
 //! loaded and with no upgrades; then the modules and the missiles; the
@@ -19,7 +20,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
 /// cells to a row, rows to a page
-const COLS: usize = 4;
+const COLS: usize = 3;
 const ROWS: usize = 2;
 const CELLS: usize = COLS * ROWS;
 /// the first of the cells' render layers (one each)
@@ -85,6 +86,10 @@ pub struct Gallery {
     page: usize,
     built: Option<usize>,
     pictures: Vec<Handle<Image>>,
+    /// each cell's view: how it is turned (yaw, pitch), its zoom, how
+    /// far out its model wants the camera, and whether it has been
+    /// handled (it stops turning by itself then)
+    views: [CellView; CELLS],
 }
 
 impl Gallery {
@@ -93,10 +98,25 @@ impl Gallery {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CellView {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    dist: f32,
+    touched: bool,
+}
+
+impl Default for CellView {
+    fn default() -> Self {
+        CellView { yaw: 0.55, pitch: 0.45, zoom: 1.0, dist: 10.0, touched: false }
+    }
+}
+
 /// anything of the gallery's (taken away when it closes)
 #[derive(Component)]
 pub struct GalleryPart;
-/// a model in a cell (turning), and the cell's words
+/// a model in a cell, and the cell's words
 #[derive(Component)]
 pub struct GalleryModel;
 #[derive(Component)]
@@ -136,14 +156,13 @@ pub fn keys(mut keys: ResMut<ButtonInput<KeyCode>>, mut gallery: ResMut<Gallery>
 
 /// Show the gallery while it is open: its screen and cameras made when it
 /// opens, the page's models built when the page changes, all taken away
-/// when it closes; the models turning.
+/// when it closes; the cameras round the models.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     mut commands: Commands,
     mut gallery: ResMut<Gallery>,
     parts: Query<Entity, With<GalleryPart>>,
     models: Query<Entity, With<GalleryModel>>,
-    mut turning: Query<&mut Transform, With<GalleryModel>>,
     mut names: Query<(&CellName, &mut Text), Without<CellAbout>>,
     mut abouts: Query<(&CellAbout, &mut Text), Without<CellName>>,
     mut boxes: Query<(&CellBox, &mut Visibility)>,
@@ -171,10 +190,18 @@ pub fn show(
         gallery.built = Some(usize::MAX);
         return;
     }
-    // the models turn slowly
+    // each camera round its model: turning slowly by itself until it is
+    // handled (dragged, zoomed)
     let dt = time.delta_secs();
-    for mut tr in turning.iter_mut() {
-        tr.rotate_y(dt * 0.35);
+    for v in gallery.views.iter_mut() {
+        if !v.touched {
+            v.yaw += dt * 0.35;
+        }
+    }
+    for (c, mut tr) in cameras.iter_mut() {
+        let v = gallery.views[c.0];
+        let eye = Quat::from_euler(EulerRot::YXZ, v.yaw, -v.pitch, 0.0) * Vec3::Z * v.dist * v.zoom;
+        *tr = Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y);
     }
     if gallery.built == Some(gallery.page) {
         return;
@@ -211,12 +238,10 @@ pub fn show(
         let root = commands.spawn((Transform::default(), Visibility::Inherited, Propagate(RenderLayers::layer(LAYER0 + k)), GalleryModel, GalleryPart)).id();
         sizes[k] = build(&mut commands, root, &mut meshes, &mut materials, &mut images, entry.what);
     }
-    for (c, mut tr) in cameras.iter_mut() {
-        let size = sizes[c.0].max(0.5);
-        // (far enough to take it in, from a little above and to the side)
-        let d = size * 0.85 / (FOV * 0.5).tan();
-        let eye = Vec3::new(0.6, 0.55, 1.0).normalize() * d;
-        *tr = Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y);
+    // (each view afresh: far enough to take its model in, from a little
+    // above and to the side)
+    for (k, v) in gallery.views.iter_mut().enumerate() {
+        *v = CellView { dist: sizes[k].max(0.5) * 0.85 / (FOV * 0.5).tan(), ..default() };
     }
     gallery.built = Some(page);
 }
@@ -345,7 +370,23 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
                                 CellBox(k),
                             ))
                             .with_children(|c| {
-                                c.spawn((ImageNode::new(pictures[k].clone()), Node { flex_grow: 1.0, aspect_ratio: Some(1.0), min_height: Val::Px(0.0), ..default() }));
+                                // (dragged to turn it, the wheel to zoom)
+                                c.spawn((ImageNode::new(pictures[k].clone()), Node { flex_grow: 1.0, aspect_ratio: Some(1.0), min_height: Val::Px(0.0), ..default() }))
+                                    .observe(move |ev: On<bevy::picking::events::PointerDrag>, mut g: ResMut<Gallery>| {
+                                        let v = &mut g.views[k];
+                                        v.yaw -= ev.delta.x * 0.01;
+                                        v.pitch = (v.pitch + ev.delta.y * 0.01).clamp(-1.4, 1.4);
+                                        v.touched = true;
+                                    })
+                                    .observe(move |ev: On<bevy::picking::events::PointerScroll>, mut g: ResMut<Gallery>| {
+                                        let lines = match ev.unit {
+                                            bevy::input::mouse::MouseScrollUnit::Line => ev.y,
+                                            bevy::input::mouse::MouseScrollUnit::Pixel => ev.y / 24.0,
+                                        };
+                                        let v = &mut g.views[k];
+                                        v.zoom = (v.zoom * (1.0 - lines * 0.1)).clamp(0.2, 3.0);
+                                        v.touched = true;
+                                    });
                                 c.spawn((Text::new(""), text(14.0, GREEN), TextLayout::justify(Justify::Center), CellName(k)));
                                 c.spawn((Text::new(""), text(11.0, DIM), TextLayout::justify(Justify::Center), CellAbout(k)));
                             });

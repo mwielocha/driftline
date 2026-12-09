@@ -1,7 +1,10 @@
 //! The ship screen (I, anywhere): your ship in 3D in the middle, as it is
 //! fitted and loaded (drag to turn it, scroll to zoom), its figures down
 //! the left (masses, hold, fuel, how it flies, what it is worth) and its
-//! modules down the right, fitted or not.
+//! modules down the right, fitted or not; its external slots over them,
+//! each to pick (a click on its line or its marker over the ship, or
+//! Up / Down), what sits in it lit on the ship (a double click closes
+//! in on it), as on the shipyard's Weapons & modules tab.
 //!
 //! Its 3D view is one of the station screen's views (station_ui.rs), which
 //! also scales both screens to the window.
@@ -26,6 +29,15 @@ pub struct Title;
 pub struct Figures;
 #[derive(Component)]
 pub struct Under;
+/// an external slot's line in the list, and its marker over the ship's
+/// view; the line on what sits in the slot picked
+#[derive(Component)]
+pub struct SlotLine(usize);
+#[derive(Component)]
+pub struct SlotPin(usize);
+#[derive(Component)]
+pub struct SlotAbout;
+
 /// the Refuel from hold button: shown whenever there is fuel in the hold
 #[derive(Component)]
 pub struct RefuelButton;
@@ -80,11 +92,50 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                 });
                 // the ship, and a line under it
                 row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|c| {
-                    spawn_view_node(c, Preview::Own, image, OWN_VIEW);
+                    // (the view, its slots' markers over it)
+                    c.spawn(Node { width: Val::Px(OWN_VIEW.x), height: Val::Px(OWN_VIEW.y), flex_shrink: 0.0, ..default() }).with_children(|v| {
+                        spawn_view_node(v, Preview::Own, image, OWN_VIEW);
+                        for slot in 0..crate::modules::SLOTS {
+                            v.spawn((
+                                Node { position_type: PositionType::Absolute, width: Val::Px(18.0), height: Val::Px(18.0), border: UiRect::all(Val::Px(1.0)), display: Display::None, ..default() },
+                                BorderColor::all(GREEN.with_alpha(0.6)),
+                                BackgroundColor(Color::NONE),
+                                SlotPin(slot),
+                            ))
+                            .with_children(|m| {
+                                m.spawn((Text::new(format!("{}", slot + 1)), text(10.0, GREEN), Node { position_type: PositionType::Absolute, left: Val::Px(2.0), top: Val::Px(-14.0), ..default() }, bevy::picking::Pickable::IGNORE));
+                            })
+                            .observe(move |mut ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
+                                ev.propagate(false);
+                                if left(&ev) {
+                                    pick_slot(&mut screen, &ship, slot, time.elapsed_secs_f64());
+                                }
+                            });
+                        }
+                    });
                     c.spawn((Text::new(""), text(13.0, DIM), Under));
                 });
                 // the modules
                 crate::scroll::scroll_box(row, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(crate::station_ui::PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, (), |p| {
+                        // the external slots, each to pick
+                        p.spawn(heading("EXTERNAL SLOTS"));
+                        for slot in 0..crate::modules::SLOTS {
+                            p.spawn((
+                                Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                                BorderColor::all(Color::NONE),
+                                BackgroundColor(Color::NONE),
+                                SlotLine(slot),
+                            ))
+                            .with_children(|l| {
+                                l.spawn((Text::new(""), text(13.0, GREEN), bevy::picking::Pickable::IGNORE));
+                            })
+                            .observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>, ship: Res<Ship>, time: Res<Time<Real>>| {
+                                if left(&ev) {
+                                    pick_slot(&mut screen, &ship, slot, time.elapsed_secs_f64());
+                                }
+                            });
+                        }
+                        p.spawn((Text::new(""), text(12.0, DIM), Node { margin: UiRect::bottom(Val::Px(8.0)), ..default() }, SlotAbout));
                         p.spawn(heading("MODULES"));
                         let mut seen = Vec::new();
                         for (i, m) in MODULES.iter().enumerate() {
@@ -111,6 +162,119 @@ pub fn setup(mut commands: Commands, image: Res<OwnImage>) {
                 f.spawn((Text::new(""), text(14.0, AMBER), crate::hud::MessageEcho));
             });
         });
+}
+
+/// Slot `slot` clicked (its line or its marker): picked; a second click
+/// in a moment closes in on it.
+fn pick_slot(screen: &mut StationScreen, ship: &Ship, slot: usize, now: f64) {
+    if crate::yard::double(screen, now, slot) {
+        crate::yard::focus_on(screen, ship, slot);
+    } else {
+        face_slot(screen, ship, slot);
+    }
+    screen.slot = slot;
+}
+
+/// Turn the ship's view round to look at slot `slot` (from out over it, a
+/// little ahead), as close as it was.
+fn face_slot(screen: &mut StationScreen, ship: &Ship, slot: usize) {
+    let (_, out) = crate::ship_model::hardpoint(CLASSES[ship.class].spec(), slot);
+    let d = (out - Vec3::Z * 0.35).normalize();
+    let o = screen.orbit_mut(Preview::Own);
+    o.pitch = d.y.asin();
+    o.yaw = d.x.atan2(d.z);
+    o.idle = 0.0;
+}
+
+/// The external slots as they stand: each line (the one picked lit), the
+/// line on what sits in it, the markers over the ship (the one picked
+/// big, in yellow); Up / Down pick the slot above or below.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn slots(
+    mut screen: ResMut<StationScreen>,
+    map: Res<crate::map::MapState>,
+    ship: Res<Ship>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut lines: Query<(&SlotLine, &mut Node, &mut BackgroundColor, &mut BorderColor, &Children), Without<SlotPin>>,
+    mut pins: Query<(&SlotPin, &mut Node, &mut BorderColor), Without<SlotLine>>,
+    mut texts: Query<&mut Text, Without<SlotAbout>>,
+    mut about: Single<&mut Text, With<SlotAbout>>,
+    cameras: Query<(&crate::station_ui::PreviewCamera, &Transform)>,
+) {
+    if !screen.ship_shown(&map) {
+        return;
+    }
+    let c = &CLASSES[ship.class];
+    let n = c.external_slots().min(crate::modules::SLOTS);
+    if n == 0 {
+        return;
+    }
+    if screen.slot >= n {
+        screen.slot = 0;
+    }
+    let step = keys.just_pressed(KeyCode::ArrowDown) as usize + (n - 1) * keys.just_pressed(KeyCode::ArrowUp) as usize;
+    if step > 0 {
+        screen.slot = (screen.slot + step) % n;
+        let slot = screen.slot;
+        face_slot(&mut screen, &ship, slot);
+    }
+    let picked = screen.slot;
+    for (l, mut node, mut bg, mut border, kids) in lines.iter_mut() {
+        let want = if l.0 < n { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+        let it = ship.fit.slots().0.get(l.0).copied().flatten();
+        let s = format!("{}  {:<18}  {}", l.0 + 1, crate::yard::slot_name(l.0), crate::yard::item_name(it));
+        for &k in kids {
+            if let Ok(mut t) = texts.get_mut(k) {
+                if t.0 != s {
+                    t.0 = s.clone();
+                }
+            }
+        }
+        let on = l.0 == picked;
+        let (b, f) = if on { (crate::yard::PICKED, Color::srgba(0.25, 0.22, 0.05, 0.6)) } else { (Color::NONE, Color::NONE) };
+        if border.top != b {
+            *border = BorderColor::all(b);
+        }
+        if bg.0 != f {
+            bg.0 = f;
+        }
+    }
+    let it = ship.fit.slots().0.get(picked).copied().flatten();
+    let s = match it.and_then(|(k, mk)| crate::modules::module(k, mk)) {
+        Some(m) => format!("slot {}: {}", picked + 1, m.about.replace('\n', " ")),
+        None => format!("slot {}: empty (a shipyard fits it)", picked + 1),
+    };
+    if about.0 != s {
+        about.0 = s;
+    }
+    // the markers over the ship, where the camera sees each slot
+    let Some(cam) = cameras.iter().find(|(p, _)| p.0 == Preview::Own).map(|(_, t)| *t) else { return };
+    for (p, mut node, mut border) in pins.iter_mut() {
+        let at = (p.0 < n).then(|| crate::yard::slot_on_view(&cam, OWN_VIEW, c.spec(), p.0)).flatten();
+        let want = if at.is_some() { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+        let Some(at) = at else { continue };
+        let on = p.0 == picked;
+        let w = if on { 30.0 } else { 18.0 };
+        let (l, t) = (Val::Px(at.x - w * 0.5), Val::Px(at.y - w * 0.5));
+        if node.left != l || node.top != t || node.width != Val::Px(w) {
+            node.left = l;
+            node.top = t;
+            node.width = Val::Px(w);
+            node.height = Val::Px(w);
+            node.border = UiRect::all(Val::Px(if on { 3.0 } else { 1.0 }));
+        }
+        let filled = ship.fit.slots().0.get(p.0).copied().flatten().is_some();
+        let col = if on { crate::yard::PICKED } else if filled { GREEN.with_alpha(0.7) } else { DIM.with_alpha(0.6) };
+        if border.top != col {
+            *border = BorderColor::all(col);
+        }
+    }
 }
 
 /// What a module of `kind` does for this ship, fitted or not.
