@@ -17,7 +17,7 @@
 //! ship out of its port, D m off the station), `pds N` (N point defence
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
-//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `rail N` (a railgun Mk N,
+//! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
 //! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
@@ -163,7 +163,7 @@ fn run(
     mut fleet: Option<ResMut<crate::npc::Fleet>>,
     mut seq: Option<ResMut<crate::jump_fx::JumpSeq>>,
     mut guns: ResMut<crate::pds::Guns>,
-    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>),
+    mut extra: (ResMut<crate::drone::Drones>, ResMut<crate::weapons::DevCrate>, ResMut<crate::railgun::Rail>, ResMut<crate::station_ui::StationScreen>, MessageWriter<bevy::input::keyboard::KeyboardInput>, ResMut<crate::weapons::DevKill>, Query<&mut Node, With<crate::hud::HudRoot>>, ResMut<crate::missions::Missions>, Res<crate::galaxy::Galaxy>, Res<crate::drone::Deposits>, ResMut<crate::objects::Objects>),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -333,7 +333,9 @@ fn run(
             // (off its side), facing it
             "nearship" => {
                 if let (Ok(d), Some(id), Some(f)) = (arg.trim().parse::<f64>(), ship.target_ship, fleet.as_ref()) {
-                    if let Some((p, v, q)) = f.state(id) {
+                    // (an object in space as well as a ship)
+                    let obj = ship.objects.iter().find(|o| o.id == id).map(|o| (o.pos, o.vel, o.rot));
+                    if let Some((p, v, q)) = obj.or_else(|| f.state(id)) {
                         let side = q * bevy::math::DVec3::new(0.6, 0.5, 0.3).normalize();
                         ship.docked = false;
                         ship.port = None;
@@ -341,6 +343,53 @@ fn run(
                         ship.vel = v;
                         ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -side);
                     }
+                }
+            }
+            // the targeted object's hull down to H (0..1)
+            "objdmg" => {
+                if let (Ok(h), Some(id)) = (arg.trim().parse::<f32>(), ship.target_ship) {
+                    extra.10.get_mut(id).hull = h;
+                }
+            }
+            // a drone sent to the targeted object: `service repair` (or
+            // hack, for faction F: `service hack 2`; download)
+            "service" => {
+                let mut w = arg.split_whitespace();
+                let sv = match (w.next(), w.next().and_then(|f| f.parse::<u8>().ok())) {
+                    (Some("hack"), f) => crate::drone::Service::Hack(f.unwrap_or(0)),
+                    (Some("download"), _) => crate::drone::Service::Download,
+                    _ => crate::drone::Service::Repair,
+                };
+                if let Some(id) = ship.target_ship {
+                    let s = crate::drone::send_to_object(&mut extra.0, &ship, id, sv);
+                    eprintln!("{s}");
+                }
+            }
+            // a mission on the targeted object, from the station docked at
+            // (or last docked at): `objmission repair|hack|download|destroy`
+            "objmission" => {
+                if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
+                    use crate::missions::{Mission, ObjRef, Task};
+                    let r = ObjRef { id: o.id, sys: model.index, parent: o.parent, near: model.bodies[o.parent].name.clone(), kind: o.kind, owner: o.owner };
+                    // (and a defence force of G: `objmission hack 3`)
+                    let mut w = arg.split_whitespace();
+                    let (what, g) = (w.next().unwrap_or(""), w.next().and_then(|g| g.parse::<u8>().ok()).unwrap_or(0));
+                    let task = match what {
+                        "hack" => Task::Hack { o: r, guards: g, primed: false },
+                        "download" => Task::Download { o: r, guards: g, got: false, home: ship.station, primed: false },
+                        "destroy" => Task::Destroy { o: r, guards: g, primed: false },
+                        _ => Task::Repair { o: r, primed: false },
+                    };
+                    let faction = (o.owner + 1) % 6;
+                    let m = Mission { id: 77, task, faction, from: model.index, station: model.station_info(ship.station).name.clone(), reward: 5000, standing: 3.0, level: 1, secs: 86_400.0, deadline: clock.t + 86_400.0, name: o.name.clone() };
+                    extra.7.active.push(m);
+                }
+            }
+            // target the system's Nth object in space (from 0)
+            "tobject" => {
+                let k = arg.trim().parse::<usize>().unwrap_or(0);
+                if let Some(o) = ship.objects.get(k) {
+                    ship.target_ship = Some(o.id);
                 }
             }
             // the targeted ship out of its port, D m off the station
@@ -460,9 +509,9 @@ fn run(
             // the board's offers taken on (the hold aside), then the
             // last abandoned and the one before failed (the missions screen)
             "missions" => {
-                let (missions, galaxy, deposits) = (&mut extra.7, &extra.8, &extra.9);
+                let (missions, galaxy, deposits, objects) = (&mut extra.7, &extra.8, &extra.9, &extra.10);
                 if let Some(f) = fleet.as_deref() {
-                    let offers = missions.board(galaxy, &model, f, &ship, deposits, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
+                    let offers = missions.board(galaxy, &model, f, &ship, deposits, objects, clock.t).map_or_else(Vec::new, |b| b.offers.clone());
                     // (copies of the first, if the board is short; put on
                     // whatever the hold)
                     for (k, m) in offers.iter().cycle().take(4.max(offers.len())).enumerate() {

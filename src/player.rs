@@ -217,6 +217,18 @@ pub struct Ship {
     pub drones_out: Vec<(u32, DVec3, DVec3, Quat, f32)>,
     /// cargo containers drifting from wrecks, to be fetched by a drone
     pub crates: Vec<crate::weapons::CrateTrack>,
+    /// the objects in space in this system (not saved: seen to every
+    /// frame, objects.rs)
+    pub objects: Vec<crate::objects::ObjTrack>,
+    /// hits on objects this frame, for objects.rs to take off them: which,
+    /// the share of its hull, and whether the player's
+    pub object_hits: Vec<(u32, f32, bool)>,
+    /// objects the player destroyed lately (for the missions; seen to
+    /// every frame)
+    pub objects_destroyed: Vec<u32>,
+    /// work the drones finished at objects this frame (objects.rs and the
+    /// missions see to it)
+    pub object_done: Vec<(u32, crate::drone::Service)>,
     /// what is left of the hull, 0..1
     pub hull: f32,
     /// the missiles in the bays' tubes, by type (weapons.rs; None: an
@@ -536,6 +548,10 @@ pub fn new_ship(galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         fit,
         drones_out: Vec::new(),
         crates: Vec::new(),
+        objects: Vec::new(),
+        object_hits: Vec::new(),
+        objects_destroyed: Vec::new(),
+        object_done: Vec::new(),
         hull: 1.0,
         bays,
         pds_ammo: [crate::pds::MAGAZINE; 6],
@@ -959,6 +975,7 @@ pub fn target_state(model: &SystemModel, fleet: &Fleet, ship: &Ship, t: f64) -> 
         Some(id) if is_drone(id) => drone_state(ship, id),
         Some(id) if crate::weapons::is_crate(id) => ship.crates.iter().find(|c| c.id == id).map(|c| (c.pos, c.vel)),
         Some(id) if crate::weapons::is_missile(id) => ship.tracks.iter().find(|m| m.id == id).map(|m| (m.pos, m.vel)),
+        Some(id) if crate::objects::is_object(id) => ship.objects.iter().find(|o| o.id == id).map(|o| (o.pos, o.vel)),
         Some(id) => fleet.state(id).map(|(p, v, _)| (p, v)),
         None => ship.target.map(|i| model.state(i, t)),
     }
@@ -978,6 +995,8 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
     list.extend(ship.crates.iter().map(|c| ((c.pos - ship.pos).length(), Err(c.id))).filter(|(d, _)| *d <= crate::npc::SENSOR_RANGE));
     // missiles in flight
     list.extend(ship.tracks.iter().map(|m| ((m.pos - ship.pos).length(), Err(m.id))));
+    // objects in space
+    list.extend(ship.objects.iter().map(|o| ((o.pos - ship.pos).length(), Err(o.id))).filter(|(d, _)| *d <= crate::npc::SENSOR_RANGE));
     list.extend(
         fleet
             .positions()
@@ -1002,10 +1021,12 @@ pub enum TargetFilter {
     /// planets, moons, asteroids, the star
     Bodies,
     Containers,
+    /// satellites, communication arrays, telescopes
+    Objects,
 }
 
 impl TargetFilter {
-    pub const ALL: [TargetFilter; 7] = [TargetFilter::All, TargetFilter::Ships, TargetFilter::Hostile, TargetFilter::Neutral, TargetFilter::Stations, TargetFilter::Bodies, TargetFilter::Containers];
+    pub const ALL: [TargetFilter; 8] = [TargetFilter::All, TargetFilter::Ships, TargetFilter::Hostile, TargetFilter::Neutral, TargetFilter::Stations, TargetFilter::Bodies, TargetFilter::Containers, TargetFilter::Objects];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -1016,13 +1037,14 @@ impl TargetFilter {
             TargetFilter::Stations => "Stations",
             TargetFilter::Bodies => "Bodies",
             TargetFilter::Containers => "Containers",
+            TargetFilter::Objects => "Objects",
         }
     }
 
     /// does it take in this (a body, or a ship / drone / container /
     /// missile by its id)?
     pub fn takes(self, e: Result<usize, u32>, model: &SystemModel, fleet: &Fleet, t: f64) -> bool {
-        let ship = |id: u32| !is_drone(id) && !crate::weapons::is_crate(id) && !crate::weapons::is_missile(id);
+        let ship = |id: u32| !is_drone(id) && !crate::weapons::is_crate(id) && !crate::weapons::is_missile(id) && !crate::objects::is_object(id);
         let hostile = |id: u32| fleet.npc(id).is_some_and(|n| n.alert_until > t);
         match (self, e) {
             (TargetFilter::All, _) => true,
@@ -1032,6 +1054,7 @@ impl TargetFilter {
             (TargetFilter::Stations, Ok(i)) => model.bodies[i].kind == BodyKind::Station,
             (TargetFilter::Bodies, Ok(i)) => model.bodies[i].kind != BodyKind::Station,
             (TargetFilter::Containers, Err(id)) => crate::weapons::is_crate(id),
+            (TargetFilter::Objects, Err(id)) => crate::objects::is_object(id),
             _ => false,
         }
     }
@@ -1081,6 +1104,8 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
         msg.show(format!("Target: a cargo container ({})", crate::market::GOODS[c.good].to_lowercase()));
     } else if let Some(m) = ship.tracks.iter().find(|m| m.id == id) {
         msg.show(format!("Target: {} missile", crate::weapons::MISSILES[m.kind].name));
+    } else if let Some(o) = ship.objects.iter().find(|o| o.id == id) {
+        msg.show(format!("Target: {}, a {} ({})", o.name, o.kind.name(), crate::factions::FACTIONS[o.owner as usize].tag));
     } else if let Some(n) = fleet.npc(id) {
         msg.show(format!("Target: {} ({})", n.name, CLASSES[n.class].name));
     }
