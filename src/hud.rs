@@ -415,7 +415,7 @@ pub fn scroll_messages(
 ) {
     let (computed, transform, ref mut pos) = *q;
     let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
-    let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n)| (msg.log.len(), *n, m.clone()));
+    let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n, _)| (msg.log.len(), *n, m.clone()));
     if *seen != latest {
         *seen = latest;
         pos.0.y = f32::MAX;
@@ -438,11 +438,15 @@ pub struct MessageEcho;
 
 /// Keep the echoes of the latest message up to date (blank once it has
 /// faded).
-pub fn echo_messages(msg: Res<crate::player::Message>, mut texts: Query<&mut Text, With<MessageEcho>>) {
-    let s = if msg.remaining > 0.0 { msg.log.back().map_or(String::new(), |(m, _)| m.replace('\n', " ")) } else { String::new() };
-    for mut t in texts.iter_mut() {
+pub fn echo_messages(msg: Res<crate::player::Message>, mut texts: Query<(&mut Text, &mut TextColor), With<MessageEcho>>) {
+    let s = if msg.remaining > 0.0 { msg.log.back().map_or(String::new(), |(m, _, _)| m.replace('\n', " ")) } else { String::new() };
+    let c = if msg.log.back().is_some_and(|l| l.2) { crate::player::MISSION_BLUE } else { AMBER };
+    for (mut t, mut col) in texts.iter_mut() {
         if t.0 != s {
             t.0 = s.clone();
+        }
+        if col.0 != c {
+            col.0 = c;
         }
     }
 }
@@ -983,13 +987,20 @@ pub fn update(
     msg.remaining -= time.delta_secs();
     let n = msg.log.len();
     for (l, mut span, mut colour) in lines.iter_mut() {
-        let Some((m, count)) = msg.log.get(l.0) else {
+        let Some((m, count, mission)) = msg.log.get(l.0) else {
             span.0 = String::new();
             continue;
         };
         let line = if *count > 1 { format!("{m} (x{count})") } else { m.clone() };
         span.0 = if l.0 + 1 < n { format!("{line}\n") } else { line };
-        colour.0 = if l.0 + 1 == n && msg.remaining > 0.0 { AMBER } else { Color::srgb(0.6, 0.7, 0.62) };
+        // (the missions' in bright blue, new or old; the latest of the
+        // rest amber while new)
+        colour.0 = match (*mission, l.0 + 1 == n && msg.remaining > 0.0) {
+            (true, true) => Color::srgb(0.6, 0.87, 1.0),
+            (true, false) => crate::player::MISSION_BLUE,
+            (false, true) => AMBER,
+            (false, false) => Color::srgb(0.6, 0.7, 0.62),
+        };
     }
 }
 

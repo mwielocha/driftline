@@ -381,9 +381,9 @@ impl Ship {
 /// A message shown for a few seconds of real time.
 #[derive(Resource, Default)]
 pub struct Message {
-    /// the latest messages, oldest first, and how many times each came in
-    /// a row
-    pub log: std::collections::VecDeque<(String, u32)>,
+    /// the latest messages, oldest first, how many times each came in a
+    /// row, and whether it is about a mission (shown blue)
+    pub log: std::collections::VecDeque<(String, u32, bool)>,
     /// seconds the latest stays highlighted
     pub remaining: f32,
 }
@@ -391,13 +391,24 @@ pub struct Message {
 /// how many messages the log keeps
 pub const MESSAGE_LOG: usize = 50;
 
+/// the colour of the messages about missions: bright blue
+pub const MISSION_BLUE: Color = Color::srgb(0.4, 0.75, 1.0);
+
 impl Message {
     pub fn show(&mut self, text: impl Into<String>) {
-        let text = text.into();
+        self.push(text.into(), false);
+    }
+
+    /// a message about a mission (blue in the log)
+    pub fn mission(&mut self, text: impl Into<String>) {
+        self.push(text.into(), true);
+    }
+
+    fn push(&mut self, text: String, mission: bool) {
         match self.log.back_mut() {
-            Some((last, n)) if *last == text => *n += 1,
+            Some((last, n, _)) if *last == text => *n += 1,
             _ => {
-                self.log.push_back((text, 1));
+                self.log.push_back((text, 1, mission));
                 if self.log.len() > MESSAGE_LOG {
                     self.log.pop_front();
                 }

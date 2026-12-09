@@ -1178,7 +1178,11 @@ impl Trade<'_> {
         let n = want.min(self.ship.cargo[g].saturating_sub(held));
         let good = market::GOODS[g];
         if n == 0 {
-            self.msg.show(if held > 0 { format!("The {good} aboard is a mission's cargo: not yours to sell.") } else { format!("No {good} to sell.") });
+            if held > 0 {
+                self.msg.mission(format!("The {good} aboard is a mission's cargo: not yours to sell."));
+            } else {
+                self.msg.show(format!("No {good} to sell."));
+            }
             return;
         }
         let cost = self.ship.take_out(g, n);

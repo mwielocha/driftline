@@ -41,7 +41,7 @@ them to a system whose economy pays more, sell, repeat.
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
 Systems (the ship's profile, its hull and each system's durability,
-credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot; on the station and ship screens, which hide the
+credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is), Autopilot (its
@@ -1235,10 +1235,14 @@ pays; the time up, it fails, and the standing it would have given is
 lost; abandoned, it costs a little standing (1 or 2); a target lost to
 someone else voids it, no harm done. Up to eight at once.
 
-The missions on are on a screen of their own (Y, or Missions on the
-ship screen): each told in full with the time left (amber under half a
-day), an Abandon button, and how
-the last ones ended. The maps mark where each is to be done (a magenta
+The missions are on a screen of their own (Y, or Missions on the
+ship screen), a card each: the kind and an ON badge, what it asks, who
+gives it, the particulars (where, the cargo, the target and its arms),
+on the right what it pays and the time left (amber in the last quarter)
+and an Abandon button. Below the missions on come the last twelve ended,
+greyed out, the latest first: badged COMPLETED, FAILED, ABANDONED or
+VOID, with when and how it ended. Hide ended (Show ended) takes them off
+the list and puts them back; they show to begin with. The maps mark where each is to be done (a magenta
 diamond, M1 and what it is): on the galaxy map the destination's system,
 or the target's as it flies; on the system map the destination station,
 or the target ship itself.

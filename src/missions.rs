@@ -79,7 +79,39 @@ pub struct Mission {
 pub struct Outcome {
     pub text: String,
     pub good: bool,
+    /// the mission (None in games saved before it was kept), how it ended
+    /// and when (game time)
+    #[serde(default)]
+    pub mission: Option<Mission>,
+    #[serde(default)]
+    pub end: End,
+    #[serde(default)]
+    pub at: f64,
 }
+
+/// How a mission ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum End {
+    Done,
+    #[default]
+    Failed,
+    Abandoned,
+    Void,
+}
+
+impl End {
+    pub fn word(self) -> &'static str {
+        match self {
+            End::Done => "COMPLETED",
+            End::Failed => "FAILED",
+            End::Abandoned => "ABANDONED",
+            End::Void => "VOID",
+        }
+    }
+}
+
+/// the most ended missions kept
+pub const MAX_DONE: usize = 12;
 
 /// A station's board: the week it was drawn up for, and what is on it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -454,7 +486,7 @@ impl Missions {
     }
 
     /// Give mission `i` up: the standing it would have given, lost.
-    pub fn abandon(&mut self, i: usize, ship: &mut Ship, galaxy: &Galaxy) -> String {
+    pub fn abandon(&mut self, i: usize, ship: &mut Ship, galaxy: &Galaxy, t: f64) -> String {
         if i >= self.active.len() {
             return String::new();
         }
@@ -463,13 +495,13 @@ impl Missions {
         let cost = abandon_cost(&m);
         bump(ship, m.faction, -cost);
         let s = format!("Mission abandoned: {}. {} think a little less of you ({:+.0}).", m.what(galaxy), FACTIONS[m.faction as usize].name, -cost);
-        self.record(s.clone(), false);
+        self.record(s.clone(), End::Abandoned, m, t);
         s
     }
 
-    fn record(&mut self, text: String, good: bool) {
-        self.done.insert(0, Outcome { text, good });
-        self.done.truncate(8);
+    fn record(&mut self, text: String, end: End, m: Mission, t: f64) {
+        self.done.insert(0, Outcome { text, good: end == End::Done, mission: Some(m), end, at: t });
+        self.done.truncate(MAX_DONE);
     }
 }
 
@@ -514,7 +546,7 @@ pub fn track(
                 if m.from == sys && r == rock && *got < tonnes {
                     *got = (*got + n).min(tonnes);
                     if *got >= tonnes {
-                        msg.show(format!("Mining: {tonnes} t off {} aboard: bring it back to {}.", m.name, m.station));
+                        msg.mission(format!("Mining: {tonnes} t off {} aboard: bring it back to {}.", m.name, m.station));
                     }
                 }
             }
@@ -524,7 +556,7 @@ pub fn track(
     while i < missions.active.len() {
         let m = missions.active[i].clone();
         let f = &FACTIONS[m.faction as usize];
-        let mut end: Option<(String, bool)> = None;
+        let mut end: Option<(String, End)> = None;
         match m.task {
             Task::Mine { good, tonnes, got, station, .. } => {
                 let here = ship.docked && model.index == m.from && ship.station == station;
@@ -532,16 +564,16 @@ pub fn track(
                     ship.take_out(good, tonnes);
                     ship.credits += m.reward;
                     bump(&mut ship, m.faction, m.standing);
-                    end = Some((format!("MISSION DONE: {tonnes} t of {} off {} delivered to {}. {} pay {} cr (standing {:+.0}).", market::GOODS[good].to_lowercase(), m.name, m.station, f.name, m.reward, m.standing), true));
+                    end = Some((format!("MISSION DONE: {tonnes} t of {} off {} delivered to {}. {} pay {} cr (standing {:+.0}).", market::GOODS[good].to_lowercase(), m.name, m.station, f.name, m.reward, m.standing), End::Done));
                 }
             }
             Task::Bounty { target } | Task::Raid { target } => {
                 if killed.contains(&target) {
                     ship.credits += m.reward;
                     bump(&mut ship, m.faction, m.standing);
-                    end = Some((format!("MISSION DONE: {} destroyed. {} pay {} cr (standing {:+.0}).", m.name, f.name, m.reward, m.standing), true));
+                    end = Some((format!("MISSION DONE: {} destroyed. {} pay {} cr (standing {:+.0}).", m.name, f.name, m.reward, m.standing), End::Done));
                 } else if fleet.npc(target).is_none_or(|n| n.leg.sys() == usize::MAX) {
-                    end = Some((format!("Mission void: {} was lost to someone else. No harm done.", m.name), false));
+                    end = Some((format!("Mission void: {} was lost to someone else. No harm done.", m.name), End::Void));
                 }
             }
             Task::Cargo { good, tonnes, to, deposit } => {
@@ -550,19 +582,19 @@ pub fn track(
                     ship.take_out(good, tonnes);
                     ship.credits += deposit + m.reward;
                     bump(&mut ship, m.faction, m.standing);
-                    end = Some((format!("MISSION DONE: {tonnes} t of {} delivered to {}. {} pay {} cr and your {} cr deposit back (standing {:+.0}).", market::GOODS[good], m.name, f.name, m.reward, deposit, m.standing), true));
+                    end = Some((format!("MISSION DONE: {tonnes} t of {} delivered to {}. {} pay {} cr and your {} cr deposit back (standing {:+.0}).", market::GOODS[good], m.name, f.name, m.reward, deposit, m.standing), End::Done));
                 }
             }
         }
         if end.is_none() && t > m.deadline {
             bump(&mut ship, m.faction, -m.standing);
-            end = Some((format!("MISSION FAILED: the time is up to {}. {} think the less of you ({:+.0}).", m.what(&galaxy), f.name, -m.standing), false));
+            end = Some((format!("MISSION FAILED: the time is up to {}. {} think the less of you ({:+.0}).", m.what(&galaxy), f.name, -m.standing), End::Failed));
         }
         match end {
-            Some((s, good)) => {
-                missions.active.remove(i);
-                msg.show(s.clone());
-                missions.record(s, good);
+            Some((s, how)) => {
+                let m = missions.active.remove(i);
+                msg.mission(s.clone());
+                missions.record(s, how, m, t);
             }
             None => i += 1,
         }
@@ -654,7 +686,7 @@ pub fn page(pages: &mut ChildSpawnerCommands) {
                             let st = model.station_info(ship.station).name.clone();
                             if let Some(m) = missions.offer(model.index, &st, screen.mission).cloned() {
                                 let s = missions.accept(&m, &mut ship, clock.t, &galaxy);
-                                msg.show(s);
+                                msg.mission(s);
                             }
                         },
                     );
@@ -764,23 +796,52 @@ pub struct MissionScreen {
     pub open: bool,
     /// the card picked (with the arrow keys)
     pub at: usize,
+    /// the ended missions (completed, failed, abandoned, void) hidden
+    pub hide_ended: bool,
 }
 
 #[derive(Component)]
 pub struct MissionRoot;
-/// a mission's card (the `k`th on), its text
+/// card `k`: the missions on first, then the ones ended, the latest first
 #[derive(Component)]
 pub struct ActiveCard(usize);
+/// a card's Abandon button
 #[derive(Component)]
-pub struct ActiveText(usize);
-/// how the last ones ended; the heading
-#[derive(Component)]
-pub struct DoneText;
-#[derive(Component)]
-pub struct ActiveHeading;
+pub struct AbandonButton(usize);
+/// a text of the screen: a part of card `k`, the heading, the filter's
+/// label, the line when there is nothing to show
+#[derive(Component, Clone, Copy, PartialEq)]
+pub enum Part {
+    /// the kind (BOUNTY HUNT), M1
+    Kind(usize),
+    /// ON, COMPLETED, FAILED, ...
+    Badge(usize),
+    /// what it asks, in a line
+    What(usize),
+    /// who gives it, where
+    From(usize),
+    /// the particulars, a label and a value a line
+    Labels(usize),
+    Values(usize),
+    /// what it pays; the time left, or when it ended
+    Pays(usize),
+    Time(usize),
+    /// how it ended, in a sentence
+    Note(usize),
+    Heading,
+    Filter,
+    Empty,
+}
 
-/// The missions screen: each mission on, told in full with the time
-/// left, a button to give it up; how the last ones ended.
+/// a greyed-out card's colour
+const ENDED: Color = Color::srgb(0.42, 0.47, 0.45);
+const CARD_BG: Color = Color::srgba(0.0, 0.05, 0.03, 0.92);
+const CARD_BG_ENDED: Color = Color::srgba(0.03, 0.035, 0.035, 0.92);
+const RED: Color = Color::srgb(1.0, 0.45, 0.35);
+
+/// The missions screen: each mission on as a card (what it asks, where,
+/// what it pays, the time left, a button to give it up), then the ones
+/// ended, greyed out, saying how.
 pub fn spawn_screen(mut commands: Commands) {
     commands.insert_resource(MissionScreen::default());
     commands
@@ -791,21 +852,31 @@ pub fn spawn_screen(mut commands: Commands) {
             MissionRoot,
         ))
         .with_children(|r| {
-            r.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|h| {
-                h.spawn((Text::new(""), text(22.0, AMBER), ActiveHeading));
+            r.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(10.0), ..default() }).with_children(|h| {
+                h.spawn((Text::new(""), text(22.0, AMBER), Node { flex_grow: 1.0, ..default() }, Part::Heading));
+                button(h, "", ())
+                    .with_children(|b| {
+                        b.spawn((Text::new(""), text(14.0, GREEN), Pickable::IGNORE, Part::Filter));
+                    })
+                    .observe(|ev: On<PointerClick>, mut screen: ResMut<MissionScreen>| {
+                        if left(&ev) {
+                            screen.hide_ended = !screen.hide_ended;
+                        }
+                    });
                 button(h, "Close (Y)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<MissionScreen>| {
                     if left(&ev) {
                         screen.open = false;
                     }
                 });
             });
-            r.spawn((Text::new("Missions are taken on at the stations' mission boards (station screen, Missions). Their places are marked on the maps (M). Green: easy, amber: harder, red: hard. Abandoning one costs a little standing; failing it, more. Arrows: up and down the list."), text(13.0, DIM)));
+            r.spawn((Text::new("Taken on at the stations' mission boards (station screen, Missions); marked on the maps (M). Green: easy, amber: harder, red: hard. Abandoning one costs a little standing, failing it more. Arrows: up and down the list. Esc or Y: close."), text(13.0, DIM)));
             crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |l| {
-                for k in 0..MAX_ACTIVE {
+                l.spawn((Text::new(""), text(15.0, DIM), Node { margin: UiRect::top(Val::Px(20.0)), ..default() }, Part::Empty));
+                for k in 0..MAX_ACTIVE + MAX_DONE {
                     l.spawn((
-                        Node { column_gap: Val::Px(14.0), padding: UiRect::all(Val::Px(10.0)), border: UiRect::all(Val::Px(1.0)), align_items: AlignItems::FlexStart, ..default() },
+                        Node { column_gap: Val::Px(18.0), padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)), border: UiRect::all(Val::Px(1.0)), flex_shrink: 0.0, ..default() },
                         BorderColor::all(GREEN.with_alpha(0.4)),
-                        BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
+                        BackgroundColor(CARD_BG),
                         ActiveCard(k),
                     ))
                     .observe(move |ev: On<PointerClick>, mut screen: ResMut<MissionScreen>| {
@@ -814,18 +885,76 @@ pub fn spawn_screen(mut commands: Commands) {
                         }
                     })
                     .with_children(|c| {
-                        c.spawn((Text::new(""), text(14.0, GREEN), Node { flex_grow: 1.0, ..default() }, ActiveText(k)));
-                        button(c, "Abandon", ()).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, mut msg: ResMut<Message>| {
-                            if left(&ev) {
-                                let s = missions.abandon(k, &mut ship, &galaxy);
-                                msg.show(s);
-                            }
+                        // the left: what, for whom, the particulars
+                        c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_grow: 1.0, ..default() }).with_children(|m| {
+                            m.spawn(Node { column_gap: Val::Px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|h| {
+                                h.spawn((Text::new(""), text(17.0, GREEN), Pickable::IGNORE, Part::Kind(k)));
+                                h.spawn((Text::new(""), text(12.0, GREEN), Node { padding: UiRect::axes(Val::Px(6.0), Val::Px(1.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(GREEN.with_alpha(0.5)), Pickable::IGNORE, Part::Badge(k)));
+                            });
+                            m.spawn((Text::new(""), text(16.0, Color::WHITE), Pickable::IGNORE, Part::What(k)));
+                            m.spawn((Text::new(""), text(13.0, DIM), Pickable::IGNORE, Part::From(k)));
+                            m.spawn(Node { column_gap: Val::Px(12.0), margin: UiRect::top(Val::Px(4.0)), ..default() }).with_children(|f| {
+                                f.spawn((Text::new(""), text(14.0, DIM), Node { width: Val::Px(110.0), flex_shrink: 0.0, ..default() }, Pickable::IGNORE, Part::Labels(k)));
+                                f.spawn((Text::new(""), text(14.0, GREEN), Pickable::IGNORE, Part::Values(k)));
+                            });
+                            m.spawn((Text::new(""), text(14.0, GREEN), Pickable::IGNORE, Part::Note(k)));
+                        });
+                        // the right: the pay, the time, Abandon
+                        c.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexEnd, row_gap: Val::Px(6.0), width: Val::Px(220.0), flex_shrink: 0.0, ..default() }).with_children(|m| {
+                            m.spawn((Text::new(""), text(18.0, AMBER), TextLayout::justify(Justify::Right), Pickable::IGNORE, Part::Pays(k)));
+                            m.spawn((Text::new(""), text(15.0, GREEN), TextLayout::justify(Justify::Right), Pickable::IGNORE, Part::Time(k)));
+                            m.spawn(Node { flex_grow: 1.0, min_height: Val::Px(6.0), ..default() });
+                            button(m, "Abandon", AbandonButton(k)).observe(move |ev: On<PointerClick>, mut missions: ResMut<Missions>, mut ship: ResMut<Ship>, galaxy: Res<Galaxy>, clock: Res<SimClock>, mut msg: ResMut<Message>| {
+                                if left(&ev) && k < missions.active.len() {
+                                    let s = missions.abandon(k, &mut ship, &galaxy, clock.t);
+                                    msg.mission(s);
+                                }
+                            });
                         });
                     });
                 }
-                l.spawn((Text::new(""), text(13.0, DIM), Node { margin: UiRect::top(Val::Px(10.0)), ..default() }, DoneText));
             });
         });
+}
+
+/// a day and time of game time
+fn when(t: f64) -> String {
+    let s = t.max(0.0) as i64;
+    format!("day {} {:02}:{:02}", s / 86400 + 1, s / 3600 % 24, s / 60 % 60)
+}
+
+impl Mission {
+    /// The particulars, for its card: a label and a value each.
+    fn particulars(&self, galaxy: &Galaxy, fleet: &Fleet, live: bool) -> Vec<(&'static str, String)> {
+        let sys = |i: usize| galaxy.systems[i].name.clone();
+        let mut v = Vec::new();
+        match &self.task {
+            Task::Cargo { good, tonnes, to, deposit } => {
+                let j = jumps(galaxy, self.from, *to).unwrap_or(0);
+                v.push(("deliver to", format!("{}, {} system", self.name, sys(*to))));
+                v.push(("distance", format!("{j} jump{} from {}", if j == 1 { "" } else { "s" }, sys(self.from))));
+                v.push(("cargo", format!("{tonnes} t of {}", market::GOODS[*good].to_lowercase())));
+                v.push(("deposit", format!("{deposit} cr, back on delivery")));
+            }
+            Task::Mine { good, tonnes, got, .. } => {
+                v.push(("asteroid", format!("{}, {} system", self.name, sys(self.from))));
+                v.push(("bring it to", self.station.clone()));
+                v.push(("mined", format!("{} of {tonnes} t of {}", (*got).min(*tonnes), market::GOODS[*good].to_lowercase())));
+            }
+            Task::Bounty { target } | Task::Raid { target } => match fleet.npc(*target) {
+                Some(n) if n.leg.sys() != usize::MAX => {
+                    let c = &CLASSES[n.class];
+                    v.push(("target", format!("{}, a {} ({})", self.name, c.name, c.kind)));
+                    v.push(("armed with", arms_word(&n.arms)));
+                    if live {
+                        v.push(("last seen", format!("{} system", sys(n.leg.sys()))));
+                    }
+                }
+                _ => v.push(("target", format!("{} (gone)", self.name))),
+            },
+        }
+        v
+    }
 }
 
 /// Y opens and closes the missions screen (Esc closes it); its cards.
@@ -836,12 +965,12 @@ pub fn screen_ui(
     missions: Res<Missions>,
     galaxy: Res<Galaxy>,
     fleet: Res<Fleet>,
-    ship: Res<Ship>,
     clock: Res<SimClock>,
-    mut root: Single<&mut Node, (With<MissionRoot>, Without<ActiveCard>)>,
+    mut root: Single<&mut Node, (With<MissionRoot>, Without<ActiveCard>, Without<AbandonButton>)>,
     mut commands: Commands,
-    mut cards: Query<(Entity, &ActiveCard, &mut Node, &mut BorderColor), Without<MissionRoot>>,
-    mut texts: Query<(&mut Text, &mut TextColor, Option<&ActiveText>, Has<DoneText>, Has<ActiveHeading>)>,
+    mut cards: Query<(Entity, &ActiveCard, &mut Node, &mut BorderColor, &mut BackgroundColor), (Without<MissionRoot>, Without<AbandonButton>)>,
+    mut abandon: Query<(&AbandonButton, &mut Node), (Without<MissionRoot>, Without<ActiveCard>)>,
+    mut texts: Query<(&Part, &mut Text, &mut TextColor, Option<&mut BorderColor>), Without<ActiveCard>>,
 ) {
     if keys.just_pressed(KeyCode::KeyY) {
         screen.open = !screen.open;
@@ -857,48 +986,123 @@ pub fn screen_ui(
         return;
     }
     let n = missions.active.len();
+    let ended = if screen.hide_ended { 0 } else { missions.done.len() };
+    let shown = n + ended;
     // (up and down the cards with the arrow keys)
     let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
-    if by != 0 && n > 0 {
-        screen.at = (screen.at as i32 + by).clamp(0, n as i32 - 1) as usize;
+    if by != 0 && shown > 0 {
+        screen.at = (screen.at as i32 + by).clamp(0, shown as i32 - 1) as usize;
     }
-    if screen.at >= n {
-        screen.at = n.saturating_sub(1);
+    if screen.at >= shown {
+        screen.at = shown.saturating_sub(1);
     }
-    for (e, c, mut node, mut border) in cards.iter_mut() {
-        let want = if c.0 < n { Display::Flex } else { Display::None };
+    for (e, c, mut node, mut border, mut bg) in cards.iter_mut() {
+        let want = if c.0 < shown { Display::Flex } else { Display::None };
         if node.display != want {
             node.display = want;
         }
+        let live = c.0 < n;
         let picked = c.0 == screen.at;
-        let b = BorderColor::all(if picked { AMBER } else { GREEN.with_alpha(0.4) });
+        let b = BorderColor::all(if picked { AMBER } else if live { GREEN.with_alpha(0.4) } else { ENDED.with_alpha(0.35) });
         if *border != b {
             *border = b;
+        }
+        let want = if live { CARD_BG } else { CARD_BG_ENDED };
+        if bg.0 != want {
+            bg.0 = want;
         }
         if picked && by != 0 {
             commands.entity(e).insert(crate::scroll::ScrollTo);
         }
     }
-    for (mut t, mut col, card, done, head) in texts.iter_mut() {
-        let (s, c) = if head {
-            (format!("MISSIONS ON   {n} of {MAX_ACTIVE}"), AMBER)
-        } else if done {
-            let mut s = if missions.done.is_empty() { String::new() } else { "LATELY\n".to_string() };
-            for o in &missions.done {
-                s += &format!("{} {}\n", if o.good { "+" } else { "-" }, o.text);
+    for (a, mut node) in abandon.iter_mut() {
+        let want = if a.0 < n { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    for (part, mut t, mut col, border) in texts.iter_mut() {
+        let (s, c) = match *part {
+            Part::Heading => (format!("MISSIONS   {n} of {MAX_ACTIVE} on"), AMBER),
+            Part::Filter => ((if screen.hide_ended { "Show ended" } else { "Hide ended" }).to_string(), GREEN),
+            Part::Empty => (
+                match (n, missions.done.len()) {
+                    (0, 0) => "No missions yet: the stations' mission boards have work.".to_string(),
+                    (0, _) if screen.hide_ended => "No missions on (the ended ones hidden).".to_string(),
+                    _ => String::new(),
+                },
+                DIM,
+            ),
+            Part::Kind(k) | Part::Badge(k) | Part::What(k) | Part::From(k) | Part::Labels(k) | Part::Values(k) | Part::Pays(k) | Part::Time(k) | Part::Note(k) => {
+                // the card's mission: on, or ended (and how)
+                let (m, out) = if k < n {
+                    (Some(&missions.active[k]), None)
+                } else if k < shown {
+                    let o = &missions.done[k - n];
+                    (o.mission.as_ref(), Some(o))
+                } else {
+                    continue;
+                };
+                let live = out.is_none();
+                let tint = |c: Color| if live { c } else { ENDED };
+                match *part {
+                    Part::Kind(_) => match m {
+                        Some(m) if live => (format!("M{}  {}", k + 1, m.kind_word()), level_colour(m.level)),
+                        Some(m) => (m.kind_word().to_string(), ENDED),
+                        None => ("MISSION".into(), ENDED),
+                    },
+                    Part::Badge(_) => {
+                        let (s, c) = match out {
+                            None => {
+                                let late = m.is_some_and(|m| m.deadline - clock.t < m.secs * 0.25);
+                                ("ON".to_string(), if late { AMBER } else { GREEN })
+                            }
+                            Some(o) => (o.end.word().to_string(), match o.end {
+                                End::Done => GREEN.with_alpha(0.7),
+                                End::Failed => RED.with_alpha(0.8),
+                                End::Abandoned | End::Void => ENDED,
+                            }),
+                        };
+                        if let Some(mut b) = border {
+                            *b = BorderColor::all(c.with_alpha(0.6));
+                        }
+                        (s, c)
+                    }
+                    Part::What(_) => (m.map_or(String::new(), |m| capitalise(&m.what(&galaxy))), tint(Color::WHITE)),
+                    Part::From(_) => (
+                        m.map_or(String::new(), |m| format!("for {}, at {} ({} system)", FACTIONS[m.faction as usize].name, m.station, galaxy.systems[m.from].name)),
+                        DIM,
+                    ),
+                    Part::Labels(_) | Part::Values(_) => {
+                        let rows = m.map_or_else(Vec::new, |m| m.particulars(&galaxy, &fleet, live));
+                        let labels = matches!(part, Part::Labels(_));
+                        let s = rows.iter().map(|(l, v)| if labels { l.to_string() } else { v.clone() }).collect::<Vec<_>>().join("\n");
+                        (s, if labels { DIM } else { tint(GREEN) })
+                    }
+                    Part::Pays(_) => (
+                        m.map_or(String::new(), |m| format!("{} cr\nstanding {:+.0}", m.reward, m.standing)),
+                        tint(AMBER),
+                    ),
+                    Part::Time(_) => match (m, out) {
+                        (Some(m), None) => {
+                            let left = m.deadline - clock.t;
+                            let c = if left < m.secs * 0.25 { AMBER } else { GREEN };
+                            (format!("{} left\nof {}", if left > 0.0 { span(left) } else { "no time".into() }, span(m.secs)), c)
+                        }
+                        (_, Some(o)) if o.at > 0.0 => (format!("ended {}", when(o.at)), ENDED),
+                        _ => (String::new(), ENDED),
+                    },
+                    Part::Note(_) => match out {
+                        Some(o) => (o.text.clone(), match o.end {
+                            End::Done => GREEN.with_alpha(0.6),
+                            End::Failed => RED.with_alpha(0.65),
+                            End::Abandoned | End::Void => AMBER.with_alpha(0.55),
+                        }),
+                        None => (String::new(), GREEN),
+                    },
+                    _ => continue,
+                }
             }
-            if n == 0 {
-                s.insert_str(0, "No missions on.\n\n");
-            }
-            (s, DIM)
-        } else if let Some(a) = card {
-            let Some(m) = missions.active.get(a.0) else { continue };
-            let left = m.deadline - clock.t;
-            let s = format!("M{}  {}", a.0 + 1, m.details(&galaxy, &fleet, &ship, clock.t, true));
-            let _ = left;
-            (s, level_colour(m.level))
-        } else {
-            continue;
         };
         if t.0 != s {
             t.0 = s;
