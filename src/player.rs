@@ -626,6 +626,7 @@ pub fn controls(
     fleet: Res<Fleet>,
     missions: Option<Res<crate::missions::MissionScreen>>,
     stick: Res<crate::hud::Stick>,
+    mut ramp: Local<DVec3>,
 ) {
     let dt = time.delta_secs();
     // (the missions screen or the map up, the arrow keys are theirs)
@@ -644,9 +645,9 @@ pub fn controls(
         cursor.grab_mode = CursorGrabMode::None;
     }
 
-    // . / , up and down the rates, pause the step under x1 (x0): . out of
-    // it to x1, , at x1 into it
-    if keys.just_pressed(KeyCode::Period) {
+    // ] / [ up and down the rates, pause the step under x1 (x0): ] out of
+    // it to x1, [ at x1 into it
+    if keys.just_pressed(KeyCode::BracketRight) {
         if clock.paused {
             clock.paused = false;
             clock.wanted = 0;
@@ -654,7 +655,7 @@ pub fn controls(
             clock.wanted += 1;
         }
     }
-    if keys.just_pressed(KeyCode::Comma) && !clock.paused {
+    if keys.just_pressed(KeyCode::BracketLeft) && !clock.paused {
         if clock.wanted > 0 {
             clock.wanted -= 1;
         } else {
@@ -803,6 +804,8 @@ pub fn controls(
     want.x = axis_key(arrow(KeyCode::ArrowUp), arrow(KeyCode::ArrowDown));
     want.y = axis_key(arrow(KeyCode::ArrowRight), arrow(KeyCode::ArrowLeft));
     want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
+    // (and the Thrusters window's yoke: turned right, the ship rolls right)
+    want.z = (want.z - stick.roll as f64 * perf.turn_rate).clamp(-perf.turn_rate, perf.turn_rate);
     if mouse.pressed(MouseButton::Right) && steer_mouse && dt > 0.0 {
         let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
         want += m.clamp_length_max(MOUSE_MAX_RATE);
@@ -943,26 +946,27 @@ pub fn controls(
     }
     // W / S: the main engine (or, with it off, the thrusters fore and aft)
     let ahead = keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32;
-    // the thrusters across, each pushing the ship away from its side: D
-    // the right one (the ship goes left, as the forward view has it), A
-    // the left one (right); Z down (the top one), X up (the bottom one);
+    // the thrusters on the keys, each pushing the ship away from its
+    // side: D the right one (the ship goes left, as the forward view has
+    // it), A the left one (right); Z the bottom one (up), X the top one
+    // (down); W and S fore and aft with the main engine off. Held, they
+    // build up to full thrust (`KEY_RAMP`); let go, they stop.
+    let key = |k: KeyCode| keys.pressed(k) as i32 as f64;
+    let want = DVec3::new(key(KeyCode::KeyA) - key(KeyCode::KeyD), key(KeyCode::KeyZ) - key(KeyCode::KeyX), if ship.engine_on { 0.0 } else { -ahead as f64 });
+    let step = dt / KEY_RAMP;
+    let follow = |r: f64, w: f64| if w == 0.0 || r * w < 0.0 { 0.0 } else { r + (w - r).clamp(-step, step) };
+    *ramp = DVec3::new(follow(ramp.x, want.x), follow(ramp.y, want.y), follow(ramp.z, want.z));
     // and the Thrusters window's stick, the way it is pushed; its lever,
     // the thrusters fore and aft
-    let key = |k: KeyCode| keys.pressed(k) as i32 as f64;
-    let x = key(KeyCode::KeyA) - key(KeyCode::KeyD) + stick.at.x as f64;
-    let y = key(KeyCode::KeyX) - key(KeyCode::KeyZ) + stick.at.y as f64;
-    ship.push.x = x.clamp(-1.0, 1.0);
-    ship.push.y = y.clamp(-1.0, 1.0);
-    ship.push.z = -stick.lever as f64;
-    if ship.engine_on {
-        ship.thrust = ahead as f64;
-    } else {
-        // the engine off: forward and back on the thrusters
-        ship.thrust = 0.0;
-        ship.push.z = (ship.push.z - ahead as f64).clamp(-1.0, 1.0);
-    }
+    ship.push.x = (ramp.x + stick.at.x as f64).clamp(-1.0, 1.0);
+    ship.push.y = (ramp.y + stick.at.y as f64).clamp(-1.0, 1.0);
+    ship.push.z = (ramp.z - stick.lever as f64).clamp(-1.0, 1.0);
+    ship.thrust = if ship.engine_on { ahead as f64 } else { 0.0 };
     ship.match_velocity = false;
 }
+
+/// seconds a thruster held on the keys takes to build up to full thrust
+const KEY_RAMP: f64 = 1.2;
 
 /// seconds a ship flying like `p` takes to turn round
 pub fn flip_secs(p: crate::ships::Perf) -> f64 {

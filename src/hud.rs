@@ -448,6 +448,9 @@ pub struct StickKnob;
 pub struct TurnRing;
 #[derive(Component)]
 pub struct LeverHandle;
+/// the roll control's yoke
+#[derive(Component)]
+pub struct RollYoke;
 
 /// the Thrusters window's pictures
 pub struct StickPics {
@@ -456,6 +459,8 @@ pub struct StickPics {
     pub ring: Handle<Image>,
     pub lever: Handle<Image>,
     pub handle: Handle<Image>,
+    pub roll: Handle<Image>,
+    pub yoke: Handle<Image>,
 }
 
 /// The flight stick and the thrust lever in the Thrusters window: held
@@ -468,12 +473,15 @@ pub struct Stick {
     pub at: Vec2,
     pub lever_held: bool,
     pub lever: f32,
+    /// the roll control: held, and where it is turned, -1..1 (right)
+    pub roll_held: bool,
+    pub roll: f32,
 }
 
 impl Stick {
-    /// either held: the mouse is theirs
+    /// any held: the mouse is theirs
     pub fn busy(&self) -> bool {
-        self.held || self.lever_held
+        self.held || self.lever_held || self.roll_held
     }
 }
 
@@ -520,6 +528,7 @@ pub fn stick(
     mut knob: Single<&mut Node, (With<StickKnob>, Without<TurnRing>, Without<LeverHandle>)>,
     mut ring: Single<&mut Node, (With<TurnRing>, Without<StickKnob>, Without<LeverHandle>)>,
     mut handle: Single<&mut Node, (With<LeverHandle>, Without<StickKnob>, Without<TurnRing>)>,
+    mut yoke: Single<&mut UiTransform, (With<RollYoke>, Without<StickKnob>)>,
     ship: Res<Ship>,
 ) {
     use bevy::window::CursorGrabMode;
@@ -533,6 +542,7 @@ pub fn stick(
     if !mouse.pressed(MouseButton::Left) {
         st.held = false;
         st.lever_held = false;
+        st.roll_held = false;
     }
     if st.busy() {
         if !*grabbed {
@@ -549,6 +559,10 @@ pub fn stick(
             if st.lever_held {
                 st.lever = (st.lever - d.y / lever_travel).clamp(-1.0, 1.0);
             }
+            // (the roll: a hand's sweep across, some 60 px, rolls it full)
+            if st.roll_held {
+                st.roll = (st.roll + d.x / 60.0).clamp(-1.0, 1.0);
+            }
         }
     } else if *grabbed {
         *grabbed = false;
@@ -561,6 +575,9 @@ pub fn stick(
     if !st.lever_held {
         st.lever = 0.0;
     }
+    if !st.roll_held {
+        st.roll = 0.0;
+    }
     let set = |n: &mut Node, left: f32, top: f32| {
         let (l, t) = (Val::Px(left), Val::Px(top));
         if n.left != l || n.top != t {
@@ -571,8 +588,17 @@ pub fn stick(
     // the thrusters across (the ship's own frame: x right, y up)
     let across = Vec2::new(ship.rcs.x as f32, ship.rcs.y as f32).clamp_length_max(1.0);
     set(&mut knob, (g - k) * 0.5 + across.x * travel, (g - k) * 0.5 - across.y * travel);
+    // rolling: the yoke tilts the way the ship rolls, up to 60 degrees
+    // at full rate (how fast it rolls against how fast it can, whoever
+    // rolls it)
+    let rate = (ship.spin.z / ship.perf().turn_rate.max(1e-3)).clamp(-1.0, 1.0) as f32;
+    let tilt = Rot2::radians(-rate * std::f32::consts::FRAC_PI_3);
+    if yoke.rotation != tilt {
+        yoke.rotation = tilt;
+    }
     // the turn: yaw across (left when turning left), pitch up and down
-    let turn = Vec2::new(-ship.torque.y as f32, ship.torque.x as f32).clamp_length_max(1.0);
+    let turn = Vec2::new(-ship.spin.y as f32, ship.spin.x as f32) / ship.perf().turn_rate.max(1e-3) as f32;
+    let turn = turn.clamp_length_max(1.0);
     set(&mut ring, (g - 14.0) * 0.5 + turn.x * travel, (g - 14.0) * 0.5 - turn.y * travel);
     // ahead and astern: the thrusters fore and aft, and the main engine
     let ahead = (-ship.rcs.z as f32 + ship.thrust as f32).clamp(-1.0, 1.0);
@@ -647,12 +673,13 @@ Flying is on the keys; the windows have buttons for the rest.
 
 FLIGHT    W thrust   S retro   0: main engine off / on (W S then on the thrusters)
           A D: left / right thruster (the ship goes right / left)
-          Z X: thrust down / up (the top / bottom thruster)
-          or the stick and the lever in the Thrusters window: drag them
+          Z X: bottom / top thruster (the ship goes up / down)
+          (held, the thrusters build up to full thrust in about a second)
+          or the stick, the lever and the yoke in the Thrusters window: drag them
           arrows: turn   Q E: roll
           right mouse drag: steer
           B: rear view   C: outside view (left drag: look round, scroll: zoom)
-          , .: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
+          [ ]: time slower / faster, or the TIME buttons on the taskbar (Pause: hold time)
 AUTOPILOT (an upgrade) P: fly to the target (Mk2: intercept a ship)   T: face it   F: face away   V: match speed, hold station
           on it   R: turn round
 TARGET    left click on a body or ship   Tab / shift+Tab: next / previous, of the filter's sort
@@ -742,7 +769,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             let (lw, lh) = (crate::wire::LEVER_W as f32, crate::wire::LEVER_H as f32);
             let (hw, hh) = (crate::wire::HANDLE.0 as f32, crate::wire::HANDLE.1 as f32);
             b.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(6.0), padding: UiRect::all(Val::Px(6.0)), ..default() }).with_children(|col| {
-                col.spawn(Node { column_gap: Val::Px(18.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                col.spawn(Node { column_gap: Val::Px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
                     row.spawn((ImageNode::new(pics.gate.clone()), Node { width: Val::Px(g), height: Val::Px(g), ..default() }, StickGate))
                         .with_children(|gate| {
                             gate.spawn((
@@ -775,6 +802,26 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
                         .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
                             if ev.button == bevy::picking::pointer::PointerButton::Primary {
                                 st.lever_held = true;
+                            }
+                        });
+                    // the roll control: a yoke seen from behind, under a
+                    // scale; dragged left or right it rolls the ship that
+                    // way, tilting as the ship rolls
+                    let (rw, rh) = (crate::wire::ROLL_W as f32, crate::wire::ROLL_H as f32);
+                    let (yw, yh) = (crate::wire::YOKE.0 as f32, crate::wire::YOKE.1 as f32);
+                    row.spawn((ImageNode::new(pics.roll.clone()), Node { width: Val::Px(rw), height: Val::Px(rh), ..default() }))
+                        .with_children(|r| {
+                            r.spawn((
+                                ImageNode::new(pics.yoke.clone()),
+                                Node { position_type: PositionType::Absolute, width: Val::Px(yw), height: Val::Px(yh), left: Val::Px((rw - yw) * 0.5), top: Val::Px(rh * crate::wire::YOKE_AT - yh * 0.5), ..default() },
+                                UiTransform::default(),
+                                Pickable::IGNORE,
+                                RollYoke,
+                            ));
+                        })
+                        .observe(|ev: On<bevy::picking::events::PointerPress>, mut st: ResMut<Stick>| {
+                            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                                st.roll_held = true;
                             }
                         });
                 });
@@ -967,6 +1014,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         ring: images.add(crate::wire::turn_ring()),
         lever: images.add(crate::wire::lever_gate()),
         handle: images.add(crate::wire::lever_handle()),
+        roll: images.add(crate::wire::roll_gate()),
+        yoke: images.add(crate::wire::roll_yoke()),
     };
     spawn_windows(&mut commands, view_image.0.clone(), &icons, &pics);
 

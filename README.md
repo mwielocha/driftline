@@ -40,18 +40,19 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
-Thrusters (a flight stick drawn from above and, beside it, a thrust
-lever: press on either and move the mouse, the pointer held still and
+Thrusters (a flight stick drawn from above, a thrust lever and a roll
+yoke: press on one and move the mouse, the pointer held still and
 hidden meanwhile (the view doesn't turn). The stick pushes the ship any
 way across, as hard as it is pushed, the thrusters on the far side
 firing; the lever pushes it ahead or astern on the thrusters fore and
-aft (the main engine left to W and S). Let go, they spring back to the
-middle. Both show what the ship is doing whoever flies it: the grip
-where the thrusters are pushing it across, an amber ring on the gate
-where it is turning (the arrows, right-drag steering, the autopilot),
-the lever's handle its push ahead or astern, the main engine's too.
-Under them the main engine's switch, Main engine off / on, lit amber
-while it is off),
+aft (the main engine left to W and S); the yoke, dragged left or right,
+rolls it that way. Let go, they spring back to the middle. All show
+what the ship is doing whoever flies it: the grip where the thrusters
+are pushing it across, an amber ring on the stick's gate where it is
+turning (the arrows, right-drag steering, the autopilot), the lever's
+handle its push ahead or astern, the main engine's too, and the yoke
+tilting as it rolls, up to 60 degrees at full rate. Under them the main
+engine's switch, Main engine off / on, lit amber while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
@@ -75,7 +76,7 @@ behind (no target picked, no camera turned).
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
 | A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Thrusters window |
-| Z / X | thrust down / up (the top / bottom thruster) |
+| Z / X | fire the bottom / top thruster: the ship goes up / down (held, each thruster on the keys builds up to full thrust in 1.2 s, and stops when let go) |
 | 0 | main engine off / on (or Main engine off / on in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
@@ -94,7 +95,7 @@ behind (no target picked, no camera turned).
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
 | Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
-| , / . | time acceleration down / up (x0, paused, then x1 to x10000: , at x1 pauses, . un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
+| [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
@@ -241,8 +242,9 @@ ship can) or is about to lose it from sensor range.
 
 The Flight window is an instrument panel that keeps its size: the system
 and the clock, speed and altitude read-outs against the nearest world,
-bars for the engine's thrust (green for the main engine, amber for the
-retros) and the fuel, the time rate, and one status line (docking, the
+bars for the thrust (green for the main engine, amber for the retros;
+with the engine idle, how hard the thrusters are pushing the ship) and
+the fuel, the time rate, and one status line (docking, the
 autopilot, matching speed or holding station, facing, the engine, or
 coasting). The velocity markers, the target's and the locked ship's
 squares show in the outside view
@@ -281,7 +283,7 @@ slides clear on the thrusters if the station is in the way; arriving at
 one, it hands over to the docking computer. The HUD shows what it is
 doing.
 
-A typical approach by hand: Tab to the station, T to face it, . to speed time up,
+A typical approach by hand: Tab to the station, T to face it, ] to speed time up,
 W to burn towards it, then turn round until the green ring sits in the
 middle of the rear view (B) and burn to slow down (S only trims small speeds); close in, hold V until the relative speed is zero,
 and press L.
@@ -919,13 +921,18 @@ longer ones with short pauses. Each turret carries 6,000 rounds in its
 magazine (ten minutes of a Mk1 firing flat out: a few fights) and falls
 silent when it is empty; the Ordnance tab refills it, 0.4 cr a round (a
 turret new to a slot comes full). The traffic's never run out. The
-Weapon control window draws each turret from above, in a box like a
-missile's tube, by its mark, flashing yellow while it fires and
-red while it pauses; beside it its magazine as a bar, green, then amber
-under half, red under a fifth; under it how many rounds a second it is
-firing (falling as it heats, amber then; 0 when it isn't firing, 0 in
-red while it is shut down to cool) and the share of its rounds left; and
-it sets their mode,
+Weapon control window gives each turret a tile, the tiles sharing the
+card's width: its picture from above, in a box like a missile's tube,
+by its mark, flashing yellow while it fires and red while it pauses
+(the tile's border amber then); beside it its magazine as a bar, green,
+then amber under half, red under a fifth. With one or two turrets the
+tiles are wide and give beside the picture its model and rate of fire,
+what it is doing (FIRING and the rate it fires at as it heats, COOLING
+and the seconds until it is back, or idle) and its heat, the share of
+its rounds left and its health, and a heat bar (green, amber as it
+slows, red counting down the shutdown); with more they are compact,
+the rate and the rounds left under the picture. The window also
+sets their mode,
 with the mouse: Off; Defence, shooting only at missiles coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
 locked ship, if it is that near; and Auto, both, missiles first. A new

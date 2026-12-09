@@ -350,6 +350,89 @@ pub fn lever_handle() -> Image {
     c.image()
 }
 
+/// the roll control's face and its yoke, px on screen; where the yoke's
+/// hub sits on the face (a share of its height)
+pub const ROLL_W: u32 = 100;
+pub const ROLL_H: u32 = STICK_GATE;
+pub const YOKE: (u32, u32) = (84, 44);
+pub const YOKE_AT: f32 = 0.62;
+
+/// The roll control's face: a scale on an arc over the yoke, a tick each
+/// 15 degrees out to 60 either way, the upright bolder; curved arrows at
+/// its ends for rolling left and right; a plate round it.
+pub fn roll_gate() -> Image {
+    let (w, h) = (ROLL_W, ROLL_H);
+    let mut c = Canvas::new(w, h);
+    let (sw, sh) = ((w * 2) as f32, (h * 2) as f32);
+    let k = sw * 0.04;
+    let cut = sw * 0.1;
+    let plate = [(k + cut, k), (sw - k - cut, k), (sw - k, k + cut), (sw - k, sh - k - cut), (sw - k - cut, sh - k), (k + cut, sh - k), (k, sh - k - cut), (k, k + cut)];
+    for i in 0..plate.len() {
+        c.line(plate[i], plate[(i + 1) % plate.len()], FAINT);
+    }
+    // the scale: an arc round the yoke's hub, above it
+    let (cx, cy) = (sw * 0.5, sh * YOKE_AT);
+    let r = sw * 0.42;
+    let up = -std::f32::consts::FRAC_PI_2;
+    let deg = std::f32::consts::PI / 180.0;
+    c.arc((cx, cy), r, up - 60.0 * deg, up + 60.0 * deg, GREEN);
+    for i in -4i32..=4 {
+        let a = up + i as f32 * 15.0 * deg;
+        let (inner, col) = if i == 0 { (r * 0.78, GREEN) } else if i.abs() == 4 { (r * 0.84, GREEN) } else { (r * 0.9, FAINT) };
+        c.line((cx + inner * a.cos(), cy + inner * a.sin()), (cx + r * a.cos(), cy + r * a.sin()), col);
+    }
+    // a pointer at the top, fixed: the yoke's upright against it
+    c.line((cx, cy - r - sw * 0.02), (cx - sw * 0.03, cy - r - sw * 0.07), GREEN);
+    c.line((cx, cy - r - sw * 0.02), (cx + sw * 0.03, cy - r - sw * 0.07), GREEN);
+    c.line((cx - sw * 0.03, cy - r - sw * 0.07), (cx + sw * 0.03, cy - r - sw * 0.07), GREEN);
+    // curved arrows past the scale's ends: roll left, roll right
+    for s in [-1.0f32, 1.0] {
+        let a0 = up + s * 66.0 * deg;
+        let a1 = up + s * 84.0 * deg;
+        let ra = r * 1.0;
+        c.arc((cx, cy), ra, a0.min(a1), a0.max(a1), GREEN);
+        let tip = (cx + ra * a1.cos(), cy + ra * a1.sin());
+        // the head, pointing along the arc
+        let along = (-(a1).sin() * s, a1.cos() * s);
+        let out = (a1.cos(), a1.sin());
+        let l = sw * 0.05;
+        c.line(tip, (tip.0 - along.0 * l + out.0 * l * 0.6, tip.1 - along.1 * l + out.1 * l * 0.6), GREEN);
+        c.line(tip, (tip.0 - along.0 * l - out.0 * l * 0.6, tip.1 - along.1 * l - out.1 * l * 0.6), GREEN);
+    }
+    c.image()
+}
+
+/// The yoke from behind, as a pilot holds it: a bar across with a grip
+/// rising at each end, the hub in the middle on its column, an upright
+/// mark on the hub to read the roll by.
+pub fn roll_yoke() -> Image {
+    let (w, h) = YOKE;
+    let mut c = Canvas::new(w, h);
+    let (sw, sh) = ((w * 2) as f32, (h * 2) as f32);
+    let (cx, cy) = (sw * 0.5, sh * 0.5);
+    let tau = std::f32::consts::TAU;
+    // the bar across, two lines
+    let (x0, x1) = (sw * 0.16, sw * 0.84);
+    c.line((x0, cy - sh * 0.06), (x1, cy - sh * 0.06), GREEN);
+    c.line((x0, cy + sh * 0.06), (x1, cy + sh * 0.06), GREEN);
+    // the grips: rounded uprights at the ends, rising and falling past
+    // the bar
+    for x in [sw * 0.1, sw * 0.9] {
+        let (gw, top, bot) = (sw * 0.06, sh * 0.12, sh * 0.88);
+        c.line((x - gw, top + gw), (x - gw, bot - gw), GREEN);
+        c.line((x + gw, top + gw), (x + gw, bot - gw), GREEN);
+        c.arc((x, top + gw), gw, std::f32::consts::PI, tau, GREEN);
+        c.arc((x, bot - gw), gw, 0.0, std::f32::consts::PI, GREEN);
+        // the thumb switch on its top
+        c.arc((x, top + gw * 2.2), gw * 0.45, 0.0, tau, FAINT);
+    }
+    // the hub, and the mark on it
+    c.arc((cx, cy), sh * 0.2, 0.0, tau, GREEN);
+    c.arc((cx, cy), sh * 0.1, 0.0, tau, FAINT);
+    c.line((cx, cy - sh * 0.2), (cx, cy - sh * 0.42), GREEN);
+    c.image()
+}
+
 /// A small ring: where the ship is turning, on the stick's gate.
 pub fn turn_ring() -> Image {
     let n = 14;
