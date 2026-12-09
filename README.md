@@ -40,6 +40,10 @@ them to a system whose economy pays more, sell, repeat.
 
 The HUD is a set of windows, each with a title bar and an x to close
 it: Flight (where you are, time, speed, what the ship is doing),
+Thrusters (the thrusters by hand, laid out as they sit round the ship:
+top, left, right and bottom, each button held to fire that thruster, its
+arrow the way it pushes the ship; the main engine's switch in the
+middle, a bell nozzle struck through and lit amber while it is off),
 Systems (the ship's profile, its hull and each system's durability,
 credits and cargo), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
@@ -62,8 +66,9 @@ behind (no target picked, no camera turned).
 | Keys | |
 |---|---|
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
-| A / D | thrust left / right on the attitude thrusters (sideways as the forward view has it); also buttons in the Flight window, held |
-| 0 | main engine off / on (or Engine in the Flight window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed; it comes on again on undocking |
+| A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); also buttons in the Thrusters window, held |
+| shift+W / shift+S | fire the bottom / top thruster: the ship goes up / down |
+| 0 | main engine off / on (or its switch in the Thrusters window, lit amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |

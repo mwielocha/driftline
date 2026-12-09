@@ -486,7 +486,8 @@ fn add_quad(
     }
     let dirs: Vec<Vec3> = match nozzles {
         Nozzles::Retro => vec![-Vec3::Z],
-        Nozzles::Side => vec![tangent, -tangent, out],
+        // (and one aft, for pushing ahead with the main engine off)
+        Nozzles::Side => vec![tangent, -tangent, out, Vec3::Z],
     };
     for dir in dirs {
         // in pairs, side by side across the nozzle's direction

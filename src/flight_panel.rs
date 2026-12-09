@@ -150,7 +150,12 @@ pub fn update(
         } else if p.x > 0.0 {
             w.push("right");
         }
-        format!("THRUSTERS: {}", w.join(" and "))
+        if p.y > 0.0 {
+            w.push("up");
+        } else if p.y < 0.0 {
+            w.push("down");
+        }
+        format!("THRUSTERS: {}", w.join(", "))
     } else if ship.thrust > 0.0 {
         "MAIN ENGINE".to_string()
     } else if ship.thrust < 0.0 {
