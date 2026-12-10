@@ -269,6 +269,22 @@ pub fn key_button_with(parent: &mut ChildSpawnerCommands, label: &str, keys: &[K
     key_observers(spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold }, extra), true));
 }
 
+/// A key button `height` px tall, its label in the middle both ways
+/// (filling the width it is given).
+pub fn key_button_tall(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], height: f32, extra: impl Bundle) {
+    let mut e = spawn_button(parent, label, (KeyButton { keys: keys.to_vec(), hold: false }, extra), true);
+    e.insert(Node {
+        flex_grow: 1.0,
+        height: Val::Px(height),
+        padding: UiRect::axes(Val::Px(7.0), Val::Px(3.0)),
+        border: UiRect::all(Val::Px(1.0)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    });
+    key_observers(e);
+}
+
 /// A small key button, its text smaller: filling what it is put in, its
 /// label in the middle.
 pub fn key_button_small(parent: &mut ChildSpawnerCommands, label: &str, keys: &[KeyCode], extra: impl Bundle) {

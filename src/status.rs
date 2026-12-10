@@ -73,10 +73,10 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
         }
     });
     // the main engine's switch and the headlights', under the ship
-    // (two columns of a width, whatever their words)
-    b.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(2, 1.0), column_gap: Val::Px(4.0), width: Val::Px(PW), ..default() }).with_children(|r| {
-        crate::hud_window::key_button_with(r, "Main engine off (0)", &[KeyCode::Digit0], false, crate::hud::EngineButton);
-        crate::hud_window::key_button_with(r, "Headlights (9)", &[KeyCode::Digit9], false, crate::hud::HeadlightButton);
+    // (one over the other, the window's width; the engine's twice as tall)
+    b.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), width: Val::Px(PW), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|r| {
+        crate::hud_window::key_button_tall(r, "Main engine off (0)", &[KeyCode::Digit0], 44.0, crate::hud::EngineButton);
+        crate::hud_window::key_button_tall(r, "Headlights (9)", &[KeyCode::Digit9], 22.0, crate::hud::HeadlightButton);
     });
     // the hull
     b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|r| {
