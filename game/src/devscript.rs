@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
-//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -227,6 +227,13 @@ fn run(
                 commands
                     .spawn(Screenshot::primary_window())
                     .observe(save_to_disk(arg.to_string()));
+            }
+            // the window W by H (logical pixels)
+            "winsize" => {
+                let v: Vec<f32> = arg.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                if let ([w, h], Some((_, mut win))) = (v.as_slice(), windows.iter_mut().next()) {
+                    win.resolution.set(*w, *h);
+                }
             }
             "click" | "press" => {
                 // left click at window position "X Y" (logical pixels); a

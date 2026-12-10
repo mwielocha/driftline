@@ -3,8 +3,8 @@
 //!
 //! A freighter's containers come off its racks, the last loaded first,
 //! and drift clear of the rod; a container holds up to `CONTAINER_T` t,
-//! and a good's tonnes are shared out among as few as take them (5 t in
-//! three: 2, 2 and 1). A small ship (no racks) puts its cargo out of the
+//! and a good's tonnes are shared out among as few as take them (14 t in
+//! three: 5, 5 and 4). A small ship (no racks) puts its cargo out of the
 //! hull as 1 t crates. Either kind drifts, to be fetched by a drone; all
 //! of it goes with the system when the player leaves it.
 //!
@@ -268,13 +268,13 @@ mod tests {
     #[test]
     fn loads_are_shared_out() {
         let mut take = [0; N_GOODS];
-        take[0] = 5;
+        take[0] = 14;
         take[2] = 2;
         let c = split(true, &take);
-        assert_eq!(c, vec![(0, 2), (0, 2), (0, 1), (2, 2)]);
+        assert_eq!(c, vec![(0, 5), (0, 5), (0, 4), (2, 2)]);
         assert!(c.iter().all(|k| k.1 <= CONTAINER_T));
         let s = split(false, &take);
-        assert_eq!(s.len(), 7);
+        assert_eq!(s.len(), 16);
         assert!(s.iter().all(|k| k.1 == 1));
     }
 

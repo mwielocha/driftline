@@ -372,11 +372,11 @@ pub fn spawn_repairs(p: &mut ChildSpawnerCommands) {
 }
 
 /// Whether system `s` can be mended where the ship is docked: one inside
-/// the hull (targeting computer, autopilot, jump drive) at any station,
-/// one out on it (the engines, thrusters, what is in its external slots)
-/// only at a shipyard. (So a ship is never stuck without its jump drive.)
+/// the hull (targeting computer, autopilot, jump drive), and the engines
+/// and thrusters, at any station; what is in its external slots only at a
+/// shipyard. (So a ship is never stuck without its drive or its engines.)
 fn mendable(s: Sys, yard: bool) -> bool {
-    yard || !s.external()
+    yard || !s.external() || s.drive()
 }
 
 /// Whether the station the ship is docked at has a shipyard.
@@ -423,7 +423,7 @@ fn repair(ship: &mut Ship, line: Line, yard: bool, msg: &mut crate::player::Mess
         return;
     };
     if !ok {
-        msg.show("That's mended at a shipyard: the hull and what is out on it (engines, thrusters, the external slots).");
+        msg.show("That's mended at a shipyard: the hull and what is in the external slots.");
         return;
     }
     if ship.credits < cost {
@@ -534,7 +534,7 @@ pub fn repairs(mut commands: Commands, ship: Res<Ship>, model: Res<crate::world:
         }
         if !yard && all.iter().any(|x| !x.2) {
             l.spawn((
-                Text::new("No shipyard here: what is inside the hull (targeting computer, autopilot, jump drive) is mended here; the hull, and what is out on it (engines, thrusters, the external slots), at a shipyard."),
+                Text::new("No shipyard here: the engines, thrusters and what is inside the hull (targeting computer, autopilot, jump drive) are mended here; the hull, and what is in the external slots, at a shipyard."),
                 text(12.0, DIM),
                 Node { margin: UiRect::bottom(Val::Px(4.0)), max_width: Val::Px(520.0), ..default() },
             ));

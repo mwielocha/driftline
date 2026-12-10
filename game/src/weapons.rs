@@ -898,8 +898,8 @@ pub fn spawn_crate(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials
         .spawn((
             Transform::default(),
             Visibility::Inherited,
-            // (a container 3 m long; a crate about 1)
-            Debris { pos, t, vel, rot, spin, radius: if small { 0.9 } else { 1.6 } },
+            // (a container 3 m long; a crate under 1)
+            Debris { pos, t, vel, rot, spin, radius: if small { 0.6 } else { 1.6 } },
             SystemEntity,
             Crate { id: CRATE_IDS + (rng.next_u64() % 0x0FFF_FFFF) as u32, good, tons, small },
         ))

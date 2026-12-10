@@ -32,7 +32,7 @@ pub const CONTAINER_L: f32 = 3.0;
 /// one rod segment, m: a container long, with room for its collar
 pub const SEGMENT: f32 = CONTAINER_L + 0.6;
 /// tonnes a container carries (every one the same)
-pub const CONTAINER_T: u32 = 2;
+pub const CONTAINER_T: u32 = 6;
 /// tonnes of fuel a tank holds
 pub const TANK_T: f32 = 2.5;
 /// fuel a jump burns, t per ly, for a ship of `REF_MASS` t
@@ -675,13 +675,13 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Mule", "small freighter", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 4, side: 4, rod: 1, reactor: 4, tank_design: 2, accent: [0.85, 0.45, 0.12], ..freighter(Racks::Pair, 12) }),
         class("Dart", "fast courier", ShipSpec { cabin: Cabin::Bullet, retro: 5, body: 5, side: 5, rod: 2, reactor: 5, tank_design: 3, paint: grey, accent: [0.75, 0.2, 0.1], stock_engines: 2, tanks: 4, ..freighter(Racks::Pair, 12) }),
         class("Tanker", "long-range freighter", ShipSpec { cabin: Cabin::Dome, retro: 1, body: 2, side: 1, rod: 3, reactor: 2, tank_design: 5, cabin_r: 1.5, tanks: 12, accent: [0.8, 0.55, 0.1], ..freighter(Racks::Cross, 24) }),
-        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 0, body: 0, side: 0, rod: 0, reactor: 1, tank_design: 1, cabin_r: 1.5, tanks: 4, paint: olive, accent: [0.85, 0.85, 0.82], ..freighter(Racks::Cross, 32) }),
+        class("Mayak", "small freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 0, body: 0, side: 0, rod: 0, reactor: 1, tank_design: 1, cabin_r: 1.5, tanks: 4, paint: olive, accent: [0.85, 0.85, 0.82], ..freighter(Racks::Pair, 36) }),
         class("Drayman", "freighter", ShipSpec { cabin: Cabin::TwinBall, retro: 3, body: 3, side: 3, rod: 4, reactor: 3, tank_design: 0, cabin_r: 1.5, tanks: 4, paint: sage, ..freighter(Racks::Ring, 48) }),
         class("Ox", "hauler", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 1, side: 4, rod: 5, reactor: 0, tank_design: 2, cabin_r: 1.5, tanks: 4, paint: sand, accent: [0.45, 0.3, 0.15], ..freighter(Racks::Ring, 48) }),
-        class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Dome, retro: 2, body: 0, side: 2, rod: 0, reactor: 5, tank_design: 1, cabin_r: 1.6, tanks: 8, antennas: 3, accent: [0.2, 0.2, 0.22], ..freighter(Racks::Ring, 64) }),
-        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 5, body: 4, side: 5, rod: 1, reactor: 4, tank_design: 3, cabin_r: 1.6, tanks: 8, body_len: 10.8, paint: ivory, ..freighter(Racks::Ring, 80) }),
+        class("Odyssey", "deep-space freighter", ShipSpec { cabin: Cabin::Dome, retro: 2, body: 0, side: 2, rod: 0, reactor: 5, tank_design: 1, cabin_r: 1.6, tanks: 8, antennas: 3, accent: [0.2, 0.2, 0.22], ..freighter(Racks::Cross, 72) }),
+        class("Carrack", "medium freighter", ShipSpec { cabin: Cabin::Soyuz, retro: 5, body: 4, side: 5, rod: 1, reactor: 4, tank_design: 3, cabin_r: 1.6, tanks: 8, body_len: 10.8, paint: ivory, ..freighter(Racks::Ring, 96) }),
         class("Barge", "bulk carrier", ShipSpec { cabin: Cabin::Bullet, retro: 1, body: 5, side: 1, rod: 4, reactor: 2, tank_design: 0, cabin_r: 1.6, tanks: 8, body_len: 10.8, paint: sand, accent: [0.3, 0.28, 0.24], ..freighter(Racks::Wide, 144) }),
-        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 3, side: 3, rod: 2, reactor: 3, tank_design: 4, cabin_r: 1.6, tanks: 12, body_len: 10.8, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..freighter(Racks::Double, 220) }),
+        class("Hauler", "heavy freighter", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 3, side: 3, rod: 2, reactor: 3, tank_design: 4, cabin_r: 1.6, tanks: 12, body_len: 10.8, antennas: 3, paint: blue_grey, accent: [0.15, 0.3, 0.6], stock_engines: 2, ..freighter(Racks::Wide, 216) }),
         class("Leviathan", "bulk carrier", ShipSpec { cabin: Cabin::TwinBall, retro: 0, body: 2, side: 0, rod: 3, reactor: 5, tank_design: 5, cabin_r: 1.7, tanks: 12, body_len: 10.8, paint: grey, stock_engines: 2, ..freighter(Racks::Double, 264) }),
         class("Colossus", "super freighter", ShipSpec { cabin: Cabin::Dome, retro: 4, body: 4, side: 4, rod: 5, reactor: 1, tank_design: 2, cabin_r: 1.7, tanks: 12, body_len: 10.8, antennas: 3, accent: [0.6, 0.12, 0.1], stock_engines: 3, ..freighter(Racks::Double, 396) }),
         // ---- warships: no rod, an armoured body, a small hold in it
