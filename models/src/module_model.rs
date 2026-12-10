@@ -65,15 +65,6 @@ impl Parts<'_, '_, '_> {
     }
 }
 
-/// The mark's colour, on the stripes round each module of that mark.
-pub(crate) fn mark_colour(mk: u8) -> [f32; 3] {
-    match mk {
-        1 => [0.2, 0.75, 0.35],
-        2 => [0.95, 0.65, 0.15],
-        _ => [0.85, 0.2, 0.15],
-    }
-}
-
 /// Build module `index` (of `MODULES`) under `root`: its size across, m,
 /// to frame it.
 pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, index: usize) -> f32 {
@@ -81,7 +72,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
     if index >= MODULES.len() {
         let e = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(FRAC_PI_2)), Visibility::Inherited)).id();
         commands.entity(root).add_child(e);
-        crate::weapons::build_missile(commands, e, meshes, materials, index - MODULES.len(), false);
+        crate::missile::build_missile(commands, e, meshes, materials, index - MODULES.len(), false);
         return 1.2;
     }
     let m = &MODULES[index];
@@ -148,7 +139,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
 fn jammer(p: &mut Parts, mk: u8) -> f32 {
     let body = p.mat([0.22, 0.24, 0.27], 0.6, 0.45);
     let fin = p.mat([0.5, 0.51, 0.53], 0.9, 0.3);
-    let stripe = p.mat(crate::module_model::mark_colour(mk), 0.3, 0.5);
+    let stripe = p.mat(crate::modules::mark_colour(mk), 0.3, 0.5);
     let lamp = p.glow([1.0, 0.3, 0.2], 0.6);
     p.add(Cuboid::new(1.5, 0.7, 1.0), &body, Transform::from_xyz(0.0, -0.4, 0.0));
     p.add(Cuboid::new(1.52, 0.1, 1.02), &stripe, Transform::from_xyz(0.0, -0.15, 0.0));

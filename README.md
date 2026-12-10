@@ -11,6 +11,29 @@ The project pins Rust 1.97.1 in `rust-toolchain.toml` (Bevy 0.20 needs it);
 rustup installs it on first build. Dependencies are optimised even in dev
 builds, so the first build takes a few minutes.
 
+A dev build (`cargo run`) is optimised too and runs as a release one does
+(no overflow or debug checks), but builds incrementally: after an edit to
+the game, about 10 seconds against about 45 for `cargo run --release`.
+Run the binary directly (`target/*/driftline`) with
+`BEVY_ASSET_ROOT=game` set, so it finds its assets.
+
+The code is a workspace of three crates, so what changes rarely is built
+once and left alone:
+
+- `core/` (`game_core`): the data and what is worked out from it alone:
+  the galaxy and its systems, goods and prices, factions, ship classes
+  and modules, missiles' specs, objects' kinds, the procedural textures
+  and drawings (`rng`, `ships`, `galaxy`, `market`, `factions`,
+  `modules`, `weapons`, `objects`, `textures`, `wire`).
+- `models/`: the 3D models, built from the data: ships (hull, racks,
+  containers, crates, external slots), modules, missiles, drones and their
+  cradles, stations, objects in space, faction decals.
+- `game/`: the game (the `driftline` binary, and its `assets/`): flight,
+  the simulation, the traffic, weapons, the HUD and screens. A game module
+  whose data or models moved keeps its name and re-exports them (for
+  example `crate::ships`, `crate::ship_model`), so its users read as
+  before.
+
 ## Playing
 
 The game opens on the start screen: one of the galaxy's stars, picked
@@ -331,7 +354,7 @@ just above the surface and fading outwards, lit by the star, reddening
 round the terminator, with a thin haze over the disc, thicker towards its
 edge. Ocean worlds glow blue, cloud worlds and gas giants a warm gold,
 ice giants cyan, deserts and lava worlds a thin orange. It is a shader on
-a shell round the planet (assets/shaders/atmosphere.wesl) that traces each
+a shell round the planet (game/assets/shaders/atmosphere.wesl) that traces each
 view ray past the planet and glows by how low it skims through the air.
 
 Surfaces are detailed at every distance. Each world's texture is made in
@@ -699,7 +722,7 @@ screen, a point growing to a big disc in a second and a half, braking,
 holds a moment, then eases back to the size it is from the jump point
 (it is drawn closer or further off than it is; nothing else moves). It is a
 full-screen shader
-(assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
+(game/assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
 middle of the screen, with spiral streaks towards it; the picture is
 mirrored at its edges as it is drawn in, so the screen stays full.
 
@@ -1653,7 +1676,7 @@ title screen says which version wrote it.
 - `status.rs`: the Systems window (the profile drawn from the model) and the repairs list.
 - `textures.rs`: planet, moon and asteroid surfaces (colour, relief as a
   normal map, lava glow), rings and the starfield, generated in code.
-- `assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what
+- `game/assets/shaders/surface_detail.wesl`: fine detail on worlds beyond what
   their textures hold, so they stay sharp up close.
 - `devscript.rs`: for testing without a keyboard, e.g.
   `DRIFTLINE_SCRIPT="60:tap L,90:hold W,200:rel W,201:shot out.png,202:quit" cargo run`

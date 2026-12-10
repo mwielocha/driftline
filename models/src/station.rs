@@ -18,11 +18,9 @@
 //! with room in front of it for a ship. The solar arrays turn to face the
 //! star.
 
-use crate::player::SimClock;
 use crate::rng::Rng;
 use crate::ship_model::lathe;
 use crate::textures;
-use crate::world::SystemModel;
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
@@ -38,20 +36,20 @@ pub struct StationRoot;
 /// Its panels face its local +Z before turning.
 #[derive(Component)]
 pub struct SolarWing {
-    base: Quat,
-    axis: Vec3,
+    pub base: Quat,
+    pub axis: Vec3,
 }
 
 /// A light that flashes: on for `duty` of each `period` seconds.
 #[derive(Component)]
 pub struct Blink {
-    period: f32,
-    phase: f32,
-    duty: f32,
+    pub period: f32,
+    pub phase: f32,
+    pub duty: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Mat {
+pub enum Mat {
     White,
     Beige,
     Metal,
@@ -64,7 +62,7 @@ enum Mat {
     Container(u8),
 }
 
-const CONTAINER: [[f32; 3]; 7] = [
+pub const CONTAINER: [[f32; 3]; 7] = [
     [0.85, 0.40, 0.12],
     [0.14, 0.30, 0.58],
     [0.60, 0.13, 0.10],
@@ -84,17 +82,17 @@ pub struct DockPort {
 
 /// a clear corridor in front of each docking port, for a ship to come in
 /// along and sit in while docked, m
-const SHIP_ROOM: f32 = 60.0;
-const CORRIDOR_R: f32 = 4.4;
+pub const SHIP_ROOM: f32 = 60.0;
+pub const CORRIDOR_R: f32 = 4.4;
 
 /// A solar wing's collision box, turning with the wing.
 #[derive(Clone, Copy, Debug)]
 pub struct WingShape {
-    pos: Vec3,
-    base: Quat,
-    axis: Vec3,
-    centre: Vec3,
-    half: Vec3,
+    pub pos: Vec3,
+    pub base: Quat,
+    pub axis: Vec3,
+    pub centre: Vec3,
+    pub half: Vec3,
 }
 
 /// What a ship can bump into: boxes in the station's frame (the parts,
@@ -103,19 +101,19 @@ pub struct WingShape {
 #[derive(Clone, Default, Debug)]
 pub struct StationShape {
     pub radius: f32,
-    boxes: Vec<(Vec3, Vec3)>,
-    wings: Vec<WingShape>,
+    pub boxes: Vec<(Vec3, Vec3)>,
+    pub wings: Vec<WingShape>,
     /// where its owner's tag is sprayed: on a module's bare hull, out in
     /// the open (the patch's +Y out of the hull, its Z along it)
-    tag: Option<Transform>,
+    pub tag: Option<Transform>,
 }
 
 /// a faction's tag on a station, m across
-const TAG: f32 = 1.7;
+pub const TAG: f32 = 1.7;
 
 /// How a solar wing is turned, with the star in direction `sun` (station
 /// frame): its blankets face the star across its axis.
-fn wing_rotation(base: Quat, axis: Vec3, sun: Vec3) -> Option<Quat> {
+pub fn wing_rotation(base: Quat, axis: Vec3, sun: Vec3) -> Option<Quat> {
     let s = base.inverse() * sun;
     let across = s - axis * s.dot(axis);
     if across.length_squared() < 1e-6 {
@@ -130,7 +128,7 @@ fn wing_rotation(base: Quat, axis: Vec3, sun: Vec3) -> Option<Quat> {
 }
 
 /// a sphere at `p` of radius `r` against a box: the way out and how deep
-fn sphere_box(p: Vec3, r: f32, min: Vec3, max: Vec3) -> Option<(Vec3, f32)> {
+pub fn sphere_box(p: Vec3, r: f32, min: Vec3, max: Vec3) -> Option<(Vec3, f32)> {
     let closest = p.clamp(min, max);
     let d = p - closest;
     let dist = d.length();
@@ -182,56 +180,56 @@ impl StationShape {
     }
 }
 
-const AXES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
+pub const AXES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
 
 /// module radius
-const MOD_R: f32 = 2.1;
+pub const MOD_R: f32 = 2.1;
 /// node radius and length
-const NODE_R: f32 = 2.3;
-const NODE_L: f32 = 4.8;
+pub const NODE_R: f32 = 2.3;
+pub const NODE_L: f32 = 4.8;
 /// how far below the core node the truss runs
-const TRUSS_Y: f32 = 9.0;
+pub const TRUSS_Y: f32 = 9.0;
 /// half the truss cross-section (height, depth)
-const TRUSS_HY: f32 = 1.6;
-const TRUSS_HZ: f32 = 2.2;
+pub const TRUSS_HY: f32 = 1.6;
+pub const TRUSS_HZ: f32 = 2.2;
 /// truss solar wings: how far the blankets reach from the truss, their width
-const WING_REACH: f32 = 32.0;
-const BLANKET_W: f32 = 4.6;
+pub const WING_REACH: f32 = 32.0;
+pub const BLANKET_W: f32 = 4.6;
 /// size of a solar cell tile in metres (the texture holds 4 x 4 cells)
-const CELL_TILE: f32 = 2.4;
+pub const CELL_TILE: f32 = 2.4;
 
 #[derive(Clone, Copy)]
-struct Aabb {
-    min: Vec3,
-    max: Vec3,
+pub struct Aabb {
+    pub min: Vec3,
+    pub max: Vec3,
 }
 
 impl Aabb {
-    fn new(a: Vec3, b: Vec3) -> Self {
+    pub fn new(a: Vec3, b: Vec3) -> Self {
         Aabb {
             min: a.min(b),
             max: a.max(b),
         }
     }
-    fn hits(&self, o: &Aabb) -> bool {
+    pub fn hits(&self, o: &Aabb) -> bool {
         self.min.cmplt(o.max).all() && o.min.cmplt(self.max).all()
     }
 }
 
 /// the box around a cylinder from `at` along axis `dir`, slightly shrunk at
 /// its base so it may touch what it is attached to
-fn cyl_box(at: Vec3, dir: Vec3, len: f32, r: f32) -> Aabb {
+pub fn cyl_box(at: Vec3, dir: Vec3, len: f32, r: f32) -> Aabb {
     let a = at + dir * 0.3;
     let b = at + dir * len;
     let side = Vec3::ONE - dir.abs();
     Aabb::new(a - side * r, b + side * r)
 }
 
-fn perp(dir: Vec3) -> impl Iterator<Item = Vec3> {
+pub fn perp(dir: Vec3) -> impl Iterator<Item = Vec3> {
     AXES.into_iter().filter(move |a| a.dot(dir).abs() < 0.5)
 }
 
-fn empty_mesh() -> Mesh {
+pub fn empty_mesh() -> Mesh {
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, Vec::<[f32; 3]>::new())
@@ -240,7 +238,7 @@ fn empty_mesh() -> Mesh {
 }
 
 /// a box from `a` to `b` (a beam), `t` thick
-fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {
+pub fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {
     let d = b - a;
     (
         Mesh::from(Cuboid::new(t, d.length(), t)),
@@ -250,7 +248,7 @@ fn beam(a: Vec3, b: Vec3, t: f32) -> (Mesh, Transform) {
 
 /// a thin solar blanket, `w` x `l` in its XY plane, its cells tiled at
 /// their real size
-fn blanket(w: f32, l: f32) -> Mesh {
+pub fn blanket(w: f32, l: f32) -> Mesh {
     let mut m = Mesh::from(Cuboid::new(w, l, 0.06));
     if let Some(VertexAttributeValues::Float32x2(uv)) = m.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
         for t in uv.iter_mut() {
@@ -261,85 +259,85 @@ fn blanket(w: f32, l: f32) -> Mesh {
     m
 }
 
-struct Wing {
-    pos: Vec3,
-    base: Quat,
-    axis: Vec3,
-    panels: Mesh,
-    frame: Mesh,
+pub struct Wing {
+    pub pos: Vec3,
+    pub base: Quat,
+    pub axis: Vec3,
+    pub panels: Mesh,
+    pub frame: Mesh,
 }
 
-struct LightSpec {
-    pos: Vec3,
-    color: [f32; 3],
-    size: f32,
-    blink: Option<Blink>,
+pub struct LightSpec {
+    pub pos: Vec3,
+    pub color: [f32; 3],
+    pub size: f32,
+    pub blink: Option<Blink>,
 }
 
 /// A module's hull, for a faction's tag: where it is, and what is on its
 /// skin already (angles round it, and how far along, of windows,
 /// antennas, wings; a panel strip runs its length)
-struct Hull {
-    at: Vec3,
-    dir: Vec3,
-    len: f32,
-    taken: Vec<(f32, f32)>,
-    strip: Option<f32>,
+pub struct Hull {
+    pub at: Vec3,
+    pub dir: Vec3,
+    pub len: f32,
+    pub taken: Vec<(f32, f32)>,
+    pub strip: Option<f32>,
 }
 
-struct Builder {
-    rng: Rng,
-    hulls: Vec<Hull>,
-    parts: HashMap<Mat, Mesh>,
-    claimed: Vec<Aabb>,
+pub struct Builder {
+    pub rng: Rng,
+    pub hulls: Vec<Hull>,
+    pub parts: HashMap<Mat, Mesh>,
+    pub claimed: Vec<Aabb>,
     /// the parts themselves, for collisions
-    solids: Vec<Aabb>,
-    wing_shapes: Vec<WingShape>,
-    wings: Vec<Wing>,
-    lights: Vec<LightSpec>,
-    modules: u32,
-    max_modules: u32,
+    pub solids: Vec<Aabb>,
+    pub wing_shapes: Vec<WingShape>,
+    pub wings: Vec<Wing>,
+    pub lights: Vec<LightSpec>,
+    pub modules: u32,
+    pub max_modules: u32,
     /// share of modules in the beige finish
-    beige: f64,
+    pub beige: f64,
     /// 0 (a small outpost) to 1 (a big city in orbit)
-    size: f32,
-    ports: Vec<DockPort>,
-    min_ports: usize,
-    racks: u32,
-    min_racks: u32,
+    pub size: f32,
+    pub ports: Vec<DockPort>,
+    pub min_ports: usize,
+    pub racks: u32,
+    pub min_racks: u32,
     /// free ports not used yet: (where, facing); closed with hatches at the end
-    spare: Vec<(Vec3, Vec3)>,
+    pub spare: Vec<(Vec3, Vec3)>,
 }
 
 impl Builder {
-    fn f(&mut self, lo: f32, hi: f32) -> f32 {
+    pub fn f(&mut self, lo: f32, hi: f32) -> f32 {
         self.rng.range(lo as f64, hi as f64) as f32
     }
-    fn chance(&mut self, p: f64) -> bool {
+    pub fn chance(&mut self, p: f64) -> bool {
         self.rng.f64() < p
     }
 
-    fn add(&mut self, m: Mat, mesh: Mesh, t: Transform) {
+    pub fn add(&mut self, m: Mat, mesh: Mesh, t: Transform) {
         let mesh = mesh.transformed_by(t);
         let _ = self.parts.entry(m).or_insert_with(empty_mesh).merge(&mesh);
     }
-    fn add_beam(&mut self, m: Mat, a: Vec3, b: Vec3, t: f32) {
+    pub fn add_beam(&mut self, m: Mat, a: Vec3, b: Vec3, t: f32) {
         let (mesh, tr) = beam(a, b, t);
         self.add(m, mesh, tr);
     }
 
     /// claim `b` for a part, whether free or not
-    fn claim_always(&mut self, b: Aabb) {
+    pub fn claim_always(&mut self, b: Aabb) {
         self.claimed.push(b);
         self.solids.push(b);
     }
 
-    fn fits(&self, b: &Aabb) -> bool {
+    pub fn fits(&self, b: &Aabb) -> bool {
         !self.claimed.iter().any(|c| c.hits(b))
     }
     /// claim `b` if it is free
     /// claim `b` for a part (solid) if it is free
-    fn claim(&mut self, b: Aabb) -> bool {
+    pub fn claim(&mut self, b: Aabb) -> bool {
         if self.fits(&b) {
             self.claimed.push(b);
             self.solids.push(b);
@@ -349,13 +347,13 @@ impl Builder {
         }
     }
 
-    fn light(&mut self, pos: Vec3, color: [f32; 3], size: f32, blink: Option<Blink>) {
+    pub fn light(&mut self, pos: Vec3, color: [f32; 3], size: f32, blink: Option<Blink>) {
         self.lights.push(LightSpec { pos, color, size, blink });
     }
 
     // ---- the truss ----
 
-    fn truss(&mut self) {
+    pub fn truss(&mut self) {
         let half = (30.0 + 42.0 * self.size + self.f(0.0, 8.0)).round();
         let y = -TRUSS_Y;
         self.claim_always(Aabb::new(
@@ -427,7 +425,7 @@ impl Builder {
 
     /// A pair of long blankets either side of a mast, turning about the
     /// truss (X).
-    fn truss_wing(&mut self, pos: Vec3) {
+    pub fn truss_wing(&mut self, pos: Vec3) {
         self.claimed.push(Aabb::new(
             pos - Vec3::new(BLANKET_W + 1.0, WING_REACH + 1.0, WING_REACH + 1.0),
             pos + Vec3::new(BLANKET_W + 1.0, WING_REACH + 1.0, WING_REACH + 1.0),
@@ -464,7 +462,7 @@ impl Builder {
         });
     }
 
-    fn radiator(&mut self, top: Vec3, panels: usize) {
+    pub fn radiator(&mut self, top: Vec3, panels: usize) {
         let (w, h, gap) = (3.6, 4.2, 0.35);
         let depth = panels as f32 * (h + gap) + 0.5;
         if !self.claim(Aabb::new(top - Vec3::new(w * 0.5 + 0.3, depth, 0.4), top + Vec3::new(w * 0.5 + 0.3, 0.0, 0.4))) {
@@ -479,7 +477,7 @@ impl Builder {
 
     // ---- pressurised parts ----
 
-    fn node(&mut self, at: Vec3, dir: Vec3, hull: Mat) -> Vec3 {
+    pub fn node(&mut self, at: Vec3, dir: Vec3, hull: Mat) -> Vec3 {
         let h = NODE_L * 0.5;
         let prof = [(1.3, 0.0), (1.3, 0.2), (NODE_R - 0.3, 0.3), (NODE_R, 0.6), (NODE_R, NODE_L - 0.6), (NODE_R - 0.3, NODE_L - 0.3), (1.3, NODE_L - 0.2), (1.3, NODE_L), (0.0, NODE_L)];
         self.add(hull, lathe(&prof, 40), Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Z, dir)));
@@ -487,7 +485,7 @@ impl Builder {
     }
 
     /// A module from `at` along `dir`; grows on from its end.
-    fn grow(&mut self, at: Vec3, dir: Vec3, depth: u32) {
+    pub fn grow(&mut self, at: Vec3, dir: Vec3, depth: u32) {
         if depth == 0 || self.modules >= self.max_modules {
             self.end_fitting(at, dir);
             return;
@@ -518,7 +516,7 @@ impl Builder {
     }
 
     /// what goes on a free port of a node
-    fn port(&mut self, at: Vec3, dir: Vec3, depth: u32) {
+    pub fn port(&mut self, at: Vec3, dir: Vec3, depth: u32) {
         let r = self.rng.f64();
         let done = if r < 0.48 {
             self.grow(at, dir, depth);
@@ -539,7 +537,7 @@ impl Builder {
         }
     }
 
-    fn end_fitting(&mut self, at: Vec3, dir: Vec3) {
+    pub fn end_fitting(&mut self, at: Vec3, dir: Vec3) {
         let r = self.rng.f64();
         let done = if r < 0.4 {
             self.docking_port(at, dir, 1.0, false)
@@ -555,7 +553,7 @@ impl Builder {
 
     /// A storage rack: cargo containers stacked round a spine in frames,
     /// two by two or three by three, a few layers long, some slots empty.
-    fn storage(&mut self, at: Vec3, dir: Vec3) -> bool {
+    pub fn storage(&mut self, at: Vec3, dir: Vec3) -> bool {
         let big = self.chance(0.25 + 0.5 * self.size as f64);
         let (cw, cl, gap) = (2.5, 6.1, 0.5);
         let half = if big { cw * 1.5 + 0.15 } else { cw + 0.1 };
@@ -610,7 +608,7 @@ impl Builder {
         true
     }
 
-    fn hatch(&mut self, at: Vec3, dir: Vec3) {
+    pub fn hatch(&mut self, at: Vec3, dir: Vec3) {
         self.add(
             Mat::Dark,
             Mesh::from(Cylinder::new(1.0, 0.16)),
@@ -618,7 +616,7 @@ impl Builder {
         );
     }
 
-    fn module(&mut self, at: Vec3, dir: Vec3, len: f32, hull: Mat) {
+    pub fn module(&mut self, at: Vec3, dir: Vec3, len: f32, hull: Mat) {
         let q = Quat::from_rotation_arc(Vec3::Z, dir);
         let t = Transform::from_translation(at).with_rotation(q);
         let prof = [(1.25, 0.0), (1.25, 0.35), (MOD_R, 0.85), (MOD_R, len - 0.85), (1.25, len - 0.35), (1.25, len)];
@@ -683,7 +681,7 @@ impl Builder {
     }
 
     /// A small wing from a module's side, turning about its own length.
-    fn module_wing(&mut self, root: Vec3, out: Vec3, reach: f32) {
+    pub fn module_wing(&mut self, root: Vec3, out: Vec3, reach: f32) {
         let w = 3.2;
         let mut panels = empty_mesh();
         let _ = panels.merge(&blanket(w, reach - 0.8).translated_by(Vec3::new(0.0, 0.8 + (reach - 0.8) * 0.5, 0.0)));
@@ -709,7 +707,7 @@ impl Builder {
 
     /// A docking port: a tunnel, a flange with latches round its rim and
     /// guide petals. The main one is bigger and ringed with lights.
-    fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
+    pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
         // the port, and the corridor a ship comes in along, kept clear
         let corridor = cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, CORRIDOR_R);
         if !self.fits(&corridor) {
@@ -760,7 +758,7 @@ impl Builder {
     }
 
     /// A cupola: a six-sided dome of windows, with a round one on top.
-    fn cupola(&mut self, at: Vec3, dir: Vec3) -> bool {
+    pub fn cupola(&mut self, at: Vec3, dir: Vec3) -> bool {
         if !self.claim(cyl_box(at, dir, 1.9, 1.7)) {
             return false;
         }
@@ -788,7 +786,7 @@ impl Builder {
 
     /// An antenna standing out from `at` along `dir`: a whip, or a dish on a
     /// boom. False if there is no room.
-    fn antenna(&mut self, at: Vec3, dir: Vec3) -> bool {
+    pub fn antenna(&mut self, at: Vec3, dir: Vec3) -> bool {
         if self.chance(0.5) {
             let len = self.f(3.0, 7.0);
             if !self.claim(cyl_box(at, dir, len, 0.3)) {
@@ -819,7 +817,7 @@ impl Builder {
         true
     }
 
-    fn build(seed: u64, size: f32) -> Self {
+    pub fn build(seed: u64, size: f32) -> Self {
         let mut rng = Rng::new(seed ^ 0x57A7_1011);
         let max_modules = (5.0 + 30.0 * size + rng.range(0.0, 4.0) as f32) as u32;
         let beige = rng.range(0.0, 0.6);
@@ -881,7 +879,7 @@ impl Builder {
         b
     }
 
-    fn shape(&self) -> StationShape {
+    pub fn shape(&self) -> StationShape {
         let mut radius: f32 = 0.0;
         for s in &self.solids {
             radius = radius.max(s.min.abs().max(s.max.abs()).length());
@@ -900,7 +898,7 @@ impl Builder {
     /// The best bit of bare hull for a tag: on a module, clear of its
     /// windows, antennas, wings and panel strip, nothing in front of it,
     /// facing out from the station's middle.
-    fn tag_spot(&self) -> Option<Transform> {
+    pub fn tag_spot(&self) -> Option<Transform> {
         let mut best: Option<(f32, Transform)> = None;
         for h in self.hulls.iter().filter(|h| h.len >= TAG + 2.0) {
             let q = Quat::from_rotation_arc(Vec3::Z, h.dir);
@@ -938,36 +936,10 @@ impl Builder {
     }
 }
 
-/// The docking ports and solid shape of the station built from `seed`.
-#[cfg(test)]
-pub fn layout(seed: u64, size: f32) -> (Vec<DockPort>, StationShape) {
-    let b = Builder::build(seed, size);
-    (b.ports.clone(), b.shape())
-}
-
-/// Spawn station `index` of the system, built from `seed`.
-#[allow(clippy::too_many_arguments)]
-pub fn spawn(
-    commands: &mut Commands,
-    index: usize,
-    seed: u64,
-    size: f32,
-    shipyard: bool,
-    owner: Option<u8>,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    images: &mut Assets<Image>,
-) -> (Vec<DockPort>, StationShape) {
-    let (root, ports, shape) = build(commands, seed, size, shipyard, meshes, materials, images);
-    decal(commands, root, &shape, owner, meshes, materials, images);
-    commands.entity(root).insert((crate::world::BodyVisual(index), crate::world::SystemEntity, StationRoot));
-    (ports, shape)
-}
-
 /// Its owner's tag, sprayed small on one of the station `root`'s modules.
 pub fn decal(commands: &mut Commands, root: Entity, shape: &StationShape, owner: Option<u8>, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let (Some(f), Some(at)) = (owner, shape.tag) {
-        crate::factions::station_decal(commands, root, meshes, materials, images, f, at, MOD_R + 0.08, TAG);
+        crate::decals::station_decal(commands, root, meshes, materials, images, f, at, MOD_R + 0.08, TAG);
     }
 }
 
@@ -1108,7 +1080,7 @@ pub fn build(
 /// construction: one of the ship classes (by the station's seed), built
 /// as the ship models are. Solid, as the station is.
 #[allow(clippy::too_many_arguments)]
-fn add_shipyard(
+pub fn add_shipyard(
     commands: &mut Commands,
     children: &mut Vec<Entity>,
     shape: &mut StationShape,
@@ -1271,61 +1243,4 @@ fn add_shipyard(
     let b = centre + q * Vec3::Y * t1;
     shape.boxes.push((a.min(b) - Vec3::splat(TRUSS_HZ + 0.5), a.max(b) + Vec3::splat(TRUSS_HZ + 0.5)));
     shape.radius = shape.radius.max(centre.length() + half.length());
-}
-
-/// Turn the solar wings to face the star, and flash the lights.
-pub fn animate(
-    model: Res<SystemModel>,
-    clock: Res<SimClock>,
-    time: Res<Time>,
-    roots: Query<(&Transform, &crate::world::BodyVisual), (With<StationRoot>, Without<SolarWing>)>,
-    mut wings: Query<(&SolarWing, &ChildOf, &mut Transform)>,
-    mut lights: Query<(&Blink, &mut Visibility)>,
-) {
-    // each station's wings, turned to the star from where it is
-    for (w, parent, mut t) in wings.iter_mut() {
-        let Ok((rt, bv)) = roots.get(parent.parent()) else { continue };
-        let p = model.state(bv.0, clock.t).0;
-        let sun = (-p).normalize_or_zero().as_vec3();
-        if let Some(r) = wing_rotation(w.base, w.axis, rt.rotation.inverse() * sun) {
-            t.rotation = r;
-        }
-    }
-    let now = time.elapsed_secs();
-    for (b, mut vis) in lights.iter_mut() {
-        let f = (now / b.period + b.phase).fract();
-        *vis = if f < b.duty { Visibility::Inherited } else { Visibility::Hidden };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Stations differ from seed to seed, and none comes out bare.
-    #[test]
-    fn stations_vary() {
-        let mut shapes = std::collections::HashSet::new();
-        for seed in 0..200u64 {
-            let size = (seed % 11) as f32 / 10.0;
-            let b = Builder::build(seed, size);
-            assert!(b.modules >= 2, "seed {seed}: {} modules", b.modules);
-            assert!(!b.ports.is_empty(), "seed {seed}: no docking port");
-            shapes.insert((b.modules, b.wings.len(), b.lights.len(), b.claimed.len()));
-        }
-        assert!(shapes.len() > 50, "only {} different layouts", shapes.len());
-    }
-
-    /// Most stations have a bit of bare hull for their owner's tag.
-    #[test]
-    fn stations_have_a_tag_spot() {
-        let (mut found, mut all) = (0, 0);
-        for seed in 0..200u64 {
-            let b = Builder::build(seed * 7919, (seed % 10) as f32 / 10.0);
-            all += 1;
-            found += b.tag_spot().is_some() as usize;
-        }
-        assert!(found * 10 >= all * 9, "{found} of {all}");
-    }
-
 }

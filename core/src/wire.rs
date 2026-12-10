@@ -10,7 +10,7 @@ pub const FAINT: [u8; 4] = [70, 140, 90, 255];
 pub struct Canvas {
     pub w: u32,
     pub h: u32,
-    px: Vec<u8>,
+    pub px: Vec<u8>,
 }
 
 impl Canvas {
