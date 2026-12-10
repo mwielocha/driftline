@@ -2410,14 +2410,17 @@ impl Fleet {
         self.live.iter().any(|l| self.npcs[l.idx].post)
     }
 
-    /// Ship `id` has been fired on by the player: the warships flying
-    /// within `PATROL_RANGE` of it (it among them) take up the hunt.
+    /// Ship `id` has been fired on (or locked on) by the player: the
+    /// warships of its own faction flying within `PATROL_RANGE` of it (it
+    /// among them) take up the hunt; the others' leave it be (a pirate's
+    /// pack rallies to it, the police don't).
     pub fn rouse_patrols(&mut self, id: u32, t: f64) {
         let Some(at) = self.state(id).map(|s| s.0) else { return };
+        let Some(faction) = self.npc(id).map(|n| n.faction) else { return };
         let Fleet { npcs, live, news, .. } = self;
         for l in live.iter_mut() {
             let n = &mut npcs[l.idx];
-            if !n.is_warship() || (l.pos - at).length() > PATROL_RANGE {
+            if n.id != id && (!n.is_warship() || n.faction != faction || (l.pos - at).length() > PATROL_RANGE) {
                 continue;
             }
             let was = n.alert_until > t;

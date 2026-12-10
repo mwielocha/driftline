@@ -1094,7 +1094,7 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
         }
         alert(fleet, id, t);
         // (and near the station: its defence force comes for you)
-        crate::scan::misbehaving(fleet, model, at, t);
+        crate::scan::misbehaving(fleet, model, at, t, id);
     }
     let (vel, local) = fleet.state(id).map_or((DVec3::ZERO, DVec3::ZERO), |s| (s.1, s.2.inverse() * (at - s.0)));
     // where it lands: an external system, or the hull

@@ -992,7 +992,9 @@ missile is within some 4 km a ship with turrets stops dodging and
 turns its nose on it, so they all bear (a docked ship can't). Locked on by
 the player (it feels the lock coming on, and takes it as an attack: "...
 has seen your lock coming on"), or fired on, a ship fights back for
-ten minutes (and the warships near take up the hunt). A pirate you have
+ten minutes (and the warships of its own faction near take up the
+hunt: a pirate's pack rallies to it; the police, the station's defence
+force and the other factions' warships leave you to it). A pirate you have
 a bounty on doesn't fall on you unprovoked (no ambush, no grudge): it
 keeps its head down till you lock on it or fire. Provoked, a ship fights back: it dodges each missile coming for it, burning hard across
 its path and jinking every few seconds (giving up docking to do it),
@@ -1364,8 +1366,8 @@ a jammer may foil it. Contraband found (outlawed by the station's
 faction), its faction thinks the worse of you (as for firing on one of
 its ships) and the defence force comes for you, warships hunting as a
 patrol does; and the station shuts its ports to you while they are
-after you. Firing on anything within 15 km of the station brings them
-the same way (far enough in that a ship leaving can still be caught
+after you. Firing on anything within 15 km of the station (a pirate
+aside, unless it is the station's own) brings them the same way (far enough in that a ship leaving can still be caught
 well before it jumps). Once the hunt is over they fly back to their
 places by the station.
 
