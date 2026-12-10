@@ -89,6 +89,11 @@ pub struct MapState {
     profile_for: Option<usize>,
     /// star colours, worked out once
     star_colours: Vec<[f32; 3]>,
+    /// where the bands meet: a short line across each jump between two
+    /// systems of different bands, halfway, in the inner band's colour
+    band_edges: Vec<(DVec3, DVec3, galaxy::Band)>,
+    /// where each band's name goes (a system well inside it)
+    band_labels: Vec<(galaxy::Band, DVec3)>,
     /// the system picked on the galaxy map, when it is not the one the
     /// ship is in: the system and profile views show it
     remote: Option<SystemModel>,
@@ -130,6 +135,8 @@ impl Default for MapState {
             drag: 0.0,
             profile_for: None,
             star_colours: Vec::new(),
+            band_edges: Vec::new(),
+            band_labels: Vec::new(),
             remote: None,
             remote_pick: None,
             was_flying: false,
@@ -406,8 +413,9 @@ fn time_play(map: &mut MapState) {
 /// with stations there, then each station (its kind, whose).
 fn hover_text(galaxy: &Galaxy, i: usize) -> String {
     let info = galaxy::generate_system(&galaxy.systems[i]);
+    let band = galaxy.systems[i].band.name().to_uppercase();
     if info.stations.is_empty() {
-        return "no stations".to_string();
+        return format!("{band}\nno stations");
     }
     let mut owners: Vec<&str> = Vec::new();
     for st in &info.stations {
@@ -416,7 +424,7 @@ fn hover_text(galaxy: &Galaxy, i: usize) -> String {
             owners.push(o);
         }
     }
-    let mut s = format!("FACTIONS: {}\nSTATIONS", owners.join(", "));
+    let mut s = format!("{band}\nFACTIONS: {}\nSTATIONS", owners.join(", "));
     for st in &info.stations {
         let o = crate::factions::station_owner(st).map_or("independent", |f| crate::factions::FACTIONS[f as usize].name);
         s += &format!("\n  {}  {} ({})", st.name, station_kind(st), o);
@@ -879,6 +887,11 @@ pub fn draw(
     if !map.open {
         return;
     }
+    if map.band_labels.is_empty() {
+        let (edges, labels) = band_layout(&galaxy);
+        map.band_edges = edges;
+        map.band_labels = labels;
+    }
     if map.star_colours.len() != galaxy.systems.len() {
         map.star_colours = galaxy
             .systems
@@ -940,7 +953,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "glow: settled space, brightest at the core (marked); faint stars: past the frontier, no stations   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
+            help.0 = "the bands out from the Foundation (key, top left): zoomed out, the stars in their colours; closer in, their borders   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -1003,34 +1016,30 @@ pub fn draw(
             if let Some(d) = ship.jump_dest {
                 line3(&mut gizmos, here, galaxy.systems[d].pos, AMBER);
             }
-            // settled space: a warm glow round each settled system, the
-            // brighter and wider the more settled, so the stars together
-            // shade the space people live in, densest at the core; past
-            // the frontier, the stars alone
-            let px_per_ly = size.y as f64 / (map.g_dist * 1.1);
-            for s in galaxy.systems.iter().filter(|s| s.settled > 0.0) {
-                let Some((p, _)) = view.project(s.pos.truncate().extend(0.0)) else { continue };
-                if p.x < -60.0 || p.y < -60.0 || p.x > size.x + 60.0 || p.y > size.y + 60.0 {
-                    continue;
-                }
-                let d = s.settled;
-                let reach = ((2.5 + 2.5 * d as f64) * px_per_ly) as f32;
-                for k in 1..=4 {
-                    let f = k as f32 / 4.0;
-                    gizmos.circle_2d(to_gizmo(p, size), reach * f, Color::srgba(1.0, 0.72, 0.35, 0.06 + 0.16 * d * (1.0 - f * 0.6))).resolution(16);
+            // the bands: their borders, each across the jumps between two
+            // bands, in the inner one's colour; their names; the
+            // Foundation's systems ringed in gold; a key, top left
+            // (zoomed out, the stars in their bands' colours show the bands;
+            // closer in, the borders)
+            if map.g_dist <= 45.0 {
+                for &(p, q, band) in &map.band_edges {
+                    line3(&mut gizmos, p, q, band_colour(band).with_alpha(0.75));
                 }
             }
-            // the core, where the settlement began
-            if let Some((p, _)) = view.project(galaxy.systems[galaxy.core].pos) {
-                let c = Color::srgb(1.0, 0.8, 0.45);
-                for r in [9.0f32, 13.0] {
-                    gizmos.circle_2d(to_gizmo(p, size), r, c).resolution(24);
+            for &(band, at) in &map.band_labels {
+                if let Some((p, _)) = view.project(at) {
+                    label(&mut commands, p + Vec2::new(-40.0, -8.0), band.name().to_uppercase(), 13.0, band_colour(band));
                 }
-                for a in 0..4 {
-                    let dir = Vec2::from_angle(a as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4);
-                    gizmos.line_2d(to_gizmo(p + dir * 15.0, size), to_gizmo(p + dir * 22.0, size), c);
+            }
+            for s in galaxy.systems.iter().filter(|s| s.band == galaxy::Band::Core) {
+                if let Some((p, _)) = view.project(s.pos) {
+                    gizmos.circle_2d(to_gizmo(p, size), 9.0, band_colour(galaxy::Band::Core)).resolution(20);
                 }
-                label(&mut commands, p + Vec2::new(18.0, 6.0), format!("CORE  {} (first settled)", galaxy.systems[galaxy.core].name), 12.0, c);
+            }
+            for (k, band) in galaxy::Band::ALL.into_iter().enumerate() {
+                let at = Vec2::new(16.0, 52.0 + k as f32 * 16.0);
+                gizmos.line_2d(to_gizmo(at + Vec2::new(0.0, 8.0), size), to_gizmo(at + Vec2::new(14.0, 8.0), size), band_colour(band));
+                label(&mut commands, at + Vec2::new(20.0, 0.0), band.name().to_string(), 12.0, band_colour(band));
             }
             for (i, s) in galaxy.systems.iter().enumerate() {
                 let Some((p, depth)) = view.project(s.pos) else {
@@ -1041,9 +1050,11 @@ pub fn draw(
                 }
                 let ly = s.pos.distance(here);
                 let in_reach = ly <= reach || i == model.index;
-                let c = map.star_colours[i];
-                // (past the frontier, the stars fainter)
-                let alpha = if in_reach { 1.0 } else if s.settled > 0.0 { 0.5 } else { 0.22 };
+                // (zoomed out, each star in its band's colour: the bands at a
+                // glance; closer in, its own)
+                let c = if map.g_dist > 45.0 { band_colour(s.band).to_srgba().to_f32_array_no_alpha() } else { map.star_colours[i] };
+                // (out in the Great Unknown, the stars fainter)
+                let alpha = if in_reach { 1.0 } else if s.band != galaxy::Band::Unknown { 0.55 } else { 0.25 };
                 let col = Color::srgba(c[0], c[1], c[2], alpha);
                 // a stalk down (or up) to the plane, with a foot on it, to
                 // show how high the star is
@@ -1054,7 +1065,7 @@ pub fn draw(
                     gizmos.circle_2d(to_gizmo(f, size), 1.5, stalk).resolution(8);
                 }
                 // nearer stars a little bigger
-                let base = if in_reach { 4.0 } else if s.settled > 0.0 { 3.0 } else { 2.0 };
+                let base = if in_reach { 4.0 } else if s.band != galaxy::Band::Unknown { 3.0 } else { 2.0 };
                 let r = (base * (map.g_dist / depth).sqrt().clamp(0.6, 1.6)) as f32;
                 for k in 0..r.ceil() as i32 {
                     gizmos.circle_2d(to_gizmo(p, size), r - k as f32, col).resolution(12);
@@ -1598,4 +1609,53 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
         _ => format!("in orbit {} up", crate::hud::fmt_dist(autopilot::stop_distance(model, i) - b.radius)),
     });
     s
+}
+
+/// A band's colour on the galaxy map.
+fn band_colour(b: galaxy::Band) -> Color {
+    match b {
+        galaxy::Band::Core => Color::srgb(1.0, 0.82, 0.4),
+        galaxy::Band::Heartlands => Color::srgb(0.4, 0.85, 0.75),
+        galaxy::Band::Frontier => Color::srgb(1.0, 0.5, 0.28),
+        galaxy::Band::Colonies => Color::srgb(0.72, 0.55, 1.0),
+        galaxy::Band::Unknown => Color::srgb(0.55, 0.58, 0.62),
+    }
+}
+
+/// The bands' borders (a short line across every jump between systems of
+/// two bands, halfway along it, in the galactic plane) and where each
+/// band's name goes: a system of it well inside, each band's toward its
+/// own side of the galaxy so the names stand apart.
+fn band_layout(galaxy: &Galaxy) -> (Vec<(DVec3, DVec3, galaxy::Band)>, Vec<(galaxy::Band, DVec3)>) {
+    let flat = |p: DVec3| DVec3::new(p.x, p.y, 0.0);
+    let mut edges = Vec::new();
+    for (i, a) in galaxy.systems.iter().enumerate() {
+        for (j, d) in galaxy::neighbours(&galaxy.systems, i, galaxy::JUMP_RANGE) {
+            let b = &galaxy.systems[j];
+            if j <= i || a.band == b.band {
+                continue;
+            }
+            let inner = if (a.band as u8) < (b.band as u8) { a.band } else { b.band };
+            let (pa, pb) = (flat(a.pos), flat(b.pos));
+            let mid = (pa + pb) * 0.5;
+            let across = (pb - pa).cross(DVec3::Z).normalize_or_zero() * d * 0.45;
+            edges.push((mid - across, mid + across, inner));
+        }
+    }
+    let core = galaxy.systems[galaxy.core].pos;
+    let mut labels = Vec::new();
+    for (k, band) in galaxy::Band::ALL.into_iter().enumerate() {
+        let of: Vec<&galaxy::StarSystem> = galaxy.systems.iter().filter(|s| s.band == band).collect();
+        if of.is_empty() {
+            continue;
+        }
+        let mut r: Vec<f64> = of.iter().map(|s| flat(s.pos - core).length()).collect();
+        r.sort_by(f64::total_cmp);
+        let median = r[r.len() / 2];
+        let a = 0.6 + k as f64 * 1.3;
+        let want = flat(core) + DVec3::new(a.cos(), a.sin(), 0.0) * median;
+        let at = of.iter().min_by(|x, y| flat(x.pos).distance(want).total_cmp(&flat(y.pos).distance(want))).map(|s| flat(s.pos)).unwrap();
+        labels.push((band, at));
+    }
+    (edges, labels)
 }

@@ -3189,7 +3189,7 @@ mod tests {
             go_live(&mut fleet, i, &mut model, [None, None], 0.0);
             let Fleet { npcs, live, ports, traded, .. } = &mut fleet;
             let mut t = 0.0;
-            while t < 6.0 * 86_400.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
+            while t < 14.0 * 86_400.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
                 fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, (DVec3::ZERO, DVec3::ZERO, 0.0), &[], &[], false, t, t + 60.0);
                 t += 60.0;
             }

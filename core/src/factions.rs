@@ -145,7 +145,22 @@ pub fn raiders() -> impl Iterator<Item = u8> {
 /// trading house's, sometimes a navy's, now and then a raiding faction's
 /// haven, or nobody's.
 pub fn station_owner(st: &crate::galaxy::StationInfo) -> Option<u8> {
+    use crate::galaxy::Band;
+    if st.owner.is_some() {
+        return st.owner;
+    }
     let u = hash(st.seed, 0xFAC7_10);
+    // the raiders' havens out on the Frontier (and now and then in the New
+    // Colonies), none further in
+    let haven = match st.band {
+        Band::Frontier => 0.45,
+        Band::Colonies => 0.15,
+        _ => 0.0,
+    };
+    if st.produce.is_none() && hash(st.seed, 0x4A7E_12) < haven {
+        let r: Vec<u8> = raiders().collect();
+        return (!r.is_empty()).then(|| r[(hash(st.seed, 0x4A7E_11) * r.len() as f64) as usize % r.len()]);
+    }
     if st.produce.is_some() {
         if u < 0.45 {
             Some(0)
@@ -162,13 +177,14 @@ pub fn station_owner(st: &crate::galaxy::StationInfo) -> Option<u8> {
         Some(4)
     } else if u < 0.88 {
         Some(5)
-    } else if u < 0.96 {
-        // (a haven: of one of the raiding factions)
-        let r: Vec<u8> = raiders().collect();
-        (!r.is_empty()).then(|| r[(hash(st.seed, 0x4A7E_11) * r.len() as f64) as usize % r.len()])
     } else {
         None
     }
+}
+
+/// the corporations: every faction but the raiders
+pub fn corporations() -> Vec<u8> {
+    (0..N_FACTIONS as u8).filter(|f| !raiders().any(|r| r == *f)).collect()
 }
 
 /// Who a ship of the traffic flies for, from a roll 0..1: a warship on

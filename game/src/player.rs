@@ -2035,7 +2035,11 @@ mod tests {
     #[test]
     fn arrivals_stay_with_the_jump_point() {
         let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
-        for sys in [g.start, (g.start + 7) % g.systems.len(), (g.start + 31) % g.systems.len(), 12] {
+        // (single stars: a binary's companion pulls a ship off its jump
+        // point, over hours)
+        let single = |i: &usize| crate::galaxy::generate_system(&g.systems[*i]).companion.is_none();
+        let picks: Vec<usize> = [g.start].into_iter().chain((1..g.systems.len()).map(|k| (g.start + k * 37) % g.systems.len()).filter(single).take(3)).collect();
+        for sys in picks {
             let model = SystemModel::new(&g, sys);
             for seed in 0..20u64 {
                 let (p, _) = arrival_spot(&model, 1000.0, seed);
