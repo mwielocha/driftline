@@ -394,6 +394,9 @@ const GALLERY_LAYER: usize = 12;
 /// The gallery of spy telescope designs: four by three, numbered left to
 /// right and top to bottom, far from everything, seen by a camera of its
 /// own over the ship's view.
+/// (dev) the gallery shows relays, not telescopes
+pub static GALLERY_RELAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn gallery(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut done: Local<bool>) {
     use bevy::camera::visibility::RenderLayers;
     if *done || !GALLERY.load(std::sync::atomic::Ordering::Relaxed) {
@@ -414,6 +417,16 @@ pub fn gallery(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
     let back = materials.add(StandardMaterial { base_color: Color::srgb(0.03, 0.03, 0.04), unlit: true, ..default() });
     commands.spawn((Mesh3d(meshes.add(Cuboid::new(600.0, 400.0, 0.1))), MeshMaterial3d(back), Transform::from_translation(c + Vec3::new(0.0, 0.0, -200.0)), RenderLayers::layer(GALLERY_LAYER)));
     commands.spawn((DirectionalLight { illuminance: crate::world::DAYLIGHT, ..default() }, Transform::from_xyz(-1.0, 0.3, 1.2).looking_at(Vec3::ZERO, Vec3::Y), RenderLayers::layer(GALLERY_LAYER)));
+    // (dev: the relays instead, seen from a little below: their ports)
+    if GALLERY_RELAYS.load(std::sync::atomic::Ordering::Relaxed) {
+        for v in 0..4u32 {
+            let (col, row) = ((v % 2) as f32, (v / 2) as f32);
+            let pos = c + Vec3::new((col - 0.5) * 30.0, (0.5 - row) * 20.0, -60.0);
+            let root = commands.spawn((Transform::from_translation(pos).with_rotation(Quat::from_rotation_x(-0.55) * Quat::from_rotation_y(0.5)), Visibility::Inherited, bevy::app::Propagate(RenderLayers::layer(GALLERY_LAYER)))).id();
+            build(&mut commands, root, &mut meshes, &mut materials, &mut images, ObjKind::Relay, OBJECT_IDS + v * 3 + 1);
+        }
+        return;
+    }
     for v in 0..TELESCOPES {
         let (col, row) = ((v % 4) as f32, (v / 4) as f32);
         let pos = c + Vec3::new((col - 1.5) * 24.0, (1.0 - row) * 26.0, -100.0);

@@ -108,11 +108,17 @@ pub fn plan(kind: ObjKind, id: u32) -> Plan {
     Plan { sides, half, at, skin, seed }
 }
 
-/// An object's drone port, in its own frame: on its body's +Z face (on a
-/// docking plate, out past the body's corners), and the way out of it.
+/// An object's drone port, in its own frame: on its body's +Z face (a
+/// relay's underside), on a docking plate out past the body's corners;
+/// and the way out of it.
 pub fn port(kind: ObjKind, id: u32) -> (Vec3, Vec3) {
     let p = plan(kind, id);
-    (p.at + Vec3::Z * (p.half.z + 0.12), Vec3::Z)
+    match kind {
+        // (a relay's front face has a dish on it: its port underneath,
+        // down toward what it orbits)
+        ObjKind::Relay => (p.at - Vec3::Y * (p.half.y + 0.12), Vec3::NEG_Y),
+        _ => (p.at + Vec3::Z * (p.half.z + 0.12), Vec3::Z),
+    }
 }
 
 /// An object built of its parts: the body (its seams, a radiator, star
@@ -147,10 +153,15 @@ pub fn modular(k: &mut Kit, kind: ObjKind, id: u32) {
         }
         k.p(body_mesh(p.sides, h.x * 1.02, 0.05), M::Grey, Transform::from_translation(c).with_rotation(turn));
     }
-    // the docking plate under the cradle
-    let plate_from = face_z - 0.03;
-    let plate_to = h.z + 0.12;
-    k.p(bx(1.3, 1.3, plate_to - plate_from), M::Grey, Transform::from_translation(c + Vec3::Z * (plate_from + plate_to) * 0.5));
+    // the docking plate under the cradle (a relay's on its underside)
+    if kind == ObjKind::Relay {
+        let (plate_from, plate_to) = (h.y - 0.03, h.y + 0.12);
+        k.p(bx(1.3, plate_to - plate_from, 1.3), M::Grey, Transform::from_translation(c - Vec3::Y * (plate_from + plate_to) * 0.5));
+    } else {
+        let plate_from = face_z - 0.03;
+        let plate_to = h.z + 0.12;
+        k.p(bx(1.3, 1.3, plate_to - plate_from), M::Grey, Transform::from_translation(c + Vec3::Z * (plate_from + plate_to) * 0.5));
+    }
     // a radiator on the back face, ribbed
     let back = -face_z - 0.03;
     let (rw, rh) = (h.x * 1.5, h.y * 1.4);
