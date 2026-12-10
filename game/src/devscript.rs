@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
-//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `behindplanet` (behind the station's planet, targeting the star), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `behindplanet` (behind the station's planet, targeting the star), `listobjects` (the system's objects, to stderr), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -424,6 +424,12 @@ fn run(
             // target the system's Nth object in space (from 0)
             // target the first drone
             "tdrone" => ship.target_ship = Some(crate::player::drone_id(0)),
+            // (to stderr) the objects in this system, by index
+            "listobjects" => {
+                for (k, o) in ship.objects.iter().enumerate() {
+                    eprintln!("object {k}: {} {:?} {:.0} km", o.name, o.kind, (o.pos - ship.pos).length() / 1000.0);
+                }
+            }
             "tobject" => {
                 let k = arg.trim().parse::<usize>().unwrap_or(0);
                 if let Some(o) = ship.objects.get(k) {
