@@ -296,62 +296,6 @@ impl Reverb {
     }
 }
 
-/// An echo: `secs` long, each repeat `feedback` of the last, crossing
-/// from side to side.
-pub struct PingPong {
-    buf: [Vec<f32>; 2],
-    i: usize,
-    feedback: f32,
-    tone: [OnePole; 2],
-}
-
-impl PingPong {
-    pub fn new(secs: f32, feedback: f32) -> PingPong {
-        let n = samples(secs).max(1);
-        PingPong { buf: [vec![0.0; n], vec![0.0; n]], i: 0, feedback, tone: [OnePole::default(); 2] }
-    }
-
-    /// the echoes for `x`
-    pub fn run(&mut self, x: [f32; 2]) -> [f32; 2] {
-        let out = [self.buf[0][self.i], self.buf[1][self.i]];
-        let l = self.tone[0].low(out[1] * self.feedback, 3500.0);
-        let r = self.tone[1].low(out[0] * self.feedback, 3500.0);
-        self.buf[0][self.i] = (x[0] + x[1]) * 0.5 + l;
-        self.buf[1][self.i] = r;
-        self.i = (self.i + 1) % self.buf[0].len();
-        out
-    }
-}
-
-/// A plucked string (Karplus-Strong): `freq`, its brightness 0..1.
-pub struct Pluck {
-    buf: Vec<f32>,
-    i: usize,
-    last: f32,
-    bright: f32,
-}
-
-impl Pluck {
-    pub fn new(freq: f32, bright: f32, noise: &mut Noise) -> Pluck {
-        let n = (SR / freq).round().max(2.0) as usize;
-        let mut lp = OnePole::default();
-        let buf = (0..n).map(|_| lp.low(noise.next(), 1500.0 + 9000.0 * bright)).collect();
-        Pluck { buf, i: 0, last: 0.0, bright }
-    }
-
-    pub fn next(&mut self) -> f32 {
-        let n = self.buf.len();
-        let a = self.buf[self.i];
-        let b = self.buf[(self.i + 1) % n];
-        let k = 0.5 * (0.996 + 0.0035 * self.bright);
-        let v = (a + b) * k;
-        self.buf[self.i] = v;
-        self.i = (self.i + 1) % n;
-        self.last = v;
-        a
-    }
-}
-
 /// Fold what rings on past `len` back onto the start (a loop that plays
 /// on seamlessly, its echoes carried round), and cut it there.
 pub fn fold_loop(buf: &mut Buf, len: usize) {
@@ -444,6 +388,29 @@ pub fn wav(buf: &[[f32; 2]], mono: bool) -> Vec<u8> {
         }
     }
     v
+}
+
+/// A WAV file (16 bit, mono or stereo, at RATE) as a buffer.
+pub fn read_wav(bytes: &[u8]) -> Buf {
+    let u16_at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    assert!(bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE", "not a WAV file");
+    let (mut ch, mut i) = (2usize, 12usize);
+    while i + 8 <= bytes.len() {
+        let (id, len) = (&bytes[i..i + 4], u32_at(i + 4) as usize);
+        let body = i + 8;
+        if id == b"fmt " {
+            ch = u16_at(body + 2) as usize;
+            assert_eq!(u32_at(body + 4), RATE, "a WAV file not at {RATE} Hz");
+            assert_eq!(u16_at(body + 14), 16, "a WAV file not 16 bit");
+        } else if id == b"data" {
+            let data = &bytes[body..(body + len).min(bytes.len())];
+            let q = |k: usize| i16::from_le_bytes([data[k * 2], data[k * 2 + 1]]) as f32 / 32768.0;
+            return (0..data.len() / 2 / ch).map(|f| if ch == 1 { [q(f), q(f)] } else { [q(f * ch), q(f * ch + 1)] }).collect();
+        }
+        i = body + len + (len & 1);
+    }
+    panic!("a WAV file with no data");
 }
 
 /// A note's name ("C4", "F#5", "Bb2") as a MIDI number.

@@ -2,14 +2,14 @@
 //! in the background as the game starts (each plays once it is ready),
 //! and played from what happens:
 //!
-//! - the music: "Drift" in flight and on the title screen, the waltz
-//!   docked, crossfading; in a fight "Contact", its parts brought in as
-//!   the fight grows (a ship locked on you; shots flying, your own
-//!   missiles out or your turrets firing; missiles coming at you or the
-//!   hull hit), the calm music fading out under it, and back after a
-//!   quiet spell;
-//! - the engine's rumble (rising with the throttle) and the thrusters'
-//!   hiss, the point defence's rattle (yours, others' by how near),
+//! - the music: "Drift" in flight, docked and on the title screen; in a
+//!   fight the techno track, the louder the harder the fight (a ship
+//!   locked on you; shots flying, your own missiles out or your turrets
+//!   firing; missiles coming at you or the hull hit), "Drift" fading out
+//!   under it and back after a quiet spell. Each picks up where it left
+//!   off.
+//! - the engine's roar (rising with the throttle) and the thrusters'
+//!   hiss, the point defence's fire (yours, others' by how near),
 //!   missiles away, blasts (by size and how near), hits on the hull, the
 //!   railgun, docking and leaving, the jump, the warning's tones (and the
 //!   autopilot's COURSE BLOCKED), and a click on anything clickable.
@@ -101,8 +101,8 @@ impl Volumes {
     }
 }
 
-/// Make every sound, in the background: the effects first (small), each
-/// piece of music in its own thread.
+/// Make every sound, in the background: the effects, and "Drift" in a
+/// thread of its own; the fight's track as it came.
 pub fn setup(mut commands: Commands) {
     let (tx, rx) = channel();
     commands.insert_resource(Library { sounds: HashMap::new(), rx: Mutex::new(rx) });
@@ -123,18 +123,7 @@ pub fn setup(mut commands: Commands) {
     std::thread::spawn(move || {
         let _ = t.send((Key::Music(Track::Drift), crate::synth::wav(&music::drift(), false)));
     });
-    let t = tx.clone();
-    std::thread::spawn(move || {
-        let _ = t.send((Key::Music(Track::Waltz), crate::synth::wav(&music::waltz(), false)));
-    });
-    std::thread::spawn(move || {
-        for (i, p) in music::contact_parts().iter().enumerate() {
-            let tr = Track::Contact(i as u8);
-            if tx.send((Key::Music(tr), crate::synth::wav(p, music::mono(tr)))).is_err() {
-                return;
-            }
-        }
-    });
+    let _ = tx.send((Key::Music(Track::Combat), music::COMBAT_MP3.to_vec()));
 }
 
 /// Take in the sounds made.
@@ -167,16 +156,9 @@ pub struct Fight {
     until: f32,
 }
 
-/// what each of the fight's parts plays at, by how hard it is
-fn contact_gain(part: u8, level: u8) -> f32 {
-    const MIX: [[f32; 5]; 4] = [
-        // pad, percussion, bass, drums, lead
-        [0.0, 0.0, 0.0, 0.0, 0.0],
-        [1.0, 0.7, 0.0, 0.0, 0.0],
-        [0.7, 1.0, 1.0, 1.0, 0.0],
-        [0.7, 1.0, 1.0, 1.0, 1.0],
-    ];
-    MIX[level.min(3) as usize][part as usize]
+/// how loud the fight's track plays, by how hard the fight is
+fn combat_gain(level: u8) -> f32 {
+    [0.0, 0.6, 0.85, 1.0][level.min(3) as usize]
 }
 
 /// How hard the fight is now: 3 missiles coming at you or the hull hit
@@ -227,87 +209,50 @@ pub fn fight(
     }
 }
 
-/// Bring each piece in or out: the waltz docked, "Drift" otherwise, both
-/// down under a fight, the fight's parts by how hard it is.
-#[allow(clippy::too_many_arguments)]
+/// Bring each piece in or out: "Drift" but in a fight, the fight's track
+/// by how hard it is. Each started the first time it is wanted, and
+/// paused while it is silent (it picks up where it left off).
 pub fn music(
     mut commands: Commands,
     time: Res<Time>,
     lib: Res<Library>,
     vols: Res<Volumes>,
     fight: Res<Fight>,
-    ship: Option<Res<crate::player::Ship>>,
-    state: Res<State<crate::start::AppState>>,
-    mut parts: Query<(Entity, &mut MusicPart, Option<&mut AudioSink>)>,
+    mut parts: Query<(&mut MusicPart, Option<&mut AudioSink>)>,
 ) {
     let dt = time.delta_secs().min(0.1);
-    let docked = *state.get() == crate::start::AppState::Game && ship.is_some_and(|s| s.docked);
-    let calm = if fight.level > 0 { 0.0 } else { 1.0 };
     let want = |t: Track| match t {
-        Track::Drift => calm * if docked { 0.0 } else { 1.0 },
-        Track::Waltz => calm * if docked { 1.0 } else { 0.0 },
-        Track::Contact(p) => contact_gain(p, fight.level),
+        Track::Drift => if fight.level > 0 { 0.0 } else { 1.0 },
+        Track::Combat => combat_gain(fight.level),
     };
     let master = Volumes::gain(vols.music);
-    let mut playing: Vec<Track> = Vec::new();
-    let mut fight_silent = true;
-    let mut fight_parts = 0;
-    for (e, mut part, sink) in parts.iter_mut() {
+    let mut have: Vec<Track> = Vec::new();
+    for (mut part, sink) in parts.iter_mut() {
+        have.push(part.track);
         let target = want(part.track);
-        // (in over a second or two; out slower, the fight's quicker in)
+        // (in over a second or two, the fight's quicker; out slower)
         let rate = match (part.track, target > part.gain) {
-            (Track::Contact(_), true) => 1.0 / 1.5,
+            (Track::Combat, true) => 1.0 / 1.5,
             (_, true) => 1.0 / 3.0,
             (_, false) => 1.0 / 4.0,
         };
         part.gain = if target > part.gain { (part.gain + rate * dt).min(target) } else { (part.gain - rate * dt).max(target) };
         if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(part.gain * master));
-        }
-        match part.track {
-            Track::Contact(_) => {
-                fight_parts += 1;
-                if part.gain > 0.0 || target > 0.0 {
-                    fight_silent = false;
-                }
-            }
-            t => {
-                // (a calm piece gone quiet stops: it starts again from the
-                // top next time)
-                if part.gain <= 0.0 && target <= 0.0 {
-                    commands.entity(e).despawn();
-                    continue;
-                }
-                playing.push(t);
+            let silent = part.gain <= 0.0 && target <= 0.0;
+            if silent && !sink.is_paused() {
+                sink.pause();
+            } else if !silent && sink.is_paused() {
+                sink.play();
             }
         }
     }
-    // the fight's parts, all quiet: stopped together
-    if fight_parts > 0 && fight_silent {
-        for (e, part, _) in parts.iter() {
-            if matches!(part.track, Track::Contact(_)) {
-                commands.entity(e).despawn();
-            }
-        }
-    }
-    let spawn = |commands: &mut Commands, track: Track, h: Handle<AudioSource>| {
-        commands.spawn((AudioPlayer(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, MusicPart { track, gain: 0.0 }));
-    };
-    for t in [Track::Drift, Track::Waltz] {
+    for t in [Track::Drift, Track::Combat] {
         if want(t) > 0.0
-            && !playing.contains(&t)
+            && !have.contains(&t)
             && let Some(h) = lib.get(Key::Music(t))
         {
-            spawn(&mut commands, t, h);
-        }
-    }
-    // the fight's: all at once (in step), once they are all made
-    if fight.level > 0 && fight_parts == 0 {
-        let hs: Vec<_> = (0..music::CONTACT_PARTS).filter_map(|p| lib.get(Key::Music(Track::Contact(p)))).collect();
-        if hs.len() == music::CONTACT_PARTS as usize {
-            for (p, h) in hs.into_iter().enumerate() {
-                spawn(&mut commands, Track::Contact(p as u8), h);
-            }
+            commands.spawn((AudioPlayer(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, MusicPart { track: t, gain: 0.0 }));
         }
     }
 }
@@ -546,7 +491,7 @@ pub fn loops(
         if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(l.gain * l.sfx.gain() * master));
             if l.sfx == Sfx::Engine {
-                sink.set_speed(0.85 + 0.3 * l.gain);
+                sink.set_speed(0.92 + 0.12 * l.gain);
             }
         }
     }
@@ -573,8 +518,27 @@ mod tests {
         assert!(by_distance(0.0) == 1.0);
         assert!(by_distance(3000.0) == 0.5);
         assert!(by_distance(60_000.0) == 0.0);
-        // the fight's parts come in as it grows
-        assert!((0..5).all(|p| contact_gain(p, 0) == 0.0));
-        assert!(contact_gain(4, 2) == 0.0 && contact_gain(4, 3) == 1.0);
+        // the fight's track the louder the harder it is
+        assert!(combat_gain(0) == 0.0 && combat_gain(1) < combat_gain(2) && combat_gain(3) == 1.0);
+    }
+}
+
+#[cfg(test)]
+mod baked {
+    use bevy::audio::{AudioSource, Decodable};
+
+    #[test]
+    fn the_baked_sounds_play() {
+        // the fight's track decodes, a second of it heard
+        let src = AudioSource { bytes: crate::music::COMBAT_MP3.into() };
+        let got: Vec<f32> = src.decoder().take(96_000).collect();
+        assert_eq!(got.len(), 96_000);
+        assert!(got.iter().any(|x| x.abs() > 0.05));
+        // the recordings made into loops
+        for (s, secs) in [(crate::sfx::Sfx::Engine, 6.85), (crate::sfx::Sfx::Gatling, 3.1)] {
+            let b = s.render();
+            let len = b.len() as f32 / crate::synth::SR;
+            assert!((len - secs).abs() < 0.05, "{s:?} {len}");
+        }
     }
 }
