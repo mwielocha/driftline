@@ -258,6 +258,11 @@ impl PdsMode {
 
 impl Guns {
     /// the player's turrets as they are
+    /// whose turrets are firing (for their sound)
+    pub fn firing(&self) -> impl Iterator<Item = Side> + '_ {
+        self.turrets.iter().filter(|(_, g)| g.iter().any(|g| g.firing)).map(|(s, _)| *s)
+    }
+
     pub fn player(&self) -> &[Gun] {
         self.turrets.get(&Side::Player).map_or(&[], |g| g.as_slice())
     }

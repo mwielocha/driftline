@@ -32,7 +32,7 @@ pub fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, icons: Q
 
 /// Is a hostile ship holding the player in its weapons' reach: one that
 /// is after you, out of port, armed, near enough for what it carries.
-fn locked_on(fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> bool {
+pub(crate) fn locked_on(fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> bool {
     fleet.live_states().any(|(id, p, _, _, docked)| {
         let Some(n) = fleet.npc(id) else { return false };
         if docked || n.alert_until <= t {

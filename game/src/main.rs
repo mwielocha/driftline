@@ -36,6 +36,10 @@ mod ship_screen;
 mod station;
 mod savegame;
 mod scroll;
+mod sfx;
+mod sound;
+mod synth;
+mod music;
 mod start;
 mod systems;
 mod table;
@@ -89,6 +93,9 @@ fn main() {
         .init_resource::<hud::Stick>()
         .init_resource::<pds::Guns>()
         .init_resource::<table::Sorts>()
+        .init_resource::<sound::Fight>()
+        .init_resource::<sound::Queue>()
+        .init_resource::<sound::Played>()
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<weapons::DevCrate>()
@@ -98,7 +105,7 @@ fn main() {
         .init_state::<start::AppState>()
         // the start screen first (a dev script goes straight into the game,
         // unless DRIFTLINE_START is set)
-        .add_systems(Startup, (start::initial_state, factions::make_logos, cursor::setup, table::setup))
+        .add_systems(Startup, (start::initial_state, factions::make_logos, cursor::setup, table::setup, sound::setup))
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
@@ -152,6 +159,10 @@ fn main() {
         .add_systems(Update, (drone::keep, weapons::track_crates, drone::fly, drone::place, drone::flames, drone::cradles, drone::dust, drone::status, drone::auto_button).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update).before(weapons::input))
         .add_systems(Update, (npc_drones::fly, npc_drones::dust, npc_drones::salvage).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).after(npc::place))
         .add_systems(Update, devscript::frame_times)
+        // the sound: made in the background, played from what happens
+        .add_systems(Update, (sound::receive, sound::fight, sound::music, sound::loops).chain())
+        .add_systems(Update, sound::happenings.run_if(in_state(start::AppState::Game)).after(weapons::place).after(hud::update).after(alarm::update).before(sound::start_effects))
+        .add_systems(Update, (sound::clicks, sound::start_effects).chain().after(sound::receive))
         .add_systems(Update, camera::behind_on_arrival.after(player::hyperspace).before(camera::place).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, npc::contacts.after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (scan::scanning, scan::customs).after(npc::simulate).run_if(in_state(start::AppState::Game)))
