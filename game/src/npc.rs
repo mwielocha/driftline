@@ -3605,32 +3605,48 @@ mod tests {
 /// arriving in a system, or at the start, are taken as seen; one docked
 /// is only seen once it leaves its port; one must go a little past the
 /// range again before it can come in anew.)
-pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut clock: ResMut<SimClock>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>)>) {
+pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut clock: ResMut<SimClock>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>, std::collections::HashSet<u32>)>) {
     let fresh = seen.0 != model.index || !seen.1;
     if fresh {
         seen.0 = model.index;
         seen.1 = true;
         seen.2.clear();
+        seen.3.clear();
     }
+    // (a ship gone from the system forgotten: back, it is told again)
+    let here: std::collections::HashSet<u32> = fleet.live_states().map(|s| s.0).collect();
+    seen.2.retain(|id| here.contains(id));
+    // (a jump-in told once a fix: forgotten once its fix is taken)
+    seen.3.retain(|&id| fleet.just_jumped_in(id));
     for (id, p, _, _, docked) in fleet.live_states() {
         let d = (p - ship.pos).length();
         if d > SENSOR_RANGE * 1.05 {
             seen.2.remove(&id);
             continue;
         }
-        if docked || d > SENSOR_RANGE || !seen.2.insert(id) || fresh {
+        if docked || d > SENSOR_RANGE || fresh {
+            if fresh {
+                seen.2.insert(id);
+                if fleet.just_jumped_in(id) {
+                    seen.3.insert(id);
+                }
+            }
             continue;
         }
         let Some(n) = fleet.npc(id) else { continue };
         let c = &CLASSES[n.class];
         let owner = n.faction.map_or("independent".to_string(), |f| crate::factions::FACTIONS[f as usize].name.to_string());
         // (one just out of a jump, by the player waiting at the jump
-        // point: time back to x1, so it isn't missed)
+        // point: time back to x1, so it isn't missed; whether it was seen
+        // here before or not)
         if fleet.just_jumped_in(id) {
-            clock.wanted = 0;
-            let yours = if fleet.quarry.contains(&id) { " YOUR BOUNTY" } else { "" };
-            msg.show(format!("JUMP-IN{yours}: {} ({}, {}, {}) has come out of a jump, {} off.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
-        } else {
+            seen.2.insert(id);
+            if seen.3.insert(id) {
+                clock.wanted = 0;
+                let yours = if fleet.quarry.contains(&id) { " YOUR BOUNTY" } else { "" };
+                msg.show(format!("JUMP-IN{yours}: {} ({}, {}, {}) has come out of a jump, {} off.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+            }
+        } else if seen.2.insert(id) {
             msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
         }
     }
