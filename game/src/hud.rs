@@ -745,6 +745,38 @@ const CROSSHAIR: f32 = 40.0;
 /// nose and direction of travel within this many pixels: aligned
 const ALIGNED_PX: f32 = 5.0;
 const YELLOW: Color = Color::srgb(1.0, 0.95, 0.2);
+/// the target's square with something in the way
+const BLOCKED: Color = Color::srgb(0.6, 0.6, 0.62);
+
+/// The body (other than the target, and any the ship is inside of) that
+/// lies across the straight line from the ship to the target at `tp`, at
+/// game time `t`, nearest the ship first: flying straight there, the ship
+/// would hit it.
+pub fn in_the_way(model: &SystemModel, ship: &Ship, tp: bevy::math::DVec3, t: f64) -> Option<usize> {
+    let a = ship.pos;
+    let ab = tp - a;
+    let len2 = ab.length_squared();
+    if len2 < 1.0 {
+        return None;
+    }
+    let mut best: Option<(f64, usize)> = None;
+    for (i, b) in model.bodies.iter().enumerate() {
+        if ship.target_ship.is_none() && ship.target == Some(i) {
+            continue;
+        }
+        let (c, _) = model.state(i, t);
+        let r = b.radius;
+        // (the station it is docked at, or a body round it)
+        if (c - a).length() <= r || (c - tp).length() <= r {
+            continue;
+        }
+        let s = ((c - a).dot(ab) / len2).clamp(0.0, 1.0);
+        if (a + ab * s - c).length() < r && best.is_none_or(|x| s < x.0) {
+            best = Some((s, i));
+        }
+    }
+    best.map(|b| b.1)
+}
 const RED: Color = Color::srgb(1.0, 0.2, 0.15);
 const CROSSHAIR_COLOR: Color = Color::srgba(0.55, 1.0, 0.65, 0.7);
 
@@ -1733,11 +1765,15 @@ pub fn target_marker(
     time: Res<Time>,
     green: Single<&Node, (With<ProgradeArrow>, Without<TargetArrow>, Without<TargetSquare>, Without<TargetSquareDist>)>,
 ) {
-    // a ship locked on goes red; locking on, it flashes
+    // a ship locked on goes red; locking on, it flashes; something in the
+    // way, straight between the ship and it (a planet come round into
+    // the path, say), grey
     let lock = ship.lock.filter(|&id| ship.target_ship == Some(id));
+    let blocker = crate::player::target_state(&model, &fleet, &ship, clock.t).and_then(|(tp, _)| in_the_way(&model, &ship, tp, clock.t));
     let colour = match lock {
         Some(_) if ship.lock_t >= crate::weapons::LOCK_SECS => RED,
         Some(_) if (time.elapsed_secs() * 6.0) as i32 % 2 == 0 => RED,
+        _ if blocker.is_some() => BLOCKED,
         _ => YELLOW,
     };
     if square.1.top != colour {
@@ -1764,7 +1800,10 @@ pub fn target_marker(
     let rel = tp - ship.pos;
     let from_cam = rel - cam_gt.translation().as_dvec3();
     let (across, surface) = target_size(&model, &fleet, &ship, rel.length());
-    let label = fmt_dist(surface.max(0.0));
+    let label = match blocker {
+        Some(b) => format!("{}  {} in the way", fmt_dist(surface.max(0.0)), model.bodies[b].name),
+        None => fmt_dist(surface.max(0.0)),
+    };
     let inv = cam_gt.rotation().inverse();
     let local = inv * from_cam.as_vec3();
     let in_front = local.z < 0.0;
@@ -2047,5 +2086,36 @@ pub fn labels(
                 .id();
             commands.entity(*root).add_child(e);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A planet straight between the ship and its target (the star) is in
+    /// the way; looking away from it, nothing is; nor the target itself.
+    #[test]
+    fn something_in_the_way() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        let mut ship = crate::player::new_ship(&g, &model, 0.0);
+        ship.docked = false;
+        let t = 0.0;
+        let planet = (0..model.bodies.len()).find(|&i| model.bodies[i].kind == crate::world::BodyKind::Planet).unwrap();
+        let (pp, _) = model.state(planet, t);
+        let (sp, _) = model.state(0, t);
+        let out = (pp - sp).normalize();
+        // just behind the planet, as seen from the star
+        ship.pos = pp + out * model.bodies[planet].radius * 3.0;
+        ship.target = Some(0);
+        ship.target_ship = None;
+        assert_eq!(in_the_way(&model, &ship, sp, t), Some(planet));
+        // the planet itself targeted: nothing in the way
+        ship.target = Some(planet);
+        assert_eq!(in_the_way(&model, &ship, pp, t), None);
+        // a point out the other way: clear
+        ship.target = None;
+        assert_eq!(in_the_way(&model, &ship, ship.pos + out * 1e9, t), None);
     }
 }
