@@ -743,6 +743,14 @@ fn run(
                     ship.target_ship = near;
                 }
             }
+            // the ship at this system's jump point, as out of a jump
+            "tojump" => {
+                let (p, v) = crate::player::arrival_spot(&model, clock.t, 1);
+                ship.docked = false;
+                ship.port = None;
+                ship.pos = p;
+                ship.vel = v;
+            }
             // drone 1 sent to mine the targeted asteroid
             "dmine" => {
                 let mut m = crate::player::Message::default();
