@@ -7,8 +7,10 @@ pub mod decals;
 pub mod drone;
 pub mod missile;
 pub mod module_model;
+pub mod object_model;
 pub mod parts;
 pub mod ship_model;
+pub mod station;
 
 // (the data, under the names the game knows it by)
-pub use game_core::{factions, modules, ships, textures, weapons};
+pub(crate) use game_core::{factions, modules, objects, rng, ships, textures, weapons};

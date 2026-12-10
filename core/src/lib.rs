@@ -7,6 +7,7 @@ pub mod factions;
 pub mod galaxy;
 pub mod market;
 pub mod modules;
+pub mod objects;
 pub mod rng;
 pub mod ships;
 pub mod textures;
