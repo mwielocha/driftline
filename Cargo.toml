@@ -3,7 +3,7 @@ members = ["core", "models", "game"]
 resolver = "3"
 
 [workspace.package]
-version = "0.25.35"
+version = "0.25.36"
 edition = "2024"
 
 [workspace.dependencies]
