@@ -632,17 +632,18 @@ pub fn build_crate(commands: &mut Commands, root: Entity, meshes: &mut Assets<Me
     let paint = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.7, ..default() });
     let steel = materials.add(StandardMaterial { base_color: Color::srgb(0.3, 0.31, 0.3), metallic: 0.6, perceptual_roughness: 0.5, ..default() });
     let k = CRATE_SIZE;
-    let body = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k, k, k * 1.3))), MeshMaterial3d(paint), Transform::default(), NotShadowCaster)).id();
+    let body = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k, k, k * 1.2))), MeshMaterial3d(paint), Transform::default(), NotShadowCaster)).id();
     commands.entity(root).add_child(body);
     // (steel bands round it, and its corners)
     for z in [-0.45, 0.0, 0.45] {
-        let band = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k + 0.04, k + 0.04, 0.08))), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, 0.0, z * k * 1.3), NotShadowCaster)).id();
+        let band = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k + 0.03, k + 0.03, 0.06))), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, 0.0, z * k * 1.2), NotShadowCaster)).id();
         commands.entity(root).add_child(band);
     }
 }
 
-/// a small ship's crate: across, m (and a third longer)
-pub const CRATE_SIZE: f32 = 1.0;
+/// a small ship's crate: across, m (and a fifth longer): a little under a
+/// drone's width, so one sits square against its top
+pub const CRATE_SIZE: f32 = 0.75;
 
 /// container colours, as in the stations' racks
 pub const CONTAINER_COLOURS: [[f32; 3]; 7] = [
@@ -889,7 +890,9 @@ fn build_modular(
         let glow = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.85), emissive: LinearRgba::rgb(160.0, 150.0, 120.0), unlit: true, ..default() });
         let halo = materials.add(StandardMaterial { base_color: Color::srgb(1.6, 1.48, 1.2), base_color_texture: Some(halo_image(images)), unlit: true, alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, ..default() });
         let z = c1 - (c1 - z0) * 0.22;
-        let k = k * 1.3;
+        // (the light as bright as a lamp of 1.3 k; the lamp itself smaller)
+        let lk = k * 1.3;
+        let k = k * 0.8;
         let out = Vec3::NEG_Y;
         let at = out * (r * 0.97 + 0.36 * k) + Vec3::Z * z;
         let (m, t) = beam(out * (r * 0.85) + Vec3::Z * z, at, 0.12 * k);
@@ -904,7 +907,7 @@ fn build_modular(
         // (the halo: a soft round glow, turned to the camera: head_lamps)
         let e = commands.spawn((Mesh3d(meshes.add(Rectangle::new(2.1 * k, 2.1 * k))), MeshMaterial3d(halo), Transform::from_translation(lit - Vec3::Z * 0.25 * k), NotShadowCaster, bevy::light::NotShadowReceiver, Visibility::Hidden, HeadLamp(root), LampHalo)).id();
         commands.entity(root).add_child(e);
-        let e = commands.spawn((PointLight { color: Color::srgb(1.0, 0.94, 0.8), intensity: 40_000.0 * k * k, range: 6.0 * k, shadow_maps_enabled: false, ..default() }, Transform::from_translation(lit - Vec3::Z * 0.4 * k), Visibility::Hidden, HeadLamp(root))).id();
+        let e = commands.spawn((PointLight { color: Color::srgb(1.0, 0.94, 0.8), intensity: 40_000.0 * lk * lk, range: 6.0 * lk, shadow_maps_enabled: false, ..default() }, Transform::from_translation(lit - Vec3::Z * 0.4 * k), Visibility::Hidden, HeadLamp(root))).id();
         commands.entity(root).add_child(e);
     }
     // the scanner: a dish on an arm out from the cabin's side, below the

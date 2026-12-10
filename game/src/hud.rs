@@ -814,7 +814,7 @@ fn column<'a>(commands: &'a mut Commands, node: Node) -> EntityCommands<'a> {
 const VIEW_H: f32 = 170.0;
 
 /// The windows and the taskbar.
-fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, pics: &StickPics) {
+fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &crate::weapons::MissileIcons, pics: &StickPics, arrow: Handle<Image>) {
     use KeyCode as K;
     // (down the left, wrapping into a second column when the windows open
     // there don't fit above the taskbar)
@@ -1080,7 +1080,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             });
         });
 
-    win::taskbar(commands);
+    win::taskbar(commands, arrow);
 }
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_image: Res<crate::target_view::TargetViewImage>, icons: Res<crate::weapons::MissileIcons>) {
@@ -1113,7 +1113,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, view_ima
         roll: images.add(crate::wire::roll_gate()),
         yoke: images.add(crate::wire::roll_yoke()),
     };
-    spawn_windows(&mut commands, view_image.0.clone(), &icons, &pics);
+    spawn_windows(&mut commands, view_image.0.clone(), &icons, &pics, images.add(crate::textures::triangle()));
 
     // velocity markers: a ring with a dot (prograde) and a ring with a
     // cross (retrograde)

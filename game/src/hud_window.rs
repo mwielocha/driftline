@@ -124,7 +124,7 @@ impl Plugin for HudWindowPlugin {
         app.init_resource::<VirtualKeys>()
             .init_resource::<PointerOverUi>()
             .add_systems(PreUpdate, press_keys.after(InputSystems))
-            .add_systems(Update, (pointer_over, show_windows));
+            .add_systems(Update, (pointer_over, show_windows, taskbar_scroll));
     }
 }
 
@@ -246,11 +246,6 @@ pub fn button_row(parent: &mut ChildSpawnerCommands, f: impl FnOnce(&mut ChildSp
     parent.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), ..default() }).with_children(f);
 }
 
-/// A small button, labelled `label`.
-pub fn button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle) -> EntityCommands<'a> {
-    spawn_button(parent, label, extra, false)
-}
-
 /// A button; `fill`: it grows with the others in its row so the row
 /// spans the window.
 fn spawn_button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle, fill: bool) -> EntityCommands<'a> {
@@ -355,8 +350,33 @@ fn hover_out(ev: On<PointerOut>, mut q: Query<(&mut BackgroundColor, &ButtonColo
     }
 }
 
-/// The taskbar: a button for every window.
-pub fn taskbar(commands: &mut Commands) -> Entity {
+/// The taskbar: a button for every window, in a strip that scrolls left
+/// and right (the triangles at its ends, or the wheel over it) when the
+/// window is too narrow for them all; short of the time bar at the right.
+pub fn taskbar(commands: &mut Commands, arrow: Handle<Image>) -> Entity {
+    let arrow_button = |t: &mut ChildSpawnerCommands, by: f32| {
+        t.spawn((
+            Node { width: Val::Px(22.0), height: Val::Px(22.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, display: Display::None, ..default() },
+            TaskArrow(by),
+        ))
+        .with_children(|a| {
+            // (the triangle points up: turned to point the way it scrolls)
+            a.spawn((
+                ImageNode { image: arrow.clone(), color: GREEN, ..default() },
+                Node { width: Val::Px(14.0), height: Val::Px(14.0), ..default() },
+                UiTransform::from_rotation(Rot2::radians(if by < 0.0 { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 })),
+                Pickable::IGNORE,
+                TaskArrowIcon,
+            ));
+        })
+        .observe(move |ev: On<PointerClick>, mut strip: Query<&mut ScrollPosition, With<TaskStrip>>| {
+            if left(ev.button) {
+                for mut s in strip.iter_mut() {
+                    s.0.x += by;
+                }
+            }
+        });
+    };
     commands
         .spawn((
             Node {
@@ -365,8 +385,9 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
                 right: Val::Px(0.0),
                 bottom: Val::Px(0.0),
                 height: Val::Px(TASKBAR_H),
-                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
-                column_gap: Val::Px(4.0),
+                // (the time bar keeps the right end: timebar.rs)
+                padding: UiRect::new(Val::Px(4.0), Val::Px(crate::timebar::WIDTH + 8.0), Val::Px(3.0), Val::Px(3.0)),
+                column_gap: Val::Px(2.0),
                 align_items: AlignItems::Center,
                 border: UiRect::top(Val::Px(1.0)),
                 ..default()
@@ -377,36 +398,121 @@ pub fn taskbar(commands: &mut Commands) -> Entity {
             ZIndex(1),
             Taskbar,
         ))
-        .with_children(|t| {
-            // the game menu: resume, back to the title screen, quit
-            button(t, "Main menu", ()).observe(|ev: On<PointerClick>, mut menu: ResMut<crate::gamemenu::GameMenu>, mut clock: ResMut<crate::player::SimClock>| {
-                if left(ev.button) {
-                    menu.toggle(&mut clock);
-                }
-            });
-            button(t, "Factions (U)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<crate::factions::FactionScreen>| {
-                if left(ev.button) {
-                    screen.open = !screen.open;
-                }
-            });
-            t.spawn((Text::new("SYSTEMS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), ..default() }, Pickable::IGNORE));
-            // every window closed: the view clear
-            button(t, "Clear", ()).observe(|ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
-                if left(ev.button) {
-                    for mut w in q.iter_mut() {
-                        w.open = false;
-                    }
-                }
-            });
-            for id in Win::ALL {
-                button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
+        .with_children(|bar| {
+            arrow_button(bar, -SCROLL_STEP);
+            bar.spawn((
+                Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), height: Val::Percent(100.0), overflow: Overflow::scroll_x(), column_gap: Val::Px(4.0), align_items: AlignItems::Center, ..default() },
+                ScrollPosition::default(),
+                TaskStrip,
+            ))
+            .with_children(|t| {
+                // the game menu: resume, back to the title screen, quit
+                task_button(t, "Main menu", ()).observe(|ev: On<PointerClick>, mut menu: ResMut<crate::gamemenu::GameMenu>, mut clock: ResMut<crate::player::SimClock>| {
                     if left(ev.button) {
-                        task_click(&mut q, id);
+                        menu.toggle(&mut clock);
                     }
                 });
-            }
+                task_button(t, "Factions (U)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<crate::factions::FactionScreen>| {
+                    if left(ev.button) {
+                        screen.open = !screen.open;
+                    }
+                });
+                t.spawn((Text::new("SYSTEMS"), text(12.0, DIM), Node { margin: UiRect::left(Val::Px(10.0)).with_right(Val::Px(6.0)), flex_shrink: 0.0, ..default() }, Pickable::IGNORE));
+                // every window closed: the view clear
+                task_button(t, "Clear", ()).observe(|ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
+                    if left(ev.button) {
+                        for mut w in q.iter_mut() {
+                            w.open = false;
+                        }
+                    }
+                });
+                for id in Win::ALL {
+                    task_button(t, id.title(), TaskButton(id)).observe(move |ev: On<PointerClick>, mut q: Query<&mut HudWindow>| {
+                        if left(ev.button) {
+                            task_click(&mut q, id);
+                        }
+                    });
+                }
+            });
+            arrow_button(bar, SCROLL_STEP);
         })
         .id()
+}
+
+/// how far a click on a taskbar triangle scrolls it, px
+const SCROLL_STEP: f32 = 160.0;
+
+/// the taskbar's strip of buttons, scrolling
+#[derive(Component)]
+pub struct TaskStrip;
+/// a triangle at an end of the taskbar: which way, and how far, it
+/// scrolls the strip
+#[derive(Component)]
+pub struct TaskArrow(f32);
+#[derive(Component)]
+pub struct TaskArrowIcon;
+
+/// A taskbar button: as wide as its label (it doesn't shrink and break
+/// its line when the bar is short of room: the bar scrolls instead).
+fn task_button<'a>(parent: &'a mut ChildSpawnerCommands, label: &str, extra: impl Bundle) -> EntityCommands<'a> {
+    let mut e = parent.spawn((
+        Node { flex_shrink: 0.0, padding: UiRect::axes(Val::Px(7.0), Val::Px(3.0)), border: UiRect::all(Val::Px(1.0)), justify_content: JustifyContent::Center, ..default() },
+        BorderColor::all(FRAME),
+        BackgroundColor(BUTTON),
+        ButtonColour(BUTTON),
+        extra,
+    ));
+    e.with_children(|b| {
+        b.spawn((Text::new(label), text(13.0, GREEN), TextLayout { linebreak: bevy::text::LineBreak::NoWrap, ..default() }, Pickable::IGNORE));
+    })
+    .observe(hover_in)
+    .observe(hover_out);
+    e
+}
+
+/// The taskbar's strip: the wheel over it scrolls it; kept within its
+/// buttons; its triangles shown when the buttons don't all fit, dimmed at
+/// the end they can't go past.
+pub fn taskbar_scroll(
+    scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    mut strip: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<TaskStrip>>,
+    mut arrows: Query<(&TaskArrow, &mut Node, &Children)>,
+    mut icons: Query<&mut ImageNode, With<TaskArrowIcon>>,
+) {
+    let Ok((computed, transform, mut pos)) = strip.single_mut() else { return };
+    let max = ((computed.content_size().x - computed.size().x) * computed.inverse_scale_factor()).max(0.0);
+    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
+    if over {
+        let d = match scroll.unit {
+            bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y + scroll.delta.x,
+            bevy::input::mouse::MouseScrollUnit::Pixel => (scroll.delta.y + scroll.delta.x) / 18.0,
+        };
+        if d != 0.0 {
+            pos.0.x -= d * 40.0;
+        }
+    }
+    let x = pos.0.x.clamp(0.0, max);
+    if pos.0.x != x {
+        pos.0.x = x;
+    }
+    // (a pixel of slack: no triangles for a strip that just fits)
+    let scrolls = max > 1.0;
+    for (a, mut node, kids) in arrows.iter_mut() {
+        let want = if scrolls { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
+        let can = if a.0 < 0.0 { x > 0.5 } else { x < max - 0.5 };
+        let c = if can { GREEN } else { GREEN.with_alpha(0.25) };
+        for k in kids.iter() {
+            if let Ok(mut img) = icons.get_mut(k) {
+                if img.color != c {
+                    img.color = c;
+                }
+            }
+        }
+    }
 }
 
 /// Open window `id` if closed, close it if open.

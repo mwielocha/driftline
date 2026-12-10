@@ -631,7 +631,9 @@ pub fn fly(
             drones.units[i].idle = "docked".into();
             continue;
         }
-        if room < LOAD_T && !matches!(order, Order::Service(..)) {
+        // (a load to mine, or a tonne at least for cargo adrift)
+        let need = if matches!(order, Order::Collect(_)) { 1 } else { LOAD_T };
+        if room < need && !matches!(order, Order::Service(..)) {
             let u = &mut drones.units[i];
             u.order = Order::Idle;
             msg.show(format!("Drone {}: the hold is full; it stays aboard.", i + 1));
@@ -811,7 +813,7 @@ pub fn fly(
                 // it comes round to the container's broad face away from
                 // the ship, lined up with it, sets its flat top against it,
                 // and pushes it home ahead of it
-                let hold = HOLD_D as f64;
+                let hold = hold_d(c.is_some_and(|c| c.3.2)) as f64;
                 // (which way its side is, for a face and the container's
                 // long axis: its X along the container)
                 let side_for = |face: DVec3, long: DVec3| (-face).cross(long).try_normalize().unwrap_or_else(|| face.any_orthonormal_vector());
@@ -897,25 +899,34 @@ pub fn fly(
                         let q = ship.rot;
                         let near = CLASSES[ship.class].spheres.iter().map(|&(z, r)| (p - (ship.pos + q * DVec3::new(0.0, 0.0, z))).length() - r as f64).fold((p - home).length(), f64::min);
                         // just before it comes in: room in the hold for it?
-                        // If not, the container is left adrift by the ship
+                        // If not, the container is left adrift by the ship,
+                        // what the hold takes of it brought in
                         if u.carrying.is_some() && !u.hold_checked && near < HOLD_CHECK {
                             u.hold_checked = true;
-                            if ship.capacity().saturating_sub(ship.cargo_used()) < u.carrying.map_or(LOAD_T, |c| c.1) {
-                                let (good, tons) = u.carrying.take().unwrap_or((0, 1));
+                            let room = ship.capacity().saturating_sub(ship.cargo_used());
+                            if room < u.carrying.map_or(LOAD_T, |c| c.1) {
+                                let (good, all) = u.carrying.take().unwrap_or((0, 1));
+                                let tons = all - room;
                                 let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };
                                 let rot = (u.rot * Quat::from_mat3(&r)).as_dquat();
                                 // (where it was last frame, carried on to now:
                                 // fast in orbit, a frame is a long way)
-                                let at = u.pos + u.vel * (t - u.last_t) + (u.rot * Vec3::NEG_Z * HOLD_D).as_dvec3();
+                                let at = u.pos + u.vel * (t - u.last_t) + (u.rot * Vec3::NEG_Z * hold_d(u.carried_small)).as_dvec3();
                                 for (e, h, mut d) in held.iter_mut() {
                                     if h.0 == i {
                                         crate::weapons::set_adrift(&mut d, at, ship.vel, rot, t);
                                         commands.entity(e).remove::<crate::weapons::HeldBy>().insert(crate::weapons::Crate { id, good, tons, small: u.carried_small });
                                     }
                                 }
-                                u.order = Order::Idle;
                                 u.held_scale = 1.0;
-                                msg.show(format!("Drone {}: no room in the hold for the container; left adrift by the ship.", i + 1));
+                                if room > 0 {
+                                    // (it comes in with what fits)
+                                    u.carrying = Some((good, room));
+                                    msg.show(format!("Drone {}: the hold takes {room} t of the {} t of {}; the rest left adrift by the ship.", i + 1, all, market::GOODS[good].to_lowercase()));
+                                } else {
+                                    u.order = Order::Idle;
+                                    msg.show(format!("Drone {}: no room in the hold for the container; left adrift by the ship.", i + 1));
+                                }
                             }
                         }
                         if u.carrying.is_some() {
@@ -1209,6 +1220,12 @@ fn auto_orders(drones: &mut Drones, ship: &Ship, model: &SystemModel, deposits: 
 /// where a held container's middle is, under the drone, m (+Z)
 const HOLD_D: f32 = TOP_Z + 0.02 + CONTAINER_W * 0.5;
 
+/// where what a drone holds sits, its middle under the drone, m (+Z): a
+/// container, or a small ship's crate
+fn hold_d(small: bool) -> f32 {
+    if small { TOP_Z + 0.02 + crate::ship_model::CRATE_SIZE * 0.5 } else { HOLD_D }
+}
+
 /// Put the models where the drones are: in their slots (seen from
 /// outside), or out at work, and the containers they hold under them; and
 /// label those out on screen.
@@ -1249,7 +1266,7 @@ pub fn place(
         if *vis != want {
             *vis = want;
         }
-        tr.translation = (u.pos - ship.pos).as_vec3() + u.rot * Vec3::NEG_Z * HOLD_D;
+        tr.translation = (u.pos - ship.pos).as_vec3() + u.rot * Vec3::NEG_Z * hold_d(u.carried_small);
         // (its long axis along the drone's X, the face it pushes on
         // against the top: as it lay when taken)
         let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };

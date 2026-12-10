@@ -27,6 +27,9 @@ pub fn show(map: Res<crate::map::MapState>, hud: Single<&Visibility, (With<crate
     }
 }
 
+/// how wide the time bar is, px (the taskbar leaves it room)
+pub const WIDTH: f32 = 372.0;
+
 /// a button: None for pause, else the speed's index in `TIME_STEPS`
 #[derive(Component)]
 pub struct TimeButton(Option<usize>);

@@ -109,7 +109,11 @@ hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
 bottom, under SYSTEMS, lists them all, lit when open; click one to open
-a closed window, unroll a rolled-up one, or close an open one. The -
+a closed window, unroll a rolled-up one, or close an open one. In a
+window too narrow for them all the taskbar scrolls, left and right: by
+the triangles at its ends (dimmed at the end it can't go past), or the
+wheel over it; its buttons never break their lines, and it stops short
+of the time bar. The -
 box left of a window's x rolls it up to its title bar (+ unrolls it).
 A click on the ship in the Systems window opens the ship screen.
 Flying (thrust, turning, roll, the views, time) is on the keys and the
@@ -218,10 +222,12 @@ Every section is closed, and joined to the next by a narrower collar.
    twelve, or on the biggest a ring of eight inside a ring of fourteen
    (the wide rings' containers facing out from the rod), round and slim
    seen down the rod, so even the biggest freighters stay fairly short
-   (a Colossus some 60 m). Every container
-   (1.25 x 1.25 x 3 m) carries 2 t, and a freighter carries all its load
+   (a Colossus some 38 m). Every container
+   (1.25 x 1.25 x 3 m) carries 6 t, and a freighter carries all its load
    in them: its most load sets how many, a whole number of full
-   segments. The containers aboard follow the load, one for every 2 t:
+   segments, no gaps (a Mule's one segment of two, a Mayak's three of
+   two, a Colossus's three of twenty-two). The containers aboard follow
+   the load, one for every 6 t:
    front segment first, each balanced by one on the opposite side.
 6. **The reactor**: a short section of the hull (for now for the look):
    coolant panels round it, a coolant band, ribs, trim bands, seams on
@@ -252,10 +258,11 @@ courier).
 There are twenty classes. Couriers with a hold in the body: the Skiff
 (a runner), the Wren (a scout), the Sokol (a courier, where a new game
 starts) and the Albatross (a long-range courier, a 30 t tank).
-Freighters, from 12 t to 396 t: the Mule, the Dart (a fast courier), the
-Tanker (long range), the Mayak, the Drayman, the Ox (a long rod of
-pairs), the Odyssey, the Carrack, the Barge, the Hauler, the Leviathan
-and the Colossus. And warships, armoured (1.6 to 3 times a freighter's
+Freighters, from 12 t to 396 t: the Mule and the Dart (a fast courier),
+12 t; the Tanker (long range), 24 t; the Mayak (a rod of pairs), 36 t;
+the Drayman and the Ox, 48 t; the Odyssey, 72 t; the Carrack, 96 t; the
+Barge, 144 t; the Hauler, 216 t; the Leviathan, 264 t; and the Colossus,
+396 t. And warships, armoured (1.6 to 3 times a freighter's
 hull for their size), with stronger engines and thrusters for their
 size and six ports for weapons, but little hold: the Kestrel (a patrol
 boat), the Lancer (a gunboat), the Vanguard (a frigate) and the
@@ -821,7 +828,9 @@ when it can't be given now (clicking one then says why):
   hold): it flies out and round it, bowing out to the side, to its
   broad face away from the ship (it stops tumbling as the drone nears),
   turns its flat top on it, lined up along it, latches on, and pushes it
-  home ahead of it, its engine burning behind, with what the container holds (up to 2 t; a crate, 1 t). One container to
+  home ahead of it, its engine burning behind, with what the container holds (up to 6 t; a crate, 1 t). If the hold
+can't take all of a container, the drone brings in what fits and leaves
+the rest in it, adrift by the ship. One container to
   an order, and one drone to a container: once out, a drone keeps to the
   container it set off for (targeting another doesn't change it; Collect
   again is refused until it is back or recalled), so several drones fetch
@@ -1178,10 +1187,9 @@ station screen's Repairs tab, at every station, shows the ship's profile
 are) beside a list of all that needs mending, the hull first and then
 each damaged system, each with its price, and Repair all; a click, or the
 arrow keys and Enter, mends one. What is inside the hull (the targeting
-computer, autopilot, jump drive) is mended at any station, so a ship is
-never stranded with a broken drive; the hull, and what is out on it (the
-engines, thrusters, and what sits in the external slots), only at a
-station with a shipyard: elsewhere they are listed with their price and
+computer, autopilot, jump drive), and the engines and thrusters, are
+mended at any station, so a ship is never stranded; the hull, and what
+sits in the external slots, only at a station with a shipyard: elsewhere they are listed with their price and
 "shipyard", and Repair all mends what can be. A system costs the damaged
 share of a new one's price; a new mark or a new ship comes whole.
 
@@ -1429,9 +1437,9 @@ within four seconds lets it all go. Not while docked (sell it there).
 
 - **A freighter** (container racks) lets its containers go off the
   racks, the last loaded first, drifting clear of the rod at a few m/s;
-  the racks redrawn without them. A container holds up to 2 t of one
+  the racks redrawn without them. A container holds up to 6 t of one
   good: a good's tonnes go in as few containers as take them, shared out
-  (5 t: 2, 2 and 1), and what stays aboard fills as few as it needs.
+  (14 t: 5, 5 and 4), and what stays aboard fills as few as it needs.
 - **A small ship** (no racks) puts its cargo out of the hull in 1 t
   crates, small banded boxes, tumbling.
 - Both drift, to be targeted (the Cargo filter) and fetched by a drone

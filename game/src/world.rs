@@ -8,6 +8,10 @@ use bevy::light::NotShadowCaster;
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
+/// how far a docked ship's nose sits off its port's face, m (the two in
+/// one plane flicker through each other)
+const DOCK_GAP: f64 = 0.04;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BodyKind {
     Star,
@@ -311,7 +315,9 @@ impl SystemModel {
         };
         let dir = port.dir.as_dvec3();
         let face = p + q * port.pos.as_dvec3();
-        let pos = face + q * dir * nose;
+        // (a hair off the port's face: nose and face in one plane, the two
+        // flickered through each other)
+        let pos = face + q * dir * (nose + DOCK_GAP);
         // the ship's forward is -Z; it points into the port
         let rot = q * DQuat::from_rotation_arc(DVec3::NEG_Z, -dir);
         (pos, v, rot)
