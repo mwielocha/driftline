@@ -156,8 +156,15 @@ pub fn customs(clock: Res<SimClock>, mut ship: ResMut<Ship>, mut fleet: ResMut<F
 
 /// The player fighting near the station (`at`, where its shot landed):
 /// its defence force comes for it.
-pub fn misbehaving(fleet: &mut Fleet, model: &crate::world::SystemModel, at: bevy::math::DVec3, t: f64) {
+/// (A pirate fired on is fair game, unless it is the station's own.)
+pub fn misbehaving(fleet: &mut Fleet, model: &crate::world::SystemModel, at: bevy::math::DVec3, t: f64, target: u32) {
     let Some(hub) = model.hub else { return };
+    if let Some(n) = fleet.npc(target) {
+        let owner = crate::factions::station_owner(model.station_info(hub));
+        if n.raider && n.faction != owner {
+            return;
+        }
+    }
     if (model.station_frame(hub, t).0 - at).length() > DEFENCE_RANGE {
         return;
     }
