@@ -2828,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "game"
-version = "0.26.5"
+version = "0.26.6"
 dependencies = [
  "bevy",
  "bincode",
@@ -2839,7 +2839,7 @@ dependencies = [
 
 [[package]]
 name = "game_core"
-version = "0.26.5"
+version = "0.26.6"
 dependencies = [
  "bevy",
  "serde",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "models"
-version = "0.26.5"
+version = "0.26.6"
 dependencies = [
  "bevy",
  "game_core",

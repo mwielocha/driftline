@@ -49,6 +49,16 @@ pub fn is_missile(id: u32) -> bool {
     (MISSILE_IDS..crate::player::DRONE_ID - 16).contains(&id)
 }
 
+/// within this of its target a missile sprints, m (point defence reaches
+/// 3 km); its thrust then, by type, against its own; and its cruise
+/// before, the fuel the sprint burns saved
+const SPRINT_RANGE: f64 = 6_000.0;
+const SPRINT: [f64; 3] = [1.6, 2.0, 2.4];
+const CRUISE: f64 = 0.75;
+/// how fast a missile jinks across a turret's sights in its sprint, m/s,
+/// by type: what breaks a turret's track close in
+pub const JINK: [f64; 3] = [100.0, 200.0, 300.0];
+
 /// cargo containers' ids among the things that can be targeted
 pub const CRATE_IDS: u32 = 0xE000_0000;
 
@@ -287,7 +297,12 @@ impl Missile {
                     // all the way: |rel + vrel T| = a T^2 / 2
                     let rel = tp + tq * self.aim - self.pos;
                     let vrel = tv - self.vel;
-                    let tt = intercept_time(rel, vrel, ty.accel);
+                    // most of the way at a cruise, the fuel saved; the last
+                    // few km a sprint, its engine flat out and more, so it
+                    // is through the turrets' reach the faster
+                    let pace = if rel.length() < SPRINT_RANGE { SPRINT[self.kind.min(SPRINT.len() - 1)] } else { CRUISE };
+                    let accel = ty.accel * pace;
+                    let tt = intercept_time(rel, vrel, accel);
                     let want = (rel + vrel * tt).normalize_or(self.rot * DVec3::NEG_Z);
                     // turn the nose there, at its turning rate
                     let nose = self.rot * DVec3::NEG_Z;
@@ -300,8 +315,8 @@ impl Missile {
                     }
                     // its engine swivels and its fins steer it: the push
                     // goes where it wants, the nose following
-                    a += want * ty.accel;
-                    self.fuel -= h;
+                    a += want * accel;
+                    self.fuel -= h * pace;
                     self.burning = true;
                 } else {
                     // the target is gone: on it goes a little, then blows
@@ -760,10 +775,12 @@ pub fn input(
     // (one already waiting or arming: the click calls it off, and those
     // behind it move up)
     if let Some(k) = missiles.pending.iter().position(|p| p.0 == tube.0 && p.1 == tube.1) {
-        let before = if k == 0 { t } else { missiles.pending[k - 1].3.max(t) };
+        // (its bay's queue only)
+        let bay = tube.0;
+        let before = missiles.pending[..k].iter().filter(|p| p.0 == bay).map(|p| p.3).fold(t, f64::max);
         let gained = (missiles.pending[k].3 - before).max(0.0);
         missiles.pending.remove(k);
-        for p in missiles.pending.iter_mut().skip(k) {
+        for p in missiles.pending.iter_mut().skip(k).filter(|p| p.0 == bay) {
             p.3 -= gained;
         }
         msg.show(format!("Bay {}, tube {}: launch called off.", tube.0 + 1, tube.1 + 1));
@@ -784,12 +801,14 @@ pub fn input(
         msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the missile hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
         return;
     }
-    // it waits its turn behind those ordered before it, then arms and
-    // goes after its bay's delay
+    // it waits its turn behind those ordered before it from its bay, then
+    // arms and goes after its bay's delay
     let mk = ship.fit.marks(crate::modules::Kind::MissileBay).get(tube.0).copied().unwrap_or(1);
     let delay = bay_delay(mk);
-    let ahead = missiles.pending.len();
-    let start = missiles.pending.last().map_or(t, |p| p.3.max(t));
+    // (each bay its own: bays release side by side, a missile waiting only
+    // behind those ordered before it from the same bay)
+    let ahead = missiles.pending.iter().filter(|p| p.0 == tube.0).count();
+    let start = missiles.pending.iter().filter(|p| p.0 == tube.0).map(|p| p.3).fold(t, f64::max);
     missiles.pending.push((tube.0, tube.1, id, start + delay));
     let label = crate::modules::mark_label(crate::modules::Kind::MissileBay, mk);
     msg.show(if ahead == 0 {
@@ -2391,7 +2410,9 @@ mod tests {
                 if !shot.hit {
                     // it went round again, and blew up when it ran dry
                     assert!(shot.misses > 0);
-                    assert!((shot.secs - ty.burn - EJECT_SECS).abs() < 1.0, "{}: spent after {} s", ty.name, shot.secs);
+                    // (its fuel lasts longer at a cruise, shorter in a sprint)
+                    let (lo, hi) = (ty.burn / SPRINT[kind] + EJECT_SECS, ty.burn / CRUISE + EJECT_SECS);
+                    assert!(shot.secs > lo - 1.0 && shot.secs < hi + 1.0, "{}: spent after {} s", ty.name, shot.secs);
                 }
             }
             let rate = first as f64 / n as f64;
