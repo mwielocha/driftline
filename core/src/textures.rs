@@ -40,7 +40,7 @@ fn linear_to_srgb(c: f32) -> u8 {
 /// An image with a full mipmap chain (2x2 averages, in linear light), and
 /// trilinear, anisotropic filtering that wraps around in longitude: without
 /// mipmaps a detailed texture shimmers when seen small or edge on.
-pub(crate) fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
+pub fn image_with_mips(w: u32, h: u32, rgba: Vec<u8>) -> Image {
     let lut: Vec<f32> = (0..=255u8).map(srgb_to_linear).collect();
     let mut data = rgba.clone();
     let mut level = rgba;

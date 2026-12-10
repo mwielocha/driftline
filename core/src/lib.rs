@@ -11,3 +11,4 @@ pub mod rng;
 pub mod ships;
 pub mod textures;
 pub mod wire;
+pub mod weapons;

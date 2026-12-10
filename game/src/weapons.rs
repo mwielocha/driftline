@@ -15,6 +15,8 @@
 //! All in game time, sub-stepped; while missiles fly, time runs at most
 //! ten times faster.
 
+pub use game_core::weapons::*;
+pub use models::missile::*;
 use crate::player::{Message, ShipCamera, SimClock, Ship};
 use crate::rng::Rng;
 use crate::ship_model::{Glow, MainPlume, RcsPuff};
@@ -24,9 +26,6 @@ use bevy::light::NotShadowCaster;
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
-pub const N_MISSILES: usize = 3;
-/// tubes in a bay, and the most bays a ship carries
-pub const SLOTS: usize = 8;
 pub const MAX_BAYS: usize = 6;
 /// real seconds a lock takes
 pub const LOCK_SECS: f32 = 2.0;
@@ -166,84 +165,6 @@ fn aim_off(rng: &mut Rng, kind: usize, size: f64) -> DVec3 {
     };
     dir * size * (1.0 - MISSILES[kind].accuracy) * SPREAD * rng.f64()
 }
-/// a missile within this share of its target's length of its middle hits
-const HIT_SHARE: f64 = 0.3;
-/// how far off the middle a missile aims, at most, for no accuracy, in
-/// target lengths
-const SPREAD: f64 = 2.5;
-
-pub struct MissileType {
-    pub name: &'static str,
-    /// cr each; the yard buys them back for half
-    pub price: i64,
-    /// m/s^2
-    pub accel: f64,
-    /// seconds of burn
-    pub burn: f64,
-    /// 0..1: how near the target's middle it aims
-    pub accuracy: f64,
-    /// warhead points: a hit takes this over the hull's strength off it
-    pub warhead: f64,
-    pub colour: [f32; 3],
-    pub about: &'static str,
-}
-
-impl MissileType {
-    /// how much speed its fuel gives, m/s
-    pub fn delta_v(&self) -> f64 {
-        self.accel * self.burn
-    }
-
-    /// The share of shots that hit a ship that holds its course: it aims
-    /// up to (1 - accuracy) x SPREAD of the target's length off its
-    /// middle, any way, and hits when its path passes within HIT_SHARE of
-    /// it (only the miss across its path counts).
-    pub fn hit_chance(&self) -> f64 {
-        let r = HIT_SHARE / ((1.0 - self.accuracy) * SPREAD);
-        let n = 400;
-        (0..n)
-            .map(|i| {
-                let x = r / ((i as f64 + 0.5) / n as f64);
-                if x >= 1.0 { 1.0 } else { 1.0 - (1.0 - x * x).sqrt() }
-            })
-            .sum::<f64>()
-            / n as f64
-    }
-}
-
-pub const MISSILES: [MissileType; N_MISSILES] = [
-    MissileType {
-        name: "Wyvern Mk1",
-        price: 600,
-        accel: 50.0,
-        burn: 60.0,
-        accuracy: 0.5,
-        warhead: 30.0,
-        colour: [0.75, 0.78, 0.8],
-        about: "A light missile: a small engine, a minute of fuel, a small\nwarhead, and guidance that often misses. Cheap enough to fire\nin pairs.",
-    },
-    MissileType {
-        name: "Wyvern Mk2",
-        price: 1_800,
-        accel: 100.0,
-        burn: 90.0,
-        accuracy: 0.7,
-        warhead: 45.0,
-        colour: [0.95, 0.7, 0.2],
-        about: "A medium missile: twice the thrust, half as much fuel again,\na bigger warhead and better guidance: it hits more often\nthan not.",
-    },
-    MissileType {
-        name: "Wyvern Mk3",
-        price: 4_500,
-        accel: 180.0,
-        burn: 120.0,
-        accuracy: 0.85,
-        warhead: 65.0,
-        colour: [0.9, 0.25, 0.2],
-        about: "A heavy missile: a strong engine burning two minutes, the\nbiggest warhead and guidance that rarely misses a ship\nholding its course.",
-    },
-];
-
 /// A missile in flight as the targeting computer sees it (kept on the
 /// ship, as the drone is, so targeting needs nothing more).
 #[derive(Clone, Debug)]
@@ -568,12 +489,6 @@ pub struct FireRequest(pub Option<(usize, usize)>);
 /// A missile's model, and its flames.
 #[derive(Component)]
 pub struct MissileModel;
-#[derive(Component)]
-pub struct MissilePlume(Entity);
-/// an attitude puff: its owner and which way it pushes the nose
-#[derive(Component)]
-pub struct MissilePuff(Entity, Vec3);
-
 /// A white blast: where, when it went off (real seconds), how big, how
 /// long it lasts.
 #[derive(Component)]
@@ -654,74 +569,6 @@ pub fn weapons_line(text: Single<&Text, With<WeaponsText>>, mut line: Single<&mu
 }
 #[derive(Component)]
 pub struct LockButton;
-
-/// Build a missile of type `kind` under `root`: about 3 m long, its nose
-/// -Z. With `flames`, its engine's plume and the attitude puffs (hidden
-/// until they fire).
-pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kind: usize, flames: bool) {
-    let c = MISSILES[kind].colour;
-    let white = materials.add(StandardMaterial { base_color: Color::srgb(0.9, 0.9, 0.88), metallic: 0.3, perceptual_roughness: 0.5, ..default() });
-    let band = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.5, ..default() });
-    let dark = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.15, 0.15, 0.16),
-        metallic: 0.8,
-        perceptual_roughness: 0.4,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
-        let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
-        commands.entity(root).add_child(e);
-    };
-    // body, nose cone, the type's bands, the nozzle
-    add(commands, crate::ship_model::lathe(&[(0.0, -1.75), (0.08, -1.6), (0.15, -1.35), (0.17, -1.15)], 20), &band, Transform::default());
-    add(commands, crate::ship_model::lathe(&[(0.17, -1.15), (0.17, 1.2)], 20), &white, Transform::default());
-    for z in [-0.9f32, 0.7] {
-        add(commands, crate::ship_model::lathe(&[(0.175, z), (0.175, z + 0.12)], 20), &band, Transform::default());
-    }
-    add(commands, crate::ship_model::lathe(&[(0.12, 1.2), (0.1, 1.3), (0.16, 1.5)], 16), &dark, Transform::default());
-    // four fins at the tail, four small ones behind the nose
-    for k in 0..4 {
-        let a = k as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
-        let out = Vec3::new(a.cos(), a.sin(), 0.0);
-        let face = Quat::from_rotation_z(a);
-        add(commands, Mesh::from(Cuboid::new(0.32, 0.02, 0.5)), &white, Transform::from_translation(out * 0.32 + Vec3::Z * 0.95).with_rotation(face));
-        add(commands, Mesh::from(Cuboid::new(0.14, 0.02, 0.25)), &band, Transform::from_translation(out * 0.24 - Vec3::Z * 0.85).with_rotation(face));
-    }
-    if !flames {
-        return;
-    }
-    let flame_mesh = meshes.add(crate::ship_model::flame(true));
-    let flame_mat = crate::ship_model::flame_material(materials);
-    let e = commands
-        .spawn((
-            Mesh3d(flame_mesh.clone()),
-            MeshMaterial3d(flame_mat.clone()),
-            Transform::from_xyz(0.0, 0.0, 1.45),
-            Visibility::Hidden,
-            NotShadowCaster,
-            MissilePlume(root),
-        ))
-        .id();
-    commands.entity(root).add_child(e);
-    // attitude jets round the body behind the nose, each pushing the nose
-    // the other way
-    let puff_mesh = meshes.add(crate::ship_model::puff());
-    for d in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
-        let e = commands
-            .spawn((
-                Mesh3d(puff_mesh.clone()),
-                MeshMaterial3d(flame_mat.clone()),
-                Transform::from_translation(d * 0.19 - Vec3::Z * 0.6).with_rotation(Quat::from_rotation_arc(Vec3::Z, d)),
-                Visibility::Hidden,
-                NotShadowCaster,
-                MissilePuff(root, -d),
-            ))
-            .id();
-        commands.entity(root).add_child(e);
-    }
-}
 
 /// Where a ship of class `class` launches from, in its own frame: the
 /// bay's tube mouths, and the way out.

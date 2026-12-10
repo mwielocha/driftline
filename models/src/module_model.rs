@@ -72,7 +72,7 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
     if index >= MODULES.len() {
         let e = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(FRAC_PI_2)), Visibility::Inherited)).id();
         commands.entity(root).add_child(e);
-        crate::weapons::build_missile(commands, e, meshes, materials, index - MODULES.len(), false);
+        crate::missile::build_missile(commands, e, meshes, materials, index - MODULES.len(), false);
         return 1.2;
     }
     let m = &MODULES[index];

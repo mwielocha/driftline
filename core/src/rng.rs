@@ -2,7 +2,7 @@
 //! seed always generates the same galaxy.
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct Rng(u64);
+pub struct Rng(pub u64);
 
 impl Rng {
     pub fn new(seed: u64) -> Self {

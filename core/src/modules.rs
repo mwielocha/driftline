@@ -673,14 +673,14 @@ impl Slots {
 /// their mark).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fit {
-    k: [u8; N_KINDS],
-    slots: Slots,
+    pub k: [u8; N_KINDS],
+    pub slots: Slots,
     // (each external kind's marks, in slot order: kept from the slots)
-    turrets: [u8; 6],
-    bays: [u8; 6],
-    drones: [u8; 6],
-    rails: [u8; 6],
-    tanks: [u8; 6],
+    pub turrets: [u8; 6],
+    pub bays: [u8; 6],
+    pub drones: [u8; 6],
+    pub rails: [u8; 6],
+    pub tanks: [u8; 6],
 }
 
 impl Default for Fit {

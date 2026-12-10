@@ -492,9 +492,9 @@ pub struct ShipClass {
     /// its standard engines' and thrusters' forces: the main engine's
     /// thrust and the side push, kN (t m/s^2), and the thrusters' torque,
     /// kN m; how the ship flies is these against its mass as it is
-    thrust: f64,
-    side: f64,
-    torque: f64,
+    pub thrust: f64,
+    pub side: f64,
+    pub torque: f64,
 }
 
 /// How a ship flies: its accelerations at its present mass.

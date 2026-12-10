@@ -1776,7 +1776,7 @@ impl OwnShip {
         OwnShip {
             class: ship.class,
             shown: CLASSES[ship.class].containers_loaded(ship.cargo_used()),
-            marks: crate::ship_model::Marks::of_ship(ship),
+            marks: crate::ship_model::ship_marks(ship),
             drone: false,
         }
     }

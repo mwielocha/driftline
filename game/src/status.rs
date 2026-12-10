@@ -143,7 +143,7 @@ pub fn profile(
     holders: Query<(Entity, Option<&Children>, Option<&ProfileScale>), With<ProfileImage>>,
 ) {
     let shown = crate::ships::CLASSES[ship.class].containers_loaded(ship.cargo_used());
-    let key = (ship.class, shown, crate::ship_model::Marks::of_ship(&ship));
+    let key = (ship.class, shown, crate::ship_model::ship_marks(&ship));
     // (a new window, a new run: draw again)
     let fresh = holders.iter().any(|(_, kids, _)| kids.is_none_or(|k| k.is_empty())) && job.root.is_none();
     if job.key != Some(key) || fresh {
