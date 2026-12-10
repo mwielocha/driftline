@@ -396,9 +396,8 @@ enum Mode {
 /// a distress call is heard this far off, m (ten million km: a run there
 /// still worth making)
 const DISTRESS_RANGE: f64 = 1.0e10;
-/// others' fights are reported this near the player, m (its sensors'
-/// reach)
-pub const NEWS_RANGE: f64 = SENSOR_RANGE;
+/// others' fights are reported this near the player, m
+pub const NEWS_RANGE: f64 = 100_000.0;
 
 /// raiders see a ship this far off, m
 const RAID_SEE: f64 = 60_000.0;
@@ -2084,7 +2083,7 @@ impl Fleet {
 
 /// sensor range for ships: they can be targeted, and are labelled, within
 /// this distance, m
-pub const SENSOR_RANGE: f64 = 100_000.0;
+pub const SENSOR_RANGE: f64 = 300_000.0;
 
 impl Fleet {
     fn live_ship(&self, id: u32) -> Option<&Live> {

@@ -106,7 +106,7 @@ pub fn kill_chance(tracking: f64) -> f64 {
 const NPC_FIRE_EVERY: f64 = 12.0;
 const NPC_IN_FLIGHT: usize = 2;
 /// it fires back within this range, m
-const NPC_FIRE_RANGE: f64 = crate::weapons::LOCK_RANGE;
+pub const NPC_FIRE_RANGE: f64 = 100_000.0;
 /// it jinks the other way this often while dodging, s
 const JINK_SECS: f64 = 5.0;
 

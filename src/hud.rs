@@ -477,6 +477,24 @@ pub fn scan_bar(ship: Res<Ship>, fleet: Res<crate::npc::Fleet>, clock: Res<crate
     }
 }
 
+/// the Systems window's headlights switch (lit while they are on) and
+/// main engine switch (lit amber while it is off)
+#[derive(Component)]
+pub struct HeadlightButton;
+#[derive(Component)]
+pub struct EngineButton;
+
+/// Light the headlights switch while they are on.
+pub fn headlight_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mut win::ButtonColour), With<HeadlightButton>>) {
+    let want = if ship.lights { Color::srgba(0.12, 0.34, 0.2, 1.0) } else { Color::srgba(0.04, 0.14, 0.08, 0.95) };
+    for (mut bg, mut c) in q.iter_mut() {
+        if c.0 != want {
+            c.0 = want;
+            bg.0 = want;
+        }
+    }
+}
+
 /// the Maneuvering Thrusters window's line on the main engine; the stick's gate and
 /// its grip
 #[derive(Component)]
@@ -530,8 +548,23 @@ impl Stick {
 
 /// The line on the main engine (switched with 0, or a click on the
 /// engines in the Systems window).
-pub fn engine_button(ship: Res<Ship>, mut line: Query<&mut Text, With<ThrusterLine>>) {
+pub fn engine_button(ship: Res<Ship>, mut q: Query<(Entity, &mut BackgroundColor, &mut win::ButtonColour), With<EngineButton>>, children: Query<&Children>, mut texts: Query<&mut Text, Without<ThrusterLine>>, mut line: Query<&mut Text, With<ThrusterLine>>) {
     let on = ship.engine_on || ship.docked;
+    let want = if on { Color::srgba(0.04, 0.14, 0.08, 0.95) } else { Color::srgba(0.45, 0.3, 0.05, 1.0) };
+    let label = if on { "Main engine off (0)" } else { "Main engine on (0)" };
+    for (e, mut bg, mut c) in q.iter_mut() {
+        if c.0 != want {
+            c.0 = want;
+            bg.0 = want;
+        }
+        for k in children.iter_descendants(e) {
+            if let Ok(mut t) = texts.get_mut(k) {
+                if t.0 != label {
+                    t.0 = label.into();
+                }
+            }
+        }
+    }
     let s = if on { "main engine on (0): W / S burn it" } else { "MAIN ENGINE OFF (0): W / S on the thrusters" };
     for mut t in line.iter_mut() {
         if t.0 != s {

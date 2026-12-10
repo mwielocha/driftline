@@ -47,13 +47,6 @@ pub struct SysPct(Sys);
 pub struct Marker(Sys);
 #[derive(Component)]
 pub struct Footer;
-/// a switch on the profile: a box round the engines (the main engine on
-/// or off), one round the headlamps at the front (the lights)
-#[derive(Component, Clone, Copy, PartialEq)]
-pub enum Switch {
-    Engine,
-    Lights,
-}
 
 /// The window's body, in the Systems window `b`.
 pub fn spawn(b: &mut ChildSpawnerCommands) {
@@ -78,6 +71,11 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
             screen.ship_open = true;
             screen.open = false;
         }
+    });
+    // the main engine's switch and the headlights', under the ship
+    crate::hud_window::button_row(b, |r| {
+        crate::hud_window::key_button_with(r, "Main engine off (0)", &[KeyCode::Digit0], false, crate::hud::EngineButton);
+        crate::hud_window::key_button_with(r, "Headlights (9)", &[KeyCode::Digit9], false, crate::hud::HeadlightButton);
     });
     // the hull
     b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|r| {
@@ -124,25 +122,6 @@ pub struct Job {
     mapping: Mapping,
     /// the markers' systems, as built
     marked: Vec<Sys>,
-}
-
-/// A switch's box on the profile (px, top left and size), on the parts
-/// between `z0` and `z1` along the ship (its whole height there).
-fn switch_box(lines: &[(Vec3, Vec3, bool)], mapping: &Mapping, z0: f32, z1: f32) -> Option<(Vec2, Vec2)> {
-    let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-    for (a, b, _) in lines {
-        for p in [a, b] {
-            if p.z >= z0 && p.z <= z1 {
-                let q = mapping.at(*p);
-                lo = lo.min(q);
-                hi = hi.max(q);
-            }
-        }
-    }
-    // (well clear of the parts, kept in the picture)
-    let pad = 8.0;
-    let (lo, hi) = ((lo - Vec2::splat(pad)).max(Vec2::ZERO), (hi + Vec2::splat(pad)).min(Vec2::new(PW, PH)));
-    (lo.x <= hi.x).then(|| (lo, hi - lo))
 }
 
 /// Draw the profile anew when the ship changes (from a hidden copy of its
@@ -227,11 +206,6 @@ pub fn profile(
     }
     let image = images.add(c.image());
     job.mapping = mapping;
-    // the switches: the engine section to the tail; the front of the
-    // cabin, where the headlamps are
-    let lay = crate::ships::CLASSES[ship.class].spec().layout();
-    let front = lo.x + (lay.cabin_end - lo.x) * 0.4;
-    let switches = [(Switch::Engine, switch_box(&lines, &mapping, lay.engine_from, hi.x)), (Switch::Lights, switch_box(&lines, &mapping, lo.x, front))];
     // a marker on each system out on the hull, in each picture of it
     let fitted = ship.fitted();
     job.marked.clear();
@@ -252,67 +226,6 @@ pub fn profile(
                     BackgroundColor(GREEN),
                     Marker(*s),
                 ));
-            }
-            // (the switches in the Systems window's, not a bigger copy)
-            if scale.is_none() {
-                for (sw, b) in switches {
-                    let Some((at, size)) = b else { continue };
-                    h.spawn((
-                        Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px(at.y), width: Val::Px(size.x), height: Val::Px(size.y), ..default() },
-                        BackgroundColor(Color::NONE),
-                        sw,
-                        SwitchHover(false),
-                    ))
-                    // its outline dashed: 4 px dashes, 3 px gaps
-                    .with_children(|d| {
-                        let dash = |d: &mut ChildSpawnerCommands, x: f32, y: f32, w: f32, h: f32| {
-                            d.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), width: Val::Px(w), height: Val::Px(h), ..default() }, BackgroundColor(DIM), bevy::picking::Pickable::IGNORE, SwitchDash(sw)));
-                        };
-                        let mut x = 0.0;
-                        while x < size.x {
-                            let w = 4.0f32.min(size.x - x);
-                            dash(d, x, 0.0, w, 1.0);
-                            dash(d, x, size.y - 1.0, w, 1.0);
-                            x += 7.0;
-                        }
-                        let mut y = 0.0;
-                        while y < size.y {
-                            let h = 4.0f32.min(size.y - y);
-                            dash(d, 0.0, y, 1.0, h);
-                            dash(d, size.x - 1.0, y, 1.0, h);
-                            y += 7.0;
-                        }
-                    })
-                    .observe(move |mut ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
-                        // (not the ship screen, as a click elsewhere on it)
-                        ev.propagate(false);
-                        if ev.button != bevy::picking::pointer::PointerButton::Primary {
-                            return;
-                        }
-                        match sw {
-                            Switch::Engine => crate::player::switch_engine(&mut ship, &mut msg),
-                            Switch::Lights => crate::player::switch_lights(&mut ship, &mut msg),
-                        }
-                    })
-                    .observe(|mut ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut SwitchHover>| {
-                        ev.propagate(false);
-                        if let Ok(mut hv) = q.get_mut(ev.entity) {
-                            hv.0 = true;
-                        }
-                    })
-                    .observe(|mut ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut SwitchHover>| {
-                        ev.propagate(false);
-                        if let Ok(mut hv) = q.get_mut(ev.entity) {
-                            hv.0 = false;
-                        }
-                    });
-                    // its word, over the box
-                    let word = match sw {
-                        Switch::Engine => "ENGINE",
-                        Switch::Lights => "LIGHTS",
-                    };
-                    h.spawn((Text::new(word), text(9.0, DIM), Node { position_type: PositionType::Absolute, left: Val::Px(at.x), top: Val::Px((at.y - 11.0).max(0.0)), ..default() }, bevy::picking::Pickable::IGNORE, SwitchWord(sw)));
-                }
             }
         });
     }
@@ -365,26 +278,6 @@ fn edges(mesh: &Mesh, tf: &GlobalTransform, out: &mut Vec<(Vec3, Vec3, bool)>) {
     }
 }
 
-#[derive(Component)]
-pub struct SwitchWord(Switch);
-/// a dash of a switch's outline
-#[derive(Component)]
-pub struct SwitchDash(Switch);
-/// a switch's box under the pointer
-#[derive(Component)]
-pub struct SwitchHover(bool);
-
-/// A switch's colour: bright while on, dim while off (the main engine off
-/// in flight: amber, as it matters).
-fn switch_colour(sw: Switch, ship: &Ship) -> Color {
-    match sw {
-        Switch::Engine if ship.engine_on || ship.docked => GREEN,
-        Switch::Engine => Color::srgb(1.0, 0.7, 0.2),
-        Switch::Lights if ship.lights => GREEN,
-        Switch::Lights => DIM,
-    }
-}
-
 /// Fill in the hull, the systems' list (laid out again when what is
 /// fitted changes) and the markers' colours.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -394,14 +287,11 @@ pub fn update(
     mut listed: Local<Vec<Sys>>,
     list: Single<(Entity, Option<&Children>), With<SysList>>,
     mut hull_text: Single<(&mut Text, &mut TextColor), (With<HullText>, Without<SysPct>, Without<SysName>, Without<Footer>)>,
-    mut fills: Query<(&mut Node, &mut BackgroundColor, Option<&SysFill>, Has<HullFill>), (Without<Marker>, Without<Switch>, Without<SwitchDash>)>,
+    mut fills: Query<(&mut Node, &mut BackgroundColor, Option<&SysFill>, Has<HullFill>), Without<Marker>>,
     mut pcts: Query<(&SysPct, &mut Text, &mut TextColor), (Without<HullText>, Without<SysName>, Without<Footer>)>,
-    mut markers: Query<(&Marker, &mut BackgroundColor), (Without<SysFill>, Without<Switch>, Without<SwitchDash>)>,
+    mut markers: Query<(&Marker, &mut BackgroundColor), Without<SysFill>>,
     mut footer: Single<&mut Text, (With<Footer>, Without<HullText>, Without<SysPct>, Without<SysName>)>,
     mut picture: Query<&mut ImageNode, With<ProfileImage>>,
-    mut boxes: Query<(&Switch, &SwitchHover, &mut BackgroundColor), Without<SwitchDash>>,
-    mut dashes: Query<(&SwitchDash, &mut BackgroundColor), Without<Switch>>,
-    mut words: Query<(&SwitchWord, &mut TextColor), (Without<HullText>, Without<SysPct>, Without<SysName>)>,
 ) {
     let systems = ship.fitted().systems();
     // (laid out again when the systems change, or the list is new: a new
@@ -455,23 +345,6 @@ pub fn update(
     }
     for (m, mut bg) in markers.iter_mut() {
         bg.0 = systems::colour(ship.health.get(m.0));
-    }
-    // the switches: bright while on (the engine off: amber)
-    // (a faint wash under the pointer)
-    for (sw, hover, mut bg) in boxes.iter_mut() {
-        let fill = if hover.0 { switch_colour(*sw, &ship).with_alpha(0.12) } else { Color::NONE };
-        if bg.0 != fill {
-            bg.0 = fill;
-        }
-    }
-    for (d, mut bg) in dashes.iter_mut() {
-        let c = switch_colour(d.0, &ship);
-        if bg.0 != c {
-            bg.0 = c;
-        }
-    }
-    for (w, mut tc) in words.iter_mut() {
-        tc.0 = switch_colour(w.0, &ship);
     }
     let s = format!("credits {}   cargo {} / {} t", ship.credits, ship.cargo_used(), ship.capacity());
     if footer.0 != s {
