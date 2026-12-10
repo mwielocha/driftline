@@ -501,6 +501,43 @@ pub fn headlight_button(ship: Res<Ship>, mut q: Query<(&mut BackgroundColor, &mu
     }
 }
 
+/// The autopilot's orders that stay on (a second press turns them off):
+/// their buttons lit while they are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Fly,
+    Pursue,
+    Reverse,
+    Face,
+    FaceAway,
+    Hold,
+}
+
+#[derive(Component)]
+pub struct ModeButton(pub Mode);
+
+pub fn mode_buttons(ship: Res<Ship>, mut q: Query<(&ModeButton, &mut BackgroundColor, &mut win::ButtonColour)>) {
+    for (m, mut bg, mut c) in q.iter_mut() {
+        let on = match m.0 {
+            // (P: flying to a body, or intercepting a ship)
+            Mode::Fly => ship.autopilot.is_some() || ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_none()),
+            Mode::Pursue => ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_some()),
+            Mode::Reverse => ship.reverse.is_some(),
+            Mode::Face => ship.face,
+            Mode::FaceAway => ship.face_away,
+            Mode::Hold => ship.hold.is_some(),
+        };
+        let want = if on { Color::srgba(0.12, 0.34, 0.2, 1.0) } else { Color::srgba(0.04, 0.14, 0.08, 0.95) };
+        if c.0 != want {
+            // (the button under the pointer stays lit as it is)
+            if bg.0 == c.0 {
+                bg.0 = want;
+            }
+            c.0 = want;
+        }
+    }
+}
+
 /// the Maneuvering Thrusters window's line on the main engine; the stick's gate and
 /// its grip
 #[derive(Component)]
@@ -993,16 +1030,16 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             });
             b.spawn((Text::new(""), text(13.0, AMBER), Node { display: Display::None, ..default() }, AutopilotWarning));
             win::button_row(b, |r| {
-                win::key_button_with(r, "Fly to target (P)", &[K::KeyP], false, Avail::Autopilot);
-                win::key_button_with(r, "Reverse (R)", &[K::KeyR], false, Avail::Turn);
+                win::key_button_with(r, "Fly to target (P)", &[K::KeyP], false, (Avail::Autopilot, ModeButton(Mode::Fly)));
+                win::key_button_with(r, "Reverse (R)", &[K::KeyR], false, (Avail::Turn, ModeButton(Mode::Reverse)));
             });
             win::button_row(b, |r| {
-                win::key_button_with(r, "Pursue (shift+P)", &[K::ShiftLeft, K::KeyP], false, Avail::Pursue);
+                win::key_button_with(r, "Pursue (shift+P)", &[K::ShiftLeft, K::KeyP], false, (Avail::Pursue, ModeButton(Mode::Pursue)));
             });
             win::button_row(b, |r| {
-                win::key_button_with(r, "Face (T)", &[K::KeyT], false, Avail::Face);
-                win::key_button_with(r, "Face away (F)", &[K::KeyF], false, Avail::FaceAway);
-                win::key_button_with(r, "Match & hold (V)", &[K::KeyV], false, Avail::Hold);
+                win::key_button_with(r, "Face (T)", &[K::KeyT], false, (Avail::Face, ModeButton(Mode::Face)));
+                win::key_button_with(r, "Face away (F)", &[K::KeyF], false, (Avail::FaceAway, ModeButton(Mode::FaceAway)));
+                win::key_button_with(r, "Match & hold (V)", &[K::KeyV], false, (Avail::Hold, ModeButton(Mode::Hold)));
             });
         });
         // the targeting computer: what is targeted, drawn (with a targeting

@@ -294,7 +294,11 @@ round it point by point until the way is clear ("steering round");
 from a low orbit it goes round at the height it is at. The Autopilot window says
 what it is doing, how far there is to go and about how long, and warns
 in amber when it can't catch the target (it accelerates harder than the
-ship can) or is about to lose it from sensor range.
+ship can) or is about to lose it from sensor range. Its orders that stay
+on (Fly to target, Pursue, Reverse while turning, Face, Face away, Match &
+hold) are toggles: each button is lit while its order is on, and a second
+press turns it off. Holding station, and pursuing or closing in on the
+thrusters, the thrusters are seen puffing as they push.
 
 The Flight window is an
 instrument panel that keeps its size: the system
