@@ -313,7 +313,7 @@ impl ShipSpec {
         if self.per_segment() > 0 {
             return 0;
         }
-        let k = if self.role == Role::Military { 0.35 } else { 0.55 };
+        let k = if self.role == Role::Military { 0.35 } else { 0.85 };
         (self.body_len * self.cabin_r * self.cabin_r * k).round().max(2.0) as u32
     }
 
@@ -626,7 +626,8 @@ fn class(name: &'static str, kind: &'static str, mut s: ShipSpec) -> ShipClass {
     }
 }
 
-/// The classes, smallest hold first (the traffic picks by size). Each a
+/// The classes, in a fixed order, about smallest hold first (the traffic
+/// picks by size). Each a
 /// `ShipSpec`, its modules mixed and matched: change one here and its
 /// model and figures follow.
 pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
@@ -691,8 +692,14 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
         class("Vanguard", "frigate", ShipSpec { cabin: Cabin::Ogive, retro: 3, body: 5, side: 3, reactor: 2, tank_design: 0, cabin_r: 1.7, body_len: 14.4, tanks: 8, armour: 2.4, antennas: 3, stock_engines: 3, ..military.clone() }),
         class("Dominion", "cruiser", ShipSpec { cabin: Cabin::Spindle, retro: 4, body: 5, side: 4, reactor: 4, tank_design: 2, cabin_r: 1.8, body_len: 18.4, tanks: 12, armour: 3.0, antennas: 3, paint: grey, stock_engines: 3, ..military.clone() }),
     ];
-    // smallest first: the traffic picks by size
-    classes.sort_by_key(|c| c.capacity);
+    // smallest first, as they were when the order was pinned (a saved
+    // game keeps its class by its place in this list: a hold made bigger
+    // must not renumber them)
+    const ORDER: [&str; 20] = [
+        "Skiff", "Wren", "Sokol", "Kestrel", "Lancer", "Albatross", "Mule", "Dart", "Vanguard", "Dominion", "Tanker", "Mayak", "Drayman", "Ox", "Odyssey", "Carrack", "Barge", "Hauler", "Leviathan", "Colossus",
+    ];
+    assert_eq!(classes.len(), ORDER.len());
+    classes.sort_by_key(|c| ORDER.iter().position(|&n| n == c.name).expect("a class missing from ORDER"));
     classes
 });
 
