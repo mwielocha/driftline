@@ -383,6 +383,8 @@ pub fn teardown(world: &mut World) {
     reset::<crate::death::DeathScreen>(world);
     reset::<crate::railgun::Rail>(world);
     reset::<crate::weapons::DevCrate>(world);
+    reset::<crate::jettison::Queue>(world);
+    reset::<crate::cargo_screen::CargoScreen>(world);
     world.remove_resource::<Ship>();
 }
 

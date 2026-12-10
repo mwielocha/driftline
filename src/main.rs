@@ -5,6 +5,8 @@ mod autopilot;
 mod camera;
 mod scan;
 mod collide;
+mod jettison;
+mod cargo_screen;
 mod cursor;
 mod devscript;
 mod drone;
@@ -73,6 +75,8 @@ fn main() {
         .init_resource::<camera::View>()
         .add_plugins(hud_window::HudWindowPlugin)
         .init_resource::<map::MapState>()
+        .init_resource::<jettison::Queue>()
+        .init_resource::<cargo_screen::CargoScreen>()
         .init_resource::<station_ui::StationScreen>()
         .init_resource::<missions::Missions>()
         .init_resource::<market::Stocks>()
@@ -105,7 +109,7 @@ fn main() {
         .add_systems(OnExit(start::AppState::Loading), start::despawn_loading)
         // the game, built once a loadout is picked, and torn down when the
         // run ends
-        .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, missions::spawn_screen, gamemenu::spawn, factions::spawn_screen, start::begin_run).chain())
+        .add_systems(OnEnter(start::AppState::Game), (world::setup_sky, player::setup, npc::setup, target_view::setup, weapons::setup, hud::setup, alarm::spawn, ship_model::spawn, camera::setup, map::setup, hud::parent_hud, station_ui::setup, ship_screen::setup, missions::spawn_screen, cargo_screen::spawn, gamemenu::spawn, factions::spawn_screen, start::begin_run).chain())
         .add_systems(OnExit(start::AppState::Game), start::teardown)
         // the saved games' slot lists (the game menu's, the title screen's)
         .add_systems(Update, savegame::slot_lists)
@@ -158,6 +162,7 @@ fn main() {
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::weapons_line, weapons::cards, weapons::bay_arms, weapons::turret_icons, objects::damage, objects::services, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
         .add_systems(Update, (missions::track, missions::screen_ui, station_ui::input, station_ui::update, missions::board_ui, station_ui::market_keys, status::repair_keys, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, station_ui::market_colours, ship_screen::update, ship_screen::slots).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
+        .add_systems(Update, (cargo_screen::keys, cargo_screen::update, jettison::run).chain().run_if(in_state(start::AppState::Game)).after(weapons::input))
         .add_systems(Update, (timebar::update, timebar::show, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, hud::stick, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
         .add_systems(

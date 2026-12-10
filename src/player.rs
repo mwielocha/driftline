@@ -668,7 +668,7 @@ pub fn controls(
     mut msg: ResMut<Message>,
     map: Res<crate::map::MapState>,
     fleet: Res<Fleet>,
-    missions: Option<Res<crate::missions::MissionScreen>>,
+    (missions, cargo): (Option<Res<crate::missions::MissionScreen>>, Res<crate::cargo_screen::CargoScreen>),
     stick: Res<crate::hud::Stick>,
     mut ramp: Local<DVec3>,
     station: Res<crate::station_ui::StationScreen>,
@@ -676,7 +676,7 @@ pub fn controls(
     let dt = time.delta_secs();
     // (the missions screen or the map up, the arrow keys are theirs)
     // (and the ship screen's list of slots)
-    let arrows = !missions.is_some_and(|m| m.open) && !map.open && !station.ship_shown(&map);
+    let arrows = !missions.is_some_and(|m| m.open) && !cargo.open && !map.open && !station.ship_shown(&map);
     if ship.wrecked.is_some() {
         return;
     }
@@ -1158,7 +1158,7 @@ impl TargetFilter {
             TargetFilter::Neutral => "Neutral",
             TargetFilter::Stations => "Stations",
             TargetFilter::Bodies => "Bodies",
-            TargetFilter::Containers => "Containers",
+            TargetFilter::Containers => "Cargo",
             TargetFilter::Objects => "Objects",
         }
     }
@@ -1223,7 +1223,7 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
     if is_drone(id) {
         msg.show(format!("Target: your drone {}", drone_index(id) + 1));
     } else if let Some(c) = ship.crates.iter().find(|c| c.id == id) {
-        msg.show(format!("Target: a cargo container ({})", crate::market::GOODS[c.good].to_lowercase()));
+        msg.show(format!("Target: a cargo {} ({} t of {})", if c.small { "crate" } else { "container" }, c.tons, crate::market::GOODS[c.good].to_lowercase()));
     } else if let Some(m) = ship.tracks.iter().find(|m| m.id == id) {
         msg.show(format!("Target: {} missile", crate::weapons::MISSILES[m.kind].name));
     } else if let Some(o) = ship.objects.iter().find(|o| o.id == id) {

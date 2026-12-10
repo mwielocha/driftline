@@ -116,13 +116,14 @@ behind (no target picked, no camera turned).
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
-| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 300 km |
+| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Cargo, Objects); ships and cargo adrift within 300 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
 | O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
 | I | the ship screen |
+| G | the cargo screen: jettison cargo (not docked) |
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
@@ -793,13 +794,13 @@ when it can't be given now (clicking one then says why):
   nearest so): any model mines from there, as below,
   trip after trip, until the hold is full (allowing for what the drones
   out will bring) or the asteroid is mined out; then it stays aboard.
-- **Collect**, with a cargo container targeted within the drone's
+- **Collect**, with a cargo container (or a small ship's crate) targeted within the drone's
   reach (one tumbled from a
-  wreck: they can be targeted like anything else, and show what they
+  wreck, or jettisoned: they can be targeted like anything else, and show what they
   hold): it flies out and round it, bowing out to the side, to its
   broad face away from the ship (it stops tumbling as the drone nears),
   turns its flat top on it, lined up along it, latches on, and pushes it
-  home ahead of it, its engine burning behind, a container's load (2 t) of what the wrecked ship carried. One container to
+  home ahead of it, its engine burning behind, with what the container holds (up to 2 t; a crate, 1 t). One container to
   an order, and one drone to a container: once out, a drone keeps to the
   container it set off for (targeting another doesn't change it; Collect
   again is refused until it is back or recalled), so several drones fetch
@@ -1390,6 +1391,47 @@ after you. Firing on anything within 15 km of the station (a pirate
 aside, unless it is the station's own) brings them the same way (far enough in that a ship leaving can still be caught
 well before it jumps). Once the hunt is over they fly back to their
 places by the station.
+
+## Jettisoning cargo
+
+The cargo screen (G, or Cargo on the ship screen) lists what the hold
+carries, a line a good: Jettison 1 t (-) or Jettison all of it
+(Backspace) on the line picked (Up / Down), and Jettison all cargo at the
+foot (shift+Backspace). The Systems window has a Jettison all cargo
+button too. Jettison all asks to be sure: a second click (or press)
+within four seconds lets it all go. Not while docked (sell it there).
+
+- **A freighter** (container racks) lets its containers go off the
+  racks, the last loaded first, drifting clear of the rod at a few m/s;
+  the racks redrawn without them. A container holds up to 2 t of one
+  good: a good's tonnes go in as few containers as take them, shared out
+  (5 t: 2, 2 and 1), and what stays aboard fills as few as it needs.
+- **A small ship** (no racks) puts its cargo out of the hull in 1 t
+  crates, small banded boxes, tumbling.
+- Both drift, to be targeted (the Cargo filter) and fetched by a drone
+  (Collect), whole: a container's tonnes, or the crate's. A small ship
+  destroyed spills some of its hold (30-60%, at most 16 crates); a
+  freighter destroyed, some of its containers, with what they held.
+- Whatever is adrift goes when you leave the system.
+- Contraband let go before a customs scan is not aboard when it ends.
+
+**The traffic does it too.** Every ship has a threat score, its
+firepower: its turrets by mark, its missile bays (2 each) and missiles
+(0.3 each), its railgun (3 by mark). A ship of the traffic carrying cargo,
+attacked unprovoked (raiders falling on it, or the player, a lock on it
+counting), weighs up its attacker's score against its own: the chance it
+lets **all** its cargo go is 0.5 + (attacker - own) / (attacker + own +
+1), at most 95%. It weighs it up when the attack starts, and again as its
+hull falls under half and under a quarter. One running from raiders that
+have caught up with it lets it go half the time, to run the lighter. The
+message log says so within sensor range ("JETTISON: ... dumps its cargo").
+
+**Letting it all go ends a raid.** The raiders after a ship that has let
+all its cargo go break off and go for the cargo (their drones fetching
+it), and so do raiders that came for you unprovoked when you let all
+yours go (not those you provoked, by a lock or a shot; nor warships or
+stations' defence). Firing on a ship that has let its cargo go costs
+standing with its owners.
 
 ## Objects in space
 

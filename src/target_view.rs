@@ -114,7 +114,7 @@ fn target(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> Option<(St
         }
         Some(id) if crate::weapons::is_crate(id) => {
             let c = ship.crates.iter().find(|c| c.id == id)?;
-            Some(("cargo container".into(), c.pos - ship.pos, None, 3.4))
+            Some((if c.small { "cargo crate".into() } else { "cargo container".into() }, c.pos - ship.pos, None, if c.small { 1.6 } else { 3.4 }))
         }
         Some(id) if crate::weapons::is_missile(id) => {
             let m = ship.tracks.iter().find(|m| m.id == id)?;
