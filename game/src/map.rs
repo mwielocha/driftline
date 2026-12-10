@@ -89,6 +89,9 @@ pub struct MapState {
     profile_for: Option<usize>,
     /// star colours, worked out once
     star_colours: Vec<[f32; 3]>,
+    /// where the bands meet: a short line across each jump between two
+    /// systems of different bands, halfway, in the inner band's colour
+    band_edges: Vec<(DVec3, DVec3, galaxy::Band)>,
     /// where each band's name goes (a system well inside it)
     band_labels: Vec<(galaxy::Band, DVec3)>,
     /// the system picked on the galaxy map, when it is not the one the
@@ -132,6 +135,7 @@ impl Default for MapState {
             drag: 0.0,
             profile_for: None,
             star_colours: Vec::new(),
+            band_edges: Vec::new(),
             band_labels: Vec::new(),
             remote: None,
             remote_pick: None,
@@ -192,24 +196,13 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
     commands.spawn((
         Camera2d,
         Camera {
-            order: 2,
+            order: 1,
             clear_color: ClearColorConfig::Custom(Color::NONE),
             ..default()
         },
         RenderLayers::layer(1),
         IsDefaultUiCamera,
         MapCamera,
-    ));
-    // the galaxy view's own 3D camera, under the map's lines and names:
-    // the bands, translucent slabs over the space each takes
-    commands.spawn((
-        Camera3d::default(),
-        Camera { order: 1, is_active: false, clear_color: ClearColorConfig::Custom(BG), ..default() },
-        Projection::Perspective(PerspectiveProjection { fov: 2.0 * (0.5f32 / 0.95).atan(), near: 0.1, far: 5000.0, ..default() }),
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
-        Transform::default(),
-        RenderLayers::layer(BAND_LAYER),
-        BandCamera,
     ));
 
     let root = commands
@@ -887,8 +880,7 @@ pub fn draw(
     }
     // closed, it clears to transparent: it has an image of its own, laid
     // over the scene, which would otherwise keep showing the last map
-    // (the galaxy view's background is the bands' camera's: band_slabs)
-    camera.clear_color = ClearColorConfig::Custom(if map.open && map.mode != MapMode::Galaxy { BG } else { Color::NONE });
+    camera.clear_color = ClearColorConfig::Custom(if map.open { BG } else { Color::NONE });
     **root = if map.open { Visibility::Inherited } else { Visibility::Hidden };
     // (hidden too while the wreck of the ship is watched)
     **hud = if map.open || ship.wrecked.is_some() { Visibility::Hidden } else { Visibility::Inherited };
@@ -896,7 +888,9 @@ pub fn draw(
         return;
     }
     if map.band_labels.is_empty() {
-        map.band_labels = band_labels(&galaxy);
+        let (edges, labels) = band_layout(&galaxy);
+        map.band_edges = edges;
+        map.band_labels = labels;
     }
     if map.star_colours.len() != galaxy.systems.len() {
         map.star_colours = galaxy
@@ -959,7 +953,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "the bands out from the Foundation, each a translucent slab (key, top left)   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
+            help.0 = "the bands out from the Foundation (key, top left): zoomed out, the stars in their colours; closer in, their borders   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -1022,8 +1016,16 @@ pub fn draw(
             if let Some(d) = ship.jump_dest {
                 line3(&mut gizmos, here, galaxy.systems[d].pos, AMBER);
             }
-            // the bands (their slabs: band_slabs); their names; the
+            // the bands: their borders, each across the jumps between two
+            // bands, in the inner one's colour; their names; the
             // Foundation's systems ringed in gold; a key, top left
+            // (zoomed out, the stars in their bands' colours show the bands;
+            // closer in, the borders)
+            if map.g_dist <= 45.0 {
+                for &(p, q, band) in &map.band_edges {
+                    line3(&mut gizmos, p, q, band_colour(band).with_alpha(0.75));
+                }
+            }
             for &(band, at) in &map.band_labels {
                 if let Some((p, _)) = view.project(at) {
                     label(&mut commands, p + Vec2::new(-40.0, -8.0), band.name().to_uppercase(), 13.0, band_colour(band));
@@ -1620,10 +1622,26 @@ fn band_colour(b: galaxy::Band) -> Color {
     }
 }
 
-/// Where each band's name goes: a system of it well inside, each band's
-/// toward its own side of the galaxy so the names stand apart.
-fn band_labels(galaxy: &Galaxy) -> Vec<(galaxy::Band, DVec3)> {
+/// The bands' borders (a short line across every jump between systems of
+/// two bands, halfway along it, in the galactic plane) and where each
+/// band's name goes: a system of it well inside, each band's toward its
+/// own side of the galaxy so the names stand apart.
+fn band_layout(galaxy: &Galaxy) -> (Vec<(DVec3, DVec3, galaxy::Band)>, Vec<(galaxy::Band, DVec3)>) {
     let flat = |p: DVec3| DVec3::new(p.x, p.y, 0.0);
+    let mut edges = Vec::new();
+    for (i, a) in galaxy.systems.iter().enumerate() {
+        for (j, d) in galaxy::neighbours(&galaxy.systems, i, galaxy::JUMP_RANGE) {
+            let b = &galaxy.systems[j];
+            if j <= i || a.band == b.band {
+                continue;
+            }
+            let inner = if (a.band as u8) < (b.band as u8) { a.band } else { b.band };
+            let (pa, pb) = (flat(a.pos), flat(b.pos));
+            let mid = (pa + pb) * 0.5;
+            let across = (pb - pa).cross(DVec3::Z).normalize_or_zero() * d * 0.45;
+            edges.push((mid - across, mid + across, inner));
+        }
+    }
     let core = galaxy.systems[galaxy.core].pos;
     let mut labels = Vec::new();
     for (k, band) in galaxy::Band::ALL.into_iter().enumerate() {
@@ -1639,140 +1657,5 @@ fn band_labels(galaxy: &Galaxy) -> Vec<(galaxy::Band, DVec3)> {
         let at = of.iter().min_by(|x, y| flat(x.pos).distance(want).total_cmp(&flat(y.pos).distance(want))).map(|s| flat(s.pos)).unwrap();
         labels.push((band, at));
     }
-    labels
-}
-
-/// the galaxy view's bands' render layer
-const BAND_LAYER: usize = 10;
-
-#[derive(Component)]
-pub struct BandCamera;
-
-/// The bands on the galaxy view: each a translucent slab over the space
-/// its systems take (a few light years thick, the stars within it), with
-/// see-through walls round its edge; built once, from a grid over the
-/// galactic plane (each point the band of the nearest system, near
-/// enough), its edges cut smooth across the grid's cells; seen by a
-/// camera of its own, placed as the view looks.
-pub fn band_slabs(
-    mut commands: Commands,
-    galaxy: Res<Galaxy>,
-    map: Res<MapState>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    mut camera: Single<(&mut Camera, &mut Transform), With<BandCamera>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut built: Local<bool>,
-) {
-    let on = map.open && map.mode == MapMode::Galaxy;
-    if camera.0.is_active != on {
-        camera.0.is_active = on;
-    }
-    if !on {
-        return;
-    }
-    // the camera as the view: at its eye, looking as it does
-    let view = galaxy_view(&map, window.size());
-    let eye = view.eye.as_vec3();
-    *camera.1 = Transform::from_translation(eye).looking_to(-view.back.as_vec3(), view.up.as_vec3());
-    if *built {
-        return;
-    }
-    *built = true;
-    for (band, faces, walls) in band_meshes(&galaxy) {
-        let c = band_colour(band).to_srgba();
-        let k = if band == galaxy::Band::Unknown { 0.5 } else { 1.0 };
-        let mat = |a: f32| StandardMaterial { base_color: Color::srgba(c.red, c.green, c.blue, a * k), unlit: true, alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..default() };
-        commands.spawn((Mesh3d(meshes.add(faces)), MeshMaterial3d(materials.add(mat(0.09))), Transform::default(), RenderLayers::layer(BAND_LAYER)));
-        commands.spawn((Mesh3d(meshes.add(walls)), MeshMaterial3d(materials.add(mat(0.22))), Transform::default(), RenderLayers::layer(BAND_LAYER)));
-    }
-}
-
-/// the grid the bands are laid out on, ly; how far a system's band
-/// reaches round it; half a slab's thickness
-const BAND_STEP: f64 = 1.5;
-const BAND_REACH: f64 = 6.5;
-const BAND_HALF: f32 = 3.0;
-
-/// Each band's slab: its faces (top and bottom) and its walls round the
-/// edge, in light years (z up).
-fn band_meshes(galaxy: &Galaxy) -> Vec<(galaxy::Band, Mesh, Mesh)> {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    let r = galaxy::GALAXY_R + 10.0;
-    let n = (2.0 * r / BAND_STEP) as i64 + 1;
-    let at = |i: i64, j: i64| DVec2::new(-r + i as f64 * BAND_STEP, -r + j as f64 * BAND_STEP);
-    // the systems, in cells as big as a band's reach
-    let mut cells: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
-    let key = |p: DVec2| ((p.x / BAND_REACH).floor() as i64, (p.y / BAND_REACH).floor() as i64);
-    for (k, s) in galaxy.systems.iter().enumerate() {
-        cells.entry(key(s.pos.truncate())).or_default().push(k);
-    }
-    let band_at = |p: DVec2| -> Option<galaxy::Band> {
-        let (cx, cy) = key(p);
-        let mut best: Option<(f64, galaxy::Band)> = None;
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for &k in cells.get(&(cx + dx, cy + dy)).map_or(&[][..], |v| v.as_slice()) {
-                    let d = galaxy.systems[k].pos.truncate().distance(p);
-                    if d < BAND_REACH && best.is_none_or(|b| d < b.0) {
-                        best = Some((d, galaxy.systems[k].band));
-                    }
-                }
-            }
-        }
-        best.map(|b| b.1)
-    };
-    let grid: Vec<Option<galaxy::Band>> = (0..n * n).map(|k| band_at(at(k % n, k / n))).collect();
-    let g = |i: i64, j: i64| grid[(j * n + i) as usize];
-    let mut out = Vec::new();
-    for band in galaxy::Band::ALL {
-        let (mut fp, mut fi): (Vec<[f32; 3]>, Vec<u32>) = (Vec::new(), Vec::new());
-        let (mut wp, mut wi): (Vec<[f32; 3]>, Vec<u32>) = (Vec::new(), Vec::new());
-        for j in 0..n - 1 {
-            for i in 0..n - 1 {
-                // the cell's corners round it, and which are the band's
-                let c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
-                let inside: Vec<bool> = c.iter().map(|&(a, b)| g(a, b) == Some(band)).collect();
-                if !inside.iter().any(|&x| x) {
-                    continue;
-                }
-                // the part of the cell inside: its corners in the band, and
-                // where an edge crosses out of it (halfway along)
-                let mut poly: Vec<(DVec2, bool)> = Vec::new();
-                for k in 0..4 {
-                    let (p, q) = (at(c[k].0, c[k].1), at(c[(k + 1) % 4].0, c[(k + 1) % 4].1));
-                    if inside[k] {
-                        poly.push((p, false));
-                    }
-                    if inside[k] != inside[(k + 1) % 4] {
-                        poly.push(((p + q) * 0.5, true));
-                    }
-                }
-                // its top and bottom, fanned
-                for z in [-BAND_HALF, BAND_HALF] {
-                    let base = fp.len() as u32;
-                    fp.extend(poly.iter().map(|(p, _)| [p.x as f32, p.y as f32, z]));
-                    for k in 1..poly.len() as u32 - 1 {
-                        fi.extend([base, base + k, base + k + 1]);
-                    }
-                }
-                // its edge, where two crossings meet: a wall
-                for k in 0..poly.len() {
-                    let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
-                    if a.1 && b.1 {
-                        let base = wp.len() as u32;
-                        wp.extend([[a.0.x as f32, a.0.y as f32, -BAND_HALF], [b.0.x as f32, b.0.y as f32, -BAND_HALF], [b.0.x as f32, b.0.y as f32, BAND_HALF], [a.0.x as f32, a.0.y as f32, BAND_HALF]]);
-                        wi.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-                    }
-                }
-            }
-        }
-        let mesh = |p: Vec<[f32; 3]>, i: Vec<u32>| {
-            let normals = vec![[0.0, 0.0, 1.0]; p.len()];
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals).with_inserted_indices(Indices::U32(i))
-        };
-        out.push((band, mesh(fp, fi), mesh(wp, wi)));
-    }
-    out
+    (edges, labels)
 }

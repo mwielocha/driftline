@@ -138,7 +138,7 @@ fn main() {
                 world::spin_pulsars,
                 hud::update,
                 jump_fx::animate,
-                (map::draw, map::band_slabs).chain(),
+                map::draw,
             )
                 .chain()
                 .run_if(in_state(start::AppState::Game)),
