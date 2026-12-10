@@ -1589,7 +1589,12 @@ plain.
   (what they bring back off it counts) and bring it back to the station
   that gave the work. Well paid: 3,000 cr and, a tonne, three times what
   the ore sells for there and 150 more. Not without a drone, nor without
-  the room in the hold.
+  the room in the hold. The time it gives is the flight's: out to the
+  rock and back as the autopilot flies it, laden, as many round trips as
+  your hold needs, two hours a tonne for the mining and two a trip for
+  docking, half as much again, and two days to set out (timed for the
+  ship you have when you take it on, if it is slower than the one the
+  board was drawn up for).
 
 Every faction but the pirates also gives out work with the objects in
 space within three jumps, one to three offers a week:

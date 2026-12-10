@@ -358,6 +358,24 @@ fn hops(galaxy: &Galaxy, a: usize) -> Vec<Option<usize>> {
 /// its star, the drive warming, and in again); a stop every second jump,
 /// a day, to refuel and see to repairs at a station on the way; and half
 /// as much again for what goes wrong. The farther, the more it allows.
+/// The time a mining run takes, s, in ship `ship`: out from the station
+/// to the asteroid and back as the autopilot flies (flat out, turning
+/// round halfway to brake), laden, as many round trips as the hold
+/// needs; the drone's mining, two hours a tonne; docking and setting out,
+/// two hours a trip; half as much again for what goes wrong, and two days
+/// to set out. (The station and the rock where they are at `t`: they
+/// move little in the days a run takes.)
+pub(crate) fn mining_secs(model: &SystemModel, ship: &Ship, station: usize, rock: usize, tonnes: u32, t: f64) -> f64 {
+    let d = (model.state(rock, t).0 - model.state(station, t).0).length();
+    let c = &crate::ships::CLASSES[ship.class];
+    let full = c.dry_t + ship.fit.mass() + c.capacity as f64 + c.fuel_cap as f64;
+    let a = ship.fit.apply(c.perf_at(full)).main.max(1.0);
+    let cross = 2.0 * (d / a).sqrt();
+    let trips = tonnes.div_ceil(c.capacity.max(1)) as f64;
+    let h = trips * (2.0 * cross / HOUR + 2.0) + tonnes as f64 * 2.0;
+    (48.0 + h * 1.5).ceil() * HOUR
+}
+
 fn trip_secs(n: usize) -> f64 {
     let stops = n.div_ceil(2) as f64;
     let h = (48.0 + 30.0 * n as f64 + 24.0 * stops) * 1.5;
@@ -387,7 +405,7 @@ impl Missions {
         let sys = model.index;
         let at = self.boards.iter().position(|b| b.sys == sys && b.station == st.name);
         if at.is_none_or(|i| self.boards[i].week != week) {
-            let mut offers = self.draw_up(galaxy, model, fleet, deposits, owner, ship.station, st, t, week);
+            let mut offers = self.draw_up(galaxy, model, fleet, deposits, ship, owner, ship.station, st, t, week);
             offers.extend(self.object_offers(galaxy, model, objects, owner, ship.station, st, week));
             offers.truncate(MAX_OFFERS);
             let b = Board { sys, station: st.name.clone(), week, offers };
@@ -468,7 +486,8 @@ impl Missions {
 
     /// What faction `owner`'s station `st` offers this week.
     #[allow(clippy::too_many_arguments)]
-    fn draw_up(&self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, deposits: &crate::drone::Deposits, owner: u8, station: usize, st: &crate::galaxy::StationInfo, t: f64, week: u64) -> Vec<Mission> {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_up(&self, galaxy: &Galaxy, model: &SystemModel, fleet: &Fleet, deposits: &crate::drone::Deposits, ship: &Ship, owner: u8, station: usize, st: &crate::galaxy::StationInfo, t: f64, week: u64) -> Vec<Mission> {
         let sys = model.index;
         let seed = hash(hash(sys as u64, week), st.seed);
         let mut rng = Rng::new(seed);
@@ -560,9 +579,8 @@ impl Missions {
                     m.task = Task::Mine { rock, good, tonnes, got: 0, station };
                     m.name = model.bodies[rock].name.clone();
                     m.level = level(tonnes as f64 / 8.0, 1.6, 3.0);
-                    // (two days, and two hours a tonne: the drone's trips,
-                    // and back to the station to unload when the hold fills)
-                    m.secs = 72.0 * HOUR + tonnes as f64 * 3.0 * HOUR;
+                    // (out to the rock and back, as often as the hold needs)
+                    m.secs = mining_secs(model, ship, station, rock, tonnes, t);
                     // (well paid: a good deal more than the ore would sell
                     // for, the trips and the drone's time paid for)
                     m.reward = ((3000.0 + tonnes as f64 * (prices[good] as f64 * 3.0 + 150.0)) / 100.0).round() as i64 * 100;
@@ -611,11 +629,16 @@ impl Missions {
 
     /// Take on offer `m`: its clock starts; a cargo run's load goes in the
     /// hold, its deposit paid. What it said.
-    pub fn accept(&mut self, m: &Mission, ship: &mut Ship, t: f64, galaxy: &Galaxy) -> String {
+    pub fn accept(&mut self, m: &Mission, ship: &mut Ship, t: f64, galaxy: &Galaxy, model: &SystemModel) -> String {
         if let Some(why) = self.cannot(m, ship) {
             return why;
         }
         let mut m = m.clone();
+        // (a mining run timed for the ship you have now, if it is slower
+        // or holds less than the one the board was drawn up for)
+        if let Task::Mine { rock, tonnes, station, .. } = m.task {
+            m.secs = m.secs.max(mining_secs(model, ship, station, rock, tonnes, t));
+        }
         m.deadline = t + m.secs;
         if let Task::Cargo { good, tonnes, deposit, .. } = m.task {
             ship.credits -= deposit;
@@ -932,7 +955,7 @@ pub fn page(pages: &mut ChildSpawnerCommands) {
                             }
                             let st = model.station_info(ship.station).name.clone();
                             if let Some(m) = missions.offer(model.index, &st, screen.mission).cloned() {
-                                let s = missions.accept(&m, &mut ship, clock.t, &galaxy);
+                                let s = missions.accept(&m, &mut ship, clock.t, &galaxy, &model);
                                 msg.mission(s);
                             }
                         },
@@ -1423,6 +1446,48 @@ mod tests {
         }
         println!("{:?} for 10 boards", t0.elapsed());
         assert!(n > 5);
+    }
+
+    /// A mining run in the same system leaves time to get there and back
+    /// however far the rock lies, laden, as often as the hold needs, in
+    /// the smallest hold and the biggest.
+    #[test]
+    fn mining_runs_allow_the_flight() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let (mut lo, mut hi) = (f64::MAX, 0.0f64);
+        let mut n = 0;
+        for i in 0..g.systems.len() {
+            let info = crate::galaxy::generate_system(&g.systems[i]);
+            let mining = info.hub().and_then(crate::factions::station_owner).is_some_and(|f| FACTIONS[f as usize].kind == crate::factions::Kind::Mining);
+            if !mining {
+                continue;
+            }
+            let model = SystemModel::new(&g, i);
+            let mut ship = crate::player::new_ship(&g, &model, 0.0);
+            let st = model.hub.unwrap();
+            for class in [0, ship.class] {
+                ship.class = class;
+                let c = &crate::ships::CLASSES[class];
+                let a = c.perf_at(c.dry_t + c.capacity as f64 + c.fuel_cap as f64).main;
+                for (rock, b) in model.bodies.iter().enumerate().filter(|(_, b)| b.kind == crate::world::BodyKind::Asteroid && b.ore.is_some()) {
+                    let _ = b;
+                    for tonnes in [4, 32] {
+                        let secs = mining_secs(&model, &ship, st, rock, tonnes, 0.0);
+                        let d = (model.state(rock, 0.0).0 - model.state(st, 0.0).0).length();
+                        let flight = tonnes.div_ceil(c.capacity) as f64 * 2.0 * 2.0 * (d / a).sqrt();
+                        assert!(secs > flight * 1.3 + tonnes as f64 * HOUR, "{}: {:.1} AU, {tonnes} t in a {}: {:.0} h for {:.0} h of flight", g.systems[i].name, d / 1.496e11, c.name, secs / HOUR, flight / HOUR);
+                        lo = lo.min(secs);
+                        hi = hi.max(secs);
+                        n += 1;
+                    }
+                }
+            }
+            if n > 400 {
+                break;
+            }
+        }
+        println!("{n} runs: {:.1} to {:.1} days", lo / 86_400.0, hi / 86_400.0);
+        assert!(n > 20);
     }
 
     /// Trips take longer the more jumps, and always some time.
