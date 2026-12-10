@@ -1470,8 +1470,9 @@ as the ship goes, so it curves round the planet.
 If the ship's course runs into a body all the same, the autopilot gives
 up while there is still room to steer round it by hand (by how fast it
 is closing, and how far sideways the main engine can push it in time,
-with a quarter of a minute to see it coming): "AUTOPILOT OFF: Dragor II
-in the way, 5,900 km off ...", and time drops to x1. The target's square
+with a quarter of a minute to see it coming): "COURSE BLOCKED: Dragor
+II dead ahead, 5,900 km. Cannot plot a way round. Autopilot
+disengaging, you have the helm", and time drops to x1. The target's square
 turns grey while a body lies across the straight line to it.
 
 On the system map (F3), while the autopilot flies, the way it means to

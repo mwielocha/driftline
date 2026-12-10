@@ -1356,7 +1356,7 @@ pub fn physics(
                 ship.thrust = 0.0;
                 clock.wanted = 0;
                 clock.accel = 1.0;
-                msg.show(format!("AUTOPILOT OFF: {} in the way, {} off, no way round it: steer clear by hand (time x1).", model.bodies[b].name, crate::hud::fmt_dist(above)));
+                msg.show(format!("COURSE BLOCKED: {} dead ahead, {}. Cannot plot a way round. Autopilot disengaging, you have the helm (time x1).", model.bodies[b].name, crate::hud::fmt_dist(above)));
             }
         }
         let forward = ship.rot * DVec3::NEG_Z;

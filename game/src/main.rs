@@ -39,6 +39,7 @@ mod scroll;
 mod start;
 mod systems;
 mod table;
+mod tidy;
 mod status;
 mod station_ui;
 mod target_view;
@@ -163,6 +164,9 @@ fn main() {
         .add_systems(Update, (cargo_screen::keys, cargo_screen::update, jettison::run).chain().run_if(in_state(start::AppState::Game)).after(weapons::input))
         .add_systems(Update, (timebar::update, timebar::show, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, hud::stick, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
+        // every text: no "-0" (before it is measured; what is written
+        // later in the frame is tidied before the next layout)
+        .add_systems(PostUpdate, tidy::texts.before(bevy::ui::UiSystems::Content))
         .add_systems(
             PostUpdate,
             (hud::click_select, hud::labels, (hud::velocity_markers, hud::target_marker, hud::lock_marker, railgun::lead).chain())
