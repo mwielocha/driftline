@@ -111,7 +111,7 @@ behind (no target picked, no camera turned).
 | V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
-| C | cockpit (from the capsule's tip) / outside view |
+| C | cockpit (from the capsule's tip) / outside view (arriving from a jump in it, the camera goes behind the ship and a little above, so the star is seen rushing in past it) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
