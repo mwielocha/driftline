@@ -667,7 +667,8 @@ pub static CLASSES: LazyLock<Vec<ShipClass>> = LazyLock::new(|| {
     let freighter = |racks: Racks, load: u32| ShipSpec { racks, load, ..base.clone() };
     let mut classes = vec![
         // ---- couriers and runners: no rod, a hold in the body
-        class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Dome, cabin_r: 1.3, retro: 1, body: 1, side: 1, reactor: 1, tank_design: 0, ..base.clone() }),
+        // (a stubby body, one row of ports: the entry-level craft)
+        class("Skiff", "light cargo runner", ShipSpec { cabin: Cabin::Dome, cabin_r: 1.3, retro: 1, body: 1, side: 1, reactor: 1, tank_design: 0, body_len: 2.6, ..base.clone() }),
         class("Sokol", "courier", ShipSpec { cabin: Cabin::Soyuz, cabin_r: 1.4, retro: 0, body: 0, side: 0, reactor: 0, tank_design: 1, paint: olive, accent: [0.85, 0.85, 0.82], antennas: 3, ..base.clone() }),
         class("Wren", "scout", ShipSpec { cabin: Cabin::Ogive, cabin_r: 1.25, retro: 2, body: 2, side: 2, reactor: 2, tank_design: 4, paint: grey, accent: [0.2, 0.55, 0.85], tanks: 4, stock_engines: 2, ..base.clone() }),
         class("Albatross", "long-range courier", ShipSpec { cabin: Cabin::TwinBall, cabin_r: 1.5, retro: 3, body: 3, side: 3, reactor: 3, tank_design: 5, body_len: 8.4, paint: sand, accent: [0.3, 0.28, 0.24], tanks: 12, antennas: 3, ..base.clone() }),

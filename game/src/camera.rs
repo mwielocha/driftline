@@ -145,6 +145,7 @@ pub fn headlight(
     model: Res<crate::world::SystemModel>,
     fleet: Res<crate::npc::Fleet>,
     clock: Res<crate::player::SimClock>,
+    drones: Res<crate::drone::Drones>,
 ) {
     if keys.just_pressed(KeyCode::Digit9) {
         crate::player::switch_lights(&mut ship, &mut msg);
@@ -166,7 +167,9 @@ pub fn headlight(
     // rocks, the ships, the objects in space (each a ball round it)
     let t = clock.t;
     let fwd = ship.rot * bevy::math::DVec3::NEG_Z;
-    let cone = (HEAD_CONE as f64 * 1.2).tan();
+    // (the beam's edge generously: what is only at its fringe, lit, must
+    // count, or it is burnt white by a beam meant for the dark far off)
+    let cone = (HEAD_CONE as f64 * 1.5).tan();
     // what each thing in the beam can take before it is burnt white, by
     // how far off it is (a world or a rock: its rough surface only
     // roughly known, so its power follows the distance more gently, as
@@ -212,14 +215,21 @@ pub fn headlight(
             want = want.min(power(d, true));
         }
     }
-    for (_, p) in fleet.positions() {
-        if let Some(d) = ball(p, 12.0) {
+    for (id, p) in fleet.positions() {
+        let r = fleet.npc(id).map_or(20.0, |n| crate::ships::CLASSES[n.class].length as f64 * 0.6);
+        if let Some(d) = ball(p, r) {
+            want = want.min(power(d, false));
+        }
+    }
+    // (a drone of the ship's own, out: a few metres across)
+    for p in drones.out_positions() {
+        if let Some(d) = ball(p, 3.0) {
             want = want.min(power(d, false));
         }
     }
     // (an object: its wings and dishes reach well out from its middle)
     for o in &ship.objects {
-        if let Some(d) = ball(o.pos, o.kind.size() as f64 * 0.5) {
+        if let Some(d) = ball(o.pos, o.kind.size() as f64) {
             want = want.min(power(d, false));
         }
     }

@@ -327,6 +327,11 @@ pub struct Drones {
 }
 
 impl Drones {
+    /// where those away from the ship are (system frame)
+    pub fn out_positions(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.units.iter().filter(|u| u.out()).map(|u| u.pos)
+    }
+
     /// any away from the ship
     pub fn any_out(&self) -> bool {
         self.units.iter().any(|u| u.out())
