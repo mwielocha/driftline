@@ -135,8 +135,11 @@ pub fn state(model: &SystemModel, s: &Spec, t: f64) -> (DVec3, DVec3, DQuat) {
     let along = s.tilt * DVec3::new(-a.sin(), 0.0, -a.cos());
     let pos = pp + out * s.radius;
     let vel = pv + along * (s.radius * s.omega);
-    let x = along.cross(out).normalize_or(DVec3::X);
-    let rot = DQuat::from_mat3(&bevy::math::DMat3::from_cols(x, out, along));
+    // (a right-handed frame: X = Y x Z. The other way round it was a
+    // mirror image, no rotation at all, and the quaternion made of it
+    // squashed the model flat as it went round)
+    let x = out.cross(along).normalize_or(DVec3::X);
+    let rot = DQuat::from_mat3(&bevy::math::DMat3::from_cols(x, out, along)).normalize();
     (pos, vel, rot)
 }
 
@@ -481,5 +484,29 @@ mod tests {
         let b: Vec<u32> = generate(&m).iter().map(|s| s.id).collect();
         assert_eq!(a, b);
         assert!(a.iter().all(|&id| is_object(id) && system_of(id) == g.start));
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    /// An object's attitude is a true rotation all the way round its orbit
+    /// (unit length; its axes where they should be: up away from what it
+    /// orbits, ahead along its way), never a squashing one.
+    #[test]
+    fn objects_turn_true() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        let model = SystemModel::new(&g, g.start);
+        for s in generate(&model) {
+            for k in 0..24 {
+                let t = k as f64 * 3600.0 * 7.0;
+                let (pos, vel, rot) = state(&model, &s, t);
+                assert!((rot.length() - 1.0).abs() < 1e-9, "{}: |q| {}", s.name, rot.length());
+                let (pp, pv) = model.state(s.parent, t);
+                assert!((rot * DVec3::Y).dot((pos - pp).normalize()) > 0.999, "{}: up", s.name);
+                assert!((rot * DVec3::Z).dot((vel - pv).normalize()) > 0.999, "{}: ahead", s.name);
+            }
+        }
     }
 }
