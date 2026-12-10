@@ -106,6 +106,7 @@ behind (no target picked, no camera turned).
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |
 | P | autopilot: fly to the target (P again, or any flying by hand, to stop); with an Autopilot Mk2, a ship or a container targeted: intercept it |
+| shift+P | (Autopilot Mk2, a ship targeted; or Pursue in the Autopilot window) pursue it: keep the distance it is at (400 m at the least) for good, on the line to it, its speed matched, turning and burning for big changes and pushing any way for small ones, backing off if it comes closer; the Autopilot window shows how far off it is. If it is the faster (it out-accelerates the ship, or the gap keeps opening for 10 s however the autopilot burns), a message says so ("PURSUIT: ... is faster than you") and the window warns. Again, or flying by hand, to stop |
 | T | autopilot: keep the nose on the target (again: stop; turning by hand stops it) |
 | F | autopilot: keep the tail on the target, the nose away from it (again: stop) |
 | V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
