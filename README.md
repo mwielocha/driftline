@@ -1430,6 +1430,29 @@ aside, unless it is the station's own) brings them the same way (far enough in t
 well before it jumps). Once the hunt is over they fly back to their
 places by the station.
 
+## The autopilot and what is in the way
+
+Flying to a body, the autopilot looks ahead along the trip: where the
+ship will be (speeding up, then braking; the speed it has across the way
+cancelled meanwhile) and where each planet, moon, asteroid, star and
+station will be then, as they move on their orbits. A body that will be
+in the way it goes round: by a point past its edge, on the tangent from
+the ship on the target's side, keeping the trip's speed, then on to the
+target ("going round Dragor II" in the Autopilot window). Close in by a
+planet (leaving a station on its far side, say), the point slides round
+as the ship goes, so it curves round the planet.
+
+If the ship's course runs into a body all the same, the autopilot gives
+up while there is still room to steer round it by hand (by how fast it
+is closing, and how far sideways the main engine can push it in time,
+with a quarter of a minute to see it coming): "AUTOPILOT OFF: Dragor II
+in the way, 5,900 km off ...", and time drops to x1. The target's square
+turns grey while a body lies across the straight line to it.
+
+On the system map (F3), while the autopilot flies, the way it means to
+go is drawn: from the ship, round anything in the way (its point marked
+in amber), to where the target will be by the time it gets there.
+
 ## Jettisoning cargo
 
 The cargo screen (G, or Cargo on the ship screen) lists what the hold

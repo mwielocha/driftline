@@ -246,7 +246,8 @@ pub fn autopilot_window(
     };
     let mut lines = Vec::new();
     if let Some(ap) = ship.autopilot {
-        lines.push(format!("FLYING to {}: {}", model.bodies[ap.target].name, ap.status));
+        let round = ap.detour.filter(|_| ap.status == "going round").map_or(String::new(), |b| format!(" {}", model.bodies[b].name));
+        lines.push(format!("FLYING to {}: {}{round}", model.bodies[ap.target].name, ap.status));
     }
     if let Some(ic) = &ship.intercept {
         match ic.keep {

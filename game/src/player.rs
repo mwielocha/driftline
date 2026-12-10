@@ -1346,6 +1346,19 @@ pub fn physics(
                 continue;
             }
         }
+        // a body the course runs into all the same (the autopilot's way
+        // round it not enough), near enough that any nearer there would be
+        // no steering round it by hand: the autopilot gives up, time back
+        // to x1, the player told
+        if let Some(ap) = ship.autopilot.filter(|ap| ap.phase == Phase::Approach) {
+            if let Some((b, above)) = autopilot::impact(&model, ap.target, t - h, ship.pos, ship.vel, model.state(ap.target, t - h).0, perf.main) {
+                ship.autopilot = None;
+                ship.thrust = 0.0;
+                clock.wanted = 0;
+                clock.accel = 1.0;
+                msg.show(format!("AUTOPILOT OFF: {} in the way, {} off, no way round it: steer clear by hand (time x1).", model.bodies[b].name, crate::hud::fmt_dist(above)));
+            }
+        }
         let forward = ship.rot * DVec3::NEG_Z;
         if let Some(mut ap) = ship.autopilot {
             // Thrust once the nose points the way wanted, the engines
@@ -1354,6 +1367,7 @@ pub fn physics(
             // (the ship's position is still the one from the start of the step)
             let cmd = autopilot::command(&model, &ap, ship.pos, ship.vel, t - h, ship.flip_secs(), perf.main);
             ap.braking = cmd.braking;
+            ap.detour = cmd.detour;
             let forward = if clock.accel > 1.0 && cmd.accel.length() > 0.05 && cmd.aim != DVec3::ZERO {
                 slew(&mut ship, cmd.aim, h);
                 ship.rot * DVec3::NEG_Z
@@ -1405,6 +1419,7 @@ pub fn physics(
             let to_target = model.state(ap.target, t).0 - ship.pos;
             ap.status = match ap.phase {
                 _ if !clear_of_station => "clearing the station",
+                Phase::Approach if ap.detour.is_some() => "going round",
                 Phase::Orbit => "entering orbit",
                 _ if ship.thrust == 0.0 && want > 0.05 => "turning",
                 _ if ship.thrust == 0.0 => "coasting",
