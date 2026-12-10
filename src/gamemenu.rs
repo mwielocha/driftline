@@ -176,6 +176,7 @@ pub fn keys(
     station: Res<crate::station_ui::StationScreen>,
     factions: Res<crate::factions::FactionScreen>,
     missions: Option<Res<crate::missions::MissionScreen>>,
+    cargo: Res<crate::cargo_screen::CargoScreen>,
     game: crate::savegame::SaveInputs,
     mut msg: ResMut<crate::player::Message>,
     mut next: ResMut<NextState<crate::start::AppState>>,
@@ -185,7 +186,7 @@ pub fn keys(
     let press = |k: KeyCode| keys.just_pressed(k);
     if !menu.open {
         // (Esc closes a screen up first; the menu only over the view)
-        let covered = map.open || station.covers() || factions.open || missions.is_some_and(|m| m.open) || game.wrecked();
+        let covered = map.open || station.covers() || factions.open || missions.is_some_and(|m| m.open) || cargo.open || game.wrecked();
         if press(KeyCode::Escape) && !covered {
             menu.toggle(&mut clock);
             keys.reset_all();

@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
-//! switched on), `pdsmk 123` (turrets of those marks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -82,6 +82,8 @@ fn key(name: &str) -> Option<KeyCode> {
         "Space" => KeyCode::Space,
         "BracketRight" | "]" => KeyCode::BracketRight,
         "BracketLeft" | "[" => KeyCode::BracketLeft,
+        "Minus" | "-" => KeyCode::Minus,
+        "Backspace" => KeyCode::Backspace,
         _ => {
             let c = name.chars().next()?;
             if name.len() != 1 {
@@ -577,6 +579,30 @@ fn run(
             }
             // target the nearest warship flying here
             // N t of narcotics aboard (outlawed near everywhere)
+            // the hold filled: N t, shared among the first goods (3 at most)
+            "cargo" => {
+                let n: u32 = arg.trim().parse().unwrap_or(10);
+                ship.cargo = [0; crate::market::N_GOODS];
+                for (i, k) in [0usize, 2, 4].iter().enumerate() {
+                    ship.cargo[*k] = n / 3 + u32::from((i as u32) < n % 3);
+                }
+            }
+            // the targeted ship lets all its cargo go
+            "npcjet" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    f.jettisons.push((id, crate::jettison::Why::Threat));
+                }
+            }
+            // the targeted ship's hold filled
+            "npcfill" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    if let Some(n) = f.npc_mut(id) {
+                        let cap = crate::ships::CLASSES[n.class].capacity;
+                        n.cargo = [0; crate::market::N_GOODS];
+                        n.cargo[1] = cap;
+                    }
+                }
+            }
             "smuggle" => {
                 ship.cargo[crate::market::CONTRABAND] = arg.trim().parse().unwrap_or(5);
             }
@@ -737,6 +763,13 @@ fn run(
                 }
             }
             // the nearest ship of the traffic targeted, whatever it is
+            // the nearest freighter with container racks
+            "tfreighter" => {
+                if let Some(f) = fleet.as_ref() {
+                    let near = f.live_states().filter(|s| f.npc(s.0).is_some_and(|n| crate::ships::CLASSES[n.class].spec().containers() > 0)).min_by(|a, b| (a.1 - ship.pos).length().total_cmp(&(b.1 - ship.pos).length())).map(|s| s.0);
+                    ship.target_ship = near;
+                }
+            }
             "tship" => {
                 if let Some(f) = fleet.as_ref() {
                     let near = f.live_states().min_by(|a, b| (a.1 - ship.pos).length().partial_cmp(&(b.1 - ship.pos).length()).unwrap()).map(|s| s.0);

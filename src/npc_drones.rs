@@ -334,6 +334,7 @@ struct Fetch {
     /// the container: its id, what is in it, its entity (taken in tow)
     crate_id: u32,
     good: usize,
+    tons: u32,
     back: bool,
     from: DVec3,
     t0: f64,
@@ -423,7 +424,7 @@ pub fn salvage(
         commands.entity(entity).add_child(beacon);
         let d = (c.pos - at).length();
         taken.push(c.id);
-        drones.units.push(Fetch { raider: id, crate_id: c.id, good: c.good, back: false, from: at, t0: t, t1: t + flight_secs(d), entity, beacon });
+        drones.units.push(Fetch { raider: id, crate_id: c.id, good: c.good, tons: c.tons, back: false, from: at, t0: t, t1: t + flight_secs(d), entity, beacon });
     }
     // fly them: out to the container (where it has drifted to), back to
     // the raider (where it has got to)
@@ -469,8 +470,8 @@ pub fn salvage(
                 u.t1 = t + flight_secs((rp - pos).length());
             } else {
                 // home: its cargo into the raider's hold
-                let (raider, good, e) = (u.raider, u.good, u.entity);
-                fleet.give_cargo(raider, good, 1);
+                let (raider, good, tons, e) = (u.raider, u.good, u.tons, u.entity);
+                fleet.give_cargo(raider, good, tons);
                 if let Ok(mut c) = commands.get_entity(e) {
                     c.despawn();
                 }

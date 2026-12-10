@@ -121,6 +121,12 @@ impl Npc {
         CLASSES[self.class].spec().role == crate::ships::Role::Military
     }
 
+    /// how much firepower it carries (jettison.rs)
+    pub fn threat(&self) -> f64 {
+        let a = &self.arms;
+        crate::jettison::threat(&a.turrets, a.bays as u32, a.missiles.len() as u32, a.railgun)
+    }
+
     /// a patrol that hasn't the fuel for its next jump and a margin
     fn needs_fuel(&self, sys: usize, ports: &[Port]) -> bool {
         let Some(p) = &self.patrol else { return false };
@@ -536,6 +542,19 @@ pub struct Fleet {
     /// the pirates the player has a bounty on: they don't fall on it
     /// unprovoked (they know it hunts them, and keep their heads down)
     pub quarry: Vec<u32>,
+    /// ships of the traffic letting their cargo go (jettison.rs puts it
+    /// adrift), and why
+    pub jettisons: Vec<(u32, crate::jettison::Why)>,
+    /// raiders come for the player unprovoked (not since provoked by it):
+    /// they break off if it lets its cargo go
+    raiding_player: Vec<u32>,
+    /// ships that have let all their cargo go (firing on them after costs
+    /// standing)
+    gave_up: Vec<u32>,
+    /// the ships under attack that have weighed up letting their cargo go:
+    /// at which stages (bits: 0 attacked, 1 hull under half, 2 under a
+    /// quarter, 3 caught running)
+    weighed: Vec<(u32, u8)>,
 }
 
 impl Leg {
@@ -936,7 +955,7 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             n.leg = Leg::Approaching { sys, dock_at: spread.range(0.0, come) };
         }
     }
-    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new(), quarry: Vec::new() }
+    Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new(), quarry: Vec::new(), jettisons: Vec::new(), raiding_player: Vec::new(), gave_up: Vec::new(), weighed: Vec::new() }
 }
 
 /// How likely raiders of a faction the player stands at `s` with are to
@@ -1095,6 +1114,11 @@ impl Fleet {
             };
         }
         self.system = usize::MAX;
+        // (the fights here over, the cargo adrift gone with the system)
+        self.jettisons.clear();
+        self.raiding_player.clear();
+        self.gave_up.clear();
+        self.weighed.clear();
     }
 }
 
@@ -2002,6 +2026,7 @@ impl Fleet {
         // (the ships where they were at the step's start: then)
         self.raiders_watch(model, t0);
         self.watchers_watch(model, t0);
+        self.run_lighter();
         // guards: the player come near what they guard, they come for it
         for l in self.live.iter() {
             let n = &mut self.npcs[l.idx];
@@ -2204,6 +2229,132 @@ impl Fleet {
     }
 }
 
+impl Fleet {
+    /// Ship `id`, attacked unprovoked by firepower `attacker`, weighs up
+    /// letting all its cargo go (once at each `stage`: 0 attacked, 1 its
+    /// hull under half, 2 under a quarter): the more outgunned, the
+    /// likelier. (Only the traffic, with cargo aboard, and not again once
+    /// it has.)
+    pub fn weigh_up(&mut self, id: u32, attacker: f64, stage: u8) {
+        let Some(n) = self.npcs.get_mut(id as usize).filter(|n| n.id == id) else { return };
+        if n.is_warship() || n.raider || n.cargo.iter().sum::<u32>() == 0 || self.gave_up.contains(&id) || self.jettisons.iter().any(|j| j.0 == id) {
+            return;
+        }
+        let k = match self.weighed.iter().position(|w| w.0 == id) {
+            Some(k) => k,
+            None => {
+                self.weighed.push((id, 0));
+                self.weighed.len() - 1
+            }
+        };
+        if self.weighed[k].1 & (1 << stage) != 0 {
+            return;
+        }
+        self.weighed[k].1 |= 1 << stage;
+        let own = n.threat();
+        if n.rng.f64() < crate::jettison::give_up_chance(attacker, own) {
+            self.jettisons.push((id, crate::jettison::Why::Threat));
+        }
+    }
+
+    /// Ships of the traffic running from raiders that have caught up with
+    /// them: now and then one lets its cargo go, to run the lighter (once
+    /// a chase).
+    fn run_lighter(&mut self) {
+        let chases: Vec<(u32, f64)> = self
+            .live
+            .iter()
+            .filter_map(|l| match l.mode {
+                Mode::Raiding { prey, .. } => self.live_ship(prey).filter(|p| matches!(p.mode, Mode::Departing { .. } | Mode::Fleeing { .. })).map(|p| (prey, (p.pos - l.pos).length())),
+                _ => None,
+            })
+            .collect();
+        for (prey, d) in chases {
+            if d > HUNT_CLOSE * 1.5 {
+                continue;
+            }
+            let Some(n) = self.npcs.get_mut(prey as usize).filter(|n| n.id == prey) else { continue };
+            if n.cargo.iter().sum::<u32>() == 0 || self.gave_up.contains(&prey) || self.jettisons.iter().any(|j| j.0 == prey) {
+                continue;
+            }
+            let k = match self.weighed.iter().position(|w| w.0 == prey) {
+                Some(k) => k,
+                None => {
+                    self.weighed.push((prey, 0));
+                    self.weighed.len() - 1
+                }
+            };
+            if self.weighed[k].1 & 8 != 0 {
+                continue;
+            }
+            self.weighed[k].1 |= 8;
+            if n.rng.f64() < RUN_LIGHTER {
+                self.jettisons.push((prey, crate::jettison::Why::Lighten));
+            }
+        }
+    }
+
+    /// Ship `id` has let all its cargo go: the raiders after it break off
+    /// and go for the cargo (their drones fetch it). Their names.
+    pub fn gave_up(&mut self, id: u32, t: f64) -> Vec<String> {
+        if !self.gave_up.contains(&id) {
+            self.gave_up.push(id);
+        }
+        let mut names = Vec::new();
+        for l in self.live.iter_mut() {
+            if let Mode::Raiding { prey, off, until, station } = l.mode {
+                if prey == id {
+                    l.mode = Mode::Salvaging { off, until, since: t, done: false, station };
+                    names.push(self.npcs[l.idx].name.clone());
+                }
+            }
+        }
+        names
+    }
+
+    /// The player has let all its cargo go: the raiders that came for it
+    /// unprovoked break off (it gave them no cause to fight on), and go
+    /// for the cargo; a while before they come for it again. Their names.
+    pub fn player_gave_up(&mut self, t: f64, sp: Option<DVec3>) -> Vec<String> {
+        let mut names = Vec::new();
+        for id in std::mem::take(&mut self.raiding_player) {
+            let Some(k) = self.live.iter().position(|l| self.npcs[l.idx].id == id) else { continue };
+            let n = &mut self.npcs[self.live[k].idx];
+            if n.alert_until < t {
+                continue;
+            }
+            n.alert_until = t;
+            names.push(n.name.clone());
+            let l = &mut self.live[k];
+            if matches!(l.mode, Mode::Hunting) {
+                // (back to watching the station after, from about here)
+                let off = sp.map_or(DVec3::X * WATCH_OFF.0, |sp| l.pos - sp);
+                l.mode = Mode::Salvaging { off, until: t + 3600.0, since: t, done: false, station: true };
+            }
+            self.spared.push((id, t + ALERT_SECS * 3.0));
+        }
+        names
+    }
+
+    /// The player has provoked ship `id` (locked on it, or fired on it):
+    /// if it was raiding the player, it is no longer unprovoked.
+    pub fn provoked(&mut self, id: u32) {
+        self.raiding_player.retain(|&r| r != id);
+    }
+
+    /// whether ship `id` had let all its cargo go (asked once: it is
+    /// forgotten, the player told, its owners the colder for being fired on)
+    pub fn take_given_up(&mut self, id: u32) -> bool {
+        let had = self.gave_up.contains(&id);
+        self.gave_up.retain(|&g| g != id);
+        had
+    }
+}
+
+/// of the ships running from raiders that have caught up, the share that
+/// let their cargo go to run the lighter
+const RUN_LIGHTER: f64 = 0.5;
+
 /// sensor range for ships: they can be targeted, and are labelled, within
 /// this distance, m
 pub const SENSOR_RANGE: f64 = 300_000.0;
@@ -2298,6 +2449,7 @@ impl Fleet {
                     n.next_fire = n.next_fire.max(t + 4.0);
                     n.alert_until = t + ALERT_SECS;
                     names.push(n.name.clone());
+                    self.raiding_player.push(n.id);
                 }
             }
             if let Some(first) = names.first() {
@@ -2335,6 +2487,7 @@ impl Fleet {
                         n.next_fire = n.next_fire.max(t + 4.0);
                         n.alert_until = t + ALERT_SECS;
                         names.push(n.name.clone());
+                        self.raiding_player.push(n.id);
                     }
                 }
                 if let Some(first) = names.first() {
@@ -2355,13 +2508,16 @@ impl Fleet {
                 .min_by(|&a, &b| (self.live[a].pos - wp).length().total_cmp(&(self.live[b].pos - wp).length()));
             let Some(k) = prey else { continue };
             let id = self.npcs[self.live[k].idx].id;
+            let mut pack = 0.0;
             for w in 0..self.live.len() {
                 if let Mode::Watching { off, until } = self.live[w].mode {
                     if self.npcs[self.live[w].idx].faction == f {
                         self.live[w].mode = Mode::Raiding { prey: id, off, until, station: true };
+                        pack += self.npcs[self.live[w].idx].threat();
                     }
                 }
             }
+            self.weigh_up(id, pack, 0);
             // (a call heard within reach of a run to it)
             if (self.live[k].pos - self.player.0).length() < DISTRESS_RANGE {
                 self.news.push(format!("DISTRESS: {} attacked by raiders off {}!", self.npcs[self.live[k].idx].name, model.bodies[st].name));
@@ -2390,13 +2546,16 @@ impl Fleet {
         // (its drive warming up at once: its way out)
         l.mode = Mode::Fleeing { until: t + FLEE_REACT + self.npcs[i].warmup() };
         let raider_faction = self.npcs[self.live[pack[0]].idx].faction;
+        let mut might = 0.0;
         for &k in &pack {
             if self.npcs[self.live[k].idx].faction == raider_faction {
                 if let Mode::Lurking { off, until } = self.live[k].mode {
                     self.live[k].mode = Mode::Raiding { prey: id, off, until, station: false };
+                    might += self.npcs[self.live[k].idx].threat();
                 }
             }
         }
+        self.weigh_up(id, might, 0);
         if self.live.iter().find(|l| l.idx == i).is_some_and(|l| (l.pos - self.player.0).length() < DISTRESS_RANGE) {
             self.news.push(format!("DISTRESS: {} ambushed by raiders by the star!", self.npcs[i].name));
         }
@@ -3245,6 +3404,81 @@ mod tests {
         let l = fleet.live_ship(prey).expect("the prey flying");
         let sp = model.station_frame(h, t).0;
         assert!((l.pos - sp).length() > WATCH_SAFE * 0.9, "attacked too near the station: {:.0} km", (l.pos - sp).length() / 1000.0);
+    }
+
+    /// Cargo let go: the outgunned traffic likely lets it go (once a
+    /// stage), warships never; the raiders after a ship that let it all go
+    /// break off for the cargo; those come for the player unprovoked break
+    /// off when it lets its cargo go, those it provoked don't.
+    #[test]
+    fn letting_the_cargo_go() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        model.dock_mut(h).occupied = vec![None; ports.len()];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let mut fleet = generate(&g);
+        let held: Held = [None, None];
+        fleet.run_timetable(0.0);
+        fleet.system = model.index;
+        fleet.player = (DVec3::new(1e13, 0.0, 0.0), DVec3::ZERO, 0.0);
+        // outgunned, laden: mostly let it go; not again at the same stage
+        let traders: Vec<u32> = fleet.npcs.iter().filter(|n| !n.is_warship() && !n.raider).take(40).map(|n| n.id).collect();
+        for &id in &traders {
+            fleet.npc_mut(id).unwrap().cargo[0] = 10;
+            fleet.weigh_up(id, 1000.0, 0);
+        }
+        let gave = fleet.jettisons.len();
+        assert!(gave >= 30, "only {gave} of 40 let their cargo go");
+        fleet.jettisons.clear();
+        for &id in &traders {
+            fleet.weigh_up(id, 1000.0, 0);
+        }
+        assert!(fleet.jettisons.is_empty(), "weighed up twice at one stage");
+        let warship = fleet.npcs.iter().find(|n| n.is_warship()).unwrap().id;
+        fleet.npc_mut(warship).unwrap().cargo[0] = 10;
+        fleet.weigh_up(warship, 1000.0, 0);
+        assert!(fleet.jettisons.is_empty(), "a warship let its cargo go");
+        // a raid: the prey lets its cargo go, the raiders go for it
+        let here: Vec<usize> = (0..fleet.npcs.len()).filter(|&i| fleet.npcs[i].leg.sys() == model.index).collect();
+        for i in here {
+            go_live(&mut fleet, i, &mut model, held, 0.0);
+        }
+        fleet.dev_raiders(&mut model, 0.0, true);
+        let mut t = 0.0;
+        let mut hit = None;
+        while t < 3.0 * 3600.0 && hit.is_none() {
+            t += 5.0;
+            fleet.advance(&mut model, held, false, t);
+            hit = fleet.live.iter().find_map(|l| match l.mode {
+                Mode::Raiding { prey, .. } => Some(prey),
+                _ => None,
+            });
+        }
+        let prey = hit.expect("no raid");
+        let names = fleet.gave_up(prey, t);
+        assert!(!names.is_empty());
+        assert!(!fleet.live.iter().any(|l| matches!(l.mode, Mode::Raiding { prey: p, .. } if p == prey)), "still after it");
+        assert!(fleet.live.iter().any(|l| matches!(l.mode, Mode::Salvaging { done: false, .. })), "none after the cargo");
+        assert!(fleet.take_given_up(prey) && !fleet.take_given_up(prey));
+        // raiders come for the player: one provoked fights on
+        let raiders: Vec<u32> = fleet.live.iter().filter(|l| fleet.npcs[l.idx].raider).map(|l| fleet.npcs[l.idx].id).take(2).collect();
+        assert_eq!(raiders.len(), 2);
+        for &r in &raiders {
+            fleet.npc_mut(r).unwrap().alert_until = t + ALERT_SECS;
+            fleet.raiding_player.push(r);
+            let k = fleet.live.iter().position(|l| fleet.npcs[l.idx].id == r).unwrap();
+            fleet.live[k].mode = Mode::Hunting;
+        }
+        fleet.provoked(raiders[1]);
+        let off = fleet.player_gave_up(t, Some(model.station_frame(h, t).0));
+        assert_eq!(off.len(), 1);
+        assert!(fleet.npc(raiders[0]).unwrap().alert_until <= t);
+        assert!(matches!(fleet.live_ship(raiders[0]).unwrap().mode, Mode::Salvaging { .. }));
+        assert!(fleet.npc(raiders[1]).unwrap().alert_until > t, "the provoked one broke off");
     }
 
     /// Miners: in systems with a station and rocks, flying for a mining

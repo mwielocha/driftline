@@ -57,12 +57,16 @@ pub fn is_crate(id: u32) -> bool {
     (CRATE_IDS..MISSILE_IDS).contains(&id)
 }
 
-/// A cargo container drifting from a wreck: a tonne of a good, to be
-/// fetched by a drone.
+/// Cargo adrift (from a wreck, or jettisoned): a container off a
+/// freighter's racks (up to `CONTAINER_T` t) or a small ship's 1 t crate,
+/// of one good, to be fetched by a drone.
 #[derive(Component)]
 pub struct Crate {
     pub id: u32,
     pub good: usize,
+    pub tons: u32,
+    /// a small ship's crate (not a container)
+    pub small: bool,
 }
 
 /// A container as the targeting computer sees it.
@@ -74,6 +78,8 @@ pub struct CrateTrack {
     /// its attitude (long along its Z)
     pub rot: DQuat,
     pub good: usize,
+    pub tons: u32,
+    pub small: bool,
 }
 
 /// A drone has hold of this piece: it stops tumbling.
@@ -134,7 +140,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
             Visibility::Inherited,
             Debris { pos, t: clock.t, vel: ship.vel, rot: ship.rot, spin: DVec3::new(0.05, 0.1, 0.02), radius: 2.0 },
             SystemEntity,
-            Crate { id: CRATE_IDS + *made, good: 1 },
+            Crate { id: CRATE_IDS + *made, good: 1, tons: crate::ships::CONTAINER_T, small: false },
         ))
         .id();
     let Fx { commands, meshes, materials, images, .. } = &mut fx;
@@ -143,7 +149,7 @@ pub fn dev_crate(mut fx: Fx, clock: Res<SimClock>, ship: Res<Ship>, mut req: Res
 
 /// Keep the ship's list of the containers adrift.
 pub fn track_crates(clock: Res<SimClock>, mut ship: ResMut<Ship>, crates: Query<(&Debris, &Crate)>) {
-    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, rot: d.rot, good: c.good }).collect();
+    ship.crates = crates.iter().map(|(d, c)| CrateTrack { id: c.id, pos: d.pos + d.vel * (clock.t - d.t), vel: d.vel, rot: d.rot, good: c.good, tons: c.tons, small: c.small }).collect();
     if ship.target_ship.is_some_and(|id| is_crate(id) && !ship.crates.iter().any(|c| c.id == id)) {
         ship.target_ship = None;
     }
@@ -836,6 +842,10 @@ pub fn input(
                     let calm = fleet.npc(id).is_some_and(|n| n.alert_until < clock.t);
                     if fleet.npc(id).is_some() {
                         alert(&mut fleet, id, clock.t);
+                        // (an attack: outgunned, it may let its cargo go)
+                        if calm {
+                            fleet.weigh_up(id, crate::jettison::player_threat(&ship), 0);
+                        }
                         if calm {
                             msg.show(format!("{name} has seen your lock coming on: it takes it as an attack!"));
                         }
@@ -1016,40 +1026,41 @@ pub(crate) fn wreck(
         ))
         .id();
     crate::ship_model::build_ship(commands, root, meshes, materials, images, class, 0, crate::ship_model::Marks::STANDARD);
-    // containers: some of those it carried (ships with no racks have none
-    // to lose)
-    let carried = if f.containers() > 0 { c.containers_loaded(load) } else { 0 };
-    let n = if carried > 0 { rng.int(0, carried.min(16) as i64) as usize } else { 0 };
-    for _ in 0..n {
-        // what is in it: a tonne of something the ship carried
-        let mut pick = rng.int(0, load.max(1) as i64 - 1) as u32;
-        let good = (0..crate::market::N_GOODS).find(|&g| {
-            if pick < cargo[g] {
-                return true;
-            }
-            pick -= cargo[g];
-            false
-        }).unwrap_or(0);
-        let off = DVec3::new(rng.range(-1.0, 1.0) * f.rack_half() as f64, rng.range(-1.0, 1.0) * f.rack_half() as f64, rng.range(lay.trunk_end as f64, lay.spine_end as f64));
-        let out = DVec3::new(off.x, off.y, 0.0).normalize_or(DVec3::X);
-        let e = commands
-            .spawn((
-                Transform::default(),
-                Visibility::Inherited,
-                Debris {
-                    pos: pos + rot * off,
-                    t,
-                    vel: vel + rot * (out * rng.range(3.0, 14.0) + DVec3::new(rng.range(-2.0, 2.0), rng.range(-2.0, 2.0), rng.range(-2.0, 2.0))),
-                    rot: rot * DQuat::from_euler(EulerRot::XYZ, rng.range(0.0, 6.3), rng.range(0.0, 6.3), rng.range(0.0, 6.3)),
-                    spin: DVec3::new(rng.range(-0.6, 0.6), rng.range(-0.6, 0.6), rng.range(-0.6, 0.6)),
-                    // (a container, 3 m long)
-                    radius: 1.6,
-                },
-                SystemEntity,
-                Crate { id: CRATE_IDS + (rng.next_u64() % 0x0FFF_FFFF) as u32, good },
-            ))
-            .id();
-        crate::ship_model::build_container(commands, e, meshes, materials, images, rng.int(0, 6) as usize);
+    // its cargo: some of it adrift, in containers off its racks, or a
+    // small ship's crates
+    let racks = f.containers() > 0;
+    let spill = if racks {
+        let carried = c.containers_loaded(load) as u32;
+        let n = if carried > 0 { rng.int(0, carried.min(16) as i64) as u32 } else { 0 };
+        (n * crate::ships::CONTAINER_T).min(load)
+    } else {
+        ((load as f64 * rng.range(0.3, 0.6)).round() as u32).min(16)
+    };
+    let take = crate::jettison::sample(&cargo, spill, rng);
+    let mut crates = crate::jettison::split(racks, &take);
+    crates.truncate(16);
+    crate::jettison::overboard(commands, meshes, materials, images, rng, class, load, &crates, pos, vel, rot, t, true);
+}
+
+/// One piece of cargo adrift: `good`, `tons` of it, a container (or a
+/// small ship's crate), from `pos` at `vel` (game time `t`), turned `rot`,
+/// spinning `spin`; `colour` one of the containers'.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_crate(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, rng: &mut Rng, good: usize, tons: u32, small: bool, colour: usize, pos: DVec3, vel: DVec3, rot: DQuat, spin: DVec3, t: f64) {
+    let e = commands
+        .spawn((
+            Transform::default(),
+            Visibility::Inherited,
+            // (a container 3 m long; a crate about 1)
+            Debris { pos, t, vel, rot, spin, radius: if small { 0.9 } else { 1.6 } },
+            SystemEntity,
+            Crate { id: CRATE_IDS + (rng.next_u64() % 0x0FFF_FFFF) as u32, good, tons, small },
+        ))
+        .id();
+    if small {
+        crate::ship_model::build_crate(commands, e, meshes, materials, colour);
+    } else {
+        crate::ship_model::build_container(commands, e, meshes, materials, images, colour);
     }
 }
 
@@ -1092,6 +1103,11 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
         if calm {
             crate::factions::on_attack(&mut ship.standing, faction);
         }
+        // (and colder still, fired on after it let its cargo go)
+        if fleet.take_given_up(id) {
+            crate::factions::on_attack(&mut ship.standing, faction);
+            msg.show(format!("{name} had let its cargo go: firing on it costs you standing with {}.", crate::factions::name(faction)));
+        }
         alert(fleet, id, t);
         // (and near the station: its defence force comes for you)
         crate::scan::misbehaving(fleet, model, at, t, id);
@@ -1120,6 +1136,19 @@ pub fn hit_npc(fx: &mut Fx, fleet: &mut crate::npc::Fleet, model: &mut SystemMod
     };
     let share = (points / CLASSES[class].hull_strength()) as f32;
     let left = fleet.damage(id, share).unwrap_or(0.0);
+    // attacked unprovoked (by the player, or raiders), outgunned: it may
+    // let its cargo go (at the first hit, and as its hull fails)
+    let attacker = match by {
+        Side::Player => Some(crate::jettison::player_threat(ship)),
+        Side::Npc(a) => fleet.npc(a).filter(|n| n.raider).map(|n| n.threat()),
+    };
+    if let (Some(might), true) = (attacker, left > 0.0) {
+        let stage = if left < 0.25 { 2 } else if left < 0.5 { 1 } else { 0 };
+        fleet.weigh_up(id, might, stage);
+        if stage > 0 {
+            fleet.weigh_up(id, might, 0);
+        }
+    }
     if left > 0.0 {
         if !quiet {
             fx.blast(at, vel, t, 5.0, 0.3);
@@ -1225,6 +1254,8 @@ pub fn hit_player(fx: &mut Fx, ship: &mut Ship, _model: &SystemModel, msg: &mut 
 /// Ship `id` has been locked on (or fired on) by the player: it fights
 /// back (or runs) for a while.
 pub fn alert(fleet: &mut crate::npc::Fleet, id: u32, t: f64) {
+    // (a raider come for the player: no longer unprovoked)
+    fleet.provoked(id);
     if let Some(n) = fleet.npc_mut(id) {
         if n.alert_until < t {
             n.next_fire = n.next_fire.max(t + 4.0);

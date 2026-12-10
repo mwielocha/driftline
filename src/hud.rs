@@ -1400,7 +1400,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
     } else if let Some(c) = ship.target_ship.and_then(|id| ship.crates.iter().find(|c| c.id == id)) {
         title = "CARGO CONTAINER".to_string();
         sub = "from a wreck, adrift".to_string();
-        s = format!("{} t of {}\na drone ordered to Collect brings it in\n", crate::ships::CONTAINER_T, market::GOODS[c.good].to_lowercase());
+        s = format!("{} t of {}\na drone ordered to Collect brings it in\n", c.tons, market::GOODS[c.good].to_lowercase());
     } else if let Some(o) = ship.target_ship.and_then(|id| ship.objects.iter().find(|o| o.id == id)) {
         title = format!("{}{}", o.name, if ship.lock == Some(o.id) { "  LOCKED" } else { "" });
         sub = format!("{}, {}", o.kind.name(), crate::factions::FACTIONS[o.owner as usize].name);
