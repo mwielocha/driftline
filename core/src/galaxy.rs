@@ -671,13 +671,17 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     }
     // one system in three or so is a binary: a second, smaller star, the
     // two going round each other in the middle of the system and the
-    // planets round both. Where the pair would crowd the first planet, the
-    // planets' orbits are widened to make room.
+    // planets round both (round their centre of mass). The planets keep
+    // ten times the stars' distance apart from that centre or more:
+    // closer in, the pair's pull swings as they turn, and what coasts
+    // there (a ship at the jump point) is pulled off its orbit; that far
+    // out, the two pull as one star. Where the pair would crowd the first
+    // planet, the planets' orbits are widened to make room.
     let companion = (xr.f64() < 0.3).then(|| {
         let class = *xr.pick(&[StarClass::M, StarClass::M, StarClass::K, StarClass::K, StarClass::G, StarClass::F]);
         let c = StarInfo::of(class, &mut xr);
         let apart = (planets[0].orbit_radius * xr.range(0.12, 0.2)).max((star.standoff + c.radius) * 6.0);
-        let room = apart / (planets[0].orbit_radius * 0.25);
+        let room = apart / (planets[0].orbit_radius * 0.1);
         if room > 1.0 {
             for p in planets.iter_mut() {
                 p.orbit_radius *= room;
