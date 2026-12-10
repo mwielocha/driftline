@@ -121,6 +121,27 @@ pub struct Intercept {
     pub eta: f64,
     /// why it may not catch it
     pub warning: Option<String>,
+    /// pursuing (shift+P): the distance to keep off it, m, for good (no
+    /// holding station at the end); since when the gap has been opening
+    /// while the ship burns, and whether the player has been told it is
+    /// faster
+    pub keep: Option<f64>,
+    pub losing_since: Option<f64>,
+    pub told: bool,
+    /// how far off the target the ship is, m
+    pub gap: f64,
+}
+
+impl Intercept {
+    fn new(id: u32, tv: DVec3, t: f64, keep: Option<f64>) -> Intercept {
+        Intercept { id, status: "turning", last_v: tv, last_t: t, target_accel: 0.0, dist: 0.0, eta: 0.0, warning: None, keep, losing_since: None, told: false, gap: 0.0 }
+    }
+}
+
+/// Where a pursuit means to be: `keep` off the target at `tp`, on the line
+/// from it to the ship at `pos`.
+fn pursuit_point(pos: DVec3, tp: DVec3, keep: f64) -> DVec3 {
+    tp + (pos - tp).normalize_or(DVec3::Z) * keep
 }
 
 /// intercepting, how far off the target it comes alongside, m
@@ -707,7 +728,32 @@ pub fn controls(
         }
     }
 
-    if keys.just_pressed(KeyCode::KeyP) {
+    // shift+P: pursuing the target ship, keeping the distance it is at
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if keys.just_pressed(KeyCode::KeyP) && shift {
+        if ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_some()) {
+            ship.intercept = None;
+            msg.show("Autopilot: pursuit off.");
+        } else if !ship.fit.has(Kind::Autopilot) {
+            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+        } else if ship.docked {
+            msg.show("Undock first (L).");
+        } else if ship.fit.mk(Kind::Autopilot) < 2 {
+            msg.show("Pursuing ships needs an Autopilot Mk2 (a shipyard, Upgrades).");
+        } else if let Some(id) = ship.target_ship.filter(|&id| !crate::weapons::is_missile(id) && !is_drone(id) && !crate::weapons::is_crate(id)) {
+            if let Some((tp, tv)) = target_state(&model, &fleet, &ship, clock.t) {
+                let keep = (tp - ship.pos).length().max(ALONGSIDE);
+                ship.intercept = Some(Intercept::new(id, tv, clock.t, Some(keep)));
+                ship.autopilot = None;
+                ship.hold = None;
+                ship.face = false;
+                ship.face_away = false;
+                msg.show(format!("Autopilot: pursuing the target, keeping {} off it.", crate::hud::fmt_dist(keep)));
+            }
+        } else {
+            msg.show("Target a ship to pursue.");
+        }
+    } else if keys.just_pressed(KeyCode::KeyP) {
         if ship.intercept.take().is_some() {
             msg.show("Autopilot: intercept off.");
         } else if ship.autopilot.take().is_some() {
@@ -720,7 +766,7 @@ pub fn controls(
             if ship.fit.mk(Kind::Autopilot) < 2 {
                 msg.show("Intercepting ships needs an Autopilot Mk2 (a shipyard, Upgrades). The Mk1 flies to planets and stations.");
             } else if let Some((_, tv)) = target_state(&model, &fleet, &ship, clock.t) {
-                ship.intercept = Some(Intercept { id, status: "turning", last_v: tv, last_t: clock.t, target_accel: 0.0, dist: 0.0, eta: 0.0, warning: None });
+                ship.intercept = Some(Intercept::new(id, tv, clock.t, None));
                 ship.hold = None;
                 ship.face = false;
                 ship.face_away = false;
@@ -892,16 +938,53 @@ pub fn controls(
                     ic.last_v = tv;
                     ic.last_t = clock.t;
                 }
-                let p = crate::autopilot::plan(tp - ship.pos, ship.vel - tv, perf.main * 0.8, ALONGSIDE);
+                let p = match ic.keep {
+                    Some(keep) => crate::autopilot::plan(pursuit_point(ship.pos, tp, keep) - ship.pos, ship.vel - tv, perf.main * 0.8, 0.0),
+                    None => crate::autopilot::plan(tp - ship.pos, ship.vel - tv, perf.main * 0.8, ALONGSIDE),
+                };
                 ic.dist = p.dist;
                 ic.eta = p.eta;
-                ic.warning = if ic.target_accel > perf.main * 0.85 {
+                ic.gap = (tp - ship.pos).length();
+                // pursuing: the gap opening (past a tenth more than kept)
+                // for 10 s on end, the autopilot trying all the while to
+                // close it: it is faster
+                let mut losing = None;
+                if let Some(keep) = ic.keep {
+                    let d = tp - ship.pos;
+                    let opening = (tv - ship.vel).dot(d.normalize_or(DVec3::Z));
+                    if d.length() > keep * 1.1 + 200.0 && opening > 1.0 {
+                        let since = *ic.losing_since.get_or_insert(clock.t);
+                        if clock.t - since > 10.0 {
+                            losing = Some(opening);
+                        }
+                    } else {
+                        ic.losing_since = None;
+                    }
+                }
+                ic.warning = if let Some(opening) = losing {
+                    Some(format!("IT'S FASTER: pulling away at {opening:.0} m/s"))
+                } else if ic.target_accel > perf.main * 0.85 {
                     Some(format!("CAN'T CATCH IT: it accelerates at {:.1} g, the ship at {:.1} g", ic.target_accel / 9.81, perf.main / 9.81))
                 } else if (tp - ship.pos).length() > crate::npc::SENSOR_RANGE * 0.9 {
                     Some("about to lose it: near the edge of sensor range".to_string())
                 } else {
                     None
                 };
+                // pursuing, and it is the faster: the player told, once
+                // (again only after it has been caught up with)
+                if ic.keep.is_some() {
+                    let faster = losing.is_some() || ic.target_accel > perf.main * 0.85;
+                    if faster && !ic.told {
+                        ic.told = true;
+                        let name = fleet.npc(ic.id).map_or("The target".to_string(), |n| n.name.clone());
+                        msg.show(match losing {
+                            Some(opening) => format!("PURSUIT: {name} is faster than you: pulling away at {opening:.0} m/s."),
+                            None => format!("PURSUIT: {name} is faster than you: it accelerates at {:.1} g, the ship at {:.1} g.", ic.target_accel / 9.81, perf.main / 9.81),
+                        });
+                    } else if !faster && ic.losing_since.is_none() {
+                        ic.told = false;
+                    }
+                }
                 if clock.accel <= 1.0 && p.dv > HOLD_RCS {
                     want = aim(&ship, p.aim);
                 }
@@ -1380,7 +1463,11 @@ pub fn physics(
             match target_state(&model, &fleet, &ship, t).filter(|_| ship.target_ship == Some(ic.id)) {
                 Some((tp, tv)) => {
                     let u = ship.vel - tv;
-                    let mut p = crate::autopilot::plan(tp - ship.pos, u, perf.main * 0.8, ALONGSIDE);
+                    let goal = ic.keep.map(|keep| pursuit_point(ship.pos, tp, keep));
+                    let mut p = match goal {
+                        Some(g) => crate::autopilot::plan(g - ship.pos, u, perf.main * 0.8, 0.0),
+                        None => crate::autopilot::plan(tp - ship.pos, u, perf.main * 0.8, ALONGSIDE),
+                    };
                     // a body in the way, or on the course: for a point off
                     // its edge instead, keeping the speed for the whole way
                     // (no braking there)
@@ -1389,7 +1476,16 @@ pub fn physics(
                         let past = (tp - w).length();
                         p = crate::autopilot::plan(w - ship.pos, ship.vel - cv, perf.main * 0.8, -past);
                     }
-                    if detour.is_none() && p.dist <= 0.0 && u.length() < HOLD_RCS {
+                    if let (Some(g), None, true) = (goal, detour, p.dv <= HOLD_RCS * 3.0) {
+                        // pursuing, near where it should be: kept there (a
+                        // critically damped pull, as holding station)
+                        const TAU: f64 = 4.0;
+                        let dp = ship.pos - g;
+                        let want = -u * (2.0 / TAU) - dp / (TAU * TAU);
+                        a += want.clamp_length_max(perf.main.min(u.length() / h + dp.length() / (h * h)));
+                        ship.thrust = 0.0;
+                        ic.status = "on station";
+                    } else if goal.is_none() && detour.is_none() && p.dist <= 0.0 && u.length() < HOLD_RCS {
                         ship.intercept = None;
                         ship.hold = Some(ship.pos - tp);
                         ship.hold_matched = true;

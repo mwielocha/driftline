@@ -135,6 +135,8 @@ pub enum Avail {
     LockedShip,
     /// a scanner, and a ship targeted
     Scan,
+    /// an Autopilot Mk2 and a ship targeted (or pursuing: to stop)
+    Pursue,
 }
 
 /// Dim the HUD's buttons that can do nothing now.
@@ -172,6 +174,7 @@ pub fn gate_avail(
             Avail::Hold => pilot && (target || ship.hold.is_some()),
             Avail::LockedShip => ship.lock.is_some_and(|id| crate::weapons::target_of(&fleet, &ship, id).is_some()),
             Avail::Scan => ship.fit.has(crate::modules::Kind::Scanner) && ship.target_ship.is_some_and(|id| fleet.npc(id).is_some()),
+            Avail::Pursue => ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_some()) || (pilot && ship.fit.mk(Kind::Autopilot) >= 2 && ship.target_ship.is_some_and(|id| fleet.npc(id).is_some())),
         };
         if on && off {
             commands.entity(e).remove::<win::Disabled>();
@@ -246,7 +249,10 @@ pub fn autopilot_window(
         lines.push(format!("FLYING to {}: {}", model.bodies[ap.target].name, ap.status));
     }
     if let Some(ic) = &ship.intercept {
-        lines.push(format!("INTERCEPTING {name}: {}\n{} to go, about {}", ic.status, fmt_dist(ic.dist), fmt_secs(ic.eta)));
+        match ic.keep {
+            Some(keep) => lines.push(format!("PURSUING {name}\n{}: {} off (keeping {})", ic.status, fmt_dist(ic.gap), fmt_dist(keep))),
+            None => lines.push(format!("INTERCEPTING {name}: {}\n{} to go, about {}", ic.status, fmt_dist(ic.dist), fmt_secs(ic.eta))),
+        }
     }
     let w = ship.intercept.as_ref().and_then(|ic| ic.warning.clone()).unwrap_or_default();
     let (ref mut wt, ref mut wn) = *warning;
@@ -911,6 +917,9 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             win::button_row(b, |r| {
                 win::key_button_with(r, "Fly to target (P)", &[K::KeyP], false, Avail::Autopilot);
                 win::key_button_with(r, "Reverse (R)", &[K::KeyR], false, Avail::Turn);
+            });
+            win::button_row(b, |r| {
+                win::key_button_with(r, "Pursue (shift+P)", &[K::ShiftLeft, K::KeyP], false, Avail::Pursue);
             });
             win::button_row(b, |r| {
                 win::key_button_with(r, "Face (T)", &[K::KeyT], false, Avail::Face);
