@@ -3019,7 +3019,7 @@ pub fn place(
             SENSOR_RANGE
         };
         color.0 = if targeted { Color::srgb(1.0, 0.8, 0.4) } else { Color::srgb(0.75, 0.85, 1.0) };
-        let p = cam.world_to_viewport(cam_gt, rel.as_vec3());
+        let p = crate::camera::to_viewport(cam, cam_gt, rel.as_vec3());
         match p {
             Ok(v) if from_cam.length().min(d) < range && from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) > 0.0 => {
                 let npc = &fleet.npcs[l.idx];
