@@ -289,6 +289,9 @@ pub struct Builder {
     pub rng: Rng,
     pub hulls: Vec<Hull>,
     pub parts: HashMap<Mat, Mesh>,
+    /// (tests: each part as added, to find parts that overlap)
+    #[cfg(test)]
+    pub pieces: Vec<(Mat, Mesh)>,
     pub claimed: Vec<Aabb>,
     /// the parts themselves, for collisions
     pub solids: Vec<Aabb>,
@@ -319,6 +322,8 @@ impl Builder {
 
     pub fn add(&mut self, m: Mat, mesh: Mesh, t: Transform) {
         let mesh = mesh.transformed_by(t);
+        #[cfg(test)]
+        self.pieces.push((m, mesh.clone()));
         let _ = self.parts.entry(m).or_insert_with(empty_mesh).merge(&mesh);
     }
     pub fn add_beam(&mut self, m: Mat, a: Vec3, b: Vec3, t: f32) {
@@ -384,10 +389,12 @@ impl Builder {
                 }
             }
         }
-        // the centre segment, and the strut up to the core node
+        // the centre segment (clear of the longerons through it: their
+        // faces flush with its own flickered), and the strut up to the
+        // core node
         self.add(
             Mat::White,
-            Mesh::from(Cuboid::new(7.0, TRUSS_HY * 2.2, TRUSS_HZ * 2.2)),
+            Mesh::from(Cuboid::new(7.0, (TRUSS_HY + 0.3) * 2.0, (TRUSS_HZ + 0.3) * 2.0)),
             Transform::from_xyz(0.0, y, 0.0),
         );
         self.add_beam(Mat::Metal, Vec3::new(0.0, y + TRUSS_HY, 0.0), Vec3::new(0.0, -NODE_R + 0.2, 0.0), 1.3);
@@ -468,7 +475,8 @@ impl Builder {
         if !self.claim(Aabb::new(top - Vec3::new(w * 0.5 + 0.3, depth, 0.4), top + Vec3::new(w * 0.5 + 0.3, 0.0, 0.4))) {
             return;
         }
-        self.add_beam(Mat::Metal, top, top - Vec3::Y * depth, 0.25);
+        // (the mast's end short of the last panel's edge, not flush with it)
+        self.add_beam(Mat::Metal, top, top - Vec3::Y * (depth - 0.05), 0.25);
         for i in 0..panels {
             let c = top - Vec3::Y * (0.5 + gap + h * 0.5 + i as f32 * (h + gap));
             self.add(Mat::Radiator, Mesh::from(Cuboid::new(w, h, 0.1)), Transform::from_translation(c));
@@ -567,8 +575,9 @@ impl Builder {
         let q = Quat::from_rotation_arc(Vec3::Z, dir);
         let t = Transform::from_translation(at).with_rotation(q);
         // the adapter from the port, and the spine
-        self.add(Mat::Metal, lathe(&[(1.0, 0.0), (1.0, 0.8), (0.6, start), (0.0, start)], 24), t);
-        self.add_beam(Mat::Metal, at, at + dir * len, 0.7);
+        // (its end a hair short of the first containers' faces)
+        self.add(Mat::Metal, lathe(&[(1.0, 0.0), (1.0, 0.8), (0.6, start - 0.05), (0.0, start - 0.05)], 24), t);
+        self.add_beam(Mat::Metal, at + dir * 0.05, at + dir * len, 0.7);
         // (a big rack's middle, round the spine: a solid core its length,
         // not a hollow shaft to see down)
         if big {
@@ -798,15 +807,17 @@ impl Builder {
             if !self.claim(cyl_box(at, dir, len, 0.3)) {
                 return false;
             }
-            self.add_beam(Mat::Metal, at, at + dir * len, 0.07);
-            self.add_beam(Mat::Dark, at, at + dir * 0.5, 0.3);
+            // (their feet sunk a little into the hull: flush with it, and
+            // with each other, they flickered)
+            self.add_beam(Mat::Metal, at + dir * 0.1, at + dir * len, 0.07);
+            self.add_beam(Mat::Dark, at - dir * 0.05, at + dir * 0.5, 0.3);
         } else {
             let boom = self.f(1.5, 3.0);
             let r = self.f(0.7, 1.3);
             if !self.claim(cyl_box(at, dir, boom + r, r + 0.3)) {
                 return false;
             }
-            self.add_beam(Mat::Metal, at, at + dir * boom, 0.14);
+            self.add_beam(Mat::Metal, at - dir * 0.05, at + dir * boom, 0.14);
             // the dish faces a random way across the boom
             let side: Vec<Vec3> = perp(dir).collect();
             let face = (*self.rng.pick(&side) + dir).normalize();
@@ -831,6 +842,8 @@ impl Builder {
             rng,
             hulls: Vec::new(),
             parts: HashMap::new(),
+            #[cfg(test)]
+            pieces: Vec::new(),
             claimed: Vec::new(),
             solids: Vec::new(),
             wing_shapes: Vec::new(),
@@ -1249,4 +1262,77 @@ pub fn add_shipyard(
     let b = centre + q * Vec3::Y * t1;
     shape.boxes.push((a.min(b) - Vec3::splat(TRUSS_HZ + 0.5), a.max(b) + Vec3::splat(TRUSS_HZ + 0.5)));
     shape.radius = shape.radius.max(centre.length() + half.length());
+}
+
+#[cfg(test)]
+mod overlap_probe {
+    use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
+    fn tris(m: &Mesh) -> Vec<[Vec3; 3]> {
+        let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { return vec![] };
+        let idx: Vec<usize> = match m.indices() {
+            Some(i) => i.iter().collect(),
+            None => (0..p.len()).collect(),
+        };
+        idx.chunks(3).filter(|c| c.len() == 3).map(|c| [Vec3::from(p[c[0]]), Vec3::from(p[c[1]]), Vec3::from(p[c[2]])]).collect()
+    }
+
+    /// (dev) parts of a station whose faces lie in one plane, overlapping:
+    /// they flicker through each other
+    #[test]
+    #[ignore]
+    fn coplanar() {
+        let g = game_core::galaxy::generate_galaxy(game_core::galaxy::GALAXY_SEED);
+        let want = std::env::var("STATION").unwrap_or("Barkas Outpost".into());
+        let all: Vec<_> = g.systems.iter().flat_map(|s| game_core::galaxy::generate_system(s).stations).filter(|s| want == "ALL" || s.name == want).collect();
+        let mut kinds: HashMap<(Mat, Mat), usize> = HashMap::new();
+        for st in &all {
+        let b = Builder::build(st.seed, st.size());
+        let mut planes: HashMap<(i32, i32, i32, i32), Vec<(usize, Vec3, Vec3)>> = HashMap::new();
+        for (k, (_, m)) in b.pieces.iter().enumerate() {
+            for t in tris(m) {
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                if n.length() < 1e-5 {
+                    continue;
+                }
+                let n = n.normalize();
+                let n = if n.x < -1e-4 || (n.x.abs() < 1e-4 && (n.y < -1e-4 || (n.y.abs() < 1e-4 && n.z < 0.0))) { -n } else { n };
+                let d = n.dot(t[0]);
+                let key = ((n.x * 200.0).round() as i32, (n.y * 200.0).round() as i32, (n.z * 200.0).round() as i32, (d * 50.0).round() as i32);
+                let lo = t[0].min(t[1]).min(t[2]);
+                let hi = t[0].max(t[1]).max(t[2]);
+                planes.entry(key).or_default().push((k, lo, hi));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (_, list) in planes {
+            for i in 0..list.len() {
+                for j in i + 1..list.len() {
+                    let (a, b2) = (&list[i], &list[j]);
+                    if a.0 == b2.0 {
+                        continue;
+                    }
+                    let lo = a.1.max(b2.1);
+                    let hi = a.2.min(b2.2);
+                    let ext = hi - lo;
+                    // overlapping in the plane: two of the three extents positive
+                    let pos = [ext.x, ext.y, ext.z].iter().filter(|&&e| e > 0.01).count();
+                    if pos >= 2 && ext.min_element() > -0.001 && b.pieces[a.0].0 != b.pieces[b2.0].0 && seen.insert((a.0.min(b2.0), a.0.max(b2.0))) {
+                        if want != "ALL" {
+                            let bb = |k: usize| { let m = &b.pieces[k].1; let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { return (Vec3::ZERO, Vec3::ZERO, 0) }; let (mut lo, mut hi) = (Vec3::splat(1e9), Vec3::splat(-1e9)); for v in p { lo = lo.min(Vec3::from(*v)); hi = hi.max(Vec3::from(*v)); } (lo, hi, p.len()) };
+                            eprintln!("parts {} {:?} {:.2?} and {} {:?} {:.2?} at {:.2?}", a.0, b.pieces[a.0].0, bb(a.0), b2.0, b.pieces[b2.0].0, bb(b2.0), (lo + hi) * 0.5);
+                        }
+                        let (m0, m1) = (b.pieces[a.0].0, b.pieces[b2.0].0);
+                        *kinds.entry((m0, m1)).or_default() += 1;
+                        if want == "ALL" && kinds[&(m0, m1)] == 1 {
+                            eprintln!("first {:?}/{:?} at {} {:.2?}", m0, m1, st.name, (lo + hi) * 0.5);
+                        }
+                    }
+                }
+            }
+        }
+        }
+        eprintln!("stations {} kinds {:?}", all.len(), kinds);
+    }
 }

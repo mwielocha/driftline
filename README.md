@@ -1491,7 +1491,8 @@ six- or eight-sided prism, or a drum, in gold foil, white or grey, with
 its seams), and on it a ribbed radiator at the back, star trackers on
 its top corners, thruster blocks at its lower corners (a nozzle each
 way out), whip antennas, and the drone cradle on a docking plate at
-the front; then what its kind carries. Wings are framed panels of cells
+the front (a relay's underneath, clear of the dish on its front); then
+what its kind carries. Wings are framed panels of cells
 on a yoke, hinged one to the next, two to four of them.
 
 Each blinks a red light, carries a drone docking port (a drone cradle
