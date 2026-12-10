@@ -206,9 +206,12 @@ pub fn command(
             let err = want - v;
             let v_side = v - out * v.dot(out);
             let bend = -out * (v_side.length_squared() / dist);
+            // (the nose kept facing away from the body, as it came in
+            // braking: the main engine holds the ship up against its pull,
+            // the thrusters push it sideways up to orbital speed)
             Command {
                 accel: err / TAU - g_rel + bend,
-                aim: err.normalize_or_zero(),
+                aim: out,
                 braking: false,
                 time_to_go: err.length() / main_accel,
                 done: err.length() < 3.0 && (dist - stop).abs() < stop * 0.01,
@@ -605,7 +608,12 @@ mod tests {
             }
             let along = cmd.accel.dot(nose);
             let gimbal = 0.14f64.cos() * want;
-            let push = if want > 1e-6 && along > gimbal {
+            let push = if a.phase == Phase::Orbit {
+                // (into orbit as the game flies it: the engine along the
+                // nose, the thrusters, a twelfth as strong, sideways)
+                let m = if along > 0.0 { along.min(main) } else { -(-along).min(retro) };
+                nose * m + (cmd.accel - nose * along).clamp_length_max(main / 12.0)
+            } else if want > 1e-6 && along > gimbal {
                 cmd.accel * (main / want).min(1.0)
             } else if want > 1e-6 && along < -gimbal && want < 2.0 * retro {
                 cmd.accel * (retro / want).min(1.0)

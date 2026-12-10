@@ -333,9 +333,13 @@ Flight window says the ship is lined up to brake, so a burn on W slows it down.
 The autopilot (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
 At a station it stops within docking range and docks; at a planet or
-moon it stops at a quarter of the radius above the surface and burns
-sideways into a circular orbit (an asteroid: a little further out, as it
-is lumpy; a star: a few radii out). It leaves the time rate as you set
+moon it stops at a quarter of the radius above the surface and goes
+into a circular orbit (an asteroid: a little further out, as it is
+lumpy; a star: a few radii out) without turning: the nose stays facing
+away from the body as it came in braking, the main engine holding the
+ship up against the body's pull and the thrusters pushing it sideways
+up to orbital speed. In orbit it keeps facing away from the body as it
+goes round (Face away, F, on the body: flying by hand ends it). It leaves the time rate as you set
 it (X speeds it up): flying itself, the ship turns and thrusts in the
 physics steps, so any rate is safe, and only being near a planet or
 station holds it down. The game never speeds time up by itself; it only
