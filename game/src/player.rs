@@ -1527,7 +1527,9 @@ pub fn physics(
                         const TAU: f64 = 4.0;
                         let dp = ship.pos - g;
                         let want = -u * (2.0 / TAU) - dp / (TAU * TAU);
-                        a += want.clamp_length_max(perf.main.min(u.length() / h + dp.length() / (h * h)));
+                        let push = want.clamp_length_max(perf.main.min(u.length() / h + dp.length() / (h * h)));
+                        a += push;
+                        ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(push, perf.rcs);
                         ship.thrust = 0.0;
                         ic.status = "on station";
                     } else if goal.is_none() && detour.is_none() && p.dist <= 0.0 && u.length() < HOLD_RCS {
@@ -1540,7 +1542,9 @@ pub fn physics(
                     } else if p.dv <= HOLD_RCS {
                         // (the small change left, to the speed planned, on
                         // the thrusters: anything more, it turns and burns)
-                        a += p.aim * perf.rcs.max(0.5).min(p.dv / h);
+                        let push = p.aim * perf.rcs.max(0.5).min(p.dv / h);
+                        a += push;
+                        ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(push, perf.rcs);
                         ship.thrust = 0.0;
                         ic.status = "closing";
                     } else {
@@ -1601,8 +1605,11 @@ pub fn physics(
                     let dv = ship.vel - tv;
                     let dp = ship.pos - (tp + off);
                     let want = -dv * (2.0 / TAU) - dp / (TAU * TAU);
-                    // (and no faster than it can do in this step)
-                    a += want.clamp_length_max(perf.main.min(dv.length() / h + dp.length() / (h * h)));
+                    // (and no faster than it can do in this step; the
+                    // thrusters seen puffing)
+                    let push = want.clamp_length_max(perf.main.min(dv.length() / h + dp.length() / (h * h)));
+                    a += push;
+                    ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(push, perf.rcs);
                 }
                 None => ship.hold = None,
             }
