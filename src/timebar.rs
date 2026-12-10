@@ -1,4 +1,4 @@
-//! The time bar at the right end of the taskbar: a button for each speed and one
+//! The time bar at the right end of the taskbar (over the maps too): a button for each speed and one
 //! for pause. The speed asked for is lit (clicking it again goes back to
 //! x1); one above what the ship may run at here is dimmed (it still sets
 //! what is wanted, and runs as fast as allowed); Pause holds game time
@@ -13,6 +13,19 @@ const PAUSED: Color = Color::srgba(0.4, 0.28, 0.05, 0.95);
 const LABEL: Color = Color::srgb(0.55, 1.0, 0.65);
 const DIM: Color = Color::srgba(0.55, 1.0, 0.65, 0.35);
 const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
+
+/// the bar
+#[derive(Component)]
+pub struct TimeBarRoot;
+
+/// Shown with the flight display, and over the maps (not on the screens
+/// that hide the display, the station's and the ship's).
+pub fn show(map: Res<crate::map::MapState>, hud: Single<&Visibility, (With<crate::hud::HudRoot>, Without<TimeBarRoot>)>, mut bar: Single<&mut Visibility, With<TimeBarRoot>>) {
+    let want = if map.open || **hud != Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+    if **bar != want {
+        **bar = want;
+    }
+}
 
 /// a button: None for pause, else the speed's index in `TIME_STEPS`
 #[derive(Component)]
@@ -36,8 +49,11 @@ pub fn spawn(commands: &mut Commands) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            GlobalZIndex(3),
+            // (over the map, which it shows on too)
+            GlobalZIndex(6),
             bevy::picking::Pickable::IGNORE,
+            crate::hud::OverScreens,
+            TimeBarRoot,
         ))
         .with_children(|bar| {
             bar.spawn((Text::new("TIME"), TextFont::from_font_size(12.0), TextColor(DIM), Node { margin: UiRect::right(Val::Px(4.0)), ..default() }, bevy::picking::Pickable::IGNORE));

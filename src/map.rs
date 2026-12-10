@@ -38,6 +38,24 @@ const AMBER: Color = Color::srgb(1.0, 0.8, 0.4);
 const DIM: Color = Color::srgba(0.6, 0.7, 0.75, 0.45);
 const ORBIT: Color = Color::srgba(0.5, 0.75, 0.9, 0.3);
 
+/// room left at the foot, bottom right, for the time bar (timebar.rs)
+const TIMEBAR_W: f32 = 360.0;
+/// the messages panel: how far up from the foot (over the help), and how
+/// tall it is all told
+const MESSAGES_BOTTOM: f32 = 50.0;
+const MESSAGES_PANEL_H: f32 = 165.0;
+
+/// Whether the pointer is over one of the map's panels, which take their
+/// own clicks and wheel: the tabs, the map time row, the details, the
+/// messages, the time bar.
+fn over_panels(mode: MapMode, cursor: Vec2, size: Vec2) -> bool {
+    cursor.y < 44.0
+        || (mode == MapMode::System && cursor.y < 76.0 && cursor.x < 520.0)
+        || (cursor.x > size.x - 400.0 && cursor.y > size.y - 340.0)
+        || (cursor.x < 14.0 + crate::hud::LEFT_W_PX + 4.0 && cursor.y > size.y - MESSAGES_BOTTOM - MESSAGES_PANEL_H)
+        || (cursor.x > size.x - TIMEBAR_W && cursor.y > size.y - 30.0)
+}
+
 #[derive(Default, Reflect, GizmoConfigGroup)]
 pub struct MapGizmos;
 
@@ -265,7 +283,7 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
             Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(14.0),
-                bottom: Val::Px(14.0),
+                bottom: Val::Px(34.0),
                 // (a box of its own size, the details scrolling in it)
                 width: Val::Px(380.0),
                 height: Val::Px(300.0),
@@ -311,11 +329,21 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(14.0),
-                bottom: Val::Px(12.0),
+                // (short of the time bar, bottom right)
+                right: Val::Px(TIMEBAR_W),
+                bottom: Val::Px(8.0),
                 ..default()
             },
             MapHelp,
         ));
+        // the messages, as in the flight display, bottom left
+        crate::hud_window::panel(
+            r,
+            "Messages",
+            Node { position_type: PositionType::Absolute, left: Val::Px(14.0), bottom: Val::Px(MESSAGES_BOTTOM), width: Val::Px(crate::hud::LEFT_W_PX), ..default() },
+            (),
+            crate::hud::messages_body,
+        );
         // map time: now, slower, play / pause, faster, and where it is
         r.spawn((
             Node {
@@ -539,7 +567,7 @@ pub fn input(
         return;
     };
     // the panels and tabs take their own clicks
-    let over_ui = cursor.y < 44.0 || (map.mode == MapMode::System && cursor.y < 76.0 && cursor.x < 520.0) || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
+    let over_ui = over_panels(map.mode, cursor, size);
     if mouse.just_pressed(MouseButton::Left) {
         map.drag = 0.0;
     }
@@ -547,7 +575,7 @@ pub fn input(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 24.0,
     } as f64;
-    let zoom = (lines * 0.15).exp();
+    let zoom = if over_ui { 1.0 } else { (lines * 0.15).exp() };
     let drag = if mouse.pressed(MouseButton::Left) && !over_ui { motion.delta } else { Vec2::ZERO };
     map.drag += drag.length();
     let clicked = mouse.just_released(MouseButton::Left) && map.drag <= 4.0 && !over_ui;
@@ -1028,7 +1056,7 @@ pub fn draw(
             // there, and each station (what it is, whose, whether it lets
             // the ship dock)
             if let Some(cursor) = window.cursor_position() {
-                let over_ui = cursor.y < 44.0 || (cursor.x > size.x - 330.0 && cursor.y > size.y - 260.0);
+                let over_ui = over_panels(map.mode, cursor, size);
                 let near = galaxy
                     .systems
                     .iter()
@@ -1254,10 +1282,10 @@ pub fn draw(
                     label(&mut commands, at + Vec2::new(14.0, 6.0), label_s.clone(), 11.0, MISSION);
                 }
             }
-            // a scale bar
+            // a scale bar (right of the messages)
             let bar_m = nice_length(120.0 / map.s_scale);
             let bar_px = (bar_m * map.s_scale) as f32;
-            let a = Vec2::new(16.0, size.y - 40.0);
+            let a = Vec2::new(14.0 + crate::hud::LEFT_W_PX + 20.0, size.y - 60.0);
             gizmos.line_2d(to_gizmo(a, size), to_gizmo(a + Vec2::new(bar_px, 0.0), size), GREEN);
             label(&mut commands, a + Vec2::new(0.0, -18.0), crate::hud::fmt_dist(bar_m), 11.0, GREEN);
             title.0 = format!(
