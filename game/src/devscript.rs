@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
-//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `behindplanet` (behind the station's planet, targeting the star), `listobjects` (the system's objects, to stderr), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `behindplanet` (behind the station's planet, targeting the star), `listobjects` (the system's objects, to stderr), `npcturrets 22` (the targeted ship's turrets, no missiles), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -881,6 +881,16 @@ fn run(
                 }
             }
             // the targeted ship gets a missile bay (full) and a turret
+            // the targeted ship's turrets, by mark (`npcturrets 22`: two
+            // Mk2s), and no missiles of its own: a point defence to fire at
+            "npcturrets" => {
+                if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
+                    if let Some(n) = f.npc_mut(id) {
+                        n.arms.turrets = arg.trim().chars().filter_map(|c| c.to_digit(10)).map(|d| d.clamp(1, 4) as u8).collect();
+                        n.arms.missiles.clear();
+                    }
+                }
+            }
             "armnpc" => {
                 if let (Some(id), Some(f)) = (ship.target_ship, fleet.as_mut()) {
                     if let Some(n) = f.npc_mut(id) {

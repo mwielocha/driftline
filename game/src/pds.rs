@@ -91,6 +91,23 @@ const MISSILE_WEAVE: f64 = 8.0;
 const SLEW: f64 = 3.0;
 /// it fires when on target to within this, rad
 const ON_TARGET: f64 = 0.03;
+/// what the traffic's turrets track the player's ship as
+const PLAYER_AIM: u32 = u32::MAX;
+
+/// How long a turret of mark `mk` takes to lock its fire control on a new
+/// target before it fires, s: what lets a missile coming close behind
+/// another through.
+pub fn acquire_secs(mk: u8) -> f64 {
+    [1.0, 0.8, 0.6, 0.5][(mk.clamp(1, 4) - 1) as usize]
+}
+
+/// How fast a target may cross a turret's sights (as it sees it, rad/s)
+/// and still be followed by its fire control; faster, the track is lost
+/// (a missile sprinting in close, or weaving).
+pub fn track_rate(mk: u8) -> f64 {
+    [0.25, 0.4, 0.6, 0.75][(mk.clamp(1, 4) - 1) as usize]
+}
+
 /// a round within this of a missile brings it down, m
 const MISSILE_R: f64 = 2.5;
 /// The share of a turret's rounds passing that close to a missile that
@@ -103,8 +120,10 @@ pub fn kill_chance(tracking: f64) -> f64 {
 }
 /// a ship fired on fires a missile back this often, s, with no more than
 /// this many in flight at a time
-const NPC_FIRE_EVERY: f64 = 12.0;
-const NPC_IN_FLIGHT: usize = 2;
+const NPC_FIRE_EVERY: f64 = 15.0;
+const NPC_IN_FLIGHT: usize = 4;
+/// at most this many in one salvo (one a bay)
+const NPC_SALVO: usize = 3;
 /// it fires back within this range, m
 pub const NPC_FIRE_RANGE: f64 = 100_000.0;
 /// it jinks the other way this often while dodging, s
@@ -139,6 +158,10 @@ pub struct Gun {
     pub shut: f64,
     /// its mark
     pub mk: u8,
+    /// what it is tracking (its fire control locked on), and how long
+    /// still before it can fire on it, s
+    track: Option<u32>,
+    acquire: f64,
 }
 
 #[derive(Resource)]
@@ -346,9 +369,14 @@ struct Shooter {
 /// weaves (m: missiles, by their accuracy).
 #[derive(Clone, Copy)]
 struct Aim {
+    /// what it is: a missile's id, or a ship's
+    id: u32,
     pos: DVec3,
     vel: DVec3,
     weave: f64,
+    /// how fast it jinks across the turret's sights, m/s (a missile's, in
+    /// its sprint)
+    jink: f64,
 }
 
 /// Aim the turrets, fire them, fly the rounds and see what they hit; and
@@ -390,7 +418,7 @@ pub fn guns(
         let mut near: Vec<(f64, Aim)> = in_flight
             .iter()
             .filter(|m| mode.defends() && m.3 == Side::Player && m.4 != Side::Player)
-            .map(|m| ((m.1 - ship.pos).length(), Aim { pos: m.1, vel: m.2, weave: weave(m.5) }))
+            .map(|m| ((m.1 - ship.pos).length(), Aim { id: m.0, pos: m.1, vel: m.2, weave: weave(m.5), jink: crate::weapons::JINK[m.5.min(2)] }))
             .filter(|m| m.0 < PDS_RANGE)
             .collect();
         // the nearest missiles first; then the locked ship
@@ -401,7 +429,7 @@ pub fn guns(
             if (p - ship.pos).length() < PDS_RANGE {
                 // (an object in space: its middle)
                 let aim = if crate::objects::is_object(id) { p } else { aim_point(&fleet, id, p, q, guns.aim, ship.pos) };
-                targets.push(Aim { pos: aim, vel: v, weave: 0.0 });
+                targets.push(Aim { id, pos: aim, vel: v, weave: 0.0, jink: 0.0 });
             }
         }
         guns.doing = if missile_threats > 0 {
@@ -438,14 +466,14 @@ pub fn guns(
         let mut near: Vec<(f64, Aim)> = in_flight
             .iter()
             .filter(|m| m.3 == Side::Npc(id))
-            .map(|m| ((m.1 - p).length(), Aim { pos: m.1, vel: m.2, weave: weave(m.5) }))
+            .map(|m| ((m.1 - p).length(), Aim { id: m.0, pos: m.1, vel: m.2, weave: weave(m.5), jink: crate::weapons::JINK[m.5.min(2)] }))
             .filter(|m| m.0 < PDS_RANGE)
             .collect();
         near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let mut targets: Vec<Aim> = near.into_iter().map(|t| t.1).collect();
         // fired on, it shoots at the player too, when near enough
         if n.alert_until > t1 && !ship.docked && (ship.pos - p).length() < PDS_RANGE {
-            targets.push(Aim { pos: ship.pos, vel: ship.vel, weave: 0.0 });
+            targets.push(Aim { id: PLAYER_AIM, pos: ship.pos, vel: ship.vel, weave: 0.0, jink: 0.0 });
             let who = n.name.clone();
             ship.fired_on(t1, format!("{who}'s guns"));
         }
@@ -486,7 +514,7 @@ pub fn guns(
         let n = s.mounts.len();
         let Guns { turrets, rng, .. } = &mut *guns;
         let turrets = turrets.entry(s.side).or_insert_with(Vec::new);
-        turrets.resize(n, Gun { aim: DVec3::NEG_Z, firing: false, owed: 0.0, spin: 0.0, heat: 0.0, overheated: false, shut: 0.0, mk: 1 });
+        turrets.resize(n, Gun { aim: DVec3::NEG_Z, firing: false, owed: 0.0, spin: 0.0, heat: 0.0, overheated: false, shut: 0.0, mk: 1, track: None, acquire: 0.0 });
         for (k, (at, out)) in s.mounts.iter().enumerate() {
             let mk = s.marks.get(k).copied().unwrap_or(1);
             let sp = spec(mk);
@@ -497,7 +525,9 @@ pub fn guns(
             let local_muzzle = *at + *out * 0.2;
             // damaged, it jams now and then (wrecked, it never fires)
             let jammed = crate::systems::fails(s.health.get(k).copied().unwrap_or(1.0), crate::systems::roll());
-            let shot = if jammed { None } else { s.targets.iter().find_map(|a| {
+            // (what it can fire on: in reach, not behind its own hull, and
+            // not crossing its sights faster than its fire control follows)
+            let mut reach = |a: &Aim| {
                 let rel = a.pos - muzzle;
                 let t = lead(rel, a.vel - s.vel)?;
                 let dir = (rel + (a.vel - s.vel) * t).normalize();
@@ -508,8 +538,24 @@ pub fn guns(
                     any_blocked = true;
                     return None;
                 }
-                Some((dir, *a, t))
-            }) };
+                let vrel = a.vel - s.vel;
+                let los = rel.normalize_or_zero();
+                let rate = ((vrel - los * vrel.dot(los)).length() + a.jink) / rel.length().max(1.0);
+                (rate <= track_rate(mk)).then_some((dir, *a, t))
+            };
+            // it keeps to what it tracks while it can; else the first it can
+            let kept = gun.track.and_then(|id| s.targets.iter().find(|a| a.id == id)).and_then(|a| reach(a));
+            let shot = if jammed { None } else { kept.or_else(|| s.targets.iter().find_map(|a| reach(a))) };
+            // a new track (or one lost and found again): a moment to lock
+            // on before it fires
+            match shot {
+                Some((_, a, _)) if gun.track != Some(a.id) => {
+                    gun.track = Some(a.id);
+                    gun.acquire = acquire_secs(mk);
+                }
+                None => gun.track = None,
+                _ => {}
+            }
             any_shot |= shot.is_some();
             let Some((dir, aim, flight)) = shot else {
                 gun.owed = 0.0;
@@ -521,6 +567,11 @@ pub fn guns(
             if angle > 1e-9 {
                 let axis = gun.aim.cross(want).try_normalize().unwrap_or_else(|| gun.aim.any_orthonormal_vector());
                 gun.aim = (DQuat::from_axis_angle(axis, angle.min(SLEW * dt)) * gun.aim).normalize();
+            }
+            if gun.acquire > 0.0 {
+                gun.acquire -= dt;
+                gun.owed = 0.0;
+                continue;
             }
             if gun.overheated || gun.aim.angle_between(want) > ON_TARGET {
                 gun.owed = 0.0;
@@ -748,12 +799,15 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
                     let size = fleet.npc(prey).map_or(30.0, |v| CLASSES[v.class].length as f64);
                     let n = fleet.npc_mut(id).unwrap();
                     n.next_fire = t + NPC_FIRE_EVERY;
-                    let kind = n.arms.missiles.pop().unwrap() as usize;
-                    let Design::Modular(f) = &CLASSES[class].design;
-                    let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
-                    let (at, out) = crate::ship_model::bay_pod(f, b);
-                    let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
-                    crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Npc(prey), size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
+                    // a salvo: one a bay, side by side
+                    for _ in 0..bays.clamp(1, NPC_SALVO) {
+                        let Some(kind) = n.arms.missiles.pop() else { break };
+                        let Design::Modular(f) = &CLASSES[class].design;
+                        let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+                        let (at, out) = crate::ship_model::bay_pod(f, b);
+                        let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
+                        crate::weapons::launch(fx, missiles, kind as usize, Side::Npc(id), Side::Npc(prey), size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
+                    }
                 }
             }
             continue;
@@ -771,21 +825,32 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
         let bays = n.arms.bays as usize;
         let n = fleet.npc_mut(id).unwrap();
         n.next_fire = t + NPC_FIRE_EVERY;
-        // a damaged bay may not let it go
-        let b = ((n.arms.missiles.len() - 1) / crate::weapons::SLOTS).min(bays.saturating_sub(1));
-        if crate::systems::fails(n.health.of(crate::modules::Kind::MissileBay, b), crate::systems::roll()) {
-            continue;
-        }
-        let kind = n.arms.missiles.pop().unwrap() as usize;
-        let Design::Modular(f) = &CLASSES[class].design;
-        let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
-        let (at, out) = crate::ship_model::bay_pod(f, b);
-        let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
+        // a salvo: one a bay, side by side (a damaged bay may not let its
+        // missile go)
         let size = CLASSES[ship.class].length as f64;
         let name = n.name.clone();
-        crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
-        msg.show(format!("MISSILE: {name} fires a {} at you!", crate::weapons::MISSILES[kind].name));
-        ship.fired_on(t, format!("{name}'s {}", crate::weapons::MISSILES[kind].name));
+        let mut fired: Vec<usize> = Vec::new();
+        for _ in 0..bays.clamp(1, NPC_SALVO) {
+            if n.arms.missiles.is_empty() {
+                break;
+            }
+            let b = ((n.arms.missiles.len() - 1) / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+            if crate::systems::fails(n.health.of(crate::modules::Kind::MissileBay, b), crate::systems::roll()) {
+                continue;
+            }
+            let kind = n.arms.missiles.pop().unwrap() as usize;
+            let Design::Modular(f) = &CLASSES[class].design;
+            let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+            let (at, out) = crate::ship_model::bay_pod(f, b);
+            let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
+            crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
+            fired.push(kind);
+        }
+        if let Some(&kind) = fired.first() {
+            let what = if fired.len() == 1 { format!("a {}", crate::weapons::MISSILES[kind].name) } else { format!("a salvo of {} missiles", fired.len()) };
+            msg.show(format!("MISSILE: {name} fires {what} at you!"));
+            ship.fired_on(t, format!("{name}'s {}", crate::weapons::MISSILES[kind].name));
+        }
     }
 }
 

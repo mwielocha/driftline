@@ -157,7 +157,7 @@ behind (no target picked, no camera turned).
 | 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from a lamp under the cabin that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
-| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
+| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue by bay, each missile waiting behind those ordered from its own bay and then released after its bay's delay (bays release side by side) (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive). There is no destination until you pick one (N, or a click on the star map), and none again once you have jumped |
 | M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile. Every view shows the TIME buttons, bottom right, and the Messages, bottom left, as in flight |
 | F1 | help window open / close |
@@ -998,6 +998,24 @@ marks:
 | Point defence Mk1 | 5,000 | 4 | 10 | 0.008 rad | loose | some 3 s | 4 s |
 | Point defence Mk2 | 9,000 | 6 | 15 | 0.005 rad | better | some 3.5 s | 3 s |
 | Point defence Mk3 | 16,000 | 8 | 22 | 0.003 rad | best | some 4 s | 2 s |
+
+A turret's fire control locks on before it fires: a moment for every new
+target (1 / 0.8 / 0.6 s for a Mk1 / Mk2 / Mk3, 0.5 s for Aegis's
+Bulwark), so missiles coming close behind one another get through while
+it turns from one to the next. It keeps to what it tracks while it can,
+and loses the track of anything crossing its sights faster than it
+follows (0.25 / 0.4 / 0.6 rad/s, the Bulwark 0.75): a missile sprinting
+in close, jinking, breaks it, and it has to lock on afresh.
+
+Missiles cruise most of the way at three quarters of their thrust, the
+fuel saved; within 6 km of their target (just short of the turrets'
+reach) they sprint, at 1.6 / 2 / 2.4 times their thrust (Mk1 / Mk2 /
+Mk3), jinking across the turrets' sights at 100 / 200 / 300 m/s, so they
+are through the guns' reach the faster. Each bay releases its own
+missiles, side by side with the others (a missile waits only behind
+those ordered from its own bay), so several bays make a dense salvo;
+the traffic fires a salvo too, a missile from each bay at once (up to
+three), every 15 s.
 
 A turret leads what it shoots at, but not perfectly: each round goes a
 little off by its spread, and further off the faster the target crosses
