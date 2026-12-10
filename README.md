@@ -211,7 +211,7 @@ Every section is closed, and joined to the next by a narrower collar.
    each port. A longer body has more sections, and more
    external slots (three or six). Plain, ribbed, with stringers, banded,
    eight-sided or armour-belted. A ship with no containers has a hold in
-   it, by its length and girth: 4 t in a Skiff, 21 t in a Dominion
+   it, by its length and girth: 2 t in a Skiff (its body stubby, one row of ports: the entry-level craft), 21 t in a Dominion
    (warships' less, their armour taking room).
 4. **The side thrusters' ring**: a short section, the attitude thruster
    blocks (firing across and out), as the fitted thrusters' mark.
@@ -1251,7 +1251,7 @@ are after and how fast they are closing on it.
 Every ship has a hull: its integrity (100% new) and its strength, 12 x
 the square root of its empty mass in tonnes (some 50 for the smallest,
 250 for the biggest). A hit is a small, quick white round blast and takes the warhead
-over the strength off the integrity: a Wyvern Mk1 takes 58% off a Skiff, 12%
+over the strength off the integrity: a Wyvern Mk1 takes 62% off a Skiff, 12%
 off a Colossus. At nothing the ship is destroyed, in a bigger blast: it
 breaks into its capsule, the two halves of its spine and its engines,
 each drifting off and tumbling, and if it had cargo racks some of the
