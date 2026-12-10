@@ -31,6 +31,43 @@ pub struct StarSystem {
     /// above (or below) it
     pub pos: DVec3,
     pub seed: u64,
+    /// how settled it is: 1 at the core, where people first came from,
+    /// falling to 0 out in the New Colonies; 0 in the Great Unknown
+    pub settled: f32,
+    /// which band of the galaxy it is in, out from the core
+    pub band: Band,
+}
+
+/// The bands the galaxy's settled space lies in, out from where people
+/// first came from (each the irregular shape the settlement spread in).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum Band {
+    /// the Foundation systems, the core: where it began; every faction's
+    /// great spaceports
+    Core,
+    /// the wide settled band round it, where most of the galaxy lives
+    Heartlands,
+    /// a narrow band past it, its stations few and small, the pirates' own
+    Frontier,
+    /// the newest settlements, fewer still
+    Colonies,
+    /// no stations at all
+    #[default]
+    Unknown,
+}
+
+impl Band {
+    pub const ALL: [Band; 5] = [Band::Core, Band::Heartlands, Band::Frontier, Band::Colonies, Band::Unknown];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Band::Core => "the Foundation",
+            Band::Heartlands => "the Heartlands",
+            Band::Frontier => "the Frontier",
+            Band::Colonies => "the New Colonies",
+            Band::Unknown => "the Great Unknown",
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -38,7 +75,16 @@ pub struct Galaxy {
     pub systems: Vec<StarSystem>,
     /// where a new game starts
     pub start: usize,
+    /// the core: the system the settlement of the galaxy spread from (the
+    /// first of the Foundation's)
+    pub core: usize,
 }
+
+/// systems in the galaxy, and its radius, ly
+pub const N_SYSTEMS: usize = 2000;
+pub const GALAXY_R: f64 = 126.0;
+/// the least distance between two systems, ly
+const MIN_GAP: f64 = 2.5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StarClass {
@@ -330,6 +376,11 @@ pub struct StationInfo {
     pub population: f64,
     /// a shipyard: only the big stations of worlds
     pub shipyard: bool,
+    /// the band of the galaxy its system is in
+    pub band: Band,
+    /// whose it is, when that is settled by where it is (the Foundation's
+    /// spaceports): None, by its seed (factions.rs)
+    pub owner: Option<u8>,
     /// a mining station's: the good it ships (what its rock is), cheap
     /// and plentiful there
     pub produce: Option<usize>,
@@ -412,42 +463,133 @@ pub fn make_name(rng: &mut Rng) -> String {
 const ROMAN: &[&str] = &["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 pub fn generate_galaxy(seed: u64) -> Galaxy {
+    generate_galaxy_shaped(seed, Z_MAX, N_SYSTEMS, GALAXY_R)
+}
+
+/// how far out of the galactic plane a system lies at most (at the
+/// middle; half that at the rim), ly
+const Z_MAX: f64 = 12.0;
+
+fn generate_galaxy_shaped(seed: u64, z_max: f64, n_systems: usize, galaxy_r: f64) -> Galaxy {
     let mut rng = Rng::new(seed);
     let mut systems: Vec<StarSystem> = Vec::new();
     let mut names = std::collections::HashSet::new();
+    // (a grid of cells `MIN_GAP` across, for the spacing check)
+    let cell = |p: DVec2| ((p.x / MIN_GAP).floor() as i64, (p.y / MIN_GAP).floor() as i64);
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
     let mut tries = 0;
-    while systems.len() < 120 && tries < 20000 {
+    while systems.len() < n_systems && tries < n_systems * 60 {
         tries += 1;
-        // a disc 40 ly across, denser towards the middle
-        let r = 40.0 * rng.f64().powf(0.7);
+        // a disc, denser towards the middle
+        let r = galaxy_r * rng.f64().powf(0.7);
         let a = rng.range(0.0, std::f64::consts::TAU);
         let flat = DVec2::new(r * a.cos(), r * a.sin());
-        if systems.iter().any(|s| s.pos.truncate().distance(flat) < 2.5) {
+        // the height comes from its own hash: up to `z_max` out of the
+        // plane, half that at the rim
+        let h = (hash2(seed ^ 0x4E16_47, tries as u64) % 10_000) as f64 / 10_000.0;
+        let z = (h * 2.0 - 1.0) * z_max * (1.0 - 0.5 * r / galaxy_r);
+        let pos = flat.extend(z);
+        // (no two closer than `MIN_GAP`, in space: one may lie over another)
+        let (cx, cy) = cell(flat);
+        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| grid.get(&(cx + dx, cy + dy)).is_some_and(|v| v.iter().any(|&j| systems[j].pos.distance(pos) < MIN_GAP))));
+        if crowded {
             continue;
         }
-        // the height comes from its own hash, so the layout in the plane
-        // stays as it was: up to 4 ly out of the plane, less at the rim
-        let h = (hash2(seed ^ 0x4E16_47, systems.len() as u64) % 10_000) as f64 / 10_000.0;
-        let z = (h * 2.0 - 1.0) * 4.0 * (1.0 - 0.5 * r / 40.0);
-        let pos = flat.extend(z);
         let name = make_name(&mut rng);
         if !names.insert(name.clone()) {
             continue;
         }
+        grid.entry((cx, cy)).or_default().push(systems.len());
         systems.push(StarSystem {
             name,
             pos,
             seed: hash2(seed, systems.len() as u64),
+            settled: 0.0,
+            band: Band::Unknown,
         });
     }
-    // start somewhere central with plenty of places to jump to
+    let core = settle(&mut systems, seed);
+    // start somewhere well settled (not the crowded core itself), at a
+    // station with a shipyard, with plenty of places to jump to
     let start = (0..systems.len())
+        .filter(|&i| (0.55..0.8).contains(&systems[i].settled))
+        .filter(|&i| generate_system(&systems[i]).hub().is_some_and(|h| h.shipyard))
         .max_by_key(|&i| {
             let n = neighbours(&systems, i, JUMP_RANGE).len() as i64;
-            n * 100 - systems[i].pos.length() as i64
+            n * 100 - (systems[i].settled * 50.0) as i64
         })
-        .unwrap_or(0);
-    Galaxy { systems, start }
+        .unwrap_or(core);
+    Galaxy { systems, start, core }
+}
+
+/// the Foundation's systems
+pub const CORE_SYSTEMS: usize = 5;
+/// how much of the galaxy each band out to the New Colonies takes (the
+/// rest the Great Unknown): the Heartlands half of it, the Frontier a
+/// narrow tenth, the New Colonies an eighth
+const BAND_SHARE: [f64; 3] = [0.48, 0.10, 0.12];
+
+fn settle(systems: &mut [StarSystem], seed: u64) -> usize {
+    let mut rng = Rng::new(seed ^ 0x5E77_1ED0);
+    let off = DVec2::new(rng.range(-0.15, 0.15), rng.range(-0.15, 0.15)) * GALAXY_R;
+    let core = (0..systems.len()).min_by(|&a, &b| systems[a].pos.truncate().distance(off).total_cmp(&systems[b].pos.truncate().distance(off))).unwrap_or(0);
+    // the broad lie of the galaxy round the core: easier going some ways
+    let lobes: Vec<(f64, f64, f64)> = (2..=5).map(|k| (k as f64, rng.range(0.18, 0.4) / (k as f64).sqrt(), rng.range(0.0, std::f64::consts::TAU))).collect();
+    let c = systems[core].pos.truncate();
+    let lie = |p: DVec2| {
+        let a = (p - c).to_angle();
+        1.0 + lobes.iter().map(|&(k, amp, ph)| amp * (k * a + ph).sin()).sum::<f64>()
+    };
+    // how welcoming each system is (each its own)
+    let welcome: Vec<f64> = systems.iter().map(|s| 0.8 + 0.4 * ((s.seed ^ 0x3E1C_0FE5).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64).collect();
+    // the cheapest way to each system from the core (Dijkstra, along the
+    // jumps a first drive makes)
+    let links: Vec<Vec<(usize, f64)>> = (0..systems.len()).map(|i| neighbours(systems, i, JUMP_RANGE)).collect();
+    let mut cost = vec![f64::INFINITY; systems.len()];
+    cost[core] = 0.0;
+    let mut heap = std::collections::BinaryHeap::new();
+    heap.push((std::cmp::Reverse(0u64), core));
+    while let Some((std::cmp::Reverse(k), i)) = heap.pop() {
+        let ci = k as f64 / 1000.0;
+        if ci > cost[i] + 1e-6 {
+            continue;
+        }
+        for &(j, d) in &links[i] {
+            let step = d * welcome[j] * lie(systems[j].pos.truncate()).max(0.3);
+            let cj = cost[i] + step;
+            if cj < cost[j] {
+                cost[j] = cj;
+                heap.push((std::cmp::Reverse((cj * 1000.0) as u64), j));
+            }
+        }
+    }
+    // the bands, by how dear each system was to reach: the Foundation the
+    // first few, then shares of the galaxy; how settled each is falling
+    // through them (1 at the core; the Heartlands from 0.95 to 0.4, the
+    // Frontier to 0.2, the New Colonies to 0.05)
+    let mut order: Vec<usize> = (0..systems.len()).filter(|&i| cost[i].is_finite()).collect();
+    order.sort_by(|&a, &b| cost[a].total_cmp(&cost[b]));
+    let n = systems.len() as f64;
+    let ends = [
+        CORE_SYSTEMS,
+        CORE_SYSTEMS + (BAND_SHARE[0] * n) as usize,
+        CORE_SYSTEMS + ((BAND_SHARE[0] + BAND_SHARE[1]) * n) as usize,
+        CORE_SYSTEMS + ((BAND_SHARE[0] + BAND_SHARE[1] + BAND_SHARE[2]) * n) as usize,
+    ];
+    let span = [(1.0, 1.0), (0.95, 0.4), (0.35, 0.2), (0.17, 0.05)];
+    for (rank, &i) in order.iter().enumerate() {
+        let k = ends.iter().position(|&e| rank < e).unwrap_or(4);
+        let s = &mut systems[i];
+        s.band = Band::ALL[k];
+        s.settled = if k < 4 {
+            let from = if k == 0 { 0 } else { ends[k - 1] };
+            let f = (rank - from) as f64 / (ends[k] - from).max(1) as f64;
+            (span[k].0 + (span[k].1 - span[k].0) * f) as f32
+        } else {
+            0.0
+        };
+    }
+    core
 }
 
 /// systems within `range` light years of system `i`, nearest first
@@ -538,13 +680,17 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     }
     // one system in three or so is a binary: a second, smaller star, the
     // two going round each other in the middle of the system and the
-    // planets round both. Where the pair would crowd the first planet, the
-    // planets' orbits are widened to make room.
+    // planets round both (round their centre of mass). The planets keep
+    // ten times the stars' distance apart from that centre or more:
+    // closer in, the pair's pull swings as they turn, and what coasts
+    // there (a ship at the jump point) is pulled off its orbit; that far
+    // out, the two pull as one star. Where the pair would crowd the first
+    // planet, the planets' orbits are widened to make room.
     let companion = (xr.f64() < 0.3).then(|| {
         let class = *xr.pick(&[StarClass::M, StarClass::M, StarClass::K, StarClass::K, StarClass::G, StarClass::F]);
         let c = StarInfo::of(class, &mut xr);
         let apart = (planets[0].orbit_radius * xr.range(0.12, 0.2)).max((star.standoff + c.radius) * 6.0);
-        let room = apart / (planets[0].orbit_radius * 0.25);
+        let room = apart / (planets[0].orbit_radius * 0.1);
         if room > 1.0 {
             for p in planets.iter_mut() {
                 p.orbit_radius *= room;
@@ -604,7 +750,19 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         PlanetKind::Rocky => (5.5, 9.7),
         _ => (4.0, 8.0),
     };
-    let population = 10f64.powf(prng.range(lo, hi));
+    // (the more settled the system, the more people: a hundredfold
+    // between the frontier and the core)
+    let settled = sys.settled as f64;
+    let shift = match sys.band {
+        // (the Foundation's worlds: billions, every one)
+        Band::Core => 3.0,
+        // (the Frontier's and the New Colonies': a few thousand to a few
+        // hundred thousand)
+        Band::Frontier => -2.5,
+        Band::Colonies => -3.5,
+        _ => (settled - 0.55) * 2.6,
+    };
+    let population = 10f64.powf(prng.range(lo + shift, hi + shift).clamp(4.0, 10.3));
     let station = StationInfo {
         name: format!("{} {}", make_name(&mut rng), suffix),
         parent: StationParent::Planet(planet),
@@ -615,6 +773,8 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         seed: rng.next_u64(),
         population,
         shipyard: false,
+        band: sys.band,
+        owner: None,
         produce: None,
     };
     let shipyard = station.size() >= 0.82;
@@ -629,13 +789,24 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     }
     let asteroids = belt(sys.seed, &planets);
 
-    // Which stations there are, from a generator of their own: the main
-    // one, unless there is no ocean world (then, one time in three, none);
-    // and up to two small mining stations round moons and rocks.
+    // Which stations there are, from a generator of their own: none past
+    // the frontier; within it the main one (always by a settled ocean
+    // world; elsewhere the likelier the more settled the system), and up
+    // to three small mining stations round moons and rocks, more the more
+    // settled.
     let mut srng = Rng::new(sys.seed ^ 0x57A7_10E5);
-    // (an ocean world always has one; elsewhere, two systems in three)
     let mut stations = Vec::new();
-    if planets[station.planet].kind == PlanetKind::Ocean || srng.f64() < 0.65 {
+    let roll = srng.f64();
+    let main = match sys.band {
+        Band::Core => true,
+        Band::Heartlands => planets[station.planet].kind == PlanetKind::Ocean || roll < 0.3 + 0.65 * settled,
+        // (the Frontier's and the New Colonies' stations few and far
+        // between)
+        Band::Frontier => roll < 0.45,
+        Band::Colonies => roll < 0.22,
+        Band::Unknown => false,
+    };
+    if main {
         stations.push(station);
     }
     // the rocks and moons a mining station could work: asteroids with ore,
@@ -660,7 +831,12 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
             sites.push((StationParent::Belt(a), s.radius, near, s.ore));
         }
     }
-    let wanted = if srng.f64() < 0.4 { 0 } else if srng.f64() < 0.65 { 1 } else { 2 };
+    let wanted = match sys.band {
+        Band::Unknown => 0,
+        Band::Colonies => (srng.f64() < 0.15) as usize,
+        Band::Frontier => (srng.f64() < 0.35) as usize,
+        _ => (settled * 2.6 + srng.f64() * 0.9 - 0.35).floor().clamp(0.0, 3.0) as usize,
+    };
     for _ in 0..wanted.min(sites.len()) {
         let k = srng.int(0, sites.len() as i64 - 1) as usize;
         let (parent, radius, planet, produce) = sites.remove(k);
@@ -675,8 +851,49 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
             seed: srng.next_u64(),
             population: 10f64.powf(srng.range(3.0, 4.6)),
             shipyard: false,
+            band: sys.band,
+            owner: None,
             produce,
         });
+    }
+
+    // a raiders' haven has a yard of its own (what it sells, it took)
+    if let Some(main) = stations.first_mut() {
+        if main.produce.is_none() && crate::factions::station_owner(main).is_some_and(|f| crate::factions::raiders().any(|r| r == f)) {
+            main.shipyard = true;
+        }
+    }
+    // the Foundation: every corporation's great spaceports, two or three
+    // to a system (the main station one of them), round its other worlds
+    if sys.band == Band::Core {
+        let mut frng = Rng::new(sys.seed ^ 0xF0_0DA7);
+        let corps = crate::factions::corporations();
+        let k = (sys.seed % corps.len() as u64) as usize;
+        if let Some(main) = stations.first_mut() {
+            main.owner = Some(corps[k]);
+            main.shipyard = true;
+        }
+        let hub_planet = stations.first().map_or(usize::MAX, |s| s.planet);
+        let mut worlds: Vec<usize> = (0..planets.len()).filter(|&p| p != hub_planet).collect();
+        for (j, step) in [2usize, 4].into_iter().enumerate() {
+            let planet = if worlds.is_empty() { hub_planet.min(planets.len() - 1) } else { worlds.remove(frng.int(0, worlds.len() as i64 - 1) as usize) };
+            let suffix = *frng.pick(&["Spaceport", "Starport", "Gate", "Hub"]);
+            stations.push(StationInfo {
+                name: format!("{} {}", make_name(&mut frng), suffix),
+                parent: StationParent::Planet(planet),
+                planet,
+                // (round the same world as the main one: further out)
+                orbit_radius: planets[planet].radius * if planet == hub_planet { 3.6 + j as f64 } else { frng.range(1.8, 2.6) },
+                phase: frng.range(0.0, std::f64::consts::TAU),
+                economy,
+                seed: frng.next_u64(),
+                population: 10f64.powf(frng.range(9.4, 10.2)),
+                shipyard: true,
+                band: Band::Core,
+                owner: Some(corps[(k + step) % corps.len()]),
+                produce: None,
+            });
+        }
     }
 
     SystemInfo {
@@ -913,7 +1130,7 @@ mod tests {
 
     /// Some systems have no station, many a mining station or two round
     /// moons and rocks; the start has its main station; only big stations
-    /// of worlds have shipyards, and a mining station ships what its rock
+    /// of worlds (and the raiders' havens) have shipyards, and a mining station ships what its rock
     /// is.
     #[test]
     fn stations_vary_by_system() {
@@ -932,7 +1149,9 @@ mod tests {
                 }
                 if st.shipyard {
                     yards += 1;
-                    assert!(st.size() >= 0.82 && matches!(st.parent, StationParent::Planet(_)));
+                    // (a big station's, or a raiders' haven's)
+                    let haven = crate::factions::station_owner(st).is_some_and(|f| crate::factions::raiders().any(|r| r == f));
+                    assert!((st.size() >= 0.82 || haven) && matches!(st.parent, StationParent::Planet(_)));
                 }
             }
         }
