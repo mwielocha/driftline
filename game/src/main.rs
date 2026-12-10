@@ -38,6 +38,7 @@ mod savegame;
 mod scroll;
 mod start;
 mod systems;
+mod table;
 mod status;
 mod station_ui;
 mod target_view;
@@ -86,6 +87,7 @@ fn main() {
         .init_resource::<weapons::FireRequest>()
         .init_resource::<hud::Stick>()
         .init_resource::<pds::Guns>()
+        .init_resource::<table::Sorts>()
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<weapons::DevCrate>()
@@ -95,7 +97,7 @@ fn main() {
         .init_state::<start::AppState>()
         // the start screen first (a dev script goes straight into the game,
         // unless DRIFTLINE_START is set)
-        .add_systems(Startup, (start::initial_state, factions::make_logos, cursor::setup))
+        .add_systems(Startup, (start::initial_state, factions::make_logos, cursor::setup, table::setup))
         .add_systems(OnEnter(start::AppState::Start), start::spawn)
         .add_systems(Update, start::update.run_if(in_state(start::AppState::Start)))
         .add_systems(OnExit(start::AppState::Start), start::despawn_parts)
@@ -157,7 +159,7 @@ fn main() {
         .add_systems(Update, objects::gallery.run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::weapons_line, weapons::cards, weapons::bay_arms, weapons::turret_icons, objects::damage, objects::services, modules::gate_buttons, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
         // the station screen, over the HUD
-        .add_systems(Update, (missions::track, missions::screen_ui, station_ui::input, station_ui::update, missions::board_ui, station_ui::market_keys, status::repair_keys, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, station_ui::market_colours, ship_screen::update, ship_screen::slots).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
+        .add_systems(Update, (missions::track, missions::screen_ui, station_ui::input, station_ui::update, station_ui::sort_lists, table::heads, missions::board_ui, station_ui::market_keys, status::repair_keys, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, station_ui::market_colours, ship_screen::update, ship_screen::slots).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
         .add_systems(Update, (cargo_screen::keys, cargo_screen::update, jettison::run).chain().run_if(in_state(start::AppState::Game)).after(weapons::input))
         .add_systems(Update, (timebar::update, timebar::show, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, hud::stick, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
