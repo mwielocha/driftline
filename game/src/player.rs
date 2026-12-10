@@ -1118,8 +1118,8 @@ fn targets_in_range(ship: &Ship, model: &SystemModel, fleet: &Fleet, t: f64) -> 
     // missiles in flight
     list.extend(ship.tracks.iter().map(|m| ((m.pos - ship.pos).length(), Err(m.id))));
     // objects in space
-    // (a mission's at any distance: it is named on screen wherever it is)
-    list.extend(ship.objects.iter().filter(|o| o.wanted || (o.pos - ship.pos).length() <= crate::npc::SENSOR_RANGE).map(|o| ((o.pos - ship.pos).length(), Err(o.id))));
+    // (charted, as the bodies are: at any distance)
+    list.extend(ship.objects.iter().map(|o| ((o.pos - ship.pos).length(), Err(o.id))));
     list.extend(
         fleet
             .positions()
