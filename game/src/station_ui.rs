@@ -121,6 +121,12 @@ pub struct StationScreen {
     pub(crate) good: usize,
     /// the line picked on the Repairs tab
     pub(crate) repair: usize,
+    /// the lists' rows in the order shown (as sorted, table.rs): the
+    /// goods, the ship classes, the shipyard's items (Systems, Weapons &
+    /// modules, Ordnance); the arrow keys go by them
+    pub(crate) market_order: Vec<usize>,
+    pub(crate) ship_order: Vec<usize>,
+    pub(crate) item_order: [Vec<usize>; 3],
     /// the last click on a slot, rack or turret: when (real time) and on
     /// what, to tell a double click
     pub(crate) last_click: (f64, usize),
@@ -228,6 +234,9 @@ impl Default for StationScreen {
             mission: 0,
             good: 0,
             repair: 0,
+            market_order: Vec::new(),
+            ship_order: Vec::new(),
+            item_order: Default::default(),
             station_orbit: Orbit::default(),
             ship_orbit: Orbit::default(),
             module_orbit: Orbit::default(),
@@ -834,9 +843,7 @@ fn station_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>) {
             .with_children(|d| {
                 d.spawn(heading("DOCKED SHIPS"));
                 d.spawn(Node { column_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|h| {
-                    for (w, s) in DOCKED_COLUMNS {
-                        h.spawn(cell(w, s, 13.0, DIM));
-                    }
+                    crate::table::header(h, crate::table::Table::Docked, &DOCKED_COLUMNS);
                 });
                 crate::scroll::scroll_box(d, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, DockedList, |_| {});
             });
@@ -849,10 +856,8 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
     pages
         .spawn((panel(Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), padding: UiRect::all(Val::Px(16.0)), ..default() }), Page(Tab::Market)))
         .with_children(|p| {
-            p.spawn(Node { column_gap: Val::Px(8.0), flex_shrink: 0.0, ..default() }).with_children(|h| {
-                for (w, s) in MARKET_COLUMNS {
-                    h.spawn(cell(w, s, 13.0, DIM));
-                }
+            p.spawn(Node { column_gap: Val::Px(8.0), flex_shrink: 0.0, padding: UiRect::axes(Val::Px(4.0), Val::Px(0.0)), ..default() }).with_children(|h| {
+                crate::table::header(h, crate::table::Table::Market, &MARKET_COLUMNS);
             });
             crate::scroll::scroll_box(p, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |p| {
             for g in 0..market::GOODS.len() {
@@ -911,18 +916,18 @@ fn market_page(pages: &mut ChildSpawnerCommands) {
         });
 }
 
-const MARKET_COLUMNS: [(f32, &str); 6] = [(130.0, "good"), (80.0, "buy, cr/t"), (80.0, "sell, cr/t"), (90.0, "station, t"), (100.0, "in hold, t"), (130.0, "paid, cr/t")];
+const MARKET_COLUMNS: [(f32, &str); 6] = [(130.0, "good"), (92.0, "buy, cr/t"), (100.0, "sell, cr/t"), (95.0, "station, t"), (95.0, "in hold, t"), (130.0, "paid, cr/t")];
 
 const SHIP_COLUMNS: [(f32, &str); 9] = [
     (90.0, "ship"),
     (160.0, "type"),
-    (60.0, "hold, t"),
-    (45.0, "slots"),
-    (55.0, "fuel, t"),
-    (60.0, "mass, t"),
-    (95.0, "accel. empty"),
-    (85.0, "accel. full"),
-    (80.0, "price, cr"),
+    (68.0, "hold, t"),
+    (52.0, "slots"),
+    (68.0, "fuel, t"),
+    (68.0, "mass, t"),
+    (108.0, "accel. empty"),
+    (100.0, "accel. full"),
+    (88.0, "price, cr"),
 ];
 
 /// The Repairs page: the ship's profile, its systems marked by how whole
@@ -965,9 +970,7 @@ fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_
                 row.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..default() }))
                     .with_children(|list| {
                         list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
-                            for (w, s) in SHIP_COLUMNS {
-                                h.spawn(cell(w, s, 13.0, DIM));
-                            }
+                            crate::table::header(h, crate::table::Table::Ships, &SHIP_COLUMNS);
                         });
                         crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
                         for (k, c) in CLASSES.iter().enumerate() {
@@ -1301,7 +1304,10 @@ pub fn market_keys(
     }
     let by = keys.just_pressed(KeyCode::ArrowDown) as i32 - keys.just_pressed(KeyCode::ArrowUp) as i32;
     if by != 0 {
-        screen.good = (screen.good as i32 + by).clamp(0, market::GOODS.len() as i32 - 1) as usize;
+        // (down the goods as shown, sorted)
+        let order: Vec<usize> = if screen.market_order.is_empty() { (0..market::GOODS.len()).collect() } else { screen.market_order.clone() };
+        let at = order.iter().position(|&g| g == screen.good).unwrap_or(0) as i32;
+        screen.good = order[(at + by).clamp(0, order.len() as i32 - 1) as usize];
         for mut a in about.iter_mut() {
             a.0 = format!("{}: {}", market::GOODS[screen.good], market::ABOUT[screen.good]);
         }
@@ -1321,6 +1327,102 @@ pub fn market_keys(
         }
         if picked && by != 0 {
             commands.entity(e).insert(crate::scroll::ScrollTo);
+        }
+    }
+}
+
+/// The station screen's lists in columns put in the order they are sorted
+/// by (table.rs): the market's goods, the ship classes, the shipyard's
+/// items; the order kept for the arrow keys.
+#[allow(clippy::too_many_arguments)]
+pub fn sort_lists(
+    mut commands: Commands,
+    sorts: Res<crate::table::Sorts>,
+    mut screen: ResMut<StationScreen>,
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    clock: Res<SimClock>,
+    mut stocks: ResMut<Stocks>,
+    market_rows: Query<(Entity, &MarketRow, &ChildOf)>,
+    ship_rows: Query<(Entity, &ShipRow, &ChildOf)>,
+    item_rows: Query<(Entity, &crate::yard::YardRow, &ChildOf)>,
+    children: Query<&Children>,
+) {
+    use crate::table::{Key, Table, sorted};
+    if !ship.docked {
+        return;
+    }
+    // (rows of ids under one parent, put in `order`)
+    fn put<'a>(commands: &mut Commands, children: &Query<&Children>, rows: impl Iterator<Item = (Entity, usize, &'a ChildOf)>, order: &[usize]) {
+        let rows: Vec<(Entity, usize, Entity)> = rows.map(|(e, k, p)| (e, k, p.parent())).collect();
+        let Some(&(_, _, parent)) = rows.first() else { return };
+        let Ok(have) = children.get(parent) else { return };
+        let want: Vec<Entity> = order.iter().filter_map(|k| rows.iter().find(|r| r.1 == *k).map(|r| r.0)).collect();
+        if want.len() == have.len() {
+            crate::table::arrange(commands, parent, have, &want);
+        }
+    }
+
+    // the market: by the figures shown, as they change
+    let here = ship.station;
+    let st = model.station_info(here);
+    let prices = market::station_prices(st);
+    let stock = stocks.get(market::stock_key(model.index, model.station_no(here)), market::usual_stock_at(&model, here), clock.t);
+    let outlaw = crate::factions::station_owner(st);
+    let order = sorted(0..market::GOODS.len(), sorts.get(Table::Market), |g, c| match c {
+        0 => Key::text(market::GOODS[g]),
+        1 if market::illegal(outlaw, g) => Key::text("illegal"),
+        1 => Key::N(prices[g] as f64),
+        2 => Key::N(market::sell_price(prices[g]) as f64),
+        3 => Key::N(stock[g] as f64),
+        4 => Key::N(ship.cargo[g] as f64),
+        _ => ship.paid_per_t(g).map_or(Key::text(""), Key::N),
+    });
+    if order != screen.market_order {
+        put(&mut commands, &children, market_rows.iter().map(|(e, r, p)| (e, r.0, p)), &order);
+        screen.market_order = order;
+    }
+
+    // the ships: their figures never change
+    let order = sorted(0..CLASSES.len(), sorts.get(Table::Ships), |k, col| {
+        let c = &CLASSES[k];
+        match col {
+            0 => Key::text(c.name),
+            1 => Key::text(c.kind),
+            2 => Key::N(c.capacity as f64),
+            3 => Key::N(c.external_slots() as f64),
+            4 => Key::N(c.fuel_cap as f64),
+            5 => Key::N(c.dry_t),
+            6 => Key::N(c.perf(0).main),
+            7 => Key::N(c.perf(c.capacity).main),
+            _ => Key::N(c.price() as f64),
+        }
+    });
+    if order != screen.ship_order {
+        put(&mut commands, &children, ship_rows.iter().map(|(e, r, p)| (e, r.0, p)), &order);
+        screen.ship_order = order;
+    }
+
+    // the shipyard's items: by name, price, or how many you have
+    for (i, yard) in [Yard::Systems, Yard::Weapons, Yard::Ordnance].into_iter().enumerate() {
+        let ids: Vec<usize> = item_rows.iter().filter_map(|(_, r, _)| match *r {
+            crate::yard::YardRow::Item(y, k) if y == yard => Some(k),
+            _ => None,
+        }).collect();
+        let order = sorted(ids.iter().copied(), sorts.get(Table::Items(i as u8)), |k, col| match (yard, col) {
+            (Yard::Ordnance, 0) => Key::text(crate::weapons::MISSILES[k].name),
+            (Yard::Ordnance, 1) => Key::N(crate::weapons::MISSILES[k].price as f64),
+            (Yard::Ordnance, _) => Key::N(crate::weapons::count(&ship, k) as f64),
+            (_, 0) => Key::text(MODULES[k].name),
+            (_, 1) => Key::N(MODULES[k].price as f64),
+            (_, _) => Key::N(ship.fit.count(&MODULES[k]) as f64),
+        });
+        if order != screen.item_order[i] {
+            put(&mut commands, &children, item_rows.iter().filter_map(|(e, r, p)| match *r {
+                crate::yard::YardRow::Item(y, k) if y == yard => Some((e, k, p)),
+                _ => None,
+            }), &order);
+            screen.item_order[i] = order;
         }
     }
 }
@@ -1389,6 +1491,7 @@ pub struct ScreenUi<'w, 's> {
     tabs: Query<'w, 's, (&'static TabButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<YardButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     yard_tabs: Query<'w, 's, (&'static YardButton, &'static mut BackgroundColor, &'static mut ButtonColour, &'static mut Node), (Without<TabButton>, Without<ScreenRoot>, Without<Page>, Without<YardPage>)>,
     rows: Query<'w, 's, (&'static ShipRow, &'static mut BackgroundColor), (Without<TabButton>, Without<YardButton>)>,
+    sorts: Res<'w, crate::table::Sorts>,
     texts: Query<
         'w,
         's,
@@ -1666,6 +1769,9 @@ pub fn update(
             bound.map_or(String::new(), |b| galaxy.systems[b].name.clone()),
         ]);
     }
+    // (yours first; the others as sorted)
+    let others = rows.split_off(1);
+    rows.extend(crate::table::sorted(others.iter(), ui.sorts.get(crate::table::Table::Docked), |r, c| crate::table::Key::parse(&r[c])).into_iter().cloned());
     let (list, children) = *docked_list;
     let have = children.map_or(0, |c| c.len());
     if have != rows.len() {

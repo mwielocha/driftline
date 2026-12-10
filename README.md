@@ -472,6 +472,13 @@ change.
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
 
+The lists in columns (the market's goods, the ships, the shipyard's
+items, the docked ships) sort by any column: a click on its title sorts
+by it, a second click turns the order round (the title lit, a triangle
+by it pointing up for A to Z or smallest first, down for the other way;
+the docked ships keep yours first). Each starts sorted by its first
+column, and the arrow keys go down the list as it is shown.
+
 The lists go with the arrow keys too: up and down the list on each tab
 (the ships, what is for sale), left and right through the slots (or the
 racks and then the turrets), the row picked scrolling into view. So do

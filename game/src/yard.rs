@@ -555,14 +555,21 @@ fn details_panel(p: &mut ChildSpawnerCommands, yard: Yard) {
     );
 }
 
+/// the shipyard's item lists' places among the sorted lists (table.rs)
+pub(crate) fn item_table(yard: Yard) -> u8 {
+    match yard {
+        Yard::Systems => 0,
+        Yard::Weapons => 1,
+        _ => 2,
+    }
+}
+
 /// a list of items to pick: its rows (index, name, price, colour)
 fn item_list(p: &mut ChildSpawnerCommands, yard: Yard, items: Vec<(usize, String, i64, Color)>, footer: &str, node: Node) {
-    const COLS: [(f32, &str); 3] = [(220.0, "item"), (90.0, "price, cr"), (60.0, "")];
+    const COLS: [(f32, &str); 3] = [(220.0, "item"), (90.0, "price, cr"), (60.0, "have")];
     p.spawn(panel(Node { padding: UiRect::all(Val::Px(10.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), min_height: Val::Px(0.0), ..node })).with_children(|list| {
         list.spawn(Node { column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)), flex_shrink: 0.0, ..default() }).with_children(|h| {
-            for (w, s) in COLS {
-                h.spawn(cell(w, s, 13.0, DIM));
-            }
+            crate::table::header(h, crate::table::Table::Items(item_table(yard)), &COLS);
         });
         crate::scroll::scroll_box(list, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }, (), |list| {
             for (k, name, price, colour) in items {
@@ -862,12 +869,18 @@ pub fn keys(
     };
     let by = down as i32 - up as i32;
     if by != 0 {
-        let list: Vec<usize> = match yard {
+        let mut list: Vec<usize> = match yard {
             Yard::Ships => (0..CLASSES.len()).collect(),
             Yard::Systems => (0..MODULES.len()).filter(|&k| is_system(k) && crate::station_ui::on_sale(k, st)).collect(),
             Yard::Weapons => (0..MODULES.len()).filter(|&k| is_external(k) && crate::station_ui::on_sale(k, st)).collect(),
             Yard::Ordnance => (0..MISSILES.len()).filter(|&k| crate::station_ui::on_sale(MODULES.len() + k, st)).collect(),
         };
+        // (as shown, sorted)
+        let shown: &[usize] = match yard {
+            Yard::Ships => &screen.ship_order,
+            y => &screen.item_order[item_table(y) as usize],
+        };
+        list.sort_by_key(|k| shown.iter().position(|s| s == k).unwrap_or(usize::MAX));
         let at = match yard {
             Yard::Ships => screen.pick,
             Yard::Systems => screen.module,
