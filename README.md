@@ -615,22 +615,37 @@ it needs, more at bigger stations. Buying and selling moves it, as do
 the freighters unloading and loading there, and over some hours it
 drifts back to the usual level.
 
-Other freighters ply the trade routes. Each system has its own fleet, two
-ships for an outpost and up to fourteen for a big world (bigger worlds see
+Other freighters ply the trade routes. Each system has its own fleet, six
+ships for an outpost and up to forty-two for a big world (bigger worlds see
 bigger ships), in the same ten designs. A ship docks at a free port
 (one nobody holds and with no other ship close in front of it, within
 400 m out and 80 m off its line: a ship backing out, waiting, or the
 player's hanging about there keeps it reserved, and your autopilot's
 docking passes it over the same way), unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
-show), and leaves 3 to 10 minutes after docking: it backs out of the
-port, burns clear of the planet and jumps. Ships jump in some 30 radii
-out from the station's planet (not near the star, as you do), and fly in
-to the station with the same autopilot and docking computer as yours.
+show), and leaves 40 to 100 minutes after docking: it backs out of the
+port, burns clear of the planet and jumps.
+
+**The jump point.** Every jump into a system ends at its jump point: on
+the station's planet's own orbit round the star, 60 degrees ahead of the
+planet (its leading Lagrange point), going round the star with it. You
+come out of your jump somewhere within 20 to 140 km of it, and so does
+every ship of the traffic, so any two ships there are within sensor range
+of each other. A ship there coasts along with the point (no fuel spent),
+so you can wait at it: for a bounty you know is coming, say. A ship of
+the traffic out of its jump takes a navigation fix first, coasting where
+it came out for 15 to 30 minutes ("just jumped in: taking a navigation
+fix" on the Target window), then turns and flies in to the station with
+the same autopilot and docking computer as yours: the planet's distance
+from the star, a day or more. A ship coming out of its jump within your
+sensors' reach is announced ("JUMP-IN: ... has come out of a jump, 61 km
+off") and time drops to x1. As the trip in is long, there are three times
+the ships there were, each staying docked longer, and what each one
+unloads or loads counts that much more in the station's stock, so stations
+are about as busy and markets keep their pace.
 The timetable that runs them in systems you are not in allows each the
 time that really takes, measured by flying ships of every size in for
-real: an hour and a half for a light runner, nearly four for a laden
-super freighter. When every port is taken they
+real. When every port is taken they
 hold near the station until one frees up, and so must you: the docking
 computer says so, and the autopilot stops short and switches off. Ships
 in other systems run on a timetable, so the traffic carries on while you
@@ -1243,7 +1258,7 @@ can be made one) keeps a few havens, each with three to five raiders
 best engines, missile bays full of good missiles, a turret and a drone
 to fetch the cargo of what they bring down. A raider flies scavenger runs: it
 leaves its haven, jumps to a system near with a station, and lies in
-wait by its star, where jumps end, for an hour to three; a ship jumping
+wait at its jump point, where jumps end, for an hour to three; a ship jumping
 in there (a freighter or a miner, not a patrol, nor one of its own) may
 be caught, plundered of what the raider's hold takes and its hull
 holed (mended when it next docks), and the raider takes the loot home.

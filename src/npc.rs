@@ -50,8 +50,13 @@ const LURK_MAX: f64 = 3.0 * 60.0 * 60.0;
 /// the chance a ship jumping into a system with raiders lying in wait is
 /// caught (off-screen)
 const AMBUSH: f64 = 0.5;
-const STAY_MIN: f64 = 3.0 * 60.0;
-const STAY_MAX: f64 = 10.0 * 60.0;
+/// how long a ship stays docked, s (a while: it has come a long way in
+/// from the jump point by the star)
+const STAY_MIN: f64 = 40.0 * 60.0;
+const STAY_MAX: f64 = 100.0 * 60.0;
+/// the traffic: this many times the ships a station's size alone gives
+/// (they spend most of their time crossing the system from the jump point)
+const TRAFFIC_K: f64 = 3.0;
 /// a ship fired on fights back (and warships hunt) this long, s
 pub const ALERT_SECS: f64 = 600.0;
 /// how long the timetable allows to leave a system, s
@@ -391,7 +396,14 @@ enum Mode {
     /// a warship guarding an object in space: `off` from it, moving with
     /// it, until `until`
     Guarding { obj: u32, off: DVec3, until: f64 },
+    /// just out of a jump at the jump point: coasting with it, taking a
+    /// navigation fix, until `until`; then in to the station
+    Fixing { until: f64 },
 }
+
+/// a ship out of a jump takes a navigation fix this long before it burns
+/// in to its station, s (a while at the jump point for anyone waiting)
+const FIX_SECS: (f64, f64) = (15.0 * 60.0, 30.0 * 60.0);
 
 /// a distress call is heard this far off, m (ten million km: a run there
 /// still worth making)
@@ -455,6 +467,25 @@ struct Port {
     ore: Option<usize>,
     /// whose its station is (what is outlawed there)
     owner: Option<u8>,
+    /// how many times over what a ship unloads or loads here counts in the
+    /// station's stock: the traffic comes from the jump point by the star,
+    /// so less often than when it jumped in by the planet, and this keeps
+    /// the market's pace as it was
+    deliver: f64,
+}
+
+/// What each delivery to a station counts for (Port::deliver): a ship's
+/// round there now (a long way in from the jump point, a longer stay) over
+/// what it was (in from 30 planet radii out, a few minutes docked), shared
+/// among the traffic's TRAFFIC_K times as many ships. `planet_r` and
+/// `orbit_r`: the station's planet's radius and its distance from the
+/// star, m.
+fn delivery_k(planet_r: f64, orbit_r: f64) -> f64 {
+    // (a typical ship of the traffic's push, m/s2)
+    const A: f64 = 28.0;
+    let was = 6.5 * 60.0 + LEAVE_TIME + come_secs(planet_r * ARRIVAL_RADII, A);
+    let now = (STAY_MIN + STAY_MAX) * 0.5 + LEAVE_TIME + come_secs(orbit_r, A);
+    (now / (was * TRAFFIC_K)).max(1.0)
 }
 
 impl Port {
@@ -651,12 +682,14 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             seed: hub.map_or(0, |h| h.seed),
             ports: hub.map_or(0, |_| 1 + (size * 5.0).round() as usize),
             near: galaxy::neighbours(&galaxy.systems, i, galaxy::drive_range(3)).into_iter().map(|n| (n.0, sys.pos.distance(galaxy.systems[n.0].pos))).collect(),
-            arrival: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1e7, |p| p.radius) * ARRIVAL_RADII,
+            // (from the jump point by the star, out to the station's planet)
+            arrival: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1e10, |p| p.orbit_radius),
+            deliver: info.planets.get(hub.map_or(0, |h| h.planet)).map_or(1.0, |p| delivery_k(p.radius, p.orbit_radius)),
             has_station: hub.is_some(),
             ore: info.asteroids.iter().find_map(|a| a.ore),
             owner: hub.and_then(crate::factions::station_owner),
         });
-        let count = if hub.is_some() { 2 + (size * 12.0).round() as usize } else { 0 };
+        let count = if hub.is_some() { ((2.0 + (size * 12.0).round() as f64) * TRAFFIC_K) as usize } else { 0 };
         for _ in 0..count {
             // bigger worlds see bigger ships; now and then a warship
             let hi = (2.0 + size * (cargo_classes.len() - 2) as f32).round() as i64;
@@ -877,6 +910,18 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
     // for an independent) and a number, so ships of a name tell apart
     for n in npcs.iter_mut() {
         n.name = format!("{} {}", n.name, registration(n.id, n.faction));
+    }
+    // the cargo traffic at the start of time somewhere on its round: most
+    // on the long way in from the jump point, the rest docked (not every
+    // ship at once crowding its station)
+    let mut spread = Rng::new(0x5EED_7A5F);
+    for n in npcs.iter_mut().filter(|n| !n.raider && !n.post && !n.miner && !n.is_warship()) {
+        let Leg::Docked { sys, .. } = n.leg else { continue };
+        let come = ports[sys].come_secs(n);
+        let stay = (STAY_MIN + STAY_MAX) * 0.5;
+        if spread.f64() < come / (come + stay) {
+            n.leg = Leg::Approaching { sys, dock_at: spread.range(0.0, come) };
+        }
     }
     Fleet { npcs, live: Vec::new(), ports, system: usize::MAX, run_to: 0.0, player: (DVec3::ZERO, DVec3::ZERO, 0.0), player_r: None, news: Vec::new(), traded: [0; market::N_GOODS], standing: [0.0; crate::factions::N_FACTIONS], spared: Vec::new(), quarry: Vec::new() }
 }
@@ -1103,9 +1148,6 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
     let npc = &mut fleet.npcs[i];
     let mut rng = Rng::new(npc.rng.next_u64());
     let nose = CLASSES[npc.class].nose;
-    // ships come in from where the jump drops them, some 30 planet radii out
-    let dir = random_dir(&mut rng);
-    let arrival_dist = pr * ARRIVAL_RADII;
     let accel = npc.accel();
     let (pos, vel, rot, mode, to) = match npc.leg {
         // (never in a system)
@@ -1152,12 +1194,23 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
             (p + off, v, DQuat::from_rotation_arc(DVec3::NEG_Z, (-p).normalize_or(DVec3::X)), Mode::Lurking { off, until }, npc.home)
         }
         Leg::Approaching { dock_at, .. } => {
-            // as far out as the time it has left would put it (no further
-            // than the arrival point)
-            let d = come_dist(dock_at - t, accel).clamp(5_000.0, arrival_dist);
-            let p = sp + dir * d;
+            // come out of its jump round the jump point, by the star, and
+            // on its way in from there to the station: as far along as the
+            // time it has left puts it (at the jump point, just arrived),
+            // its speed the jump point's out there, the station's near in
+            let (jp, jv) = crate::player::arrival_spot(model, t, npc.rng.next_u64());
+            let full = (jp - sp).length();
+            let d = come_dist(dock_at - t, accel).clamp(5_000.0, full);
+            // (the timetable's way in a little off the true one: within a
+            // hundredth of it, at the jump point)
+            let d = if d >= full * 0.99 { full } else { d };
+            let k = d / full.max(1.0);
+            let p = sp + (jp - sp) * k;
+            let v = pv.lerp(jv, k);
             let rot = DQuat::from_rotation_arc(DVec3::NEG_Z, (sp - p).normalize());
-            (p, pv, rot, Mode::Arriving(Autopilot::new(hub(model))), model.index)
+            // (just out of its jump: a fix first, coasting where it came out)
+            let mode = if d >= full - 1.0 { Mode::Fixing { until: t + rng.range(FIX_SECS.0, FIX_SECS.1) } } else { Mode::Arriving(Autopilot::new(hub(model))) };
+            (p, v, rot, mode, model.index)
         }
     };
     // its model comes with `spawn_models`
@@ -1300,7 +1353,7 @@ pub fn setup(
 /// works to the metre
 fn step_for(mode: &Mode) -> f64 {
     match mode {
-        Mode::Docked { .. } | Mode::Mining { .. } | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. } => 30.0,
+        Mode::Docked { .. } | Mode::Mining { .. } | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. } | Mode::Fixing { .. } => 30.0,
         Mode::Raiding { .. } | Mode::Fleeing { .. } => 0.25,
         Mode::Salvaging { .. } => 1.0,
         Mode::Docking(_) | Mode::Undocking { .. } | Mode::Waiting => 0.1,
@@ -1385,7 +1438,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
             }
         }
         // a warship roused, out in space (or about to dock): it hunts
-        if npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Waiting | Mode::Docking(_) | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. }) {
+        if npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Fixing { .. } | Mode::Departing { .. } | Mode::Waiting | Mode::Docking(_) | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. }) {
             if let Mode::Docking(d) = l.mode {
                 model.dock_mut(hub(model)).occupied[d.port] = None;
             }
@@ -1394,7 +1447,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
         // a freighter (or miner) fired on, out in space: it runs for it,
         // burning clear to jump out to the nearest system, its drive
         // warming up as soon as it can
-        if !npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Waiting | Mode::Prospecting(_) | Mode::Mining { .. }) {
+        if !npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Fixing { .. } | Mode::Waiting | Mode::Prospecting(_) | Mode::Mining { .. }) {
             let to = if l.to != model.index { Some(l.to) } else { ports[model.index].near.iter().find(|n| n.1 <= npc.reach()).map(|n| n.0) };
             if let Some(to) = to {
                 l.to = to;
@@ -1532,6 +1585,14 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                         Leg::Approaching { sys: to, dock_at: t + ports[to].come_secs(npc) * npc.rng.range(0.9, 1.1) }
                     };
                     return true;
+                }
+            }
+            Mode::Fixing { until } => {
+                // coasting with the jump point, its nose turning in
+                let (sp, _, _) = model.station_frame(station, tp);
+                turn(l, (sp - l.pos).normalize_or(DVec3::NEG_Z), p, h);
+                if t >= until {
+                    l.mode = Mode::Arriving(Autopilot::new(station));
                 }
             }
             Mode::Arriving(mut ap) => {
@@ -1865,7 +1926,10 @@ impl Fleet {
                     self.npcs[i].leg = Leg::Approaching { sys: model.index, dock_at: t_end + come };
                 }
                 let prey = matches!(self.npcs[i].leg, Leg::Approaching { .. }) && !self.npcs[i].is_warship() && !self.npcs[i].raider;
-                go_live(self, i, model, held, t_end);
+                // (where it is at the step's start: the step flies it on
+                // from there with the rest)
+                let t_live = self.run_to.clamp(t_end - 3600.0, t_end);
+                go_live(self, i, model, held, t_live);
                 if prey {
                     self.ambush(i, model, t_end);
                 }
@@ -2366,6 +2430,7 @@ impl Fleet {
             Mode::Undocking { port, .. } => (format!("undocking from port {}", port + 1), bound),
             Mode::Departing { .. } => ("leaving, burning out to jump".into(), bound),
             Mode::Arriving(ap) => (if ap.braking { "inbound, braking" } else { "inbound" }.into(), None),
+            Mode::Fixing { .. } => ("just jumped in: taking a navigation fix".into(), None),
             Mode::Waiting => ("holding: no free docking port".into(), None),
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
             Mode::Hunting => ("HUNTING YOU".into(), None),
@@ -2417,6 +2482,15 @@ impl Fleet {
     /// warships of its own faction flying within `PATROL_RANGE` of it (it
     /// among them) take up the hunt; the others' leave it be (a pirate's
     /// pack rallies to it, the police don't).
+    /// Ship `id` is just out of a jump, at the jump point.
+    pub fn just_jumped_in(&self, id: u32) -> bool {
+        self.live_ship(id).is_some_and(|l| matches!(l.mode, Mode::Fixing { .. }))
+    }
+
+    pub fn deliver_k(&self, sys: usize) -> f64 {
+        self.ports.get(sys).map_or(1.0, |p| p.deliver)
+    }
+
     pub fn rouse_patrols(&mut self, id: u32, t: f64) {
         let Some(at) = self.state(id).map(|s| s.0) else { return };
         let Some(faction) = self.npc(id).map(|n| n.faction) else { return };
@@ -2662,7 +2736,8 @@ pub fn simulate(
         }
     }
     // what they unloaded and loaded goes in and out of the station's stock
-    let traded = std::mem::take(&mut fleet.traded);
+    let k = fleet.deliver_k(model.index);
+    let traded = std::mem::take(&mut fleet.traded).map(|n| (n as f64 * k).round() as i64);
     if traded != [0; market::N_GOODS] {
         if let Some(h) = model.hub {
             stocks.change(market::stock_key(model.index, 0), crate::market::usual_stock_at(&model, h), clock.t, traded);
@@ -2894,7 +2969,7 @@ mod tests {
             go_live(&mut fleet, i, &mut model, [None, None], 0.0);
             let Fleet { npcs, live, ports, traded, .. } = &mut fleet;
             let mut t = 0.0;
-            while t < 12.0 * 3600.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
+            while t < 6.0 * 86_400.0 && !matches!(live[0].mode, Mode::Docked { .. }) {
                 fly(&mut live[0], &mut npcs[i], &mut model, [None, None], ports, traded, (DVec3::ZERO, DVec3::ZERO, 0.0), &[], &[], false, t, t + 60.0);
                 t += 60.0;
             }
@@ -3181,7 +3256,7 @@ mod tests {
 /// arriving in a system, or at the start, are taken as seen; one docked
 /// is only seen once it leaves its port; one must go a little past the
 /// range again before it can come in anew.)
-pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>)>) {
+pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut clock: ResMut<SimClock>, mut msg: ResMut<crate::player::Message>, mut seen: Local<(usize, bool, std::collections::HashSet<u32>)>) {
     let fresh = seen.0 != model.index || !seen.1;
     if fresh {
         seen.0 = model.index;
@@ -3200,6 +3275,44 @@ pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut
         let Some(n) = fleet.npc(id) else { continue };
         let c = &CLASSES[n.class];
         let owner = n.faction.map_or("independent".to_string(), |f| crate::factions::FACTIONS[f as usize].name.to_string());
-        msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+        // (one just out of a jump, by the player waiting at the jump
+        // point: time back to x1, so it isn't missed)
+        if fleet.just_jumped_in(id) {
+            clock.wanted = 0;
+            msg.show(format!("JUMP-IN: {} ({}, {}, {}) has come out of a jump, {} off.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+        } else {
+            msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod arrivals_probe {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn probe() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut fleet = generate(&g);
+        let n = fleet.npcs.len();
+        let mut count = vec![0usize; g.systems.len()];
+        let mut was: Vec<Leg> = fleet.npcs.iter().map(|n| n.leg).collect();
+        let mut t = 0.0;
+        while t < 3.0 * 86_400.0 {
+            t += 600.0;
+            fleet.run_timetable(t);
+            for i in 0..n {
+                if let Leg::Approaching { sys, .. } = fleet.npcs[i].leg {
+                    if !matches!(was[i], Leg::Approaching { .. }) { count[sys] += 1; }
+                }
+                was[i] = fleet.npcs[i].leg;
+            }
+        }
+        let with: Vec<usize> = (0..g.systems.len()).filter(|&s| fleet.ports[s].has_station).collect();
+        let mut c: Vec<usize> = with.iter().map(|&s| count[s]).collect();
+        c.sort();
+        println!("ships {n}, stations {}, arrivals in 3 days: min {} median {} max {}; start {} = {}", with.len(), c[0], c[c.len()/2], c[c.len()-1], g.start, count[g.start]);
+        let ph = g.systems.iter().position(|s| s.name == "Phekabar").unwrap();
+        println!("Phekabar {} station {}", count[ph], fleet.ports[ph].has_station);
     }
 }

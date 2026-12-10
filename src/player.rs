@@ -460,6 +460,10 @@ impl Message {
     }
 
     fn push(&mut self, text: String, mission: bool) {
+        // (dev: with DRIFTLINE_MSGS set, every message on stderr too)
+        if std::env::var_os("DRIFTLINE_MSGS").is_some() {
+            eprintln!("msg: {}", text.replace('\n', " "));
+        }
         match self.log.back_mut() {
             Some((last, n, _)) if *last == text => *n += 1,
             _ => {
@@ -1860,19 +1864,63 @@ fn clear_to_jump(model: &SystemModel, ship: &Ship, drones: &crate::drone::Drones
 /// Jump to system `dest`: pay the fuel, load the system, and arrive near
 /// its inhabited planet, facing it.
 #[allow(clippy::too_many_arguments)]
-/// Where a jump into system `model` ends at game time `t`, and how fast
-/// it leaves the ship going: near the star, in a circular orbit round it
-/// (going the way the planets do), ARRIVAL_STAR_RADII out, on the side of
-/// the station's planet (with no station, the first planet's). (The
-/// raiders lie in wait here.)
+/// Where a jump into system `model` ends at game time `t` (the jump
+/// point: every ship's jump into the system ends round it), and how fast
+/// it leaves a ship going. (The raiders lie in wait here.)
 pub fn arrival_point(model: &SystemModel, t: f64) -> (DVec3, DVec3) {
-    let parent = model.hub.and_then(|h| model.bodies[h].orbit).map_or(1.min(model.bodies.len() - 1), |o| o.parent);
-    let (pp, _) = model.state(parent, t);
-    let out = pp.normalize_or(DVec3::X);
-    // (clear of a close companion, going round both)
-    let close = model.info.companion.as_ref().filter(|c| c.close).map_or(0.0, |c| c.orbit_radius * 3.0);
-    let r = (model.standoff(0) * ARRIVAL_STAR_RADII).max(close);
-    (out * r, DVec3::Y.cross(out) * (model.info.central_mu() / r).sqrt())
+    let mut parent = model.hub.and_then(|h| model.bodies[h].orbit).map_or(1.min(model.bodies.len() - 1), |o| o.parent);
+    // (the planet going round the star: a moon's planet)
+    while let Some(o) = model.bodies[parent].orbit {
+        if o.parent >= model.bodies.len() || model.bodies[o.parent].kind == BodyKind::Star {
+            break;
+        }
+        parent = o.parent;
+    }
+    // the jump point: on the station's planet's own orbit, 60 degrees ahead
+    // of it (where the star's pull and the planet's balance): it goes
+    // round the star with the planet, so a ship come out of a jump there
+    // stays there, coasting (waiting for the traffic coming in, with no
+    // fuel spent), and the way in to the station is the same length
+    // always, never past the star
+    let (pp, pv) = model.state(parent, t);
+    let (pp, pv) = if pp.length() < 1.0 {
+        // (no planet to go by: a point well out from the star)
+        let r = model.standoff(0) * ARRIVAL_STAR_RADII;
+        (DVec3::X * r, DVec3::NEG_Z * (model.info.central_mu() / r).sqrt())
+    } else {
+        (pp, pv)
+    };
+    let n = pp.cross(pv).normalize_or(DVec3::Y);
+    let q = DQuat::from_axis_angle(n, std::f64::consts::FRAC_PI_3);
+    (q * pp, q * pv)
+}
+
+/// Ships come out of a jump within this of the jump point, m: any two
+/// there within the sensors' reach of each other.
+pub const JUMP_SPREAD: (f64, f64) = (20_000.0, 140_000.0);
+
+/// Where a ship comes out of a jump (`seed` picking where, round the jump
+/// point), and how fast: the jump point's speed.
+pub fn arrival_spot(model: &SystemModel, t: f64, seed: u64) -> (DVec3, DVec3) {
+    let (p, v) = arrival_point(model, t);
+    let mut rng = crate::rng::Rng::new(seed);
+    let dir = loop {
+        let d = DVec3::new(rng.range(-1.0, 1.0), rng.range(-0.3, 0.3), rng.range(-1.0, 1.0));
+        if d.length_squared() > 0.01 && d.length_squared() <= 1.0 {
+            break d.normalize();
+        }
+    };
+    // (round the point at the same distance from the star, ahead of it,
+    // behind or off its plane, never in or out: a ship there goes round
+    // with it, keeping its place by it; in or out, it would drift off)
+    let r = p.length();
+    let radial = p / r.max(1.0);
+    let side = (dir - radial * dir.dot(radial)).normalize_or(v.normalize_or(DVec3::Z));
+    let at = (p + side * rng.range(JUMP_SPREAD.0, JUMP_SPREAD.1)).normalize() * r;
+    // (going round the star as the point does, about the same axis)
+    let n = p.cross(v).normalize_or(DVec3::Y);
+    let w = v.length() / r.max(1.0);
+    (at, n.cross(at) * w)
 }
 
 fn jump(
@@ -1895,7 +1943,7 @@ fn jump(
     ship.fuel = (ship.fuel - ship.jump_fuel(ly)).max(0.0);
     ship.run.ly += ly;
     let new = world::load_system(commands, galaxy, dest, old, meshes, materials, world_mats, atmo_mats, images);
-    let (pos, vel) = arrival_point(&new, t);
+    let (pos, vel) = arrival_spot(&new, t, t.to_bits() ^ dest as u64);
     let out = pos.normalize_or(DVec3::X);
     ship.pos = pos;
     ship.vel = vel;
@@ -1911,7 +1959,7 @@ fn jump(
     ship.target_ship = None;
     // (no next destination until the player picks one)
     ship.jump_dest = None;
-    msg.show(format!("Arrived in {}, near its {}.", galaxy.systems[dest].name, new.info.star.class.label()));
+    msg.show(format!("Arrived in {}, at its jump point.", galaxy.systems[dest].name));
     new
 }
 
@@ -1979,6 +2027,33 @@ pub fn place_visuals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ship come out of a jump coasts along with the jump point (it is on
+    /// a free orbit of the star): six hours on, under gravity alone (the
+    /// planets nudging it a little), it is still well within the sensors'
+    /// reach of it; and every arrival is.
+    #[test]
+    fn arrivals_stay_with_the_jump_point() {
+        let g = crate::galaxy::generate_galaxy(crate::galaxy::GALAXY_SEED);
+        for sys in [g.start, (g.start + 7) % g.systems.len(), (g.start + 31) % g.systems.len(), 12] {
+            let model = SystemModel::new(&g, sys);
+            for seed in 0..20u64 {
+                let (p, _) = arrival_spot(&model, 1000.0, seed);
+                let (jp, _) = arrival_point(&model, 1000.0);
+                assert!((p - jp).length() <= JUMP_SPREAD.1 + 1.0);
+            }
+            let (mut p, mut v) = arrival_spot(&model, 0.0, 3);
+            let h = 5.0;
+            let mut t = 0.0;
+            while t < 6.0 * 3600.0 {
+                v += model.gravity(p, t) * h;
+                p += v * h;
+                t += h;
+            }
+            let (jp, _) = arrival_point(&model, t);
+            assert!((p - jp).length() < crate::npc::SENSOR_RANGE, "system {sys}: {:.0} km off after a day", (p - jp).length() / 1000.0);
+        }
+    }
 
     /// For now the player starts able to buy any ship outright.
     /// What the hold cost: bought at two prices, sold in part at the
