@@ -31,6 +31,9 @@ pub struct StarSystem {
     /// above (or below) it
     pub pos: DVec3,
     pub seed: u64,
+    /// how settled it is: 1 at the core, where people first came from,
+    /// falling to 0 at the frontier; 0 beyond it (no one lives there)
+    pub settled: f32,
 }
 
 #[derive(Resource)]
@@ -38,7 +41,15 @@ pub struct Galaxy {
     pub systems: Vec<StarSystem>,
     /// where a new game starts
     pub start: usize,
+    /// the core: the system the settlement of the galaxy spread from
+    pub core: usize,
 }
+
+/// systems in the galaxy, and its radius, ly
+pub const N_SYSTEMS: usize = 1200;
+pub const GALAXY_R: f64 = 126.0;
+/// the least distance between two systems, ly
+const MIN_GAP: f64 = 2.5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StarClass {
@@ -415,39 +426,100 @@ pub fn generate_galaxy(seed: u64) -> Galaxy {
     let mut rng = Rng::new(seed);
     let mut systems: Vec<StarSystem> = Vec::new();
     let mut names = std::collections::HashSet::new();
+    // (a grid of cells `MIN_GAP` across, for the spacing check)
+    let cell = |p: DVec2| ((p.x / MIN_GAP).floor() as i64, (p.y / MIN_GAP).floor() as i64);
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
     let mut tries = 0;
-    while systems.len() < 120 && tries < 20000 {
+    while systems.len() < N_SYSTEMS && tries < N_SYSTEMS * 60 {
         tries += 1;
-        // a disc 40 ly across, denser towards the middle
-        let r = 40.0 * rng.f64().powf(0.7);
+        // a disc, denser towards the middle
+        let r = GALAXY_R * rng.f64().powf(0.7);
         let a = rng.range(0.0, std::f64::consts::TAU);
         let flat = DVec2::new(r * a.cos(), r * a.sin());
-        if systems.iter().any(|s| s.pos.truncate().distance(flat) < 2.5) {
+        let (cx, cy) = cell(flat);
+        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| grid.get(&(cx + dx, cy + dy)).is_some_and(|v| v.iter().any(|&j| systems[j].pos.truncate().distance(flat) < MIN_GAP))));
+        if crowded {
             continue;
         }
-        // the height comes from its own hash, so the layout in the plane
-        // stays as it was: up to 4 ly out of the plane, less at the rim
+        // the height comes from its own hash: up to 4 ly out of the plane,
+        // less at the rim
         let h = (hash2(seed ^ 0x4E16_47, systems.len() as u64) % 10_000) as f64 / 10_000.0;
-        let z = (h * 2.0 - 1.0) * 4.0 * (1.0 - 0.5 * r / 40.0);
+        let z = (h * 2.0 - 1.0) * 4.0 * (1.0 - 0.5 * r / GALAXY_R);
         let pos = flat.extend(z);
         let name = make_name(&mut rng);
         if !names.insert(name.clone()) {
             continue;
         }
+        grid.entry((cx, cy)).or_default().push(systems.len());
         systems.push(StarSystem {
             name,
             pos,
             seed: hash2(seed, systems.len() as u64),
+            settled: 0.0,
         });
     }
-    // start somewhere central with plenty of places to jump to
+    let core = settle(&mut systems, seed);
+    // start somewhere well settled (not the crowded core itself), at a
+    // station with a shipyard, with plenty of places to jump to
     let start = (0..systems.len())
+        .filter(|&i| (0.55..0.8).contains(&systems[i].settled))
+        .filter(|&i| generate_system(&systems[i]).hub().is_some_and(|h| h.shipyard))
         .max_by_key(|&i| {
             let n = neighbours(&systems, i, JUMP_RANGE).len() as i64;
-            n * 100 - systems[i].pos.length() as i64
+            n * 100 - (systems[i].settled * 50.0) as i64
         })
-        .unwrap_or(0);
-    Galaxy { systems, start }
+        .unwrap_or(core);
+    Galaxy { systems, start, core }
+}
+
+/// how far the settlement reached: the cost of the dearest way out from the
+/// core that was still taken
+const FRONTIER: f64 = 125.0;
+
+/// Settle the galaxy from its core (a system near the middle, a little
+/// off it): people spread out along the jumps, each system costing its
+/// own to reach (how far, how welcoming, and the broad lie of the
+/// galaxy that way), so the settled space reaches out in uneven lobes and
+/// fingers, not a circle. Each system's `settled`: 1 at the core, falling
+/// with the cost of reaching it, 0 past the frontier. The core's index.
+fn settle(systems: &mut [StarSystem], seed: u64) -> usize {
+    let mut rng = Rng::new(seed ^ 0x5E77_1ED0);
+    let off = DVec2::new(rng.range(-0.15, 0.15), rng.range(-0.15, 0.15)) * GALAXY_R;
+    let core = (0..systems.len()).min_by(|&a, &b| systems[a].pos.truncate().distance(off).total_cmp(&systems[b].pos.truncate().distance(off))).unwrap_or(0);
+    // the broad lie of the galaxy round the core: easier going some ways
+    let lobes: Vec<(f64, f64, f64)> = (2..=5).map(|k| (k as f64, rng.range(0.1, 0.35) / (k as f64).sqrt(), rng.range(0.0, std::f64::consts::TAU))).collect();
+    let c = systems[core].pos.truncate();
+    let lie = |p: DVec2| {
+        let a = (p - c).to_angle();
+        1.0 + lobes.iter().map(|&(k, amp, ph)| amp * (k * a + ph).sin()).sum::<f64>()
+    };
+    // how welcoming each system is (each its own)
+    let welcome: Vec<f64> = systems.iter().map(|s| 0.55 + 0.9 * ((s.seed ^ 0x3E1C_0FE5).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64).collect();
+    // the cheapest way to each system from the core (Dijkstra, along the
+    // jumps a first drive makes)
+    let links: Vec<Vec<(usize, f64)>> = (0..systems.len()).map(|i| neighbours(systems, i, JUMP_RANGE)).collect();
+    let mut cost = vec![f64::INFINITY; systems.len()];
+    cost[core] = 0.0;
+    let mut heap = std::collections::BinaryHeap::new();
+    heap.push((std::cmp::Reverse(0u64), core));
+    while let Some((std::cmp::Reverse(k), i)) = heap.pop() {
+        let ci = k as f64 / 1000.0;
+        if ci > cost[i] + 1e-6 {
+            continue;
+        }
+        for &(j, d) in &links[i] {
+            let step = d * welcome[j] * lie(systems[j].pos.truncate()).max(0.3);
+            let cj = cost[i] + step;
+            if cj < cost[j] {
+                cost[j] = cj;
+                heap.push((std::cmp::Reverse((cj * 1000.0) as u64), j));
+            }
+        }
+    }
+    for (s, c) in systems.iter_mut().zip(&cost) {
+        s.settled = if c.is_finite() { (1.0 - c / FRONTIER).max(0.0) as f32 } else { 0.0 };
+    }
+    core
 }
 
 /// systems within `range` light years of system `i`, nearest first
@@ -604,7 +676,11 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
         PlanetKind::Rocky => (5.5, 9.7),
         _ => (4.0, 8.0),
     };
-    let population = 10f64.powf(prng.range(lo, hi));
+    // (the more settled the system, the more people: a hundredfold
+    // between the frontier and the core)
+    let settled = sys.settled as f64;
+    let shift = (settled - 0.55) * 2.6;
+    let population = 10f64.powf(prng.range(lo + shift, hi + shift).max(4.0));
     let station = StationInfo {
         name: format!("{} {}", make_name(&mut rng), suffix),
         parent: StationParent::Planet(planet),
@@ -629,13 +705,15 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
     }
     let asteroids = belt(sys.seed, &planets);
 
-    // Which stations there are, from a generator of their own: the main
-    // one, unless there is no ocean world (then, one time in three, none);
-    // and up to two small mining stations round moons and rocks.
+    // Which stations there are, from a generator of their own: none past
+    // the frontier; within it the main one (always by a settled ocean
+    // world; elsewhere the likelier the more settled the system), and up
+    // to three small mining stations round moons and rocks, more the more
+    // settled.
     let mut srng = Rng::new(sys.seed ^ 0x57A7_10E5);
-    // (an ocean world always has one; elsewhere, two systems in three)
     let mut stations = Vec::new();
-    if planets[station.planet].kind == PlanetKind::Ocean || srng.f64() < 0.65 {
+    let main = settled > 0.0 && ((planets[station.planet].kind == PlanetKind::Ocean && settled > 0.2) || srng.f64() < 0.3 + 0.65 * settled);
+    if main {
         stations.push(station);
     }
     // the rocks and moons a mining station could work: asteroids with ore,
@@ -660,7 +738,7 @@ pub fn generate_system(sys: &StarSystem) -> SystemInfo {
             sites.push((StationParent::Belt(a), s.radius, near, s.ore));
         }
     }
-    let wanted = if srng.f64() < 0.4 { 0 } else if srng.f64() < 0.65 { 1 } else { 2 };
+    let wanted = if settled <= 0.0 { 0 } else { (settled * 2.6 + srng.f64() * 0.9 - 0.35).floor().clamp(0.0, 3.0) as usize };
     for _ in 0..wanted.min(sites.len()) {
         let k = srng.int(0, sites.len() as i64 - 1) as usize;
         let (parent, radius, planet, produce) = sites.remove(k);

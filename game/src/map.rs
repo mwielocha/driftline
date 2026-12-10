@@ -599,7 +599,7 @@ pub fn input(
                 let ahead = DVec3::new(sy, cy, 0.0);
                 map.g_target -= right * d.x - ahead * d.y;
             }
-            map.g_dist = (map.g_dist / zoom).clamp(3.0, 160.0);
+            map.g_dist = (map.g_dist / zoom).clamp(3.0, 420.0);
             if clicked {
                 let view = galaxy_view(&map, size);
                 let near = galaxy
@@ -940,7 +940,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
+            help.0 = "glow: settled space, brightest at the core (marked); faint stars: past the frontier, no stations   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -1003,6 +1003,35 @@ pub fn draw(
             if let Some(d) = ship.jump_dest {
                 line3(&mut gizmos, here, galaxy.systems[d].pos, AMBER);
             }
+            // settled space: a warm glow round each settled system, the
+            // brighter and wider the more settled, so the stars together
+            // shade the space people live in, densest at the core; past
+            // the frontier, the stars alone
+            let px_per_ly = size.y as f64 / (map.g_dist * 1.1);
+            for s in galaxy.systems.iter().filter(|s| s.settled > 0.0) {
+                let Some((p, _)) = view.project(s.pos.truncate().extend(0.0)) else { continue };
+                if p.x < -60.0 || p.y < -60.0 || p.x > size.x + 60.0 || p.y > size.y + 60.0 {
+                    continue;
+                }
+                let d = s.settled;
+                let reach = ((2.5 + 2.5 * d as f64) * px_per_ly) as f32;
+                for k in 1..=4 {
+                    let f = k as f32 / 4.0;
+                    gizmos.circle_2d(to_gizmo(p, size), reach * f, Color::srgba(1.0, 0.72, 0.35, 0.06 + 0.16 * d * (1.0 - f * 0.6))).resolution(16);
+                }
+            }
+            // the core, where the settlement began
+            if let Some((p, _)) = view.project(galaxy.systems[galaxy.core].pos) {
+                let c = Color::srgb(1.0, 0.8, 0.45);
+                for r in [9.0f32, 13.0] {
+                    gizmos.circle_2d(to_gizmo(p, size), r, c).resolution(24);
+                }
+                for a in 0..4 {
+                    let dir = Vec2::from_angle(a as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4);
+                    gizmos.line_2d(to_gizmo(p + dir * 15.0, size), to_gizmo(p + dir * 22.0, size), c);
+                }
+                label(&mut commands, p + Vec2::new(18.0, 6.0), format!("CORE  {} (first settled)", galaxy.systems[galaxy.core].name), 12.0, c);
+            }
             for (i, s) in galaxy.systems.iter().enumerate() {
                 let Some((p, depth)) = view.project(s.pos) else {
                     continue;
@@ -1013,7 +1042,8 @@ pub fn draw(
                 let ly = s.pos.distance(here);
                 let in_reach = ly <= reach || i == model.index;
                 let c = map.star_colours[i];
-                let alpha = if in_reach { 1.0 } else { 0.45 };
+                // (past the frontier, the stars fainter)
+                let alpha = if in_reach { 1.0 } else if s.settled > 0.0 { 0.5 } else { 0.22 };
                 let col = Color::srgba(c[0], c[1], c[2], alpha);
                 // a stalk down (or up) to the plane, with a foot on it, to
                 // show how high the star is
@@ -1024,7 +1054,7 @@ pub fn draw(
                     gizmos.circle_2d(to_gizmo(f, size), 1.5, stalk).resolution(8);
                 }
                 // nearer stars a little bigger
-                let base = if in_reach { 4.0 } else { 3.0 };
+                let base = if in_reach { 4.0 } else if s.settled > 0.0 { 3.0 } else { 2.0 };
                 let r = (base * (map.g_dist / depth).sqrt().clamp(0.6, 1.6)) as f32;
                 for k in 0..r.ceil() as i32 {
                     gizmos.circle_2d(to_gizmo(p, size), r - k as f32, col).resolution(12);

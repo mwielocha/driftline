@@ -856,7 +856,8 @@ pub fn generate(galaxy: &Galaxy) -> Fleet {
             }
             route.push(options[npc.rng.int(0, options.len() as i64 - 1) as usize]);
         }
-        let back: Vec<usize> = route[1..route.len().saturating_sub(1)].iter().rev().copied().collect();
+        // (none to go to: a round of one, home)
+        let back: Vec<usize> = if route.len() > 2 { route[1..route.len() - 1].iter().rev().copied().collect() } else { Vec::new() };
         route.extend(back);
         npc.fuel = tank(npc.class) * npc.rng.range(0.5, 1.0) as f32;
         npc.patrol = Some(Patrol { route, at: 0 });
@@ -2797,7 +2798,7 @@ impl Fleet {
     pub fn dev_raiders(&mut self, model: &mut SystemModel, t: f64, station: bool) {
         let pick: Vec<usize> = (0..self.npcs.len()).filter(|&i| self.npcs[i].raider && !self.live.iter().any(|l| l.idx == i)).take(3).collect();
         for i in pick {
-            self.npcs[i].leg = Leg::Lurking { sys: model.index, until: t + 3600.0, station };
+            self.npcs[i].leg = Leg::Lurking { sys: model.index, until: t + 12.0 * 3600.0, station };
             go_live(self, i, model, [None, None], t);
         }
     }
@@ -3356,8 +3357,8 @@ mod tests {
         }
         assert!(fixing, "taking a fix");
         assert!(fleet.news.iter().any(|n| n.contains("BOUNTY")), "the bounty told");
-        // a day and a half on: in, and lying in wait off the station
-        while t < 1.5 * 86_400.0 {
+        // (some days on, however far its station is): in, and lying in wait off the station
+        while t < 4.0 * 86_400.0 {
             t += 60.0;
             fleet.advance(&mut model, held, false, t);
             if fleet.live.iter().any(|l| l.idx == r && matches!(l.mode, Mode::Watching { .. })) {
@@ -3392,7 +3393,7 @@ mod tests {
         assert!(fleet.live.iter().any(|l| matches!(l.mode, Mode::Watching { .. })));
         let mut t = 0.0;
         let mut hit = None;
-        while t < 3.0 * 3600.0 && hit.is_none() {
+        while t < 12.0 * 3600.0 && hit.is_none() {
             t += 5.0;
             fleet.advance(&mut model, held, false, t);
             hit = fleet.live.iter().find_map(|l| match l.mode {
@@ -3450,7 +3451,7 @@ mod tests {
         fleet.dev_raiders(&mut model, 0.0, true);
         let mut t = 0.0;
         let mut hit = None;
-        while t < 3.0 * 3600.0 && hit.is_none() {
+        while t < 12.0 * 3600.0 && hit.is_none() {
             t += 5.0;
             fleet.advance(&mut model, held, false, t);
             hit = fleet.live.iter().find_map(|l| match l.mode {
