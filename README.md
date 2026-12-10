@@ -144,7 +144,7 @@ behind (no target picked, no camera turned).
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, shipyard |
+| O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, repairs, shipyard, missions |
 | I | the ship screen |
 | G | the cargo screen: jettison cargo (not docked) |
 | Y | the missions on |
@@ -460,8 +460,6 @@ change.
   picked and a missile type: Buy one into that rack, Fill rack (its empty
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
-- **Repairs**: the ship's profile and all that needs mending (the hull,
-  the damaged systems), each with its price, and Repair all.
 
 The lists go with the arrow keys too: up and down the list on each tab
 (the ships, what is for sale), left and right through the slots (or the
@@ -1175,12 +1173,17 @@ hull, coloured by its durability from green through amber to red; the
 hull, and every system with a bar and its percentage (in a list of
 fixed height, scrolling when there are more than fit: the window keeps
 its size); credits and cargo. The Target window lists a ship's damaged systems. The
-shipyard's Repairs tab shows the ship's profile (as in the Systems
-window, bigger, its systems marked by how whole they are) beside a list
-of all that needs mending, the hull first and then each damaged system,
-each with its price, and Repair all; a click, or the arrow keys and
-Enter, mends one. A system costs the damaged share of a new one's
-price; a new mark or a new ship comes whole.
+station screen's Repairs tab, at every station, shows the ship's profile
+(as in the Systems window, bigger, its systems marked by how whole they
+are) beside a list of all that needs mending, the hull first and then
+each damaged system, each with its price, and Repair all; a click, or the
+arrow keys and Enter, mends one. What is inside the hull (the targeting
+computer, autopilot, jump drive) is mended at any station, so a ship is
+never stranded with a broken drive; the hull, and what is out on it (the
+engines, thrusters, and what sits in the external slots), only at a
+station with a shipyard: elsewhere they are listed with their price and
+"shipyard", and Repair all mends what can be. A system costs the damaged
+share of a new one's price; a new mark or a new ship comes whole.
 
 Point defence can be aimed at the locked ship's hull (its middle), its
 weapons (racks, turrets, the railgun still working, the nearest first)
@@ -1190,8 +1193,8 @@ at" buttons in the Weapon control window.
 Your hull can be hit now: a missile takes its warhead, a point defence
 round 0.06 (the guns are for missiles; against ships they only
 scratch, so a fight is won with missiles),
-a railgun slug 110, over your hull's strength off it. A station mends
-it (the Repair hull button on the station screen, and the shipyard's Repairs tab, by the damage and the hull's size: a
+a railgun slug 110, over your hull's strength off it. A station with a
+shipyard mends it (the station screen's Repairs tab), by the damage and the hull's size (a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
 destroyed and the run is over: it blows up and breaks apart as any
 ship does, its pieces tumbling off (whoever was after you breaks off

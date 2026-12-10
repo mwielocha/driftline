@@ -701,17 +701,6 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
         });
     });
 
-    // ---- repairs: the ship's profile, its systems marked by how whole
-    // they are, and what needs mending, each with its price
-    p.spawn(page(Yard::Repair)).with_children(|row| {
-        row.spawn(panel(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(14.0)), flex_shrink: 0.0, ..default() })).with_children(|l| {
-            l.spawn((Text::new("YOUR SHIP"), text(13.0, DIM)));
-            crate::status::spawn_profile(l, 2.0);
-            l.spawn((Text::new("Each system out on the hull is marked, green (whole) through amber to red (wrecked); the profile is tinted by the hull's state."), text(12.0, DIM), Node { max_width: Val::Px(700.0), ..default() }));
-        });
-        crate::scroll::scroll_box(row, Node { flex_grow: 1.0, min_width: Val::Px(300.0), padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }, (), crate::status::spawn_repairs);
-    });
-
     // ---- weapons & modules: the slots, the ship (its slots marked) over
     // what is for sale, the item picked and its details
     p.spawn(page(Yard::Weapons)).with_children(|row| {
@@ -872,19 +861,15 @@ pub fn keys(
         }
     };
     let by = down as i32 - up as i32;
-    if yard == Yard::Repair {
-        return;
-    }
     if by != 0 {
         let list: Vec<usize> = match yard {
-            Yard::Repair => Vec::new(),
             Yard::Ships => (0..CLASSES.len()).collect(),
             Yard::Systems => (0..MODULES.len()).filter(|&k| is_system(k) && crate::station_ui::on_sale(k, st)).collect(),
             Yard::Weapons => (0..MODULES.len()).filter(|&k| is_external(k) && crate::station_ui::on_sale(k, st)).collect(),
             Yard::Ordnance => (0..MISSILES.len()).filter(|&k| crate::station_ui::on_sale(MODULES.len() + k, st)).collect(),
         };
         let at = match yard {
-            Yard::Ships | Yard::Repair => screen.pick,
+            Yard::Ships => screen.pick,
             Yard::Systems => screen.module,
             Yard::Weapons => screen.ext,
             Yard::Ordnance => screen.missile,
@@ -969,7 +954,7 @@ pub fn update(
             Some(p) => ammo_details(&ship, p),
             None => missile_details(&ship, screen.missile, screen.rack),
         }),
-        Yard::Ships | Yard::Repair => None,
+        Yard::Ships => None,
     };
     for (which, mut t, mut colour) in texts.iter_mut() {
         let (s, col) = match *which {

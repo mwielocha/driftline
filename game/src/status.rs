@@ -21,7 +21,7 @@ const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
 
 #[derive(Component)]
 pub struct ProfileImage;
-/// a profile shown bigger than the window's (the shipyard's Repairs tab):
+/// a profile shown bigger than the window's (the station screen's Repairs tab):
 /// how many times
 #[derive(Component)]
 pub struct ProfileScale(pub f32);
@@ -356,7 +356,7 @@ pub fn update(
 }
 
 
-/// the station's repair list (the shipyard's Upgrades tab)
+/// the station's repair list (the station screen's Repairs tab)
 #[derive(Component)]
 pub struct RepairList;
 
@@ -364,57 +364,106 @@ pub struct RepairList;
 #[derive(Component)]
 pub struct RepairButton;
 
-/// The repairs list, in the shipyard's Repairs tab: the hull and each
-/// damaged system with what mending it costs, and Repair all.
+/// The repairs list, in the station screen's Repairs tab: the hull and
+/// each damaged system with what mending it costs, and Repair all.
 pub fn spawn_repairs(p: &mut ChildSpawnerCommands) {
     p.spawn((Text::new("NEEDS REPAIR"), text(13.0, DIM)));
     p.spawn((Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() }, RepairList));
 }
 
-/// Mend system `s` (or all), for the damaged share of a new one's price.
-fn repair(ship: &mut Ship, which: Option<Sys>, msg: &mut crate::player::Message) {
-    let damaged: Vec<(Sys, f32)> = ship.fitted().systems().into_iter().map(|s| (s, ship.health.get(s))).filter(|(s, h)| *h < 1.0 && which.is_none_or(|w| w == *s)).collect();
-    if damaged.is_empty() {
+/// Whether system `s` can be mended where the ship is docked: one inside
+/// the hull (targeting computer, autopilot, jump drive) at any station,
+/// one out on it (the engines, thrusters, what is in its external slots)
+/// only at a shipyard. (So a ship is never stuck without its jump drive.)
+fn mendable(s: Sys, yard: bool) -> bool {
+    yard || !s.external()
+}
+
+/// Whether the station the ship is docked at has a shipyard.
+fn yard_here(ship: &Ship, model: &crate::world::SystemModel) -> bool {
+    ship.docked && crate::station_ui::has_yard(model.station_info(ship.station))
+}
+
+/// A line of the repair list.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Line {
+    Hull,
+    System(Sys),
+    /// everything that can be mended here
+    All,
+}
+
+/// The repair list's lines, the hull first (if it needs it), then the
+/// damaged systems, then Repair all: each with what it costs and whether
+/// it can be mended here.
+fn lines(ship: &Ship, yard: bool) -> Vec<(Line, i64, bool)> {
+    let mut v = Vec::new();
+    let hull = crate::station_ui::repair_cost(ship);
+    if hull > 0 {
+        v.push((Line::Hull, hull, yard));
+    }
+    for s in ship.fitted().systems() {
+        let h = ship.health.get(s);
+        if h < 1.0 {
+            v.push((Line::System(s), systems::repair_cost(&ship.fit, s, h), mendable(s, yard)));
+        }
+    }
+    let here: i64 = v.iter().filter(|l| l.2).map(|l| l.1).sum();
+    if here > 0 {
+        v.push((Line::All, here, true));
+    }
+    v
+}
+
+/// Mend what `line` is, if it can be here and the credits run to it.
+fn repair(ship: &mut Ship, line: Line, yard: bool, msg: &mut crate::player::Message) {
+    let all = lines(ship, yard);
+    let Some(&(_, cost, ok)) = all.iter().find(|l| l.0 == line) else {
         msg.show("Nothing to repair.");
         return;
+    };
+    if !ok {
+        msg.show("That's mended at a shipyard: the hull and what is out on it (engines, thrusters, the external slots).");
+        return;
     }
-    let cost: i64 = damaged.iter().map(|(s, h)| systems::repair_cost(&ship.fit, *s, *h)).sum();
     if ship.credits < cost {
         msg.show(format!("Not enough credits: the repair costs {cost} cr."));
         return;
     }
-    ship.credits -= cost;
-    for (s, _) in &damaged {
-        ship.health.repair(*s);
+    match line {
+        Line::Hull => crate::station_ui::repair(ship, msg),
+        Line::System(s) => {
+            ship.credits -= cost;
+            ship.health.repair(s);
+            msg.show(format!("{} repaired for {cost} cr.", s.name()));
+        }
+        Line::All => {
+            ship.credits -= cost;
+            let mut n = 0;
+            for (l, _, ok) in &all {
+                match (l, ok) {
+                    (Line::Hull, true) => ship.hull = 1.0,
+                    (Line::System(s), true) => {
+                        ship.health.repair(*s);
+                        n += 1;
+                    }
+                    _ => {}
+                }
+            }
+            let left = all.iter().filter(|l| !l.2 && l.0 != Line::All).count();
+            let what = match (all.iter().any(|l| l.0 == Line::Hull && l.2), n) {
+                (true, 0) => "The hull".to_string(),
+                (true, n) => format!("The hull and {n} system{}", if n == 1 { "" } else { "s" }),
+                (false, n) => format!("{n} system{}", if n == 1 { "" } else { "s" }),
+            };
+            let rest = if left > 0 { format!(" ({left} more need a shipyard.)") } else { String::new() };
+            msg.show(format!("{what} repaired for {cost} cr.{rest}"));
+        }
     }
-    msg.show(match which {
-        Some(s) => format!("{} repaired for {cost} cr.", s.name()),
-        None => format!("{} systems repaired for {cost} cr.", damaged.len()),
-    });
 }
 
-/// Mend the hull and every system, if the credits run to it all.
-fn repair_all(ship: &mut Ship, msg: &mut crate::player::Message) {
-    let all = crate::station_ui::repair_cost(ship) + ship.fitted().systems().into_iter().map(|s| systems::repair_cost(&ship.fit, s, ship.health.get(s))).sum::<i64>();
-    if all == 0 {
-        msg.show("Nothing to repair.");
-        return;
-    }
-    if ship.credits < all {
-        msg.show(format!("Not enough credits: the repairs cost {all} cr."));
-        return;
-    }
-    if crate::station_ui::repair_cost(ship) > 0 {
-        crate::station_ui::repair(ship, msg);
-    }
-    if ship.fitted().systems().into_iter().any(|s| ship.health.get(s) < 1.0) {
-        repair(ship, None, msg);
-    }
-    msg.show(format!("All repaired, for {all} cr."));
-}
-
-/// a line of the repair list: its place (the hull, if it needs it, then
-/// the systems, then Repair all)
+/// a line of the repair list that can be mended here: its place among
+/// those (the arrow keys move among them)
 #[derive(Component)]
 pub struct RepairRow(pub usize);
 
@@ -426,6 +475,7 @@ pub fn repair_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut screen: ResMut<crate::station_ui::StationScreen>,
     map: Res<crate::map::MapState>,
+    model: Res<crate::world::SystemModel>,
     mut ship: ResMut<Ship>,
     mut msg: ResMut<crate::player::Message>,
     mut rows: Query<(Entity, &RepairRow, &mut BackgroundColor)>,
@@ -450,80 +500,82 @@ pub fn repair_keys(
         }
     }
     if keys.just_pressed(KeyCode::Enter) {
-        let hull = crate::station_ui::repair_cost(&ship) > 0;
-        let damaged: Vec<Sys> = ship.fitted().systems().into_iter().filter(|&s| ship.health.get(s) < 1.0).collect();
-        let k = screen.repair;
-        if hull && k == 0 {
-            crate::station_ui::repair(&mut ship, &mut msg);
-        } else if let Some(&s) = damaged.get(k - hull as usize) {
-            repair(&mut ship, Some(s), &mut msg);
-        } else {
-            repair_all(&mut ship, &mut msg);
+        let yard = yard_here(&ship, &model);
+        let here: Vec<Line> = lines(&ship, yard).into_iter().filter(|l| l.2).map(|l| l.0).collect();
+        if let Some(&line) = here.get(screen.repair) {
+            repair(&mut ship, line, yard, &mut msg);
         }
     }
 }
 
-/// Keep the repair list to the damaged systems (laid out again when
-/// they change).
-pub fn repairs(mut commands: Commands, ship: Res<Ship>, list: Query<(Entity, Option<&Children>), With<RepairList>>, mut shown: Local<(i64, Vec<(Sys, i64)>)>) {
+/// Keep the repair list to what is damaged (laid out again when it, or
+/// whether there is a shipyard, changes).
+pub fn repairs(mut commands: Commands, ship: Res<Ship>, model: Res<crate::world::SystemModel>, list: Query<(Entity, Option<&Children>), With<RepairList>>, mut shown: Local<(bool, Vec<(Line, i64, bool)>, Vec<f32>)>) {
     let Ok((list, kids)) = list.single() else { return };
     // (a new list, a new run's or a loaded game's: laid out whatever it
     // showed before)
     let fresh = kids.is_none_or(|k| k.is_empty());
-    let damaged: Vec<(Sys, i64)> = ship.fitted().systems().into_iter().filter_map(|s| {
-        let h = ship.health.get(s);
-        (h < 1.0).then(|| (s, systems::repair_cost(&ship.fit, s, h)))
+    let yard = yard_here(&ship, &model);
+    let all = lines(&ship, yard);
+    let healths: Vec<f32> = all.iter().map(|l| match l.0 {
+        Line::Hull => ship.hull,
+        Line::System(s) => ship.health.get(s),
+        Line::All => 0.0,
     }).collect();
-    let hull_cost = crate::station_ui::repair_cost(&ship);
-    if *shown == (hull_cost, damaged.clone()) && !fresh {
+    let now = (yard, all.clone(), healths);
+    if *shown == now && !fresh {
         return;
     }
-    *shown = (hull_cost, damaged.clone());
-    let click = |which: Option<Sys>| move |ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
-        if crate::station_ui::left(&ev) && ship.docked {
-            repair(&mut ship, which, &mut msg);
-        }
-    };
+    *shown = now;
     commands.entity(list).despawn_related::<Children>().with_children(|l| {
-        if damaged.is_empty() && hull_cost == 0 {
+        if all.is_empty() {
             l.spawn((Text::new("Nothing needs repair: the hull and every system are whole."), text(13.0, DIM)));
             return;
         }
-        // the hull first
+        if !yard && all.iter().any(|x| !x.2) {
+            l.spawn((
+                Text::new("No shipyard here: what is inside the hull (targeting computer, autopilot, jump drive) is mended here; the hull, and what is out on it (engines, thrusters, the external slots), at a shipyard."),
+                text(12.0, DIM),
+                Node { margin: UiRect::bottom(Val::Px(4.0)), max_width: Val::Px(520.0), ..default() },
+            ));
+        }
         let mut row = 0;
-        if hull_cost > 0 {
-            let h = ship.hull;
-            row += 1;
-            l.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), RepairRow(row - 1))).with_children(|r| {
-                r.spawn((Text::new("Hull"), text(13.0, systems::colour(h)), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }));
-                r.spawn((Text::new(format!("{:.0}%", h * 100.0)), text(13.0, systems::colour(h)), Node { width: Val::Px(56.0), flex_shrink: 0.0, ..default() }));
-                crate::station_ui::button_sized(r, &format!("{hull_cost} cr"), Some(96.0), RepairButton).observe(|ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
+        for &(line, cost, ok) in &all {
+            let (name, h) = match line {
+                Line::Hull => ("Hull".to_string(), ship.hull),
+                Line::System(s) => (s.name(), ship.health.get(s)),
+                Line::All => (String::new(), 1.0),
+            };
+            let node = Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)), margin: UiRect::top(Val::Px(if line == Line::All { 4.0 } else { 0.0 })), ..default() };
+            let mut e = l.spawn((node, BackgroundColor(Color::NONE)));
+            if ok {
+                e.insert(RepairRow(row));
+                row += 1;
+            }
+            e.with_children(|r| {
+                let click = move |ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, model: Res<crate::world::SystemModel>, mut msg: ResMut<crate::player::Message>| {
                     if crate::station_ui::left(&ev) && ship.docked {
-                        crate::station_ui::repair(&mut ship, &mut msg);
+                        let yard = yard_here(&ship, &model);
+                        repair(&mut ship, line, yard, &mut msg);
                     }
-                });
+                };
+                if line == Line::All {
+                    let label = if all.iter().any(|x| !x.2) { format!("Repair all that can be here: {cost} cr") } else { format!("Repair all: {cost} cr") };
+                    crate::station_ui::button_sized(r, &label, None, RepairButton).observe(click);
+                    return;
+                }
+                // (the name taking what is left of the row; the buttons all
+                // one width, lined up)
+                let c = systems::colour(h);
+                let state = if h <= 0.0 { "wrecked".to_string() } else { format!("{:.0}%", h * 100.0) };
+                r.spawn((Text::new(name), text(13.0, if ok { c } else { c.with_alpha(0.5) }), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }));
+                r.spawn((Text::new(state), text(13.0, if ok { c } else { c.with_alpha(0.5) }), Node { width: Val::Px(56.0), flex_shrink: 0.0, ..default() }));
+                if ok {
+                    crate::station_ui::button_sized(r, &format!("{cost} cr"), Some(96.0), RepairButton).observe(click);
+                } else {
+                    r.spawn((Text::new(format!("{cost} cr: shipyard")), text(12.0, DIM), Node { width: Val::Px(150.0), flex_shrink: 0.0, ..default() }));
+                }
             });
         }
-        for &(s, cost) in &damaged {
-            let h = ship.health.get(s);
-            // (the name taking what is left of the row; the buttons all one
-            // width, lined up)
-            row += 1;
-            l.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(8.0), padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), RepairRow(row - 1))).with_children(|r| {
-                r.spawn((Text::new(s.name()), text(13.0, systems::colour(h)), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }));
-                r.spawn((Text::new(if h <= 0.0 { "wrecked".to_string() } else { format!("{:.0}%", h * 100.0) }), text(13.0, systems::colour(h)), Node { width: Val::Px(56.0), flex_shrink: 0.0, ..default() }));
-                crate::station_ui::button_sized(r, &format!("{cost} cr"), Some(96.0), RepairButton).observe(click(Some(s)));
-            });
-        }
-        let total: i64 = damaged.iter().map(|d| d.1).sum::<i64>() + hull_cost;
-        l.spawn((Node { margin: UiRect::top(Val::Px(4.0)), padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), RepairRow(row))).with_children(|r| {
-            crate::station_ui::button_sized(r, &format!("Repair all: {total} cr"), None, RepairButton).observe(
-                |ev: On<bevy::picking::events::PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<crate::player::Message>| {
-                    if crate::station_ui::left(&ev) && ship.docked {
-                        repair_all(&mut ship, &mut msg);
-                    }
-                },
-            );
-        });
     });
 }
