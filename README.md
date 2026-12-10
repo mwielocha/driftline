@@ -315,7 +315,11 @@ ring with an x is the opposite direction, where to point the nose to brake.
 When the direction of travel is off screen, a green arrow at the edge
 points the way to turn. The target has a yellow square round it, sized to how
 big it looks (but never smaller than a marker or bigger than a good part of
-the screen), with its distance under it; when the target is off screen,
+the screen), with its distance under it. When a body lies across the
+straight line from the ship to the target (a planet come round into the
+path, a moon, the star, a station), the square and the distance turn
+grey and name it ("Dragor II in the way"): flying straight there, the
+ship would hit it. When the target is off screen,
 or behind, a yellow arrow at the edge points the way to turn to it, with
 the distance beside it. When the nose lines up with the direction of travel,
 the crosshair and the ring turn yellow.

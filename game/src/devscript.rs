@@ -18,7 +18,7 @@
 //! turrets), `armpds` (arm them), `armnpc` (a missile bay and a turret for the
 //! targeted ship), `drones N` (N drones), `activate` (all drones active), `crate D`
 //! (a cargo container D m ahead), `tcrate` (target the nearest container), `missions` (the board taken on, one abandoned, one failed), `tobject N` (target the system's Nth object in space; `nearship D` goes to it too), `objdmg H` (its hull to H), `service repair|hack F|download` (a drone sent to it), `rail N` (a railgun Mk N,
-//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
+//! switched on), `pdsmk 123` (turrets of those marks), `cargo N` (N t in the hold), `npcjet` (the targeted ship jettisons its cargo), `npcfill` (its hold filled), `tfreighter` (target the nearest freighter with racks), `winsize W H` (the window's size), `behindplanet` (behind the station's planet, targeting the star), `ship N` (fly ship class N), `shot PATH` (screenshot) and `quit`.
 //! Without the variable nothing happens.
 
 use bevy::input::InputSystems;
@@ -578,6 +578,21 @@ fn run(
                 }
             }
             // target the system's Nth station
+            // behind the station's planet, seen from the star, facing the
+            // star and targeting it (the planet in the way)
+            "behindplanet" => {
+                let planet = model.hub.and_then(|h| model.bodies[h].orbit).map_or(1, |o| o.parent);
+                let (pp, pv) = model.state(planet, clock.t);
+                let (sp, _) = model.state(0, clock.t);
+                let out = (pp - sp).normalize();
+                ship.docked = false;
+                ship.port = None;
+                ship.pos = pp + out * model.bodies[planet].radius * 4.0;
+                ship.vel = pv;
+                ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -out);
+                ship.target = Some(0);
+                ship.target_ship = None;
+            }
             "tstation" => {
                 if let Some(&b) = arg.trim().parse::<usize>().ok().and_then(|k| model.stations.get(k)) {
                     ship.target = Some(b);
