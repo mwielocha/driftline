@@ -225,6 +225,22 @@ pub fn window(parent: &mut ChildSpawnerCommands, id: Win, open: bool, node: Node
     w.id()
 }
 
+/// A window's look without its workings (no roll-up or close box, not
+/// one of the taskbar's): for a copy of a window shown elsewhere, as the
+/// messages over the map.
+pub fn panel(parent: &mut ChildSpawnerCommands, title: &str, node: Node, extra: impl Bundle, body: impl FnOnce(&mut ChildSpawnerCommands)) {
+    parent
+        .spawn((Node { flex_direction: FlexDirection::Column, border: UiRect::all(Val::Px(1.0)), ..node }, BorderColor::all(FRAME), BackgroundColor(BODY), extra))
+        .with_children(|w| {
+            w.spawn((Node { padding: UiRect::new(Val::Px(8.0), Val::Px(3.0), Val::Px(3.0), Val::Px(3.0)), ..default() }, BackgroundColor(TITLE)))
+                .with_children(|t| {
+                    t.spawn((Text::new(title), text(13.0, GREEN), Pickable::IGNORE));
+                });
+            w.spawn(Node { flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(8.0)), row_gap: Val::Px(6.0), ..default() })
+                .with_children(body);
+        });
+}
+
 /// A row of buttons, justified: they share out the window's width.
 pub fn button_row(parent: &mut ChildSpawnerCommands, f: impl FnOnce(&mut ChildSpawnerCommands)) {
     parent.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), ..default() }).with_children(f);

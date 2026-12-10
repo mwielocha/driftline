@@ -421,24 +421,29 @@ pub fn scroll_messages(
     window: Single<&Window, With<bevy::window::PrimaryWindow>>,
     msg: Res<crate::player::Message>,
     mut seen: Local<(usize, u32, String)>,
-    mut q: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<MessageBox>>,
+    mut boxes: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<MessageBox>>,
 ) {
-    let (computed, transform, ref mut pos) = *q;
-    let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
+    // (a new message: every log down to it)
     let latest = msg.log.back().map_or((0, 0, String::new()), |(m, n, _)| (msg.log.len(), *n, m.clone()));
-    if *seen != latest {
+    let fresh = *seen != latest;
+    if fresh {
         *seen = latest;
-        pos.0.y = f32::MAX;
     }
-    let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
     let lines = match scroll.unit {
         bevy::input::mouse::MouseScrollUnit::Line => scroll.delta.y,
         bevy::input::mouse::MouseScrollUnit::Pixel => scroll.delta.y / 18.0,
     };
-    if over && lines != 0.0 {
-        pos.0.y = pos.0.y.min(max) - lines * 18.0;
+    for (computed, transform, mut pos) in boxes.iter_mut() {
+        let max = ((computed.content_size().y - computed.size().y) * computed.inverse_scale_factor()).max(0.0);
+        if fresh {
+            pos.0.y = f32::MAX;
+        }
+        let over = window.physical_cursor_position().is_some_and(|p| computed.contains_point(*transform, p));
+        if over && lines != 0.0 {
+            pos.0.y = pos.0.y.min(max) - lines * 18.0;
+        }
+        pos.0.y = pos.0.y.clamp(0.0, max);
     }
-    pos.0.y = pos.0.y.clamp(0.0, max);
 }
 
 /// the Target window's scan bar: its fill, and its word
@@ -667,6 +672,21 @@ pub fn stick(
     let ahead = (-ship.rcs.z as f32 + ship.thrust as f32).clamp(-1.0, 1.0);
     set(&mut handle, (lw - hw) * 0.5, (lh - hh) * 0.5 - ahead * lever_travel);
 }
+
+/// The Messages window's log, scrolling (the wheel over it), the latest
+/// at the foot (in the flight display's window, and over the map).
+pub fn messages_body(b: &mut ChildSpawnerCommands) {
+    b.spawn((Node { height: Val::Px(MESSAGES_H), overflow: Overflow::scroll_y(), flex_direction: FlexDirection::Column, ..default() }, ScrollPosition::default(), MessageBox)).with_children(|m| {
+        m.spawn((Text::new(""), text(13.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE)).with_children(|t| {
+            for i in 0..crate::player::MESSAGE_LOG {
+                t.spawn((TextSpan::new(""), text(13.0, AMBER), MessageLine(i)));
+            }
+        });
+    });
+}
+
+/// width of the flight display's left windows
+pub const LEFT_W_PX: f32 = LEFT_W;
 
 /// The latest message, shown on the screens that hide the HUD (and its
 /// Messages window): the station screen, the ship screen.
@@ -897,15 +917,7 @@ fn spawn_windows(commands: &mut Commands, view_image: Handle<Image>, icons: &cra
             crate::status::spawn(b);
         });
         // the log, scrolling (the wheel over it), the latest at the foot
-        win::window(c, Win::Messages, true, left(), |b| {
-            b.spawn((Node { height: Val::Px(MESSAGES_H), overflow: Overflow::scroll_y(), flex_direction: FlexDirection::Column, ..default() }, ScrollPosition::default(), MessageBox)).with_children(|m| {
-                m.spawn((Text::new(""), text(13.0, AMBER), Node { flex_shrink: 0.0, ..default() }, Pickable::IGNORE)).with_children(|t| {
-                    for i in 0..crate::player::MESSAGE_LOG {
-                        t.spawn((TextSpan::new(""), text(13.0, AMBER), MessageLine(i)));
-                    }
-                });
-            });
-        });
+        win::window(c, Win::Messages, true, left(), messages_body);
         win::window(c, Win::Mining, true, left(), |b| {
             crate::drone::window_body(b, icons.pod.clone());
         });

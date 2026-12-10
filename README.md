@@ -131,7 +131,7 @@ behind (no target picked, no camera turned).
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive). There is no destination until you pick one (N, or a click on the star map), and none again once you have jumped |
-| M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile |
+| M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile. Every view shows the TIME buttons, bottom right, and the Messages, bottom left, as in flight |
 | F1 | help window open / close |
 
 Time runs at x1 to x10,000: the TIME buttons at the right end of the
@@ -692,12 +692,11 @@ closer in, as round a spinning black hole), stretched round a ring of
 light, a black
 horizon opens, and everything is drawn into that point until it whites
 out; the ship jumps at the flash, and the view cuts to the new system.
-Every jump ends near the star: in a circular orbit round it, 15 star
-radii out (clear of the ten within which the drive won't start), on the
-side of the station's planet, the ship facing the star. The star comes
-rushing in from far off to the middle of the screen, a point growing to
-full size in a second and a half, braking into place (it is drawn
-further off than it is, closing in; nothing else moves). It is a
+Every jump ends at the system's jump point (see below), the ship facing
+the star. The star comes rushing in from far off to the middle of the
+screen, a point growing to a big disc in a second and a half, braking,
+holds a moment, then eases back to the size it is from the jump point
+(it is drawn closer or further off than it is; nothing else moves). It is a
 full-screen shader
 (assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
 middle of the screen, with spiral streaks towards it; the picture is
