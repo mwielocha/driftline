@@ -1658,6 +1658,37 @@ diamond, M1 and what it is): on the galaxy map the destination's system,
 or the target's as it flies; on the system map the destination station,
 or the target ship itself.
 
+## Sound and music
+
+All of the game's sound is made by its own synthesiser (`synth.rs`) as
+the game starts, in the background (each piece plays once it is ready, a
+few seconds in); there are no recordings.
+
+- **Music.** In flight and on the title screen, *Drift*: a cloud of
+  voices, each moving a semitone at a time within a cluster that rises
+  out of the dark and sinks back, over a deep organ pedal, with a slow
+  brass call (fifth, then octave) and a chord swelling up like a sunrise
+  in its middle. Docked, the *Station Waltz*: a plucked bass, strings on
+  the off beats and a flute, the strings taking the tune the second time
+  round with a bell over it. The two crossfade as you dock and leave.
+- **Fight music.** *Contact*, techno at 135 beats a minute, in five parts
+  played in step and brought in as the fight grows: a dark pad and
+  percussion while a hostile ship has you locked; the kick, claps and a
+  rolling bass once shots are fired at you, your own missiles are out or
+  your turrets fire; an acid lead over it all with missiles coming at you
+  or the hull hit. The calm music fades out under it, and comes back a
+  little while after the fight eases.
+- **Effects.** The engine's rumble (louder and higher with the throttle)
+  and the thrusters' hiss; the point defence's rattle (yours, and others'
+  by how near); missiles away; blasts, by their size and how near; hits
+  on the hull; the railgun; docking clamps and leaving; the jump; the
+  warning's two tones (as it comes up, and every few seconds while
+  missiles are coming; and the autopilot's COURSE BLOCKED); a click on
+  anything clickable.
+- **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
+  Up / Down picks one, Left / Right turns it down or up, or click its bar
+  or its - and +. Kept in `~/.driftline/sound.txt`.
+
 ## Saved games and versions
 
 The game menu (the taskbar's Main menu) saves the game, docked at a
