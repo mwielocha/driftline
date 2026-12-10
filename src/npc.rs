@@ -397,8 +397,21 @@ enum Mode {
     /// it, until `until`
     Guarding { obj: u32, off: DVec3, until: f64 },
     /// just out of a jump at the jump point: coasting with it, taking a
-    /// navigation fix, until `until`; then in to the station
-    Fixing { until: f64 },
+    /// navigation fix, until `until`; then what it came for (`then`)
+    Fixing { until: f64, then: Then },
+    /// a raider on its way in from the jump point to lie in wait off the
+    /// station (until `until`, once there)
+    Heading { ap: Autopilot, until: f64 },
+}
+
+/// What a ship just out of a jump does once its fix is taken: in to the
+/// station to dock; (a raider) lie in wait there at the jump point, or go
+/// in to lie in wait off the station; each wait until `until`.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    Dock,
+    Lurk { until: f64 },
+    Watch { until: f64 },
 }
 
 /// a ship out of a jump takes a navigation fix this long before it burns
@@ -1072,7 +1085,8 @@ impl Fleet {
             npc.leg = match l.mode {
                 Mode::Docked { until, .. } => Leg::Docked { sys, until },
                 Mode::Lurking { until, .. } => Leg::Lurking { sys, until, station: false },
-                Mode::Watching { until, .. } => Leg::Lurking { sys, until, station: true },
+                Mode::Watching { until, .. } | Mode::Heading { until, .. } | Mode::Fixing { then: Then::Watch { until }, .. } => Leg::Lurking { sys, until, station: true },
+                Mode::Fixing { then: Then::Lurk { until }, .. } => Leg::Lurking { sys, until, station: false },
                 Mode::Raiding { until, station, .. } | Mode::Salvaging { until, station, .. } => Leg::Lurking { sys, until, station },
                 Mode::Guarding { obj, until, .. } => Leg::Guarding { sys, obj, until },
                 Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t + LEAVE_TIME * 0.3 },
@@ -1209,7 +1223,7 @@ fn go_live(fleet: &mut Fleet, i: usize, model: &mut SystemModel, held: Held, t: 
             let v = pv.lerp(jv, k);
             let rot = DQuat::from_rotation_arc(DVec3::NEG_Z, (sp - p).normalize());
             // (just out of its jump: a fix first, coasting where it came out)
-            let mode = if d >= full - 1.0 { Mode::Fixing { until: t + rng.range(FIX_SECS.0, FIX_SECS.1) } } else { Mode::Arriving(Autopilot::new(hub(model))) };
+            let mode = if d >= full - 1.0 { Mode::Fixing { until: t + rng.range(FIX_SECS.0, FIX_SECS.1), then: Then::Dock } } else { Mode::Arriving(Autopilot::new(hub(model))) };
             (p, v, rot, mode, model.index)
         }
     };
@@ -1438,7 +1452,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
             }
         }
         // a warship roused, out in space (or about to dock): it hunts
-        if npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Fixing { .. } | Mode::Departing { .. } | Mode::Waiting | Mode::Docking(_) | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. }) {
+        if npc.is_warship() && npc.alert_until > t && matches!(l.mode, Mode::Arriving(_) | Mode::Fixing { .. } | Mode::Heading { .. } | Mode::Departing { .. } | Mode::Waiting | Mode::Docking(_) | Mode::Lurking { .. } | Mode::Watching { .. } | Mode::Guarding { .. }) {
             if let Mode::Docking(d) = l.mode {
                 model.dock_mut(hub(model)).occupied[d.port] = None;
             }
@@ -1466,7 +1480,7 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
         let h = if dodging {
             // dodging a missile: short steps
             0.1
-        } else if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Departing { .. } | Mode::Prospecting(_)) {
+        } else if !watched && matches!(l.mode, Mode::Arriving(_) | Mode::Heading { .. } | Mode::Departing { .. } | Mode::Prospecting(_)) {
             // unwatched, out in open space: steps in which it moves a
             // twentieth of its distance from the station (within a second
             // and five minutes), shrinking as it closes in; at x10000
@@ -1587,12 +1601,38 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
                     return true;
                 }
             }
-            Mode::Fixing { until } => {
+            Mode::Fixing { until, then } => {
                 // coasting with the jump point, its nose turning in
                 let (sp, _, _) = model.station_frame(station, tp);
                 turn(l, (sp - l.pos).normalize_or(DVec3::NEG_Z), p, h);
                 if t >= until {
-                    l.mode = Mode::Arriving(Autopilot::new(station));
+                    l.mode = match then {
+                        Then::Dock => Mode::Arriving(Autopilot::new(station)),
+                        // (lying in wait where it is, by the jump point)
+                        Then::Lurk { until } => Mode::Lurking { off: l.pos - crate::player::arrival_point(model, t).0, until: until.max(t + LURK_MIN) },
+                        Then::Watch { until } => Mode::Heading { ap: Autopilot::new(station), until },
+                    };
+                }
+            }
+            Mode::Heading { mut ap, until } => {
+                // in to the station as the traffic flies, then a safe way
+                // off it, lying in wait (for as long as it meant to, from
+                // when it gets there)
+                let (sp, _, _) = model.station_frame(station, tp);
+                if (l.pos - sp).length() < WATCH_OFF.1 {
+                    l.mode = Mode::Watching { off: l.pos - sp, until: until.max(t + LURK_MIN) };
+                } else {
+                    let cmd = autopilot::command(model, &ap, l.pos, l.vel, tp, crate::player::flip_secs(p), p.main);
+                    ap.braking = cmd.braking;
+                    let want = cmd.accel.length();
+                    let to = if want > 0.05 && cmd.aim != DVec3::ZERO { cmd.aim } else { l.rot * DVec3::NEG_Z };
+                    turn(l, to, p, h);
+                    let fwd = l.rot * DVec3::NEG_Z;
+                    if want > 1e-6 && cmd.accel.dot(fwd) > 0.14f64.cos() * want {
+                        a += cmd.accel.clamp_length_max(p.main);
+                        l.thrust = (want / p.main).min(1.0);
+                    }
+                    l.mode = Mode::Heading { ap, until };
                 }
             }
             Mode::Arriving(mut ap) => {
@@ -1900,7 +1940,8 @@ fn fly(l: &mut Live, npc: &mut Npc, model: &mut SystemModel, held: Held, ports: 
     npc.leg = match l.mode {
         Mode::Docked { until, .. } => Leg::Docked { sys, until },
         Mode::Lurking { until, .. } => Leg::Lurking { sys, until, station: false },
-        Mode::Watching { until, .. } => Leg::Lurking { sys, until, station: true },
+        Mode::Watching { until, .. } | Mode::Heading { until, .. } | Mode::Fixing { then: Then::Watch { until }, .. } => Leg::Lurking { sys, until, station: true },
+        Mode::Fixing { then: Then::Lurk { until }, .. } => Leg::Lurking { sys, until, station: false },
         Mode::Raiding { until, station, .. } | Mode::Salvaging { until, station, .. } => Leg::Lurking { sys, until, station },
         Mode::Undocking { .. } | Mode::Departing { .. } => Leg::Leaving { sys, to: l.to, jump_at: t1 + LEAVE_TIME * 0.3 },
         _ => Leg::Approaching { sys, dock_at: t1 + come_secs((l.pos - model.station_frame(hub(model), t1).0).length(), npc.accel()) },
@@ -1930,6 +1971,24 @@ impl Fleet {
                 // from there with the rest)
                 let t_live = self.run_to.clamp(t_end - 3600.0, t_end);
                 go_live(self, i, model, held, t_live);
+                // a raider come to lie in wait: out of its jump at the jump
+                // point too, a fix taken, then to its wait (there, or off
+                // the station)
+                if let Leg::Lurking { until, station, .. } = self.npcs[i].leg {
+                    if let Some(l) = self.live.iter_mut().find(|l| l.idx == i) {
+                        let seed = self.npcs[i].rng.next_u64();
+                        let (p, v) = crate::player::arrival_spot(model, t_live, seed);
+                        let fix = Rng::new(seed).range(FIX_SECS.0, FIX_SECS.1);
+                        l.pos = p;
+                        l.vel = v;
+                        l.mode = Mode::Fixing { until: t_live + fix, then: if station { Then::Watch { until } } else { Then::Lurk { until } } };
+                    }
+                }
+                // a ship with a bounty on it (the player's): said so
+                let id = self.npcs[i].id;
+                if self.quarry.contains(&id) {
+                    self.news.push(format!("BOUNTY: {} has jumped into the system.", self.npcs[i].name));
+                }
                 if prey {
                     self.ambush(i, model, t_end);
                 }
@@ -2431,6 +2490,7 @@ impl Fleet {
             Mode::Departing { .. } => ("leaving, burning out to jump".into(), bound),
             Mode::Arriving(ap) => (if ap.braking { "inbound, braking" } else { "inbound" }.into(), None),
             Mode::Fixing { .. } => ("just jumped in: taking a navigation fix".into(), None),
+            Mode::Heading { .. } => ("heading in to the station".into(), None),
             Mode::Waiting => ("holding: no free docking port".into(), None),
             Mode::Docking(d) => (format!("docking at port {}: {}", d.port + 1, d.status()), None),
             Mode::Hunting => ("HUNTING YOU".into(), None),
@@ -3095,6 +3155,60 @@ mod tests {
 
     /// Raiders off the station fall on a ship leaving it, once it is a
     /// safe way off.
+    /// A raider jumping into the player's system comes out at the jump
+    /// point like any ship, takes its fix (a bounty on it: the player told),
+    /// and only then goes to its wait; one to watch the station flies in to
+    /// it and lies in wait off it.
+    #[test]
+    fn raiders_come_through_the_jump_point() {
+        let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
+        let mut model = SystemModel::new(&g, g.start);
+        let st = model.info.hub().unwrap().clone();
+        let (ports, shape) = crate::station::layout(st.seed, st.size());
+        let h = model.hub.unwrap();
+        model.dock_mut(h).occupied = vec![None; ports.len()];
+        model.dock_mut(h).ports = ports;
+        model.dock_mut(h).shape = shape;
+        let mut fleet = generate(&g);
+        let held: Held = [None, None];
+        fleet.run_timetable(0.0);
+        fleet.system = model.index;
+        fleet.player = (DVec3::new(1e13, 0.0, 0.0), DVec3::ZERO, 0.0);
+        let r = (0..fleet.npcs.len()).find(|&i| fleet.npcs[i].raider && fleet.npcs[i].home != model.index).expect("a raider");
+        let id = fleet.npcs[r].id;
+        fleet.quarry = vec![id];
+        let from = fleet.npcs[r].home;
+        fleet.npcs[r].leg = Leg::Leaving { sys: from, to: model.index, jump_at: 10.0 };
+        // (its wait to be off the station, whatever lurk() picks)
+        let mut t = 0.0;
+        let mut fixing = false;
+        while t < 120.0 {
+            t += 5.0;
+            fleet.advance(&mut model, held, false, t);
+            if let Some(l) = fleet.live.iter_mut().find(|l| l.idx == r) {
+                if let Mode::Fixing { until, then: Then::Lurk { until: u } } = l.mode {
+                    l.mode = Mode::Fixing { until, then: Then::Watch { until: u } };
+                }
+                fixing = matches!(l.mode, Mode::Fixing { .. });
+                let (jp, _) = crate::player::arrival_point(&model, t);
+                assert!((l.pos - jp).length() < crate::player::JUMP_SPREAD.1 + 50_000.0, "out at the jump point");
+                break;
+            }
+        }
+        assert!(fixing, "taking a fix");
+        assert!(fleet.news.iter().any(|n| n.contains("BOUNTY")), "the bounty told");
+        // a day and a half on: in, and lying in wait off the station
+        while t < 1.5 * 86_400.0 {
+            t += 60.0;
+            fleet.advance(&mut model, held, false, t);
+            if fleet.live.iter().any(|l| l.idx == r && matches!(l.mode, Mode::Watching { .. })) {
+                break;
+            }
+        }
+        let l = fleet.live.iter().find(|l| l.idx == r).expect("still here");
+        assert!(matches!(l.mode, Mode::Watching { .. }), "watching: {:?}", l.mode);
+    }
+
     #[test]
     fn watchers_fall_on_leavers() {
         let g = galaxy::generate_galaxy(galaxy::GALAXY_SEED);
@@ -3279,7 +3393,8 @@ pub fn contacts(model: Res<SystemModel>, fleet: Res<Fleet>, ship: Res<Ship>, mut
         // point: time back to x1, so it isn't missed)
         if fleet.just_jumped_in(id) {
             clock.wanted = 0;
-            msg.show(format!("JUMP-IN: {} ({}, {}, {}) has come out of a jump, {} off.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
+            let yours = if fleet.quarry.contains(&id) { " YOUR BOUNTY" } else { "" };
+            msg.show(format!("JUMP-IN{yours}: {} ({}, {}, {}) has come out of a jump, {} off.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
         } else {
             msg.show(format!("In range: {} ({}, {}, {}), {}.", n.name, c.name, c.kind, owner, crate::hud::fmt_dist(d)));
         }

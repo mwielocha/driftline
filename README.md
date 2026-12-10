@@ -639,7 +639,13 @@ fix" on the Target window), then turns and flies in to the station with
 the same autopilot and docking computer as yours: the planet's distance
 from the star, a day or more. A ship coming out of its jump within your
 sensors' reach is announced ("JUMP-IN: ... has come out of a jump, 61 km
-off") and time drops to x1. As the trip in is long, there are three times
+off"; "JUMP-IN YOUR BOUNTY" if it is the pirate you are after) and time
+drops to x1. Raiders come through the jump point the same way: out of
+their jump there, a fix taken, then to their wait, by the jump point or
+in off the station (flying in to it as the traffic does). And whenever
+the pirate you have a bounty on jumps into the system you are in, wherever
+you are in it, a message says so ("BOUNTY: ... has jumped into the
+system"). As the trip in is long, there are three times
 the ships there were, each staying docked longer, and what each one
 unloads or loads counts that much more in the station's stock, so stations
 are about as busy and markets keep their pace.
