@@ -1284,7 +1284,26 @@ pub fn draw(
             gizmos.line_2d(g + Vec2::new(-6.0, 0.0), g + Vec2::new(6.0, 0.0), GREEN);
             gizmos.line_2d(g + Vec2::new(0.0, -6.0), g + Vec2::new(0.0, 6.0), GREEN);
             label(&mut commands, ss + Vec2::new(6.0, 4.0), "you".into(), 11.0, GREEN);
-            if let Some(ti) = ship.target {
+            // the autopilot flying: the way it means to go (round a body in
+            // the way, past its marked point), to where the target will be
+            // by then; else a line to the target
+            if let Some(ap) = ship.autopilot.filter(|ap| ap.phase == crate::autopilot::Phase::Approach) {
+                let (points, detour) = crate::autopilot::route(&model, &ap, ship.pos, ship.vel, clock.t, ship.perf().main);
+                let route_c = Color::srgba(0.55, 1.0, 0.65, 0.85);
+                for w in points.windows(2) {
+                    let (a, b) = (system_screen(&map, w[0].x, w[0].z, size), system_screen(&map, w[1].x, w[1].z, size));
+                    gizmos.line_2d(to_gizmo(a, size), to_gizmo(b, size), route_c);
+                }
+                if let Some(w) = detour {
+                    let p = to_gizmo(system_screen(&map, w.x, w.z, size), size);
+                    gizmos.circle_2d(p, 4.0, AMBER);
+                }
+                if let Some(end) = points.last() {
+                    let e = system_screen(&map, end.x, end.z, size);
+                    gizmos.circle_2d(to_gizmo(e, size), 5.0, GREEN);
+                    label(&mut commands, e + Vec2::new(8.0, 4.0), "autopilot".into(), 11.0, GREEN);
+                }
+            } else if let Some(ti) = ship.target {
                 if let Some(&(_, ts, _)) = spots.iter().find(|(j, _, _)| *j == ti) {
                     gizmos.line_2d(g, to_gizmo(ts, size), Color::srgba(1.0, 0.8, 0.4, 0.4));
                 }
