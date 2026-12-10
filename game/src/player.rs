@@ -1406,6 +1406,14 @@ pub fn physics(
             };
             ship.thrust = if !clear_of_station {
                 0.0
+            } else if ap.phase == Phase::Orbit {
+                // into orbit without turning: the engine (or the retros)
+                // along the nose, the thrusters sideways
+                let main = if along > 0.0 { along.min(perf.main) } else { -(-along).min(perf.retro) };
+                let side = (cmd.accel - forward * along).clamp_length_max(perf.rcs);
+                a += forward * main + side;
+                ship.rcs = ship.rot.inverse() * crate::ships::thrust_share(side, perf.rcs);
+                if along > 0.0 { main / perf.main.max(1e-6) } else { main / perf.retro.max(1e-6) }
             } else if want > 1e-6 && along > gimbal {
                 a += cmd.accel * (perf.main / want).min(1.0);
                 want.min(perf.main) / perf.main
@@ -1453,8 +1461,25 @@ pub fn physics(
                         ship.autopilot = None;
                         ship.thrust = 0.0;
                         clock.wanted = 0;
-                        msg.show(format!("Autopilot: in orbit round {name} (time x1)."));
+                        // (going round facing away from it, as it arrived)
+                        if ship.target == Some(ap.target) && ship.target_ship.is_none() {
+                            ship.face = false;
+                            ship.face_away = true;
+                        }
+                        msg.show(format!("Autopilot: in orbit round {name}, facing away from it (time x1)."));
                     }
+                }
+            }
+        }
+        // facing (or away from) the target, time sped up: the nose kept
+        // on it step by step (in orbit, it goes round faster than the ship
+        // turns in real time)
+        if !steered && (ship.face || ship.face_away) && clock.accel > 1.0 {
+            if let Some((tp, _)) = target_state(&model, &fleet, &ship, t) {
+                let to = (tp - ship.pos).normalize_or_zero();
+                if to != DVec3::ZERO {
+                    let to = if ship.face_away { -to } else { to };
+                    slew(&mut ship, to, h);
                 }
             }
         }
