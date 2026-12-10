@@ -1189,7 +1189,7 @@ pub fn enter_system(
     for i in here {
         go_live(fleet, i, model, held, t);
     }
-    spawn_models(fleet, ship.pos, commands, meshes, materials, images);
+    spawn_models(fleet, ship.pos, false, commands, meshes, materials, images);
 }
 
 /// Models for the live ships that have none yet, and new ones for those
@@ -1205,6 +1205,7 @@ const MODEL_FAR: f64 = 200_000.0;
 fn spawn_models(
     fleet: &mut Fleet,
     player: DVec3,
+    fast: bool,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -1225,8 +1226,11 @@ fn spawn_models(
             l.entity = Entity::PLACEHOLDER;
             continue;
         }
+        // (the containers aboard shown again as the load changes: not
+        // while time runs fast, every ship at the station loading and
+        // unloading at once; they catch up when it slows)
         let shown = CLASSES[npc.class].containers_loaded(npc.cargo.iter().sum());
-        if shown != l.shown {
+        if shown != l.shown && !fast {
             l.shown = shown;
             commands.entity(l.entity).despawn_related::<Children>();
             ship_model::build_ship(commands, l.entity, meshes, materials, images, npc.class, shown, npc.arms.marks(npc.class));
@@ -2647,7 +2651,10 @@ pub fn simulate(
     for news in std::mem::take(&mut fleet.news) {
         msg.show(news);
     }
-    let watched = model.hub.is_some_and(|h| (model.station_frame(h, clock.t).0 - ship.pos).length() < WATCH_RANGE);
+    // (and time slow enough to see it: docked, any rate may be picked,
+    // and at x1000 a tenth-of-a-second docking took thousands of steps a
+    // frame, each ship looking out for every other)
+    let watched = clock.accel <= 100.0 && model.hub.is_some_and(|h| (model.station_frame(h, clock.t).0 - ship.pos).length() < WATCH_RANGE);
     let held = held(&ship, &model);
     crowd_ports(&mut model, &fleet, &ship, clock.t);
     for e in fleet.advance(&mut model, held, watched, clock.t) {
@@ -2662,7 +2669,7 @@ pub fn simulate(
             stocks.change(market::stock_key(model.index, 0), crate::market::usual_stock_at(&model, h), clock.t, traded);
         }
     }
-    spawn_models(&mut fleet, ship.pos, &mut commands, &mut meshes, &mut materials, &mut images);
+    spawn_models(&mut fleet, ship.pos, clock.accel > 100.0, &mut commands, &mut meshes, &mut materials, &mut images);
     // a targeted ship that has jumped out
     if let Some(id) = targeted {
         if fleet.state(id).is_none() {
