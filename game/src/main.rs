@@ -1,5 +1,6 @@
 //! Driftline: space trading in a procedural galaxy, with Newtonian flight.
 
+use game_core::{galaxy, rng, ships, textures, wire};
 mod alarm;
 mod autopilot;
 mod camera;
@@ -14,7 +15,6 @@ mod factions;
 mod death;
 mod gamemenu;
 mod docking;
-mod galaxy;
 mod gallery;
 mod hud;
 mod hud_window;
@@ -31,10 +31,8 @@ mod player;
 mod flight_panel;
 mod railgun;
 mod timebar;
-mod rng;
 mod ship_model;
 mod ship_screen;
-mod ships;
 mod station;
 mod savegame;
 mod scroll;
@@ -43,9 +41,7 @@ mod systems;
 mod status;
 mod station_ui;
 mod target_view;
-mod textures;
 mod weapons;
-mod wire;
 mod world;
 mod missions;
 mod yard;

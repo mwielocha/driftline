@@ -2541,15 +2541,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "driftline"
-version = "0.25.33"
-dependencies = [
- "bevy",
- "bincode",
- "serde",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2833,6 +2824,25 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "game"
+version = "0.25.34"
+dependencies = [
+ "bevy",
+ "bincode",
+ "game_core",
+ "models",
+ "serde",
+]
+
+[[package]]
+name = "game_core"
+version = "0.25.34"
+dependencies = [
+ "bevy",
+ "serde",
 ]
 
 [[package]]
@@ -3701,6 +3711,15 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "models"
+version = "0.25.34"
+dependencies = [
+ "bevy",
+ "game_core",
+ "serde",
 ]
 
 [[package]]

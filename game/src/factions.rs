@@ -1,0 +1,283 @@
+//! The factions that run the galaxy: six corporations, two each mining,
+//! trading and policing it, and a pirate syndicate preying on them all.
+//! Every station and every ship of the traffic belongs to one, or to none
+//! (unaffiliated); each has a logo. The player stands with each from
+//! -100 (hated) to 100 (trusted): selling at a faction's station raises
+//! it, destroying one of its ships drops it hard; a faction that
+//! dislikes you is quick to attack, and its stations shut their ports to
+//! you. The Factions screen (U) lists them, with the player's standing.
+
+pub use game_core::factions::*;
+use bevy::prelude::*;
+
+/// Does station `st` refuse the player docking: what it says if so.
+pub fn refuses(ship: &crate::player::Ship, model: &crate::world::SystemModel, st: usize) -> Option<String> {
+    // (wanted here: its defence force after you)
+    if ship.wanted == Some(model.index) && Some(st) == model.hub {
+        return Some(format!("{} refuses you docking: its defence force is after you.", model.bodies[st].name));
+    }
+    let f = station_owner(model.station_info(st))?;
+    let s = ship.standing[f as usize];
+    (s <= REFUSE).then(|| format!("{} ({}) refuses you docking: your standing with it is {s:+.0}.", model.bodies[st].name, FACTIONS[f as usize].name))
+}
+
+/// how near an armed ship must be to take against the player, m, and how
+/// often each one may (game s)
+const GRUDGE_RANGE: f64 = 40_000.0;
+const GRUDGE_EVERY: f64 = 30.0;
+
+/// The traffic's armed ships near the player take against it now and
+/// then, the likelier the lower its standing with their faction: a
+/// warship below -20 (more and more so down to -100), a freighter only
+/// when hated (below -60). One that does comes for the player as if
+/// fired on.
+pub fn grudges(clock: Res<crate::player::SimClock>, ship: Res<crate::player::Ship>, mut fleet: ResMut<crate::npc::Fleet>, mut msg: ResMut<crate::player::Message>, mut next: Local<f64>) {
+    let t = clock.t;
+    if t < *next || ship.docked || ship.wrecked.is_some() {
+        return;
+    }
+    *next = t + GRUDGE_EVERY;
+    let near: Vec<u32> = fleet.live_states().filter(|(_, p, _, _, docked)| !docked && (*p - ship.pos).length() < GRUDGE_RANGE).map(|s| s.0).collect();
+    for id in near {
+        let Some(n) = fleet.npc(id) else { continue };
+        let Some(f) = n.faction else { continue };
+        // (a pirate with a bounty on it keeps its head down)
+        if fleet.quarry.contains(&id) || n.alert_until > t || !(n.arms.railgun > 0 || !n.arms.missiles.is_empty() || !n.arms.turrets.is_empty()) {
+            continue;
+        }
+        let s = ship.standing[f as usize];
+        let p = if n.is_warship() { ((-s - 20.0) / 80.0).clamp(0.0, 1.0) } else { ((-s - 60.0) / 40.0).clamp(0.0, 1.0) * 0.5 };
+        if p <= 0.0 || crate::systems::roll() >= p as f64 {
+            continue;
+        }
+        let name = n.name.clone();
+        crate::weapons::alert(&mut fleet, id, t);
+        msg.show(format!("{name} ({}) is coming for you!", FACTIONS[f as usize].name));
+    }
+}
+
+/// A logo's material: the faction's colour, its lines painted on.
+/// (made once a faction, and shared)
+static DECALS: std::sync::Mutex<Vec<Option<Handle<StandardMaterial>>>> = std::sync::Mutex::new(Vec::new());
+
+fn decal_material(materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, f: u8) -> Handle<StandardMaterial> {
+    let mut made = DECALS.lock().unwrap();
+    if made.len() < N_FACTIONS {
+        made.resize(N_FACTIONS, None);
+    }
+    if let Some(h) = made[f as usize].as_ref().filter(|h| materials.contains(h.id())) {
+        return h.clone();
+    }
+    let c = FACTIONS[f as usize].colour;
+    // paint: matt, a touch lit so it reads in a hull's shadow
+    let h = materials.add(StandardMaterial {
+        base_color: Color::srgb(c[0], c[1], c[2]),
+        base_color_texture: Some(images.add(graffiti(f as usize))),
+        alpha_mode: AlphaMode::Blend,
+        emissive: LinearRgba::rgb(c[0] * 0.12, c[1] * 0.12, c[2] * 0.12),
+        perceptual_roughness: 0.9,
+        cull_mode: None,
+        ..default()
+    });
+    made[f as usize] = Some(h.clone());
+    h
+}
+
+/// A patch of a cylinder's side (radius `r`, round Z), `w` wide round it
+/// and `h` long, centred on +Y, facing out: a decal on a round hull.
+fn curved_patch(r: f32, w: f32, h: f32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let n = 10;
+    let span = w / r;
+    let (mut pos, mut nrm, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=n {
+        let u = i as f32 / n as f32;
+        let a = (u - 0.5) * span;
+        let out = Vec3::new(a.sin(), a.cos(), 0.0);
+        for (v, z) in [(0.0f32, -h * 0.5), (1.0, h * 0.5)] {
+            pos.push((out * r + Vec3::Z * z).to_array());
+            nrm.push(out.to_array());
+            uv.push([u, v]);
+        }
+    }
+    for i in 0..n as u32 {
+        let b = i * 2;
+        idx.extend([b, b + 2, b + 1, b + 1, b + 2, b + 3]);
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// A ship of faction `f`'s logo, under its model `root`: on top of its
+/// cabin's port section (its ports are at the sides and the keel),
+/// wrapped round the hull.
+pub fn ship_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, class: usize, f: u8) {
+    let spec = crate::ships::CLASSES[class].spec();
+    let lay = spec.layout();
+    let r = spec.cabin.section_r(spec.cabin_r);
+    let len = lay.ports_to - lay.ports_from;
+    let size = (r * 1.1).min(len * 0.8);
+    let m = decal_material(materials, images, f);
+    let e = commands
+        .spawn((
+            Mesh3d(meshes.add(curved_patch(r + 0.03, size, size))),
+            MeshMaterial3d(m),
+            // (sprayed a little off the top, to one side or the other)
+            Transform::from_xyz(0.0, 0.0, (lay.ports_from + lay.ports_to) * 0.5).with_rotation(Quat::from_rotation_z(if class % 2 == 0 { 0.35 } else { -0.35 })),
+            bevy::light::NotShadowCaster,
+        ))
+        .id();
+    commands.entity(root).add_child(e);
+}
+
+/// A station of faction `f`'s tag: sprayed on a module's hull (radius
+/// `r`) where `at` puts it, `size` across.
+#[allow(clippy::too_many_arguments)]
+pub fn station_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, f: u8, at: Transform, r: f32, size: f32) {
+    let m = decal_material(materials, images, f);
+    let e = commands.spawn((Mesh3d(meshes.add(curved_patch(r, size, size))), MeshMaterial3d(m), at, bevy::light::NotShadowCaster)).id();
+    commands.entity(root).add_child(e);
+}
+
+/// The factions' logos, made once.
+#[derive(Resource)]
+pub struct Logos(pub Vec<Handle<Image>>);
+
+pub fn make_logos(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    commands.insert_resource(Logos((0..N_FACTIONS).map(|f| images.add(logo(f))).collect()));
+}
+
+/// The Factions screen (U): open or not.
+#[derive(Resource, Default)]
+pub struct FactionScreen {
+    pub open: bool,
+}
+
+#[derive(Component)]
+pub struct FactionRoot;
+/// a faction's standing on the screen: its bar, its figure
+#[derive(Component)]
+pub struct StandingFill(usize);
+#[derive(Component)]
+pub struct StandingText(usize);
+
+const GREEN: Color = Color::srgb(0.55, 1.0, 0.65);
+const DIM: Color = Color::srgb(0.5, 0.65, 0.58);
+
+/// The screen (hidden): a card for each faction, its logo, name, what it
+/// does, a line about it, and where the player stands with it.
+pub fn spawn_screen(mut commands: Commands, logos: Res<Logos>) {
+    commands.insert_resource(FactionScreen::default());
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(18.0)),
+                row_gap: Val::Px(8.0),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.0, 0.02, 0.03)),
+            GlobalZIndex(30),
+            FactionRoot,
+        ))
+        .with_children(|r| {
+            r.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|h| {
+                h.spawn((Text::new("FACTIONS"), TextFont::from_font_size(22.0), TextColor(Color::srgb(1.0, 0.8, 0.4))));
+                h.spawn((Text::new("U or Esc: close"), TextFont::from_font_size(13.0), TextColor(DIM)));
+            });
+            r.spawn((Text::new("Six corporations run the galaxy, two each mining, trading and policing it; the pirates prey on them all. Selling at a faction's station raises your standing with it; destroying its ships drops it hard. Those who dislike you are quick to attack, and their stations turn you away."), TextFont::from_font_size(13.0), TextColor(DIM)));
+            // (the cards in a box of the screen's size, scrolling on a small
+            // window)
+            crate::scroll::scroll_box(r, Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), ..default() }, (), |r| {
+            for (k, f) in FACTIONS.iter().enumerate() {
+                let col = Color::srgb(f.colour[0], f.colour[1], f.colour[2]);
+                r.spawn((
+                    Node { column_gap: Val::Px(14.0), align_items: AlignItems::Center, padding: UiRect::all(Val::Px(8.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                    BorderColor::all(col.with_alpha(0.5)),
+                    BackgroundColor(Color::srgba(0.0, 0.05, 0.03, 0.92)),
+                ))
+                .with_children(|c| {
+                    c.spawn((ImageNode { image: logos.0[k].clone(), color: col, ..default() }, Node { width: Val::Px(LOGO as f32), height: Val::Px(LOGO as f32), flex_shrink: 0.0, ..default() }));
+                    c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() }).with_children(|t| {
+                        t.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|n| {
+                            n.spawn((Text::new(f.name), TextFont::from_font_size(16.0), TextColor(col)));
+                            n.spawn((Text::new(format!("{} - {}", f.tag, f.kind.label())), TextFont::from_font_size(13.0), TextColor(DIM)));
+                        });
+                        t.spawn((Text::new(f.about), TextFont::from_font_size(12.0), TextColor(Color::srgb(0.6, 0.75, 0.66))));
+                    });
+                    // the standing: a bar from -100 to 100, a mark at 0
+                    c.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), width: Val::Px(230.0), flex_shrink: 0.0, ..default() }).with_children(|s| {
+                        s.spawn((Text::new(""), TextFont::from_font_size(13.0), TextColor(GREEN), StandingText(k)));
+                        s.spawn((Node { height: Val::Px(8.0), border: UiRect::all(Val::Px(1.0)), ..default() }, BorderColor::all(GREEN.with_alpha(0.35)), BackgroundColor(GREEN.with_alpha(0.08)))).with_children(|b| {
+                            b.spawn((Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Px(0.0), height: Val::Percent(100.0), width: Val::Percent(0.0), ..default() }, BackgroundColor(GREEN), StandingFill(k)));
+                            b.spawn((Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Px(-2.0), width: Val::Px(1.0), height: Val::Px(10.0), ..default() }, BackgroundColor(DIM)));
+                        });
+                    });
+                });
+            }
+            });
+        });
+}
+
+/// U opens and closes the screen (Esc closes it); fill in the standings.
+#[allow(clippy::type_complexity)]
+pub fn update(
+    keys: Res<ButtonInput<KeyCode>>,
+    ship: Res<crate::player::Ship>,
+    mut screen: ResMut<FactionScreen>,
+    mut root: Single<&mut Node, (With<FactionRoot>, Without<StandingFill>)>,
+    mut fills: Query<(&StandingFill, &mut Node, &mut BackgroundColor), Without<FactionRoot>>,
+    mut texts: Query<(&StandingText, &mut Text, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::KeyU) {
+        screen.open = !screen.open;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        screen.open = false;
+    }
+    let want = if screen.open { Display::Flex } else { Display::None };
+    if root.display != want {
+        root.display = want;
+    }
+    if !screen.open {
+        return;
+    }
+    for (f, mut node, mut bg) in fills.iter_mut() {
+        let s = ship.standing[f.0];
+        let k = (s / 100.0).clamp(-1.0, 1.0);
+        // (from the middle out: right for good, left for bad)
+        let (left, width) = if k >= 0.0 { (50.0, k * 50.0) } else { (50.0 + k * 50.0, -k * 50.0) };
+        node.left = Val::Percent(left);
+        node.width = Val::Percent(width);
+        bg.0 = colour(s);
+    }
+    for (f, mut t, mut c) in texts.iter_mut() {
+        let s = ship.standing[f.0];
+        let line = format!("{:+.0}  {}", s, word(s));
+        if t.0 != line {
+            t.0 = line;
+        }
+        c.0 = colour(s);
+    }
+}
+
+#[cfg(test)]
+mod dump {
+    /// (writes the graffiti out, to look at)
+    #[test]
+    #[ignore]
+    fn dump_graffiti() {
+        for k in 0..super::N_FACTIONS {
+            let img = super::graffiti(k);
+            std::fs::write(format!("{}/g{k}.rgba", std::env::var("OUT").unwrap()), img.data.unwrap()).unwrap();
+        }
+    }
+}
