@@ -743,6 +743,11 @@ fn run(
                     ship.target_ship = near;
                 }
             }
+            // drone 1 sent to mine the targeted asteroid
+            "dmine" => {
+                let mut m = crate::player::Message::default();
+                crate::drone::give_order(&mut extra.0, 0, 0, &model, &ship, &extra.9, clock.t, &mut m);
+            }
             // the farthest ship in flight targeted
             "tfar" => {
                 if let Some(f) = fleet.as_ref() {

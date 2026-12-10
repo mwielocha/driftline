@@ -1199,11 +1199,11 @@ pub fn fly(
         u.last_t = t;
         u.pos = pos;
         u.rot = pose(face, upright);
-        // the view's frame: standing, up along its tower (away from the
-        // ground)
+        // the view's frame: standing, up away from the ground (over the
+        // rock its tower, -Z, points down at it)
         u.view = match (upright, u.job) {
             (Some(_), Job::Mine(_)) => {
-                let y = u.rot * Vec3::NEG_Z;
+                let y = u.rot * Vec3::Z;
                 let z = u.rot * Vec3::Y;
                 Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z))
             }
@@ -2109,13 +2109,15 @@ pub fn dust(
                     MeshMaterial3d(material.clone()),
                     Transform::from_scale(Vec3::ZERO),
                     NotShadowCaster,
+                    // (low on the rock, spreading out along it, hardly
+                    // rising: the drone hovers clear above it)
                     DustPuff {
                         drone: i,
-                        from: out * r(0.0, 0.9) + Vec3::Y * (ground + 0.3),
-                        drift: out * r(1.2, 3.5) + Vec3::Y * r(0.2, 1.4),
+                        from: out * r(0.3, 1.2) + Vec3::Y * (ground - 0.6),
+                        drift: out * r(1.8, 4.5) + Vec3::Y * r(0.0, 0.25),
                         born: now,
                         life: r(3.0, 5.0),
-                        size: (r(0.5, 0.9), r(3.0, 5.0)),
+                        size: (r(0.4, 0.8), r(1.6, 2.8)),
                         colour,
                         alpha: r(0.4, 0.6),
                         material,
