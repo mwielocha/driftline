@@ -80,6 +80,8 @@ fn key(name: &str) -> Option<KeyCode> {
         "F4" => KeyCode::F4,
         "Esc" => KeyCode::Escape,
         "Space" => KeyCode::Space,
+        "BracketRight" | "]" => KeyCode::BracketRight,
+        "BracketLeft" | "[" => KeyCode::BracketLeft,
         _ => {
             let c = name.chars().next()?;
             if name.len() != 1 {
@@ -882,5 +884,21 @@ fn run(
             }
             _ => warn!("devscript: unknown action {a}"),
         }
+    }
+}
+
+/// (Dev: with DRIFTLINE_FPS set, the frame time logged every 60 frames:
+/// the average and the worst, ms.)
+pub fn frame_times(time: Res<Time>, clock: Option<Res<crate::player::SimClock>>, mut acc: Local<(u32, f32, f32)>) {
+    if std::env::var_os("DRIFTLINE_FPS").is_none() {
+        return;
+    }
+    let ms = time.delta_secs() * 1000.0;
+    acc.0 += 1;
+    acc.1 += ms;
+    acc.2 = acc.2.max(ms);
+    if acc.0 == 60 {
+        eprintln!("frame: {:.1} ms avg, {:.1} ms worst, time x{}", acc.1 / 60.0, acc.2, clock.map_or(0.0, |c| c.accel));
+        *acc = (0, 0.0, 0.0);
     }
 }
