@@ -669,7 +669,7 @@ the same autopilot and docking computer as yours: the planet's distance
 from the star, a day or more. A ship coming out of its jump within your
 sensors' reach is announced ("JUMP-IN: ... has come out of a jump, 61 km
 off"; "JUMP-IN YOUR BOUNTY" if it is the pirate you are after) and time
-drops to x1. Raiders come through the jump point the same way: out of
+drops to x1, every time, a ship seen here before and back again too. Raiders come through the jump point the same way: out of
 their jump there, a fix taken, then to their wait, by the jump point or
 in off the station (flying in to it as the traffic does). And whenever
 the pirate you have a bounty on jumps into the system you are in, wherever
@@ -723,9 +723,9 @@ horizon opens, and everything is drawn into that point until it whites
 out; the ship jumps at the flash, and the view cuts to the new system.
 Every jump ends at the system's jump point (see below), the ship facing
 the star. The star comes rushing in from far off to the middle of the
-screen, a point growing to a big disc in a second and a half, braking,
-holds a moment, then eases back to the size it is from the jump point
-(it is drawn closer or further off than it is; nothing else moves). It is a
+screen, a point growing to its full size in a second and a half,
+braking into place (it is drawn further off than it is, closing in;
+nothing else moves). It is a
 full-screen shader
 (game/assets/shaders/jump_lens.wgsl): a point-mass gravitational lens at the
 middle of the screen, with spiral streaks towards it; the picture is

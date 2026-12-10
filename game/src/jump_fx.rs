@@ -4,9 +4,9 @@
 //! opens at the centre, and everything is drawn into that point until it
 //! whites out. The ship jumps at the flash, and the view cuts to the new
 //! system, the ship facing its star: the star comes rushing in from far
-//! off, a point growing to a big disc at the middle of the screen, fast
-//! at first and braking, then easing back to the size it is where the
-//! ship came out (player.rs draws it further off than it is, closing in).
+//! off, a point growing to its full size at the middle of the screen,
+//! fast at first and braking into place (player.rs draws it further off
+//! than it is, closing in).
 //!
 //! The effect is a full-screen shader (assets/shaders/jump_lens.wgsl)
 //! after the scene is drawn: a gravitational lens at the middle of the
@@ -20,16 +20,9 @@ use bevy::window::PrimaryWindow;
 
 /// real seconds of the fall before the jump, and of the star's arrival
 pub const COLLAPSE_SECS: f32 = 4.0;
-pub const ARRIVE_SECS: f32 = 3.4;
-/// of the arrival: the rush in, then the hold close by (the rest the
-/// star easing back to where it is)
-const RUSH_SECS: f32 = 1.6;
-const HOLD_SECS: f32 = 0.5;
-/// the star starts this many times further off than where it comes in to
+pub const ARRIVE_SECS: f32 = 1.6;
+/// the star starts this many times further off than it is
 const ARRIVE_FROM: f64 = 300.0;
-/// how big the star comes in to: its radius this far across the view
-/// (in radians), when it is smaller than that where it is
-pub const ARRIVE_ANGLE: f64 = 0.08;
 
 /// The lens, on the ship's camera.
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType)]
@@ -95,24 +88,14 @@ impl JumpSeq {
         self.stage != Stage::Idle
     }
     /// While the star arrives: how many times further off than it is to
-    /// draw it, `near` the factor that brings it in to a big disc (1 when
-    /// it is that big already). Its distance falls geometrically, the rate
-    /// easing off, so it comes in at a tremendous speed and brakes, close
-    /// and big; holds; then eases back to where it really is.
-    pub fn star_distance_factor(&self, near: f64) -> f64 {
+    /// draw it. Its distance falls geometrically, the rate easing off, so
+    /// it comes in at a tremendous speed and brakes into place.
+    pub fn star_distance_factor(&self) -> f64 {
         match self.stage {
             Stage::Arrive => {
-                let near = near.clamp(1e-6, 1.0);
-                if self.t < RUSH_SECS {
-                    let u = (self.t / RUSH_SECS).clamp(0.0, 1.0) as f64;
-                    let k = 1.0 - (1.0 - u).powi(3);
-                    near * ARRIVE_FROM.powf(1.0 - k)
-                } else {
-                    let span = (ARRIVE_SECS - RUSH_SECS - HOLD_SECS).max(1e-3);
-                    let u = ((self.t - RUSH_SECS - HOLD_SECS) / span).clamp(0.0, 1.0) as f64;
-                    let k = u * u * (3.0 - 2.0 * u);
-                    near.powf(1.0 - k)
-                }
+                let u = (self.t / ARRIVE_SECS).clamp(0.0, 1.0) as f64;
+                let k = 1.0 - (1.0 - u).powi(3);
+                ARRIVE_FROM.powf(1.0 - k)
             }
             _ => 1.0,
         }

@@ -1977,13 +1977,8 @@ pub fn place_visuals(
     seq: Res<crate::jump_fx::JumpSeq>,
 ) {
     // just after a jump the star is drawn further off, rushing in
+    let star_far = seq.star_distance_factor();
     let t = clock.t;
-    let star_far = seq.star_distance_factor({
-        let s = model.stars().next().unwrap_or(0);
-        let d = (model.state(s, t).0 - ship.pos).length();
-        let want = model.bodies[s].radius / crate::jump_fx::ARRIVE_ANGLE.tan();
-        (want / d.max(1.0)).min(1.0)
-    });
     for (bv, mut tr, mut vis, point) in bodies.iter_mut() {
         if bv.0 >= model.bodies.len() {
             continue;
