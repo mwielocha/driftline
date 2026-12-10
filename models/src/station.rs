@@ -569,6 +569,12 @@ impl Builder {
         // the adapter from the port, and the spine
         self.add(Mat::Metal, lathe(&[(1.0, 0.0), (1.0, 0.8), (0.6, start), (0.0, start)], 24), t);
         self.add_beam(Mat::Metal, at, at + dir * len, 0.7);
+        // (a big rack's middle, round the spine: a solid core its length,
+        // not a hollow shaft to see down)
+        if big {
+            let (z0, z1) = (start - gap * 0.5, len + 0.05);
+            self.add(Mat::Metal, Mesh::from(Cuboid::new(cw - 0.3, cw - 0.3, z1 - z0)), t.mul_transform(Transform::from_xyz(0.0, 0.0, (z0 + z1) * 0.5)));
+        }
         let slots: Vec<(f32, f32)> = if big {
             let o = [-cw - 0.05, 0.0, cw + 0.05];
             o.iter().flat_map(|&a| o.iter().map(move |&b| (a, b))).filter(|&(a, b)| a != 0.0 || b != 0.0).collect()
