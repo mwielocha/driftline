@@ -81,7 +81,7 @@ pub const SLOTS: usize = 5;
 
 /// the folder the games are saved in (an older single save moved into
 /// slot 1)
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| PathBuf::from("."), PathBuf::from);
     let d = home.join(".driftline");
     let (old, first) = (d.join("save.bin"), d.join("save1.bin"));
