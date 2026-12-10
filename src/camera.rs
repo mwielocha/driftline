@@ -77,6 +77,14 @@ impl View {
         self.dist += (want - self.dist) * (dt * 1.5).min(1.0);
     }
 
+    /// Outside, behind the ship (whose nose points along `fwd`), a little
+    /// above it and off to one side, looking past it the way it points.
+    pub fn behind(&mut self, fwd: Vec3) {
+        let f = fwd.normalize_or(Vec3::NEG_Z);
+        self.yaw = (-f.x).atan2(-f.z) + 0.3;
+        self.pitch = f.y.clamp(-1.0, 1.0).asin() - 0.22;
+    }
+
     /// how far the camera is from the ship it orbits
     pub fn orbit_dist(&self) -> f32 {
         self.dist
@@ -357,4 +365,14 @@ pub fn place(
         }
         **crosshair = Visibility::Inherited;
     }
+}
+
+/// A jump arriving, the outside view on: the camera put behind the ship
+/// (turned to the star), so the star is seen rushing in past it.
+pub fn behind_on_arrival(seq: Res<crate::jump_fx::JumpSeq>, ship: Res<Ship>, mut view: ResMut<View>, mut was: Local<bool>) {
+    let arriving = seq.stage == crate::jump_fx::Stage::Arrive;
+    if arriving && !*was && view.external {
+        view.behind((ship.rot * bevy::math::DVec3::NEG_Z).as_vec3());
+    }
+    *was = arriving;
 }

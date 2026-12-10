@@ -39,7 +39,7 @@ fn locked_on(fleet: &crate::npc::Fleet, ship: &Ship, t: f64) -> bool {
             return false;
         }
         let d = (p - ship.pos).length();
-        (!n.arms.missiles.is_empty() && d < crate::weapons::LOCK_RANGE) || (n.arms.railgun > 0 && d < crate::railgun::NPC_RAIL_RANGE) || (!n.arms.turrets.is_empty() && d < crate::pds::PDS_RANGE)
+        (!n.arms.missiles.is_empty() && d < crate::pds::NPC_FIRE_RANGE) || (n.arms.railgun > 0 && d < crate::railgun::NPC_RAIL_RANGE) || (!n.arms.turrets.is_empty() && d < crate::pds::PDS_RANGE)
     })
 }
 

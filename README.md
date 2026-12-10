@@ -74,10 +74,9 @@ handle its push ahead or astern, the main engine's too, and the knob
 turning as it rolls, up to 60 degrees at full rate; under them a line
 on the main engine),
 Systems (the ship's profile, its hull and each system's durability,
-credits and cargo; on the profile two switches, a box round the engines,
-ENGINE, that switches the main engine off and on (amber while off), and
-one round the front of the cabin, LIGHTS, the headlights (lit while on);
-a click elsewhere on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; every ship of the traffic coming into sensor range, 100 km, gets a line, "In range: its name (class, kind, faction), how far", those docked only once they leave port; on the station and ship screens, which hide the
+credits and cargo; under the profile the main engine's switch, Main
+engine off / on (0, amber while off), and the headlights', Headlights
+(9, lit while on); a click on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; every ship of the traffic coming into sensor range, 300 km, gets a line, "In range: its name (class, kind, faction), how far", those docked only once they leave port; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
 screen, autopilot, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is, in a short box
@@ -100,7 +99,7 @@ behind (no target picked, no camera turned).
 | W / S | main engine / retro thrusters (a tenth of the main engine); with the main engine off, forward / back on the attitude thrusters |
 | A / D | fire the left / right thruster: the ship goes right / left (as the forward view has it); or drag the stick in the Maneuvering Thrusters window |
 | Z / X | fire the bottom / top thruster: the ship goes up / down (held, each thruster on the keys builds up to full thrust in 1.2 s, and stops when let go) |
-| 0 | main engine off / on (or a click on the ENGINE box round the engines on the Systems window's profile, amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
+| 0 | main engine off / on (or Main engine off / on under the Systems window's profile, amber while off): off, W and S push on the thrusters alone, for fine control of the speed, the aft nozzles on the thruster quads puffing; it comes on again on undocking |
 | arrows | pitch and yaw |
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
@@ -112,12 +111,12 @@ behind (no target picked, no camera turned).
 | V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | autopilot: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
-| C | cockpit (from the capsule's tip) / outside view |
+| C | cockpit (from the capsule's tip) / outside view (arriving from a jump in it, the camera goes behind the ship and a little above, so the star is seen rushing in past it) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
-| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 100 km |
+| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Containers); ships and containers within 300 km |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
@@ -127,7 +126,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or a click on the LIGHTS box at the front of the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from a lamp under the cabin that glows while they are on (a soft halo round it, its light on the hull near) |
+| 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from a lamp under the cabin that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue, each missile waiting its turn and then released after its bay's delay (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
@@ -636,7 +635,7 @@ hold near the station until one frees up, and so must you: the docking
 computer says so, and the autopilot stops short and switches off. Ships
 in other systems run on a timetable, so the traffic carries on while you
 are away; jumping in brings them to life where the timetable has them.
-Their names show next to them within 100 km (docked ones only up close).
+Their names show next to them within 300 km (docked ones only up close).
 
 Ships can be targeted: click one (or its label), or Tab through everything
 in range. The Target window (top right, its text always the same height; the
@@ -907,7 +906,7 @@ three marks:
 
 Firing is with the mouse. With a targeting computer too, target a ship
 (Tab, ctrl for ships only, or a click) and lock on (K or the Lock
-button: two seconds, within 100 km; the lock then holds on that ship,
+button: two seconds, within 300 km; the lock then holds on that ship,
 whatever else you target, until it goes out of range; K on it again lets
 go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
@@ -1266,7 +1265,7 @@ the raiders head home.
 
 The Messages window keeps to what is near: others' fights (hits, systems
 damaged, ships destroyed, missiles shot down) are reported only within
-your sensors' reach (100 km), distress calls only within ten million km;
+100 km of you, distress calls only within ten million km;
 anything to do with you (your hits and kills, missiles at you, ships
 coming for you) always.
 
