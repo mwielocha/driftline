@@ -3513,7 +3513,8 @@ mod tests {
         }
         let (mut mined, mut laden) = (false, false);
         let mut t = 0.0;
-        while t < 10.0 * 3600.0 && !(mined && laden) {
+        // (however far its rocks lie: days, in some systems)
+        while t < 6.0 * 86_400.0 && !(mined && laden) {
             t += 30.0;
             fleet.advance(&mut model, held, false, t);
             for l in &fleet.live {
@@ -3522,7 +3523,8 @@ mod tests {
                 laden |= n.miner && matches!(l.mode, Mode::Arriving(_)) && n.cargo.iter().sum::<u32>() > 0;
             }
         }
-        assert!(mined, "no miner got to work");
+        let here = fleet.npcs.iter().filter(|n| n.miner && n.leg.sys() == model.index).count();
+        assert!(mined, "no miner got to work ({here} miners here)");
         assert!(laden, "no miner came home with ore");
     }
 

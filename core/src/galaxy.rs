@@ -81,7 +81,7 @@ pub struct Galaxy {
 }
 
 /// systems in the galaxy, and its radius, ly
-pub const N_SYSTEMS: usize = 1200;
+pub const N_SYSTEMS: usize = 2000;
 pub const GALAXY_R: f64 = 126.0;
 /// the least distance between two systems, ly
 const MIN_GAP: f64 = 2.5;
@@ -463,6 +463,14 @@ pub fn make_name(rng: &mut Rng) -> String {
 const ROMAN: &[&str] = &["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 pub fn generate_galaxy(seed: u64) -> Galaxy {
+    generate_galaxy_shaped(seed, Z_MAX, N_SYSTEMS, GALAXY_R)
+}
+
+/// how far out of the galactic plane a system lies at most (at the
+/// middle; half that at the rim), ly
+const Z_MAX: f64 = 12.0;
+
+fn generate_galaxy_shaped(seed: u64, z_max: f64, n_systems: usize, galaxy_r: f64) -> Galaxy {
     let mut rng = Rng::new(seed);
     let mut systems: Vec<StarSystem> = Vec::new();
     let mut names = std::collections::HashSet::new();
@@ -470,22 +478,23 @@ pub fn generate_galaxy(seed: u64) -> Galaxy {
     let cell = |p: DVec2| ((p.x / MIN_GAP).floor() as i64, (p.y / MIN_GAP).floor() as i64);
     let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
     let mut tries = 0;
-    while systems.len() < N_SYSTEMS && tries < N_SYSTEMS * 60 {
+    while systems.len() < n_systems && tries < n_systems * 60 {
         tries += 1;
         // a disc, denser towards the middle
-        let r = GALAXY_R * rng.f64().powf(0.7);
+        let r = galaxy_r * rng.f64().powf(0.7);
         let a = rng.range(0.0, std::f64::consts::TAU);
         let flat = DVec2::new(r * a.cos(), r * a.sin());
+        // the height comes from its own hash: up to `z_max` out of the
+        // plane, half that at the rim
+        let h = (hash2(seed ^ 0x4E16_47, tries as u64) % 10_000) as f64 / 10_000.0;
+        let z = (h * 2.0 - 1.0) * z_max * (1.0 - 0.5 * r / galaxy_r);
+        let pos = flat.extend(z);
+        // (no two closer than `MIN_GAP`, in space: one may lie over another)
         let (cx, cy) = cell(flat);
-        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| grid.get(&(cx + dx, cy + dy)).is_some_and(|v| v.iter().any(|&j| systems[j].pos.truncate().distance(flat) < MIN_GAP))));
+        let crowded = (-1..=1).any(|dx| (-1..=1).any(|dy| grid.get(&(cx + dx, cy + dy)).is_some_and(|v| v.iter().any(|&j| systems[j].pos.distance(pos) < MIN_GAP))));
         if crowded {
             continue;
         }
-        // the height comes from its own hash: up to 4 ly out of the plane,
-        // less at the rim
-        let h = (hash2(seed ^ 0x4E16_47, systems.len() as u64) % 10_000) as f64 / 10_000.0;
-        let z = (h * 2.0 - 1.0) * 4.0 * (1.0 - 0.5 * r / GALAXY_R);
-        let pos = flat.extend(z);
         let name = make_name(&mut rng);
         if !names.insert(name.clone()) {
             continue;

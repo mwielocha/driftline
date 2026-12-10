@@ -89,9 +89,6 @@ pub struct MapState {
     profile_for: Option<usize>,
     /// star colours, worked out once
     star_colours: Vec<[f32; 3]>,
-    /// where the bands meet: a short line across each jump between two
-    /// systems of different bands, halfway, in the inner band's colour
-    band_edges: Vec<(DVec3, DVec3, galaxy::Band)>,
     /// where each band's name goes (a system well inside it)
     band_labels: Vec<(galaxy::Band, DVec3)>,
     /// the system picked on the galaxy map, when it is not the one the
@@ -135,7 +132,6 @@ impl Default for MapState {
             drag: 0.0,
             profile_for: None,
             star_colours: Vec::new(),
-            band_edges: Vec::new(),
             band_labels: Vec::new(),
             remote: None,
             remote_pick: None,
@@ -888,9 +884,7 @@ pub fn draw(
         return;
     }
     if map.band_labels.is_empty() {
-        let (edges, labels) = band_layout(&galaxy);
-        map.band_edges = edges;
-        map.band_labels = labels;
+        map.band_labels = band_labels(&galaxy);
     }
     if map.star_colours.len() != galaxy.systems.len() {
         map.star_colours = galaxy
@@ -953,7 +947,7 @@ pub fn draw(
     match map.mode {
         MapMode::Galaxy => {
             fit_galaxy(&mut map, &galaxy, &model);
-            help.0 = "the bands out from the Foundation (key, top left): zoomed out, the stars in their colours; closer in, their borders   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
+            help.0 = "the bands out from the Foundation (key, top left): zoomed out, the stars in their colours   left drag: turn   right or middle drag, or shift + left drag: move   scroll: zoom   click: pick a system (in reach: jump destination, J jumps)   arrows: next map   M: close".into();
             let here = galaxy.systems[model.index].pos;
             let reach = reach(&ship);
             let view = galaxy_view(&map, size);
@@ -1016,16 +1010,8 @@ pub fn draw(
             if let Some(d) = ship.jump_dest {
                 line3(&mut gizmos, here, galaxy.systems[d].pos, AMBER);
             }
-            // the bands: their borders, each across the jumps between two
-            // bands, in the inner one's colour; their names; the
+            // the bands: their names; the
             // Foundation's systems ringed in gold; a key, top left
-            // (zoomed out, the stars in their bands' colours show the bands;
-            // closer in, the borders)
-            if map.g_dist <= 45.0 {
-                for &(p, q, band) in &map.band_edges {
-                    line3(&mut gizmos, p, q, band_colour(band).with_alpha(0.75));
-                }
-            }
             for &(band, at) in &map.band_labels {
                 if let Some((p, _)) = view.project(at) {
                     label(&mut commands, p + Vec2::new(-40.0, -8.0), band.name().to_uppercase(), 13.0, band_colour(band));
@@ -1622,26 +1608,10 @@ fn band_colour(b: galaxy::Band) -> Color {
     }
 }
 
-/// The bands' borders (a short line across every jump between systems of
-/// two bands, halfway along it, in the galactic plane) and where each
-/// band's name goes: a system of it well inside, each band's toward its
-/// own side of the galaxy so the names stand apart.
-fn band_layout(galaxy: &Galaxy) -> (Vec<(DVec3, DVec3, galaxy::Band)>, Vec<(galaxy::Band, DVec3)>) {
+/// Where each band's name goes: a system of it well inside, each band's
+/// toward its own side of the galaxy so the names stand apart.
+fn band_labels(galaxy: &Galaxy) -> Vec<(galaxy::Band, DVec3)> {
     let flat = |p: DVec3| DVec3::new(p.x, p.y, 0.0);
-    let mut edges = Vec::new();
-    for (i, a) in galaxy.systems.iter().enumerate() {
-        for (j, d) in galaxy::neighbours(&galaxy.systems, i, galaxy::JUMP_RANGE) {
-            let b = &galaxy.systems[j];
-            if j <= i || a.band == b.band {
-                continue;
-            }
-            let inner = if (a.band as u8) < (b.band as u8) { a.band } else { b.band };
-            let (pa, pb) = (flat(a.pos), flat(b.pos));
-            let mid = (pa + pb) * 0.5;
-            let across = (pb - pa).cross(DVec3::Z).normalize_or_zero() * d * 0.45;
-            edges.push((mid - across, mid + across, inner));
-        }
-    }
     let core = galaxy.systems[galaxy.core].pos;
     let mut labels = Vec::new();
     for (k, band) in galaxy::Band::ALL.into_iter().enumerate() {
@@ -1657,5 +1627,5 @@ fn band_layout(galaxy: &Galaxy) -> (Vec<(DVec3, DVec3, galaxy::Band)>, Vec<(gala
         let at = of.iter().min_by(|x, y| flat(x.pos).distance(want).total_cmp(&flat(y.pos).distance(want))).map(|s| flat(s.pos)).unwrap();
         labels.push((band, at));
     }
-    (edges, labels)
+    labels
 }
