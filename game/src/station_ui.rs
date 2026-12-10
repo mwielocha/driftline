@@ -57,6 +57,9 @@ pub(crate) const SELECTED: Color = Color::srgba(0.12, 0.34, 0.2, 1.0);
 pub enum Tab {
     Station,
     Market,
+    /// the hull and the systems mended: those inside at any station, the
+    /// hull and those out on it at a shipyard
+    Repairs,
     Shipyard,
     /// the station's mission board
     Missions,
@@ -71,8 +74,6 @@ pub enum Yard {
     Weapons,
     /// the missile racks
     Ordnance,
-    /// the hull and the systems mended
-    Repair,
 }
 
 /// A 3D view's orbit round its model.
@@ -135,8 +136,12 @@ impl StationScreen {
     /// ships, systems, weapons & modules, ordnance
     pub fn dev_page(&mut self, k: usize) {
         self.open = true;
-        self.tab = if k == 6 { Tab::Missions } else { [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)] };
-        self.yard = if k == 7 { Yard::Repair } else { [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)] };
+        self.tab = match k {
+            6 => Tab::Missions,
+            7 => Tab::Repairs,
+            _ => [Tab::Station, Tab::Market, Tab::Shipyard][k.min(2)],
+        };
+        self.yard = [Yard::Ships, Yard::Systems, Yard::Weapons, Yard::Ordnance][k.saturating_sub(2).min(3)];
     }
 
     /// on the shipyard
@@ -145,9 +150,9 @@ impl StationScreen {
         self.tab == Tab::Missions
     }
 
-    /// on the shipyard's Repairs tab
+    /// on the Repairs tab
     pub(crate) fn on_repairs(&self) -> bool {
-        self.tab == Tab::Shipyard && self.yard == Yard::Repair
+        self.tab == Tab::Repairs
     }
 
     pub(crate) fn on_shipyard(&self) -> bool {
@@ -169,7 +174,6 @@ impl StationScreen {
                 self.turret = None;
             }
             Yard::Ships => self.pick = k,
-            Yard::Repair => {}
         }
     }
 
@@ -409,7 +413,6 @@ pub enum Gate {
     /// the turret picked's magazine filled; every turret's
     AmmoFill,
     AmmoAll,
-    Repair,
     /// the tank filled from the market
     Refuel,
     /// the mission board's offer picked, taken on
@@ -509,10 +512,6 @@ pub fn gate_buttons(
             Gate::MissionAccept => {
                 let st = model.station_info(ship.station);
                 missions.offer(model.index, &st.name, screen.mission).is_some_and(|m| missions.cannot(m, &ship).is_none())
-            }
-            Gate::Repair => {
-                let cost = repair_cost(&ship);
-                cost > 0 && ship.credits >= cost
             }
             Gate::SlotFit | Gate::SlotClear | Gate::RackBuy | Gate::RackFill | Gate::RackSell | Gate::AmmoFill | Gate::AmmoAll => crate::yard::gate(&ship, &screen, *gate),
             Gate::Refuel => {
@@ -687,11 +686,6 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                     crate::player::undock(&model, clock.t, &mut ship, &mut msg);
                 }
             });
-            button(h, "", (DynLabel::Repair, Gate::Repair)).observe(|ev: On<PointerClick>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>| {
-                if left(&ev) && ship.docked {
-                    repair(&mut ship, &mut msg);
-                }
-            });
             button(h, "Your ship (I)", ()).observe(|ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                 if left(&ev) {
                     screen.open = false;
@@ -707,7 +701,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 
         // the tabs, and what the ship has at the far end of their row
         r.spawn(Node { column_gap: Val::Px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|t| {
-            for (tab, label) in [(Tab::Station, "Station"), (Tab::Market, "Market"), (Tab::Shipyard, "Shipyard"), (Tab::Missions, "Missions")] {
+            for (tab, label) in [(Tab::Station, "Station"), (Tab::Market, "Market"), (Tab::Repairs, "Repairs"), (Tab::Shipyard, "Shipyard"), (Tab::Missions, "Missions")] {
                 button(t, label, TabButton(tab)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                     if left(&ev) {
                         screen.tab = tab;
@@ -721,6 +715,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         r.spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|pages| {
             station_page(pages, station_image);
             market_page(pages);
+            repairs_page(pages);
             crate::missions::page(pages);
             shipyard_page(pages, ship_image, module_image, own_image);
         });
@@ -930,12 +925,34 @@ const SHIP_COLUMNS: [(f32, &str); 9] = [
     (80.0, "price, cr"),
 ];
 
+/// The Repairs page: the ship's profile, its systems marked by how whole
+/// they are, and what needs mending, each with its price (what can't be
+/// mended here, without a shipyard, saying so).
+fn repairs_page(pages: &mut ChildSpawnerCommands) {
+    pages
+        .spawn((Node { display: Display::None, column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }, Page(Tab::Repairs)))
+        .with_children(|row| {
+            row.spawn(panel(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), padding: UiRect::all(Val::Px(14.0)), flex_shrink: 0.0, ..default() })).with_children(|l| {
+                l.spawn((Text::new("YOUR SHIP"), text(13.0, DIM)));
+                crate::status::spawn_profile(l, 2.0);
+                l.spawn((Text::new("Each system out on the hull is marked, green (whole) through amber to red (wrecked); the profile is tinted by the hull's state."), text(12.0, DIM), Node { max_width: Val::Px(700.0), ..default() }));
+            });
+            crate::scroll::scroll_box(row, Node { flex_grow: 1.0, min_width: Val::Px(300.0), padding: UiRect::all(Val::Px(12.0)), ..default() }, BackgroundColor(PANEL), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }, (), crate::status::spawn_repairs);
+        });
+}
+
+/// Whether the station has a shipyard (not just an outfitter's): the hull
+/// and the systems out on it are mended there.
+pub(crate) fn has_yard(st: &crate::galaxy::StationInfo) -> bool {
+    st.shipyard || DEV_ALL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn shipyard_page(pages: &mut ChildSpawnerCommands, image: Handle<Image>, module_image: Handle<Image>, own_image: Handle<Image>) {
     pages
         .spawn((Node { display: Display::None, flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }, Page(Tab::Shipyard)))
         .with_children(|p| {
             p.spawn(Node { column_gap: Val::Px(6.0), ..default() }).with_children(|t| {
-                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Systems, "Systems"), (Yard::Weapons, "Weapons & modules"), (Yard::Ordnance, "Ordnance"), (Yard::Repair, "Repairs")] {
+                for (yard, label) in [(Yard::Ships, "Ships"), (Yard::Systems, "Systems"), (Yard::Weapons, "Weapons & modules"), (Yard::Ordnance, "Ordnance")] {
                     button(t, label, YardButton(yard)).observe(move |ev: On<PointerClick>, mut screen: ResMut<StationScreen>| {
                         if left(&ev) {
                             screen.yard = yard;
@@ -1069,7 +1086,6 @@ pub(crate) fn module_buttons(r: &mut ChildSpawnerCommands) {
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum DynLabel {
     Ship,
-    Repair,
     Refuel,
     ModuleBuy,
     ModuleSell,
@@ -1579,10 +1595,6 @@ pub fn update(
         (t, false) if t > 0.0 => format!("Refuel tank: {t:.1} t, {} cr", (t as f64 * prices[market::FUEL] as f64).ceil() as i64),
         _ => "Refuel tank".to_string(),
     };
-    let repair_label = match repair_cost(&ship) {
-        0 => "Hull 100%".to_string(),
-        c => format!("Repair hull: {:.0}% now, {c} cr", ship.hull * 100.0),
-    };
 
     // the Systems tab's module picked: its buttons' labels
     let (module_buy, module_sell) = match MODULES.get(screen.module) {
@@ -1614,7 +1626,6 @@ pub fn update(
         .filter_map(|(ch, which)| {
             let s = match which {
                 DynLabel::Ship => buy_label.clone(),
-                DynLabel::Repair => repair_label.clone(),
                 DynLabel::Refuel => refuel_label.clone(),
                 DynLabel::ModuleBuy => module_buy.clone(),
                 DynLabel::ModuleSell => module_sell.clone(),
