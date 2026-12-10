@@ -1,6 +1,8 @@
-//! The sound effects, each made by the synthesiser: the engine's rumble
-//! and the thrusters' hiss (loops, as loud as the ship is pushed), the
-//! point defence's rattle (a loop, while it fires), a missile away, blasts
+//! The sound effects: the engine's roar and the point defence's fire
+//! from recordings (royalty free, baked into the game:
+//! assets/audio/engines.wav and gun.wav), made into seamless loops; the
+//! rest made by the synthesiser: the thrusters' hiss (a loop, as loud as
+//! they push), a missile away, blasts
 //! big and small, a hit on the hull, the railgun's shot, docking and
 //! leaving, a click, the warning's two tones, and the jump.
 
@@ -29,9 +31,9 @@ impl Sfx {
     /// how loud it plays, against the others
     pub fn gain(self) -> f32 {
         match self {
-            Sfx::Engine => 0.55,
+            Sfx::Engine => 0.4,
             Sfx::Thrusters => 0.3,
-            Sfx::Gatling => 0.35,
+            Sfx::Gatling => 0.25,
             Sfx::Missile => 0.6,
             Sfx::Blast => 0.9,
             Sfx::SmallBlast => 0.5,
@@ -115,26 +117,13 @@ fn hiss(b: &mut Buf, t0: f32, secs: f32, centre: f32, a: f32, loud: f32, seed: u
     }
 }
 
+/// the engine's recording, its steady roar looped (the ends cut, the
+/// last half second blended into the first)
 fn engine() -> Buf {
-    let secs = 3.5;
-    let mut b = blank(secs);
-    let mut n = [Noise::new(1), Noise::new(2)];
-    let mut low = [Svf::new(70.0, 0.9), Svf::new(75.0, 0.9)];
-    let mut mid = [Svf::new(260.0, 0.7), Svf::new(240.0, 0.7)];
-    let mut air = [Svf::new(1800.0, 0.6), Svf::new(2000.0, 0.6)];
-    let mut hum = Osc::default();
-    let mut hum2 = Osc::default();
-    let mut hum_f = Svf::new(180.0, 0.8);
-    for (i, s) in b.iter_mut().enumerate() {
-        let t = i as f32 / SR;
-        let wob = 1.0 + 0.15 * (t * 1.7).sin() + 0.08 * (t * 5.3).sin();
-        let h = hum_f.low(hum.saw(41.0) * 0.6 + hum2.saw(41.3 * 1.5) * 0.25) * 0.5;
-        for c in 0..2 {
-            let x = n[c].next();
-            s[c] = low[c].low(x) * 6.0 * wob + mid[c].band(x) * 0.35 + air[c].band(x) * 0.06 + h;
-        }
-    }
-    crossfade_loop(&mut b, samples(0.5));
+    let mut b = read_wav(include_bytes!("../assets/audio/engines.wav"));
+    b.truncate(b.len().saturating_sub(samples(0.15)));
+    b.drain(..samples(0.05).min(b.len()));
+    crossfade_loop(&mut b, samples(0.6));
     b
 }
 
@@ -157,34 +146,12 @@ fn thrusters() -> Buf {
     b
 }
 
+/// the turret's recording, its steady fire looped (from after it opens
+/// up to before it stops, blended round)
 fn gatling() -> Buf {
-    // 45 rounds a second, a second's worth (a whole number of them: it
-    // loops evenly)
-    let rounds = 45;
-    let mut b = blank(1.0);
-    let len = b.len();
-    let period = len / rounds;
-    let mut n = Noise::new(6);
-    for r in 0..rounds {
-        let start = r * period;
-        let loud = 0.8 + 0.2 * n.unit();
-        let mut bp = Svf::new(n.range(1500.0, 2300.0), 1.5);
-        let mut body = Osc::default();
-        let p = n.range(-0.3, 0.3);
-        for i in 0..samples(0.05) {
-            let t = i as f32 / SR;
-            let v = (bp.band(n.next()) * decay(t, 0.006) * 2.0 + body.sine(130.0 - 60.0 * t * 20.0) * decay(t, 0.012)) * loud;
-            let j = (start + i) % len;
-            let [l, rr] = pan(v, p);
-            b[j][0] += l;
-            b[j][1] += rr;
-        }
-    }
-    // (a little of the turret's room, carried round the loop)
-    let mut rv = Reverb::new(0.2, 0.5);
-    b.extend(std::iter::repeat_n([0.0; 2], samples(0.6)));
-    rv.apply(&mut b, 0.25, 1.0);
-    fold_loop(&mut b, len);
+    let b = read_wav(include_bytes!("../assets/audio/gun.wav"));
+    let mut b = b[samples(0.15).min(b.len())..samples(3.5).min(b.len())].to_vec();
+    crossfade_loop(&mut b, samples(0.25));
     b
 }
 

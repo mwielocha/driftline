@@ -3,11 +3,11 @@ members = ["core", "models", "game"]
 resolver = "3"
 
 [workspace.package]
-version = "0.26.15"
+version = "0.26.16"
 edition = "2024"
 
 [workspace.dependencies]
-bevy = { version = "0.20.1", features = ["serialize", "wav"] }
+bevy = { version = "0.20.1", features = ["serialize", "wav", "mp3"] }
 bincode = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 
