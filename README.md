@@ -143,7 +143,7 @@ behind (no target picked, no camera turned).
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
 | Esc, (taskbar) Main menu | the game menu, the game paused (Esc closes the screens first, if any are up, back to the HUD: the station screen, the ship screen, the map, Missions, Factions): Resume (Esc or R), Save game (S), Load game (L), Exit to title screen (T, the run ends), Quit game (Q); on the slots, 1 to 5 picks one, B or Esc backs out. While it is up the game hears no keys |
-| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Cargo, Objects); ships, cargo adrift and objects within 300 km, an object a mission of yours is about at any distance (named on screen in blue, and clickable, wherever it is) |
+| Tab / shift+Tab | next / previous target, nearest first, of the sort the Target window's filter takes (All, Ships, Hostile, Neutral, Stations, Bodies, Cargo, Objects); ships and cargo adrift within 300 km, objects in space at any distance (charted, as the bodies are) |
 | ctrl+Tab / ctrl+shift+Tab | the next / previous filter (or click its chip in the Target window) |
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
@@ -1472,7 +1472,9 @@ standing with its owners.
 Most systems have a few man-made objects in orbit round their moons and
 asteroids, low over them (a moon's some hundreds of km up, an
 asteroid's a few km), each built and held by a faction (mostly those
-with stations there; never the pirates):
+with stations there; never the pirates). They are charted, as the bodies
+are: each is named on screen and can be targeted (a click, or Tab) from
+anywhere in the system, not only within sensor range:
 
 - **surveillance satellites**: one or two cameras looking down at what
   it orbits (baffle tubes, bezels, dark glass), now and then a radar

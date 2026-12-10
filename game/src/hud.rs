@@ -1928,9 +1928,9 @@ pub fn click_select(
         .collect();
     for (id, p) in fleet.positions().chain(tracks) {
         let rel = p - ship.pos;
-        // (what is named on screen can be picked: a mission's object at any
-        // distance, the rest in sensor range)
-        let named_far = ship.objects.iter().any(|o| o.id == id && o.wanted);
+        // (objects in space are charted, as the bodies are: picked at any
+        // distance; ships and the rest in sensor range)
+        let named_far = crate::objects::is_object(id);
         if (rel.length() > crate::npc::SENSOR_RANGE && !named_far) || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
             continue;
         }

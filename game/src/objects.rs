@@ -152,8 +152,7 @@ pub struct ObjTrack {
     pub rot: DQuat,
     pub owner: u8,
     pub hull: f32,
-    /// a mission of the player's is about it: named on screen, and to be
-    /// picked (clicked, or Tab), at any distance
+    /// a mission of the player's is about it (its name in blue)
     pub wanted: bool,
 }
 
@@ -262,7 +261,8 @@ pub fn place(
         };
         let from_cam = rel - cam_gt.translation().as_dvec3();
         match crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()) {
-            Ok(v) if (targeted || wanted || d < crate::npc::SENSOR_RANGE) && from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) > 0.0 => {
+            // (charted, as the bodies are: named wherever they are)
+            Ok(v) if from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) > 0.0 => {
                 node.display = Display::Flex;
                 node.left = Val::Px(v.x + 10.0);
                 node.top = Val::Px(v.y + 6.0);
