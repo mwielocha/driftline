@@ -1008,7 +1008,7 @@ pub fn lead(
         rail.aim = Some((r.length(), t, fwd.angle_between(aim).to_degrees(), on));
     }
     let local = cam_gt.rotation().inverse() * (at.as_vec3() - cam_gt.translation());
-    let Some(p) = (local.z < 0.0).then(|| cam.world_to_viewport(cam_gt, at.as_vec3()).ok()).flatten() else {
+    let Some(p) = (local.z < 0.0).then(|| crate::camera::to_viewport(cam, cam_gt, at.as_vec3()).ok()).flatten() else {
         hide(node, lnode);
         return;
     };

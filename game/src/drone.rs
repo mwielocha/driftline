@@ -1280,7 +1280,7 @@ pub fn place(
         colour.0 = if ship.target_ship == Some(id) { Color::srgb(1.0, 0.8, 0.4) } else { Color::srgba(0.55, 1.0, 0.65, 0.75) };
         let rel = (u.pos - ship.pos).as_vec3();
         if (rel - cam_gt.translation()).dot(cam_gt.forward().as_vec3()) > 0.0 {
-            if let Ok(v) = cam.world_to_viewport(cam_gt, rel) {
+            if let Ok(v) = crate::camera::to_viewport(cam, cam_gt, rel) {
                 node.display = Display::Flex;
                 node.left = Val::Px(v.x + 8.0);
                 node.top = Val::Px(v.y + 6.0);
@@ -1816,7 +1816,7 @@ mod tests {
         use crate::objects::{ObjKind, ObjTrack, port_frame};
         for kind in [ObjKind::Surveillance, ObjKind::Relay, ObjKind::Telescope] {
             let rot = DQuat::from_euler(EulerRot::YXZ, 0.7, -0.4, 1.9);
-            let o = ObjTrack { id: 1, kind, name: String::new(), parent: 0, pos: DVec3::new(100.0, -20.0, 5.0), vel: DVec3::ZERO, rot, owner: 0, hull: 1.0 };
+            let o = ObjTrack { id: 1, kind, name: String::new(), parent: 0, pos: DVec3::new(100.0, -20.0, 5.0), vel: DVec3::ZERO, rot, owner: 0, hull: 1.0, wanted: false };
             let (pp, out, side) = port_of(&o);
             let dock = pp + out * CRADLE_DROP as f64;
             let drone = pose(-out, Some(side));

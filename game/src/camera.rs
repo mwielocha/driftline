@@ -376,3 +376,25 @@ pub fn behind_on_arrival(seq: Res<crate::jump_fx::JumpSeq>, ship: Res<Ship>, mut
     }
     *was = arriving;
 }
+
+/// Where `p` (relative to the ship, as the camera's transform is) falls on
+/// the screen, logical pixels, for a point in front of the camera; at any
+/// distance. (Bevy's own `world_to_viewport` gives up past the camera's
+/// far plane, a thousand km or so out: names and clicks on what is further
+/// off went missing. The point's direction alone is projected, so even a
+/// star AUs away comes out where it is.)
+pub fn to_viewport(cam: &Camera, cam_gt: &GlobalTransform, p: Vec3) -> Result<Vec2, ()> {
+    let view = cam_gt.affine().inverse().transform_point3(p);
+    let len = view.length();
+    if len <= 0.0 || view.z / len >= -1e-6 {
+        return Err(());
+    }
+    let dir = view / len;
+    let clip = cam.clip_from_view() * dir.extend(1.0);
+    if clip.w <= 0.0 {
+        return Err(());
+    }
+    let ndc = clip.truncate().truncate() / clip.w;
+    let rect = cam.logical_viewport_rect().ok_or(())?;
+    Ok(rect.min + Vec2::new((ndc.x + 1.0) * 0.5 * rect.width(), (1.0 - ndc.y) * 0.5 * rect.height()))
+}

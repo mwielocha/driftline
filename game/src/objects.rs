@@ -152,6 +152,9 @@ pub struct ObjTrack {
     pub rot: DQuat,
     pub owner: u8,
     pub hull: f32,
+    /// a mission of the player's is about it: named on screen, and to be
+    /// picked (clicked, or Tab), at any distance
+    pub wanted: bool,
 }
 
 /// The objects of the system the player is in, and their models and
@@ -181,6 +184,7 @@ pub fn track(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    missions: Res<crate::missions::Missions>,
 ) {
     if here.sys != Some(model.index) {
         // (the old system's models went with its other things)
@@ -201,7 +205,7 @@ pub fn track(
         .filter(|s| !objects.get(s.id).destroyed)
         .map(|s| {
             let (pos, vel, rot) = state(&model, s, t);
-            ObjTrack { id: s.id, kind: s.kind, name: s.name.clone(), parent: s.parent, pos, vel, rot, owner: objects.owner(s), hull: objects.get(s.id).hull }
+            ObjTrack { id: s.id, kind: s.kind, name: s.name.clone(), parent: s.parent, pos, vel, rot, owner: objects.owner(s), hull: objects.get(s.id).hull, wanted: missions.active.iter().any(|m| m.object() == Some(s.id)) }
         })
         .collect();
     if ship.target_ship.is_some_and(|id| is_object(id) && !ship.objects.iter().any(|o| o.id == id)) {
@@ -221,7 +225,6 @@ pub fn place(
     mut labels: Query<(Entity, &ObjLabel, &mut Text, &mut Node, &mut TextColor)>,
     camera: Single<(&Camera, &GlobalTransform), With<crate::player::ShipCamera>>,
     hud: Single<Entity, With<crate::hud::HudRoot>>,
-    missions: Res<crate::missions::Missions>,
 ) {
     for (m, mut tr, mut vis) in models.iter_mut() {
         match ship.objects.iter().find(|o| o.id == m.0) {
@@ -249,7 +252,7 @@ pub fn place(
         let d = rel.length();
         let targeted = ship.target_ship == Some(o.id);
         // a mission's object stands out
-        let wanted = missions.active.iter().any(|m| m.object() == Some(o.id));
+        let wanted = o.wanted;
         colour.0 = if targeted {
             Color::srgb(1.0, 0.8, 0.4)
         } else if wanted {
@@ -258,7 +261,7 @@ pub fn place(
             Color::srgb(0.85, 0.75, 1.0)
         };
         let from_cam = rel - cam_gt.translation().as_dvec3();
-        match cam.world_to_viewport(cam_gt, rel.as_vec3()) {
+        match crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()) {
             Ok(v) if (targeted || wanted || d < crate::npc::SENSOR_RANGE) && from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) > 0.0 => {
                 node.display = Display::Flex;
                 node.left = Val::Px(v.x + 10.0);

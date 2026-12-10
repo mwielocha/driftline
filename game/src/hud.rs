@@ -47,7 +47,7 @@ pub fn lock_marker(
     if from_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
         return;
     }
-    let (Ok(at), Some(size)) = (cam.world_to_viewport(cam_gt, rel.as_vec3()), cam.logical_viewport_size()) else { return };
+    let (Ok(at), Some(size)) = (crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()), cam.logical_viewport_size()) else { return };
     let fov = match proj {
         Projection::Perspective(p) => p.fov,
         _ => 1.2,
@@ -1608,7 +1608,7 @@ pub fn velocity_markers(
             if (inv * d).z >= 0.0 {
                 return None; // behind
             }
-            let p = cam.world_to_viewport(cam_gt, cam_gt.translation() + d * 100_000.0).ok()?;
+            let p = crate::camera::to_viewport(cam, cam_gt, cam_gt.translation() + d * 100_000.0).ok()?;
             let m = MARKER * 0.5;
             (p.x >= m && p.y >= m && p.x <= size.x - m && p.y <= size.y - m).then_some(p)
         };
@@ -1768,7 +1768,7 @@ pub fn target_marker(
     let inv = cam_gt.rotation().inverse();
     let local = inv * from_cam.as_vec3();
     let in_front = local.z < 0.0;
-    let at = if in_front { cam.world_to_viewport(cam_gt, rel.as_vec3()).ok() } else { None };
+    let at = if in_front { crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()).ok() } else { None };
     let margin = 4.0;
     match at.filter(|p| p.x >= margin && p.y >= margin && p.x <= size.x - margin && p.y <= size.y - margin) {
         Some(p) => {
@@ -1894,7 +1894,7 @@ pub fn click_select(
         if rel_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
             continue;
         }
-        let Ok(v) = cam.world_to_viewport(cam_gt, rel.as_vec3()) else {
+        let Ok(v) = crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()) else {
             continue;
         };
         // apparent radius in pixels
@@ -1928,14 +1928,17 @@ pub fn click_select(
         .collect();
     for (id, p) in fleet.positions().chain(tracks) {
         let rel = p - ship.pos;
-        if rel.length() > crate::npc::SENSOR_RANGE || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
+        // (what is named on screen can be picked: a mission's object at any
+        // distance, the rest in sensor range)
+        let named_far = ship.objects.iter().any(|o| o.id == id && o.wanted);
+        if (rel.length() > crate::npc::SENSOR_RANGE && !named_far) || (ship.docked && fleet.is_docked(id) && rel.length() > 400.0) {
             continue;
         }
         let rel_cam = rel - cam_gt.translation().as_dvec3();
         if rel_cam.as_vec3().dot(cam_gt.forward().as_vec3()) <= 0.0 {
             continue;
         }
-        let Ok(v) = cam.world_to_viewport(cam_gt, rel.as_vec3()) else {
+        let Ok(v) = crate::camera::to_viewport(cam, cam_gt, rel.as_vec3()) else {
             continue;
         };
         let centre = (cursor - v).length();
@@ -1984,7 +1987,7 @@ pub fn labels(
         if rel.dot(cam_gt.forward().as_vec3()) <= 0.0 {
             continue;
         }
-        if let Ok(v) = cam.world_to_viewport(cam_gt, rel) {
+        if let Ok(v) = crate::camera::to_viewport(cam, cam_gt, rel) {
             let d = (p - ship.pos).length()
                 - if b.kind == BodyKind::Station { 0.0 } else { b.radius };
             spots[i] = Some((v, d));
