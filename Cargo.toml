@@ -1,17 +1,24 @@
-[package]
-name = "driftline"
-version = "0.25.33"
+[workspace]
+members = ["core", "models", "game"]
+resolver = "3"
+
+[workspace.package]
+version = "0.25.34"
 edition = "2024"
 
-[dependencies]
+[workspace.dependencies]
 bevy = { version = "0.20.1", features = ["serialize"] }
 bincode = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 
 # Bevy is slow unoptimised: optimise dependencies even in dev builds,
-# and our own code too (the planet textures are generated at run time).
+# and our own crates too (the planet textures are generated at run time).
+# A dev build behaves as a release one (no overflow or debug checks), so
+# what runs in one runs the same in the other; it builds incrementally.
 [profile.dev]
 opt-level = 2
+overflow-checks = false
+debug-assertions = false
 
 [profile.dev.package."*"]
 opt-level = 3

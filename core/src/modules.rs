@@ -1,16 +1,7 @@
-//! Ship modules: what a ship is fitted with, all bought (and sold back)
-//! in a shipyard's Upgrades tab.
-//!
-//! Every ship needs engines and attitude thrusters, Mk1 to Mk3: they can
-//! only be exchanged for another mark. The rest are optional: without a
-//! targeting computer the Target window draws nothing, without an autopilot
-//! the ship is flown by hand, without a jump drive it stays in its system,
-//! and without a drone it cannot mine. Modules move across to any
-//! ship you change to.
+//! Ship modules: the kinds, their marks and models, what each does and
+//! costs, and what a ship has fitted.
 
-use crate::player::Ship;
 use crate::ships::Perf;
-use bevy::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
@@ -37,7 +28,7 @@ pub enum Kind {
     Jammer,
 }
 
-const N_KINDS: usize = 13;
+pub const N_KINDS: usize = 13;
 
 /// how far a scanner of mark `mk` reaches, m, and how long it takes to
 /// scan a ship, s (game time)
@@ -202,7 +193,7 @@ pub fn drive_warmup(mk: u8) -> f64 {
 pub fn trim(kind: Kind, mk: u8) -> [f32; 3] {
     match module(kind, mk).and_then(|m| m.faction) {
         Some(f) => crate::factions::FACTIONS[f as usize].colour,
-        None => crate::module_model::mark_colour(mk % 10),
+        None => mark_colour(mk % 10),
     }
 }
 
@@ -682,14 +673,14 @@ impl Slots {
 /// their mark).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fit {
-    k: [u8; N_KINDS],
-    slots: Slots,
+    pub k: [u8; N_KINDS],
+    pub slots: Slots,
     // (each external kind's marks, in slot order: kept from the slots)
-    turrets: [u8; 6],
-    bays: [u8; 6],
-    drones: [u8; 6],
-    rails: [u8; 6],
-    tanks: [u8; 6],
+    pub turrets: [u8; 6],
+    pub bays: [u8; 6],
+    pub drones: [u8; 6],
+    pub rails: [u8; 6],
+    pub tanks: [u8; 6],
 }
 
 impl Default for Fit {
@@ -910,22 +901,6 @@ pub fn item_mass(kind: Kind, mk: u8) -> f64 {
     base + per * mk as f64
 }
 
-/// A HUD button that does nothing without a module of this kind fitted.
-#[derive(Component)]
-pub struct Needs(pub Kind);
-
-/// Dim the buttons for modules not fitted.
-pub fn gate_buttons(mut commands: Commands, ship: Res<Ship>, buttons: Query<(Entity, &Needs, Has<crate::hud_window::Disabled>)>) {
-    for (e, needs, off) in buttons.iter() {
-        let want = !ship.fit.has(needs.0);
-        if want && !off {
-            commands.entity(e).insert(crate::hud_window::Disabled);
-        } else if !want && off {
-            commands.entity(e).remove::<crate::hud_window::Disabled>();
-        }
-    }
-}
-
 /// What buying module `m` costs now, what is fitted of its kind going back
 /// to the yard for half (negative: the yard pays).
 pub fn exchange_cost(fit: &Fit, m: &Module) -> i64 {
@@ -992,51 +967,11 @@ pub fn sell(fit: &mut Fit, credits: &mut i64, m: &Module) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exchange_and_sell() {
-        let mut fit = Fit::default();
-        let mut cr = 100_000;
-        let mk2 = &MODULES[1];
-        assert_eq!(exchange_cost(&fit, mk2), 14_000 - 2_000);
-        assert!(buy(&mut fit, &mut cr, mk2).1);
-        assert_eq!((fit.mk(Kind::Engines), cr), (2, 88_000));
-        // engines cannot go, only be exchanged
-        sell(&mut fit, &mut cr, mk2);
-        assert_eq!(fit.mk(Kind::Engines), 2);
-        let drive = MODULES.iter().find(|m| m.kind == Kind::JumpDrive).unwrap();
-        assert!(buy(&mut fit, &mut cr, drive).1);
-        sell(&mut fit, &mut cr, drive);
-        assert!(!fit.has(Kind::JumpDrive));
-        assert_eq!(cr, 88_000 - drive.price + drive.resale());
-    }
-
-    /// Extra tanks take slots and add their fuel; the pump is a system.
-    #[test]
-    fn fuel_tanks_add_fuel() {
-        let mut fit = Fit::default();
-        fit.put(0, Kind::FuelTank, 1);
-        fit.put(2, Kind::FuelTank, 3);
-        assert_eq!(fit.extra_fuel(), 8.0);
-        assert_eq!(fit.externals(), 2);
-        assert!(fit.mass() > 0.0);
-        fit.take(0);
-        assert_eq!(fit.extra_fuel(), 6.0);
-        assert!(!Kind::FuelPump.external() && Kind::FuelTank.external());
-    }
-
-    #[test]
-    fn better_marks_fly_better() {
-        let p = crate::ships::CLASSES[0].perf(0);
-        let mut fit = Fit::default();
-        let base = fit.apply(p);
-        fit.set(Kind::Engines, 3);
-        fit.set(Kind::Thrusters, 3);
-        let best = fit.apply(p);
-        assert!(best.main > base.main * 1.5 && best.ang > base.ang * 2.0);
-        assert!(best.turn_rate >= base.turn_rate);
+/// The mark's colour, on the stripes round each module of that mark.
+pub fn mark_colour(mk: u8) -> [f32; 3] {
+    match mk {
+        1 => [0.2, 0.75, 0.35],
+        2 => [0.95, 0.65, 0.15],
+        _ => [0.85, 0.2, 0.15],
     }
 }

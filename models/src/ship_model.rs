@@ -8,7 +8,6 @@
 //! and the retro thrust.
 
 use crate::modules::Kind;
-use crate::player::{Ship, ShipCamera};
 use crate::ships::{CLASSES, CONTAINER_L, CONTAINER_W, Cabin, Design, MAX_PORTS, SEGMENT, ShipSpec};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
@@ -25,23 +24,6 @@ pub struct ShipModel;
 /// headlights are on)
 #[derive(Component)]
 pub struct HeadLamp(pub Entity);
-
-/// The player's headlamps glow while the headlights are on.
-pub fn head_lamps(ship: Res<Ship>, own: Query<Entity, With<ShipModel>>, roots: Query<&GlobalTransform, Without<HeadLamp>>, mut lamps: Query<(&HeadLamp, &mut Visibility, Option<&LampHalo>, &mut Transform)>, camera: Query<&GlobalTransform, (With<crate::player::ShipCamera>, Without<HeadLamp>)>) {
-    let Ok(own) = own.single() else { return };
-    let cam = camera.single().ok().map(|c| c.rotation());
-    for (l, mut v, halo, mut tr) in lamps.iter_mut() {
-        let want = if l.0 == own && ship.lights && ship.wrecked.is_none() { Visibility::Inherited } else { Visibility::Hidden };
-        if *v != want {
-            *v = want;
-        }
-        // (the halo face on to the camera)
-        // (it hangs off the model's root)
-        if let (Some(_), Some(cam), true, Ok(root)) = (halo, cam, want == Visibility::Inherited, roots.get(l.0)) {
-            tr.rotation = root.rotation().inverse() * cam;
-        }
-    }
-}
 
 /// a headlamp's halo, turned to the camera
 #[derive(Component)]
@@ -78,32 +60,32 @@ pub struct Drives {
 /// The glowing disc in the main drive's nozzle, `size` times the base one.
 #[derive(Component)]
 pub struct MainPlume {
-    owner: Entity,
-    size: f32,
+    pub owner: Entity,
+    pub size: f32,
 }
 
 /// A glow sprite behind the main engine, `size` metres across.
 #[derive(Component)]
 pub struct Glow {
-    owner: Entity,
-    size: f32,
+    pub owner: Entity,
+    pub size: f32,
 }
 
 /// An attitude nozzle: where it is and which way its exhaust goes, in the
 /// ship's frame.
 #[derive(Component)]
 pub struct RcsPuff {
-    owner: Entity,
-    pos: Vec3,
-    exhaust: Vec3,
-    size: f32,
+    pub owner: Entity,
+    pub pos: Vec3,
+    pub exhaust: Vec3,
+    pub size: f32,
 }
 
 
 /// A surface of revolution around the Z axis. `profile` is (radius, z)
 /// along the outside, from nose to tail; each segment of it becomes a band
 /// with its own normals, so corners in the profile stay sharp.
-pub(crate) fn lathe(profile: &[(f32, f32)], sides: usize) -> Mesh {
+pub fn lathe(profile: &[(f32, f32)], sides: usize) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut nrm: Vec<[f32; 3]> = Vec::new();
     let mut uv: Vec<[f32; 2]> = Vec::new();
@@ -206,7 +188,7 @@ fn lathe_flat(profile: &[(f32, f32)], sides: usize) -> Mesh {
 /// its edges. Nested shells, each faint, add up to the bright core and soft
 /// sides; the colour is in the vertices and fades along the length, so
 /// with additive blending and bloom it glows rather than looks solid.
-pub(crate) fn flame(shells: bool) -> Mesh {
+pub fn flame(shells: bool) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut col: Vec<[f32; 4]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
@@ -271,7 +253,7 @@ pub(crate) fn flame(shells: bool) -> Mesh {
 /// shapes of light (round across, longer than wide, so it looks round from
 /// any side), white and small inside, wide, dim and blue outside, fading
 /// along its length. About 0.8 across and 1.4 long at the outside.
-pub(crate) fn puff() -> Mesh {
+pub fn puff() -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut col: Vec<[f32; 4]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
@@ -325,19 +307,6 @@ fn mat(materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, r
 }
 
 
-/// The model's root; its parts are built by `rebuild` for the ship's class.
-pub fn spawn(mut commands: Commands) {
-    // on a layer of its own: the outside view and the target view show it,
-    // the cockpit view (whose camera is inside it) doesn't
-    commands.spawn((
-        Transform::default(),
-        Visibility::Inherited,
-        ShipModel,
-        Drives::default(),
-        bevy::app::Propagate(bevy::camera::visibility::RenderLayers::layer(crate::camera::OWN_SHIP_LAYER)),
-    ));
-}
-
 /// What a model is built with: its engines' and thrusters' marks (they
 /// show, modules.rs), and what sits in its external slots.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -357,17 +326,6 @@ pub struct Marks {
 impl Marks {
     /// the standard fit, Mk1s, nothing outside
     pub const STANDARD: Marks = Marks { engines: 1, thrusters: 1, slots: crate::modules::Slots([None; crate::modules::SLOTS]), loaded: [[0; crate::weapons::SLOTS]; 6], scanner: 0 };
-
-    /// the player's ship as it is: its modules, and the rockets in its racks
-    pub fn of_ship(ship: &Ship) -> Marks {
-        let mut m = Marks::of(&ship.fit);
-        for (b, bay) in ship.bays.iter().enumerate() {
-            for (k, t) in bay.iter().enumerate() {
-                m.loaded[b][k] = t.map_or(0, |x| x + 1);
-            }
-        }
-        m
-    }
 
     pub fn of(fit: &crate::modules::Fit) -> Marks {
         Marks { engines: fit.mk(Kind::Engines).max(1), thrusters: fit.mk(Kind::Thrusters).max(1), slots: *fit.slots(), loaded: [[0; crate::weapons::SLOTS]; 6], scanner: fit.mk(Kind::Scanner) }
@@ -392,39 +350,7 @@ pub fn build_ship(
     }
 }
 
-/// Build the model again when the ship's class changes.
-#[allow(clippy::too_many_arguments)]
-pub fn rebuild(
-    mut commands: Commands,
-    ship: Res<Ship>,
-    mut built: Local<Option<(usize, usize, Marks)>>,
-    root: Single<(Entity, Option<&Children>), With<ShipModel>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    mut view: ResMut<crate::camera::View>,
-) {
-    // the containers aboard follow the load
-    let shown = CLASSES[ship.class].containers_loaded(ship.cargo_used());
-    let marks = Marks::of_ship(&ship);
-    // (a model with nothing in it yet: a new run's, whatever was built
-    // for the last)
-    let (root, kids) = *root;
-    if *built == Some((ship.class, shown, marks)) && kids.is_some_and(|k| !k.is_empty()) {
-        return;
-    }
-    let new_class = built.map(|b| b.0) != Some(ship.class);
-    *built = Some((ship.class, shown, marks));
-    commands.entity(root).despawn_related::<Children>();
-    let class = &CLASSES[ship.class];
-    build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, ship.class, shown, marks);
-    // the outside view backs off to fit a new ship
-    if new_class {
-        view.fit(class.length);
-    }
-}
-
-pub(crate) fn flame_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+pub fn flame_material(materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
     // unlit and added on top; the flame's colours are in its vertices and
     // this scales them up so the core feeds the bloom
     materials.add(StandardMaterial {
@@ -719,7 +645,7 @@ pub fn build_crate(commands: &mut Commands, root: Entity, meshes: &mut Assets<Me
 pub const CRATE_SIZE: f32 = 1.0;
 
 /// container colours, as in the stations' racks
-pub(crate) const CONTAINER_COLOURS: [[f32; 3]; 7] = [
+pub const CONTAINER_COLOURS: [[f32; 3]; 7] = [
     [0.85, 0.40, 0.12],
     [0.14, 0.30, 0.58],
     [0.60, 0.13, 0.10],
@@ -1672,7 +1598,7 @@ pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let face = Quat::from_rotation_x(-FRAC_PI_2);
     let depth = r * 0.35;
     // the dish, opening forward
-    add(commands, crate::objects::dish(r, depth), &white, Transform::from_xyz(0.0, 0.0, depth).with_rotation(face));
+    add(commands, crate::parts::dish(r, depth), &white, Transform::from_xyz(0.0, 0.0, depth).with_rotation(face));
     add(commands, Mesh::from(Torus::new(r * 0.97, r * 1.03)), &band, Transform::from_xyz(0.0, 0.0, 0.0).with_rotation(face));
     // the feed out in front, on three struts from the rim
     let feed = Vec3::new(0.0, 0.0, -r * 0.8);
@@ -1775,7 +1701,7 @@ pub fn build_rack(commands: &mut Commands, parent: Entity, meshes: &mut Assets<M
         }
         let e = commands.spawn((Transform::from_translation(rack_slot_raw(k, tubes)).with_scale(Vec3::splat(0.62)), Visibility::Inherited)).id();
         commands.entity(parent).add_child(e);
-        crate::weapons::build_missile(commands, e, meshes, materials, (m - 1) as usize, false);
+        crate::missile::build_missile(commands, e, meshes, materials, (m - 1) as usize, false);
     }
 }
 
@@ -1968,71 +1894,4 @@ pub fn bay_pod(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
     let (at, out) = hardpoint(f, slot);
     // (the rack's back against the hull)
     (at + out * (RACK.0 * RACK_SCALE + 0.02), out)
-}
-
-/// The player's model follows the ship's attitude and engines.
-pub fn sync_player(ship: Res<Ship>, mut root: Single<(&mut Transform, &mut Drives, &mut Visibility), With<ShipModel>>) {
-    let (ref mut t, ref mut drives, ref mut vis) = *root;
-    // destroyed: gone (its wreck tumbles off in pieces)
-    let want = if ship.wrecked.is_some() { Visibility::Hidden } else { Visibility::Inherited };
-    if **vis != want {
-        **vis = want;
-    }
-    t.translation = Vec3::ZERO;
-    t.rotation = ship.rot.as_quat();
-    **drives = Drives {
-        thrust: ship.thrust as f32,
-        torque: ship.torque.as_vec3(),
-        rcs: ship.rcs.as_vec3(),
-    };
-}
-
-/// Show the engines that are firing, on every ship model.
-#[allow(clippy::type_complexity)]
-pub fn animate(
-    time: Res<Time>,
-    owners: Query<(&Drives, &Transform), (Without<MainPlume>, Without<RcsPuff>, Without<Glow>)>,
-    mut plume: Query<(&MainPlume, &mut Transform, &mut Visibility), (Without<RcsPuff>, Without<Glow>, Without<ShipCamera>, Without<Drives>)>,
-    mut puffs: Query<(&RcsPuff, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<Glow>, Without<ShipCamera>, Without<Drives>)>,
-    mut glows: Query<(&Glow, &mut Transform, &mut Visibility), (Without<MainPlume>, Without<RcsPuff>, Without<ShipCamera>, Without<Drives>)>,
-    camera: Single<&Transform, (With<ShipCamera>, Without<Drives>, Without<MainPlume>, Without<RcsPuff>, Without<Glow>)>,
-) {
-    // a little flicker so the flames look alive
-    let flicker = 1.0 + 0.08 * (time.elapsed_secs() * 47.0).sin() * (time.elapsed_secs() * 31.0).cos();
-    for (p, mut t, mut vis) in plume.iter_mut() {
-        let Ok((d, _)) = owners.get(p.owner) else { continue };
-        if d.thrust > 0.0 {
-            *vis = Visibility::Inherited;
-            t.scale = Vec3::splat(flicker * p.size);
-        } else {
-            *vis = Visibility::Hidden;
-        }
-    }
-    // the glow sprites face the camera
-    for (g, mut t, mut vis) in glows.iter_mut() {
-        let Ok((d, owner)) = owners.get(g.owner) else { continue };
-        *vis = if d.thrust > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
-        t.rotation = owner.rotation.inverse() * camera.rotation;
-        t.scale = Vec3::splat(g.size * (0.9 + 0.1 * flicker) * d.thrust.max(0.3));
-    }
-
-    // which nozzles fire: those whose push turns the ship the way the
-    // thrusters are working, the forward-facing ones for retro thrust, and
-    // those pushing the ship the way the docking computer moves it
-    for (p, mut t, mut vis) in puffs.iter_mut() {
-        let Ok((d, _)) = owners.get(p.owner) else { continue };
-        let force = -p.exhaust;
-        let turn = p.pos.cross(force).normalize_or_zero().dot(d.torque).max(0.0);
-        let retro = if d.thrust < 0.0 { 1.0 } else { 0.0 };
-        let back = force.dot(Vec3::Z).max(0.0) * retro;
-        let slide = force.dot(d.rcs).max(0.0);
-        let s = (turn + back + slide).min(1.0);
-        // (even a small correction shows: half size at the least)
-        if s > 0.03 {
-            *vis = Visibility::Inherited;
-            t.scale = Vec3::splat(p.size * s.sqrt().max(0.5) * flicker);
-        } else {
-            *vis = Visibility::Hidden;
-        }
-    }
 }
