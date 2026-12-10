@@ -670,6 +670,54 @@ fn container_hardware() -> Mesh {
     m
 }
 
+/// The colour of the container in segment `s`, place `j` of a ship's
+/// racks: mostly two colours per ship, odd ones in between.
+fn container_colour(f: &crate::ships::ShipSpec, s: usize, j: usize) -> usize {
+    let h = (s as u32).wrapping_mul(2_654_435_761) ^ (j as u32).wrapping_mul(40_503) ^ (f.segments() as u32 * 977 + f.tanks as u32 * 31);
+    let h = h ^ (h >> 13);
+    let main = (f.segments() * 3 + f.tanks) % CONTAINER_COLOURS.len();
+    let second = (main + 2 + f.rod as usize) % CONTAINER_COLOURS.len();
+    match h % 10 {
+        0..=4 => main,
+        5..=7 => second,
+        n => (n as usize * 3 + j) % CONTAINER_COLOURS.len(),
+    }
+}
+
+/// Where class `class`'s containers sit on its racks, in the order they
+/// fill: each one's middle and turn in the ship's frame (long along Z),
+/// and its colour.
+pub fn rack_slots(class: usize) -> Vec<(Vec3, Quat, usize)> {
+    let Design::Modular(f) = &CLASSES[class].design;
+    let places = f.racks.places(f.rod_r);
+    f.fill_order()
+        .into_iter()
+        .map(|(s, j)| {
+            let (a, b) = places[j];
+            (Vec3::new(a, b, f.segment_z(s)), Quat::from_rotation_z(f.racks.turn(a, b)), container_colour(f, s, j))
+        })
+        .collect()
+}
+
+/// A 1 t cargo crate (a small ship's, with no racks): a banded box
+/// `CRATE_SIZE` across, its colour one of the containers'.
+pub fn build_crate(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, colour: usize) {
+    let c = CONTAINER_COLOURS[colour % CONTAINER_COLOURS.len()];
+    let paint = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.7, ..default() });
+    let steel = materials.add(StandardMaterial { base_color: Color::srgb(0.3, 0.31, 0.3), metallic: 0.6, perceptual_roughness: 0.5, ..default() });
+    let k = CRATE_SIZE;
+    let body = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k, k, k * 1.3))), MeshMaterial3d(paint), Transform::default(), NotShadowCaster)).id();
+    commands.entity(root).add_child(body);
+    // (steel bands round it, and its corners)
+    for z in [-0.45, 0.0, 0.45] {
+        let band = commands.spawn((Mesh3d(meshes.add(Cuboid::new(k + 0.04, k + 0.04, 0.08))), MeshMaterial3d(steel.clone()), Transform::from_xyz(0.0, 0.0, z * k * 1.3), NotShadowCaster)).id();
+        commands.entity(root).add_child(band);
+    }
+}
+
+/// a small ship's crate: across, m (and a third longer)
+pub const CRATE_SIZE: f32 = 1.0;
+
 /// container colours, as in the stations' racks
 pub(crate) const CONTAINER_COLOURS: [[f32; 3]; 7] = [
     [0.85, 0.40, 0.12],
@@ -1162,16 +1210,7 @@ fn build_modular(
                     let (m, t) = beam(foot + Vec3::Z * z, out + Vec3::Z * z, 0.08);
                     part(commands, m, &metal, t, meshes);
                 }
-                // mostly two colours per ship, odd ones in between
-                let h = (s as u32).wrapping_mul(2_654_435_761) ^ (j as u32).wrapping_mul(40_503) ^ (f.segments() as u32 * 977 + f.tanks as u32 * 31);
-                let h = h ^ (h >> 13);
-                let main = (f.segments() * 3 + f.tanks) % CONTAINER_COLOURS.len();
-                let second = (main + 2 + f.rod as usize) % CONTAINER_COLOURS.len();
-                let colour = match h % 10 {
-                    0..=4 => main,
-                    5..=7 => second,
-                    n => (n as usize * 3 + j) % CONTAINER_COLOURS.len(),
-                };
+                let colour = container_colour(f, s, j);
                 let [side_m, door_m, front_m, steel_m] = &containers[colour];
                 let at = Vec3::new(a, b, zc);
                 // (the wide rings' containers turned to face out)

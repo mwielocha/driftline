@@ -199,7 +199,9 @@ pub struct Unit {
     view: Quat,
     last_t: f64,
     /// what it brings back: a good, a tonne
-    carrying: Option<usize>,
+    carrying: Option<(usize, u32)>,
+    /// what it carries is a small ship's crate (not a container)
+    carried_small: bool,
     /// collecting: the container's face it settles on (out from it), its
     /// long axis, and whether that face is the container's +Y (else -Y)
     hold_face: DVec3,
@@ -240,6 +242,7 @@ impl Unit {
             view: Quat::IDENTITY,
             last_t: 0.0,
             carrying: None,
+            carried_small: false,
             hold_face: DVec3::Y,
             hold_long: DVec3::Z,
             hold_up: true,
@@ -267,7 +270,7 @@ impl Unit {
             Job::Salvage(_) => "a container".into(),
             Job::Service(id, _) => crate::objects::name(id),
         };
-        let load = self.carrying.map_or(String::new(), |g| format!(" with {} t of {}", LOAD_T, market::GOODS[g].to_lowercase()));
+        let load = self.carrying.map_or(String::new(), |(g, n)| format!(" with {} t of {}", n, market::GOODS[g].to_lowercase()));
         match (self.phase, self.job) {
             (Phase::Stowed, _) => match self.order {
                 Order::Idle => "aboard".into(),
@@ -307,7 +310,7 @@ impl Unit {
             (Phase::Working, Job::Mine(_)) => ("MINING", name, left),
             (Phase::Working, Job::Salvage(_)) => ("LATCHING ON", name, left),
             (Phase::Working, Job::Service(_, s)) => (s.word(), name, left),
-            (Phase::Returning, _) => ("RETURNING", self.carrying.map_or("empty".into(), |g| format!("{} t of {}", LOAD_T, market::GOODS[g].to_lowercase())), left),
+            (Phase::Returning, _) => ("RETURNING", self.carrying.map_or("empty".into(), |(g, n)| format!("{} t of {}", n, market::GOODS[g].to_lowercase())), left),
         }
     }
 }
@@ -920,7 +923,7 @@ pub fn fly(
                         let left = deposits.left(model.index, b, body.radius);
                         if let (Some(g), true) = (body.ore, left > 0) {
                             deposits.take(model.index, b, LOAD_T.min(left));
-                            u.carrying = Some(g);
+                            u.carrying = Some((g, LOAD_T));
                         }
                         u.phase = Phase::Returning;
                         u.from = at_ground;
@@ -932,7 +935,7 @@ pub fn fly(
                 (ap + at(k, u), face)
             }
             Job::Salvage(id) => {
-                let c = ship.crates.iter().find(|c| c.id == id).map(|c| (c.pos, c.vel, c.rot, c.good));
+                let c = ship.crates.iter().find(|c| c.id == id).map(|c| (c.pos, c.vel, c.rot, (c.good, c.tons, c.small)));
                 // it comes round to the container's broad face away from
                 // the ship, lined up with it, sets its flat top against it,
                 // and pushes it home ahead of it
@@ -982,7 +985,7 @@ pub fn fly(
                         (p, face)
                     }
                     Phase::Working => {
-                        let Some((cp, cv, _, good)) = c else {
+                        let Some((cp, cv, _, (good, tons, small))) = c else {
                             u.phase = Phase::Returning;
                             u.grab = (u.pos, u.vel, t);
                             u.t0 = t;
@@ -1002,12 +1005,13 @@ pub fn fly(
                             if ship.target_ship == Some(id) {
                                 ship.target_ship = None;
                             }
-                            u.carrying = Some(good);
+                            u.carrying = Some((good, tons));
+                            u.carried_small = small;
                             u.grab = (cp + u.hold_face * hold, cv, t);
                             u.phase = Phase::Returning;
                             u.t0 = t;
                             u.t1 = t + flight_secs((cp - home).length());
-                            msg.show(format!("Drone {} has the container ({}): bringing it in.", i + 1, market::GOODS[good].to_lowercase()));
+                            msg.show(format!("Drone {} has the {} ({} t of {}): bringing it in.", i + 1, if small { "crate" } else { "container" }, tons, market::GOODS[good].to_lowercase()));
                         }
                         (cp + u.hold_face * hold, -u.hold_face)
                     }
@@ -1024,8 +1028,8 @@ pub fn fly(
                         // If not, the container is left adrift by the ship
                         if u.carrying.is_some() && !u.hold_checked && near < HOLD_CHECK {
                             u.hold_checked = true;
-                            if ship.capacity().saturating_sub(ship.cargo_used()) < LOAD_T {
-                                let good = u.carrying.take().unwrap_or(0);
+                            if ship.capacity().saturating_sub(ship.cargo_used()) < u.carrying.map_or(LOAD_T, |c| c.1) {
+                                let (good, tons) = u.carrying.take().unwrap_or((0, 1));
                                 let r = if u.hold_up { Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X) } else { Mat3::from_cols(Vec3::NEG_Y, Vec3::NEG_Z, Vec3::X) };
                                 let rot = (u.rot * Quat::from_mat3(&r)).as_dquat();
                                 // (where it was last frame, carried on to now:
@@ -1034,7 +1038,7 @@ pub fn fly(
                                 for (e, h, mut d) in held.iter_mut() {
                                     if h.0 == i {
                                         crate::weapons::set_adrift(&mut d, at, ship.vel, rot, t);
-                                        commands.entity(e).remove::<crate::weapons::HeldBy>().insert(crate::weapons::Crate { id, good });
+                                        commands.entity(e).remove::<crate::weapons::HeldBy>().insert(crate::weapons::Crate { id, good, tons, small: u.carried_small });
                                     }
                                 }
                                 u.order = Order::Idle;
@@ -1152,8 +1156,8 @@ pub fn fly(
                 }
                 u.order = Order::Idle;
             }
-            if let Some(g) = u.carrying.take() {
-                let n = LOAD_T.min(ship.capacity().saturating_sub(ship.cargo_used()));
+            if let Some((g, n)) = u.carrying.take() {
+                let n = n.min(ship.capacity().saturating_sub(ship.cargo_used()));
                 ship.bought(g, n, 0);
                 // (for the missions: what came off which rock)
                 if let Job::Mine(b) = u.job {

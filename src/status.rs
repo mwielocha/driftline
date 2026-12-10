@@ -88,6 +88,8 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
     // its size whatever is fitted)
     crate::scroll::scroll_box(b, Node { height: Val::Px(LIST_H), width: Val::Px(PW), flex_shrink: 0.0, ..default() }, (), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(1.0), ..default() }, SysList, |_| {});
     b.spawn((Text::new(""), text(13.0, DIM), Node { margin: UiRect::top(Val::Px(4.0)), ..default() }, Footer));
+    // (the cargo overboard, all of it: a second click to be sure)
+    b.spawn(Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(1, 1.0), width: Val::Px(PW), ..default() }).with_children(crate::cargo_screen::hud_button);
 }
 
 fn bar(r: &mut ChildSpawnerCommands, fill: impl Bundle) {
