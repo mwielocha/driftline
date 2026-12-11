@@ -7,7 +7,7 @@
 //! once each time: a missile leaving the
 //! ship (assets/audio/missile.wav), the railgun firing
 //! (assets/audio/railgun.wav), the ship taking damage
-//! (assets/audio/hit.wav: the hit in the middle of its clip), a jump
+//! (assets/audio/impact.wav: the first of its hits), a jump
 //! winding up (assets/audio/jump.wav) and its arrival
 //! (assets/audio/gong.wav).
 
@@ -62,8 +62,9 @@ impl Sfx {
             Sfx::Thrusters => thrusters(),
             Sfx::Missile => once(include_bytes!("../assets/audio/missile.wav"), 0.04, 3.5, 0.5),
             Sfx::Railgun => once(include_bytes!("../assets/audio/railgun.wav"), 0.08, 1.2, 0.12),
-            Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
-            Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6), 2.5),
+            // (the first of the recording's run of hits)
+            Sfx::Hit => once(include_bytes!("../assets/audio/impact.wav"), 0.03, 0.3, 0.08),
+            Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.03, 4.0, 0.4), 1.6),
             Sfx::Alarm => alarm(),
             // (its rise, its peak (played slow and speeding up through
             // the fall, to reach it at the flash) and a second after)
