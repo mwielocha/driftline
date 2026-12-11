@@ -611,6 +611,8 @@ fn pedestal(p: &mut Parts, mk: u8) -> f32 {
 /// A Mk1 three rings, a Mk2 five and a longer chamber, a Mk3 seven,
 /// longer still, and a second ring round its core.
 fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
+    // (a faction's make, past Mk3, built as a Mk3)
+    let mk = mk.clamp(1, 3);
     let black = p.mat([0.03, 0.035, 0.04], 0.6, 0.25);
     let dark = p.mat([0.08, 0.09, 0.1], 0.6, 0.35);
     let glass = p.materials.add(StandardMaterial { base_color: Color::srgba(0.6, 0.85, 0.9, 0.18), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.05, reflectance: 0.9, double_sided: true, cull_mode: None, ..default() });
