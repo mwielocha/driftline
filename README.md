@@ -730,7 +730,12 @@ freighter dock or the drone land. Further off than some 100,000 km it is
 a telescope from the ship, zoomed to fit the target (so a far moon shows
 the phase you see it in). Everything is drawn relative to the ship, to
 about one part in ten million, so a small rock an AU away can't be drawn
-honestly; the window says it is too far to make out. Atmospheres aren't
+honestly; the window says it is too far to make out. A ship or a
+man-made object more than a thousand times its own size off (12 km for
+a 12 m satellite) is drawn by a stand-in, a copy of its model turned as
+it is and lit as the star lights it, the camera orbiting that (out there
+its own model's points would be placed only to a few metres, and it
+would fall apart into a few triangles). Atmospheres aren't
 drawn in it, and your own ship shows in it as in the outside view.
 
 A jump takes a few seconds to wind up: space round the ship falls in on

@@ -8,6 +8,12 @@
 //! the ship. Far off it looks from the ship instead, a telescope zoomed to
 //! fit the target: everything is drawn relative to the ship, and a camera
 //! sent hundreds of millions of km away would run out of precision.
+//!
+//! A ship or a man-made object far off (over a thousand times its size)
+//! is drawn by a stand-in instead: a copy of its model at the view's own
+//! origin, in a layer of its own, turned as it is and lit as the star
+//! lights it; out there its own model's points would be placed only to
+//! a few metres, and a small one would fall apart into a few triangles.
 
 use crate::camera::OWN_SHIP_LAYER;
 use crate::hud_window::{HudWindow, Win};
@@ -33,6 +39,80 @@ const ORBIT_LIMIT: f64 = 1.0e8;
 const RESOLVABLE: f64 = 1.0e-5;
 /// drag: radians per pixel
 const DRAG_TURN: f32 = 0.008;
+/// the stand-in's layer, and how far off (in its sizes) a target is drawn
+/// by one
+pub const PROXY_LAYER: usize = 13;
+const PROXY_BEYOND: f64 = 1000.0;
+
+/// The stand-in's root (for ship or object `0`), and its lights (copying
+/// the star lights).
+#[derive(Component)]
+pub struct ProxyRoot(u32);
+#[derive(Component)]
+pub struct ProxyLight(usize);
+
+/// whether the target (`id`, `rel` off, `size` across) is drawn by a
+/// stand-in
+fn proxied(id: Option<u32>, rel: DVec3, size: f32) -> bool {
+    let Some(id) = id else { return false };
+    let kind_ok = crate::objects::is_object(id) || !(crate::player::is_drone(id) || crate::weapons::is_crate(id) || crate::weapons::is_missile(id));
+    kind_ok && rel.length() > size as f64 * PROXY_BEYOND && (size as f64 / rel.length() >= RESOLVABLE || rel.length() <= ORBIT_LIMIT)
+}
+
+/// Keep the stand-in for the target there is one for (built once, turned
+/// as the target is each frame), its lights as the star's; gone when
+/// there is none.
+#[allow(clippy::too_many_arguments)]
+pub fn proxy(
+    mut commands: Commands,
+    ship: Res<Ship>,
+    model: Res<SystemModel>,
+    fleet: Res<Fleet>,
+    clock: Res<SimClock>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut roots: Query<(Entity, &ProxyRoot, &mut Transform)>,
+    stars: Query<(&crate::world::StarLight, &Transform, &DirectionalLight), (Without<ProxyRoot>, Without<ProxyLight>)>,
+    mut lights: Query<(&ProxyLight, &mut Transform, &mut DirectionalLight), (Without<ProxyRoot>, Without<crate::world::StarLight>)>,
+) {
+    let want = target(&ship, &model, &fleet, clock.t).filter(|&(_, rel, _, size)| proxied(ship.target_ship, rel, size)).and_then(|(_, _, rot, _)| Some((ship.target_ship?, rot.unwrap_or_default())));
+    let mut have = false;
+    for (e, r, mut tr) in roots.iter_mut() {
+        match want {
+            Some((id, rot)) if id == r.0 => {
+                tr.rotation = rot;
+                have = true;
+            }
+            _ => commands.entity(e).despawn(),
+        }
+    }
+    if let (Some((id, rot)), false) = (want, have) {
+        let root = commands.spawn((Transform::from_rotation(rot), Visibility::Inherited, ProxyRoot(id), bevy::app::Propagate(RenderLayers::layer(PROXY_LAYER)))).id();
+        if let Some(o) = ship.objects.iter().find(|o| o.id == id) {
+            crate::objects::build(&mut commands, root, &mut meshes, &mut materials, &mut images, o.kind, id);
+        } else if let Some(n) = fleet.npc(id) {
+            let shown = crate::ships::CLASSES[n.class].containers_loaded(n.cargo.iter().sum());
+            crate::ship_model::build_ship(&mut commands, root, &mut meshes, &mut materials, &mut images, n.class, shown, n.arms.marks(n.class));
+            if let Some(f) = n.faction {
+                crate::factions::ship_decal(&mut commands, root, &mut meshes, &mut materials, &mut images, n.class, f);
+            }
+        }
+    }
+    // its lights: the star's, from the same way
+    if lights.is_empty() {
+        for k in 0..2 {
+            commands.spawn((DirectionalLight { illuminance: 0.0, ..default() }, Transform::default(), RenderLayers::layer(PROXY_LAYER), ProxyLight(k)));
+        }
+    }
+    for (pl, mut tr, mut light) in lights.iter_mut() {
+        if let Some((_, st, sl)) = stars.iter().find(|(s, _, _)| s.0 == pl.0) {
+            tr.rotation = st.rotation;
+            light.illuminance = sl.illuminance;
+            light.color = sl.color;
+        }
+    }
+}
 
 /// The image the view is drawn into, for the window.
 #[derive(Resource)]
@@ -225,7 +305,18 @@ pub fn update(
     let dist = size * 0.5 / (FOV * 0.5).tan() * 1.3 * orbit.zoom;
     let d = rel.length();
     let Projection::Perspective(p) = &mut **proj else { return };
-    if d + dist as f64 > ORBIT_LIMIT && (size as f64) / d < RESOLVABLE {
+    if proxied(ship.target_ship, rel, size) {
+        // far off: round its stand-in, at the view's own origin
+        p.fov = FOV;
+        let q = orbit.frame * Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
+        tr.translation = q * Vec3::Z * dist;
+        tr.rotation = q;
+        let want = RenderLayers::layer(PROXY_LAYER);
+        if **layers != want {
+            **layers = want;
+        }
+        caption.0 = format!("{name}, {}   drag: turn, scroll: zoom", crate::hud::fmt_dist(d));
+    } else if d + dist as f64 > ORBIT_LIMIT && (size as f64) / d < RESOLVABLE {
         // too small for its distance to draw: an empty view
         let want = RenderLayers::none();
         if **layers != want {

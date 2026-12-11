@@ -605,6 +605,8 @@ pub fn setup_sky(
         Transform::from_scale(Vec3::splat(1.0e13)),
         NotShadowCaster,
         Sky,
+        // (behind the target view's stand-in too)
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::target_view::PROXY_LAYER]),
     ));
     // a light for each star of a binary (the second dark when there is
     // none); place_visuals aims and colours them
