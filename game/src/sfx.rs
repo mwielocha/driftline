@@ -3,7 +3,8 @@
 //! point defence's fire, each its steady part made into a seamless loop
 //! (played as loud as the ship is pushed, or while the turrets fire); and
 //! the thrusters, made from the engine's: its low roar taken out, a
-//! hiss left, pitched up.
+//! hiss left, pitched up. And a missile leaving the ship
+//! (assets/audio/missile.wav), once each time one does.
 
 use crate::synth::*;
 
@@ -12,10 +13,17 @@ pub enum Sfx {
     Engine,
     Gatling,
     Thrusters,
+    Missile,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 3] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters];
+    pub const ALL: [Sfx; 4] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters, Sfx::Missile];
+
+    /// played over and over (its loudness following what the ship does),
+    /// not once
+    pub fn looped(self) -> bool {
+        self != Sfx::Missile
+    }
 
     /// how loud it plays, against the other
     pub fn gain(self) -> f32 {
@@ -23,6 +31,7 @@ impl Sfx {
             Sfx::Engine => 0.9,
             Sfx::Gatling => 0.7,
             Sfx::Thrusters => 0.8,
+            Sfx::Missile => 0.9,
         }
     }
 
@@ -36,6 +45,7 @@ impl Sfx {
             Sfx::Engine => engine(),
             Sfx::Gatling => gatling(),
             Sfx::Thrusters => thrusters(),
+            Sfx::Missile => missile(),
         };
         normalise(&mut b, 0.9);
         b
@@ -88,6 +98,21 @@ fn thrusters() -> Buf {
     // (the filters settling at the start: cut, and the ends blended round)
     b.drain(..samples(0.05).min(b.len()));
     crossfade_loop(&mut b, samples(0.4));
+    b
+}
+
+/// A missile away: the recording, its silent lead-in cut and its tail
+/// (60 dB down by 3.5 s) faded out.
+fn missile() -> Buf {
+    let mut b = read_wav(include_bytes!("../assets/audio/missile.wav"));
+    b.drain(..samples(0.04).min(b.len()));
+    b.truncate(samples(3.5).min(b.len()));
+    let (n, fade) = (b.len(), samples(0.5).min(b.len()));
+    for (i, s) in b[n - fade..].iter_mut().enumerate() {
+        let k = 1.0 - i as f32 / fade as f32;
+        s[0] *= k;
+        s[1] *= k;
+    }
     b
 }
 
