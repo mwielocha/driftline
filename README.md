@@ -401,10 +401,10 @@ or two each, lit cool white in runs (decks with people in them) and
 dark between. Each docking port has small airlock doors
 in its middle in a black rubber seal, its number sprayed on them, and
 four dark grey clamps hinged round its rim between four floodlights,
-each clamp jointed in the middle and ending in a sharp point, a
-hydraulic ram along its upper arm, stiffeners down its sides, a hose,
-bolted caps on its joints, a rubber grip pad and a yellow and black
-hazard band near the point: they
+each clamp jointed in the middle, a hydraulic ram along its upper arm,
+stiffeners down its sides, a hose, bolted caps on its joints, a yellow
+and black hazard band, and at its end an attachment on a wrist: a shoe
+plate with a thick rubber pad that bears on the hull: they
 swing in and close on the nose of a ship docked there (yours or the
 traffic's) and out again as it leaves. The floodlights come on only
 with your ship right up at the port (within some 40 m), their lenses
@@ -484,16 +484,20 @@ change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
-  engines and thrusters, how your ship would fly with it. The two
-  computers are late-1980s PCs in beige: the desktop case with its
-  5.25" and 3.5" drives, badge, key lock, turbo button, lamps and red
-  MHz readout, the CRT monitor on its swivel foot, a keyboard on its
-  coiled cable (the navigation computer a mouse too, its Mk2 a modem);
-  the targeting computer's green screen shows a sight, the navigation
-  computer's amber one a course plotted round a world. The signal
-  jammer is 1980s rack gear, a unit a mark (lit meters, an LED bar
-  graph, knobs and toggles; a red frequency readout and a tuning dial;
-  a vent and a key switch), whip antennas on top. The fuel pump looks
+  engines and thrusters, how your ship would fly with it. The targeting
+  computer is an all-in-one terminal of the late 1970s: a cream shell
+  with a big rounded hood, a black face with the green screen (a sight)
+  sunk in it, thumbwheels and a lamp, the keyboard in its sloping foot
+  with a red return key. The navigation computer is an early-1980s
+  luggable: a khaki case, its keyboard the lid let down in front, a
+  small amber screen (a course plot) between two floppy drives, vent
+  grilles, latches and a handle (its Mk2 a modem on its flank with an
+  antenna). The signal jammer is a ring of emitter discs, deep banded
+  drums on arms round a finned core on a round base, in dark weathered
+  metal, rod antennas past them (three discs at Mk1, four at Mk2, five
+  and a whip at Mk3). The scanner is one dish at Mk1, a smaller second
+  one behind it on a boom at Mk2, and a third the size of the second at
+  Mk3. The fuel pump looks
   like a filling station's: a red cabinet, its dials and readout, the
   nozzle in its holster and the hose looping down, a gas bottle
   strapped to its side. The jump drive is bronze inlaid with glowing

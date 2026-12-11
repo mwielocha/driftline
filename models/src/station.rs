@@ -1264,7 +1264,8 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
     let grey = paint(materials, [0.22, 0.23, 0.25], 0.6);
     let upper = meshes.add(Cuboid::new(0.2, 0.28, CLAMP_UPPER).mesh().build().translated_by(Vec3::Z * CLAMP_UPPER * 0.5));
     let lower = meshes.add(Cuboid::new(0.17, 0.24, CLAMP_LOWER - 0.35).mesh().build().translated_by(Vec3::Z * (CLAMP_LOWER - 0.35) * 0.5));
-    let point = meshes.add(Cone { radius: 0.14, height: 0.4 }.mesh().build().rotated_by(Quat::from_rotation_x(FRAC_PI_2)).translated_by(Vec3::Z * (CLAMP_LOWER - 0.2)));
+    // (the wrist the attachment swivels on)
+    let point = meshes.add(Cylinder::new(0.09, 0.3).mesh().build().translated_by(Vec3::Z * (CLAMP_LOWER - 0.27)));
     let knuckle = meshes.add(Cylinder::new(0.18, 0.38));
     let joint = meshes.add(Cylinder::new(0.15, 0.34));
     // the arms' detail, in their frames (X out from the axis, Y round it,
@@ -1298,10 +1299,19 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
         }
     }
     let lz = CLAMP_LOWER - 0.35;
+    let bolt = |meshes: &mut Assets<Mesh>, x: f32, y: f32| meshes.add(Cylinder::new(0.02, 0.02).mesh().build().rotated_by(Quat::from_rotation_x(FRAC_PI_2)).translated_by(Vec3::new(x, y, CLAMP_LOWER - 0.155)));
     let mut lower_detail: Vec<(Handle<Mesh>, Handle<StandardMaterial>)> = vec![
-        (bx(meshes, Vec3::new(0.05, 0.2, 0.42), Vec3::new(-0.11, 0.0, lz - 0.3)), rubber.clone()),
+        // the attachment on its wrist: a yoke to a shoe plate, a thick
+        // rubber pad on its face to bear on the hull, bolts round it
+        (bx(meshes, Vec3::new(0.14, 0.05, 0.16), Vec3::new(0.0, 0.12, CLAMP_LOWER - 0.22)), steel.clone()),
+        (bx(meshes, Vec3::new(0.14, 0.05, 0.16), Vec3::new(0.0, -0.12, CLAMP_LOWER - 0.22)), steel.clone()),
+        (bx(meshes, Vec3::new(0.46, 0.4, 0.07), Vec3::new(0.0, 0.0, CLAMP_LOWER - 0.11)), grey.clone()),
+        (bx(meshes, Vec3::new(0.42, 0.36, 0.06), Vec3::new(0.0, 0.0, CLAMP_LOWER - 0.045)), rubber.clone()),
         (cyl_y(meshes, 0.1, 0.38, Vec3::new(0.0, 0.0, 0.0)), dark.clone()),
     ];
+    for (x, y) in [(-0.19f32, -0.16f32), (0.19, -0.16), (-0.19, 0.16), (0.19, 0.16)] {
+        lower_detail.push((bolt(meshes, x, y), steel.clone()));
+    }
     for sy in [-1.0f32, 1.0] {
         lower_detail.push((bx(meshes, Vec3::new(0.2, 0.025, lz - 0.25), Vec3::new(0.0, sy * 0.13, lz * 0.5 + 0.05)), grey.clone()));
     }
