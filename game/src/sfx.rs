@@ -44,7 +44,7 @@ impl Sfx {
             Sfx::Missile => 0.9,
             Sfx::Railgun => 0.9,
             Sfx::Hit => 1.0,
-            Sfx::Gong => 0.85,
+            Sfx::Gong => 1.0,
             Sfx::Alarm => 0.6,
             Sfx::Jump => 0.9,
         }
@@ -63,10 +63,10 @@ impl Sfx {
             Sfx::Missile => once(include_bytes!("../assets/audio/missile.wav"), 0.04, 3.5, 0.5),
             Sfx::Railgun => once(include_bytes!("../assets/audio/railgun.wav"), 0.08, 1.2, 0.12),
             Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
-            Sfx::Gong => once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6),
+            Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6), 2.5),
             Sfx::Alarm => alarm(),
-            // (its rise to its peak, the rest cut: it ends as the screen
-            // whites out)
+            // (its rise, its peak and a second after, the rest cut: it
+            // ends as the screen whites out)
             Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, JUMP_SECS, 0.08),
         };
         normalise(&mut b, 0.9);
@@ -103,7 +103,18 @@ fn alarm() -> Buf {
 }
 
 /// how long the jump's sound runs: started this long before the flash
-pub const JUMP_SECS: f32 = 2.0;
+pub const JUMP_SECS: f32 = 3.0;
+
+/// `b` driven `k` times harder into a soft limit: its peaks rounded off,
+/// the whole of it the louder for it
+fn louder(mut b: Buf, k: f32) -> Buf {
+    normalise(&mut b, 1.0);
+    for s in b.iter_mut() {
+        s[0] = (s[0] * k).tanh();
+        s[1] = (s[1] * k).tanh();
+    }
+    b
+}
 
 /// A sound played once, from its recording: its silent lead-in (`lead`
 /// s) cut, cut off `secs` in, its last `fade` s faded out.

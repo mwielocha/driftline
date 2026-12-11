@@ -1701,8 +1701,8 @@ launch, the railgun, a hit, the jump and a gong.
   fight eases. Each picks up where it left off.
 - **Effects.** Only your own ship's: nothing carries sound in space, so
   you hear only what rings through your hull into the cabin's air. From
-  the recordings, their steady parts looped: the engine's roar (louder
-  and a little higher with the throttle), the thrusters' hiss (puffing as
+  the recordings, their steady parts looped: the engine's roar whenever it fires,
+  yours or the autopilot's (louder and a little higher with the throttle), the thrusters' hiss (puffing as
   hard as they push or turn the ship), your point defence's fire, the
   alarm while the warning bar shows (locked on, missiles coming, under
   fire, hit); and,
