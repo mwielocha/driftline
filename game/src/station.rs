@@ -58,9 +58,9 @@ pub fn animate(
     }
 }
 
-/// how near the player's ship turns a port's floodlights on, m: only
+/// how near the player's ship's nose turns a port's floodlights on, m:
 /// right up at the port
-const LAMP_REACH: f64 = 40.0;
+const LAMP_REACH: f64 = 3.0;
 /// what the floodlights light a ship with, lux (as the headlights do: a
 /// little dimmer)
 const LAMP_LUX: f32 = 700.0;
@@ -158,7 +158,12 @@ pub fn port_gear(
         // the lamps: the player's ship in front of the port, right up at it
         let (face, dir) = model.port_frame(st, g.port, t);
         let rel = ship.pos - face;
-        let near = ship.wrecked.is_none() && rel.length() < LAMP_REACH + crate::ships::CLASSES[ship.class].nose && rel.dot(dir) > -1.0;
+        // (the nose right up at the port: a few metres off its face, on its
+        // axis, or docked there)
+        let nose = ship.pos + ship.rot * bevy::math::DVec3::NEG_Z * crate::ships::CLASSES[ship.class].nose - face;
+        let gap = nose.dot(dir);
+        let off = (nose - dir * gap).length();
+        let near = ship.wrecked.is_none() && (player_here || (gap > -0.5 && gap < LAMP_REACH && off < 3.0));
         // (lit for the ship's middle, its nose a few metres nearer)
         let d = (rel.length() as f32).max(4.0);
         let power = LAMP_LUX * 4.0 * std::f32::consts::PI * d * d;

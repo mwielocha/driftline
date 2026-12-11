@@ -672,12 +672,15 @@ pub fn controls(
     mut msg: ResMut<Message>,
     map: Res<crate::map::MapState>,
     fleet: Res<Fleet>,
-    (missions, cargo): (Option<Res<crate::missions::MissionScreen>>, Res<crate::cargo_screen::CargoScreen>),
+    (missions, cargo, port_cam): (Option<Res<crate::missions::MissionScreen>>, Res<crate::cargo_screen::CargoScreen>, Res<crate::camera::PortCam>),
     stick: Res<crate::hud::Stick>,
     mut ramp: Local<DVec3>,
     station: Res<crate::station_ui::StationScreen>,
 ) {
     let dt = time.delta_secs();
+    // (the port's camera on, the last of docking or the first of leaving:
+    // the ship's controls are locked)
+    let locked = port_cam.on;
     // (the missions screen or the map up, the arrow keys are theirs)
     // (and the ship screen's list of slots)
     let arrows = !missions.is_some_and(|m| m.open) && !cargo.open && !map.open && !station.ship_shown(&map);
@@ -889,11 +892,14 @@ pub fn controls(
         want.x = -want.x;
         want.z = -want.z;
     }
+    if locked {
+        want = DVec3::ZERO;
+    }
 
     // flying by hand switches the autopilot off: turning, its facing and
     // turning round; the engine, everything
     let turning = want != DVec3::ZERO;
-    let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyX].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO || stick.lever != 0.0;
+    let burning = !locked && ([KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyX].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO || stick.lever != 0.0);
     let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
         msg.show("Navigation computer off.");
@@ -1059,6 +1065,12 @@ pub fn controls(
 
     if ship.autopilot.is_some() || ship.docking.is_some() {
         // the autopilot and the docking computer thrust in the physics steps
+        ship.match_velocity = false;
+        return;
+    }
+    if locked {
+        ship.thrust = 0.0;
+        *ramp = DVec3::ZERO;
         ship.match_velocity = false;
         return;
     }
@@ -1742,8 +1754,10 @@ pub fn docking(
     mut ship: ResMut<Ship>,
     mut msg: ResMut<Message>,
     drones: Res<crate::drone::Drones>,
+    port_cam: Res<crate::camera::PortCam>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyL) {
+    // (not while the port's camera has the ship: it is in the clamps' hands)
+    if !keys.just_pressed(KeyCode::KeyL) || port_cam.on {
         return;
     }
     if !ship.docked && ship.docking.is_none() && drones.any_out() {
