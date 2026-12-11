@@ -425,7 +425,8 @@ the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). Docked, the cockpit view is the port's
 camera (above the ship and off to one side, looking down along it held
-in the clamps; C for the outside view),
+in the clamps; drag to swing it a little way round the ship, never into
+the station; C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
@@ -1760,7 +1761,8 @@ launch, the railgun, a hit, the jump and a gong.
   alarm while the warning bar shows (locked on, torpedoes coming, under
   fire, hit); and,
   each from its own recording, once: each of your torpedoes leaving the
-  ship, each railgun shot, an impact for damage taken (a torpedo, a slug, gunfire, a
+  ship, each railgun shot, an impact for damage taken (one of seven hits,
+  a different one each time: a torpedo, a slug, gunfire, a
   collision), the jump winding up as space falls in (from the start of the
   fall, slow and low and speeding up with it, its peak at the flash), and a gong as it arrives (the flash, the new star rushing in).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
