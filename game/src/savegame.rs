@@ -72,6 +72,70 @@ pub struct SaveGame {
     pub objects: crate::objects::Objects,
 }
 
+/// The racks' tubes as saved up to 0.26.21 (eight at most), and the game
+/// as saved then: read in, and each rack's tubes widened to today's.
+const OLD_TUBES: usize = 8;
+const OLD_LAST_Z: u16 = 21;
+
+#[derive(Deserialize)]
+struct OldShip {
+    class: usize,
+    credits: i64,
+    cargo: [u32; crate::market::N_GOODS],
+    paid: [i64; crate::market::N_GOODS],
+    fuel: f32,
+    hull: f32,
+    fit: crate::modules::Fit,
+    bays: [[Option<u8>; OLD_TUBES]; crate::weapons::MAX_BAYS],
+    pds_ammo: [u32; 6],
+    health: crate::systems::Health,
+    standing: [f32; crate::factions::N_FACTIONS],
+    run: RunStats,
+    station: usize,
+    port: Option<usize>,
+    jump_dest: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct OldGame {
+    system: usize,
+    t: f64,
+    ship: OldShip,
+    npcs: Vec<Npc>,
+    stocks: Stocks,
+    deposits: Deposits,
+    missions: crate::missions::Missions,
+    objects: crate::objects::Objects,
+}
+
+impl From<OldGame> for SaveGame {
+    fn from(g: OldGame) -> SaveGame {
+        let o = g.ship;
+        let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
+        for (b, old) in bays.iter_mut().zip(o.bays) {
+            b[..OLD_TUBES].copy_from_slice(&old);
+        }
+        let ship = SavedShip {
+            class: o.class,
+            credits: o.credits,
+            cargo: o.cargo,
+            paid: o.paid,
+            fuel: o.fuel,
+            hull: o.hull,
+            fit: o.fit,
+            bays,
+            pds_ammo: o.pds_ammo,
+            health: o.health,
+            standing: o.standing,
+            run: o.run,
+            station: o.station,
+            port: o.port,
+            jump_dest: o.jump_dest,
+        };
+        SaveGame { system: g.system, t: g.t, ship, npcs: g.npcs, stocks: g.stocks, deposits: g.deposits, missions: g.missions, objects: g.objects }
+    }
+}
+
 /// A saved game to start the game from (it is built from it).
 #[derive(Resource)]
 pub struct PendingLoad(pub SaveGame);
@@ -159,7 +223,12 @@ fn read_bytes(bytes: &[u8]) -> Result<SaveGame, String> {
     if (x, y) != (mx, my) {
         return Err(format!("saved by version {x}.{y}.{z}, which this one ({}) can't load", version_label()));
     }
-    bincode::deserialize(&bytes[14..]).map_err(|e| format!("the saved game is damaged ({e})"))
+    let damaged = |e: bincode::Error| format!("the saved game is damaged ({e})");
+    // (saved before the racks grew: read as it was then)
+    if (x, y, z) <= (0, 26, OLD_LAST_Z) {
+        return bincode::deserialize::<OldGame>(&bytes[14..]).map(SaveGame::from).map_err(damaged);
+    }
+    bincode::deserialize(&bytes[14..]).map_err(damaged)
 }
 
 /// Read the game saved in `slot`.

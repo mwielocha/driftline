@@ -508,9 +508,9 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids (from orbit round one, any model) and fetching containers (below): mines a load in 120 / 80 / 50 s, fetches containers within 5 / 10 / 20 km |
-| Missile bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
-| Missile bay (6) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of six, three abreast: the same by mark |
-| Missile bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
+| Missile bay (8) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a compact rack of eight missiles, two by two at either end: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
+| Missile bay (16) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of sixteen, four abreast at either end: the same by mark |
+| Missile bay (24) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a wide rack of twenty-four, six abreast at either end: the same by mark |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
 | Scanner Mk1 / Mk2 / Mk3 | 7,000 / 15,000 / 30,000 | scans a ship (its cargo and where it is bound) within 5 / 10 / 20 km in 12 / 7 / 4 s (a dish on an arm out from the cabin's side, looking ahead, bigger with the mark) |
@@ -952,18 +952,19 @@ Combat is with homing missiles. Every ship has external slots, its
 body's ports: three on a short body (the Skiff, the Sokol, the small
 freighters), six on a long one (the big freighters and the warships).
 Each drone takes one, and so does each missile bay. Bays come in three
-sizes, four, six or eight tubes, each in Mk1 to Mk3 (eight: Mk1 9,000,
-Mk2 15,000, Mk3 24,000 cr; six: 7,000, 12,000, 19,000; four: 5,000,
-8,500, 14,000; a missile leaves 0.6, 0.35 or 0.15 s after the order to
+sizes, eight, sixteen or twenty-four tubes, each in Mk1 to Mk3
+(twenty-four: Mk1 9,000, Mk2 15,000, Mk3 24,000 cr; sixteen: 7,000,
+12,000, 19,000; eight: 5,000, 8,500, 14,000; the factions' bays are
+racks of twenty-four; a missile leaves 0.6, 0.35 or 0.15 s after the order to
 fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing
 amber while it is released; bought as many times as there are slots;
 one sells back for half once its tubes are empty): an open launch rack
 in a port on the cabin's side, a mounting beam along the hull, frames
 across it like the rungs of a ladder, rails along its corners, and its
 rockets hung each on a launch rail of its own, noses forward, two
-layers out from the hull: a four's two side by side, a six's three
-abreast (both short), an eight's two side by side at either end; each
-shown while it is aboard. A ship with more drone and bays than a new one has slots can't
+layers out from the hull, at either end: an eight's two side by side, a
+sixteen's four abreast, a twenty-four's six; each shown while it is
+aboard. (The traffic's armed ships carry racks of eight.) A ship with more drone and bays than a new one has slots can't
 be part-exchanged for it. Missiles are bought in the Ordnance tab, into
 the rack picked (and sold back for half). They are all Wyverns, in
 three marks:
@@ -981,7 +982,7 @@ whatever else you target, until it goes out of range; K on it again lets
 go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
-bays two to a line, each a row of its tubes, a wireframe picture of the
+bays two to a line, each its tubes in rows of twelve, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
@@ -1666,9 +1667,10 @@ or the target ship itself.
 
 The music in flight is made by the game's own synthesiser (`synth.rs`) as
 it starts, in the background (it plays once it is ready, a few seconds
-in). Six royalty-free recordings are baked into the game
+in). Seven royalty-free recordings are baked into the game
 (`game/assets/audio`): the fight's techno track, the engine's roar, the
-point defence's fire, a missile launch, the railgun and a hit.
+point defence's fire, the thrusters, a missile launch, the railgun and
+a hit.
 
 - **Music.** *Drift*, in flight, docked and on the title screen: a cloud
   of voices, each moving a semitone at a time within a cluster that
@@ -1684,12 +1686,11 @@ point defence's fire, a missile launch, the railgun and a hit.
 - **Effects.** Only your own ship's: nothing carries sound in space, so
   you hear only what rings through your hull into the cabin's air. From
   the recordings, their steady parts looped: the engine's roar (louder
-  and a little higher with the throttle), the thrusters' hiss (made from
-  the engine's: its low roar filtered out and pitched up; puffing as hard
-  as they push or turn the ship), your point defence's fire; and, each
+  and a little higher with the throttle), the thrusters' hiss (puffing as
+  hard as they push or turn the ship), your point defence's fire; and, each
   from its own recording, once: each of your missiles leaving the ship,
-  each railgun shot, and anything hitting the ship (a missile, a slug,
-  gunfire, a collision).
+  each railgun shot, and damage taken (a missile, a slug, gunfire, a
+  collision).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
   Up / Down picks one, Left / Right turns it down or up, or click its bar
   or its - and +. Kept in `~/.driftline/sound.txt`.

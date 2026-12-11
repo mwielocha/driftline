@@ -2,8 +2,10 @@
 
 
 pub const N_MISSILES: usize = 3;
-/// tubes in a bay, and the most bays a ship carries
-pub const SLOTS: usize = 8;
+/// the most tubes a bay has (its rack's size: 8, 16 or 24)
+pub const SLOTS: usize = 24;
+/// the traffic's racks: eight tubes each
+pub const NPC_TUBES: usize = 8;
 pub struct MissileType {
     pub name: &'static str,
     /// cr each; the yard buys them back for half
