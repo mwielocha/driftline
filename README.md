@@ -398,8 +398,9 @@ cargo containers, docking ports, cupolas, windows lit from inside,
 antennas and flashing lights. The modules are dark, plated hulls (panels,
 seams and rivets), with bands of small windows down their length, a row
 or two each, lit cool white in runs (decks with people in them) and
-dark between. Each docking port has small airlock doors
-in its middle in a black rubber seal, its number sprayed on them, and
+dark between. Each docking port has a small round airlock
+door in its middle in a black rubber seal, "DOCKING PORT" and its number
+lettered round the flange outside the seal, and
 four dark grey clamps hinged round its rim between four floodlights,
 each clamp jointed in the middle, a hydraulic ram along its upper arm,
 stiffeners down its sides, a hose, bolted caps on its joints, a yellow
@@ -424,9 +425,8 @@ attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). Docked, the cockpit view is the port's
-camera (above the ship and off to one side, looking down along it held
-in the clamps; drag to turn it to look about, a little way each way, the
-ship always in view; C for the outside view),
+camera: still, straight above the ship, looking down on it held in the
+clamps, its nose to the top of the view (C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off

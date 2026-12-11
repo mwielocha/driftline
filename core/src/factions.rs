@@ -425,6 +425,63 @@ pub fn port_number(n: usize) -> Image {
     spray(&c, 31 + n)
 }
 
+/// A docking port's label, lettered plain: "DOCKING PORT n" three times
+/// over along a strip (to run round the port), white on clear.
+pub fn port_label(n: usize) -> Image {
+    let text: String = (0..3).map(|_| format!("DOCKING PORT {n}   ")).collect();
+    let cells = text.chars().count();
+    let (cw, ch) = (28u32, 40u32);
+    let mut c = crate::wire::Canvas::new(cw * cells as u32, ch);
+    let white = [255, 255, 255, 255];
+    let (w, h) = ((cw * 2) as f32, (ch * 2) as f32);
+    for (i, chr) in text.chars().enumerate() {
+        let ox = w * i as f32;
+        let at = |p: (f32, f32)| (ox + w * (0.18 + 0.64 * p.0), h * (0.2 + 0.6 * p.1));
+        for stroke in letter_strokes(chr) {
+            for seg in stroke.windows(2) {
+                let (a, b) = (at(seg[0]), at(seg[1]));
+                for d in [-1.0f32, 0.0, 1.0] {
+                    c.line((a.0 + d, a.1), (b.0 + d, b.1), white);
+                    c.line((a.0, a.1 + d), (b.0, b.1 + d), white);
+                }
+            }
+        }
+    }
+    c.image()
+}
+
+/// a capital letter's or a digit's strokes (as `digit_strokes`), for the
+/// letters a port's label needs
+fn letter_strokes(ch: char) -> Vec<Vec<(f32, f32)>> {
+    use std::f32::consts::PI;
+    let arc = |cx: f32, cy: f32, rx: f32, ry: f32, a0: f32, a1: f32| -> Vec<(f32, f32)> {
+        (0..=12).map(|k| {
+            let a = a0 + (a1 - a0) * k as f32 / 12.0;
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        }).collect()
+    };
+    match ch {
+        'D' => vec![vec![(0.0, 0.0), (0.0, 1.0)], vec![(0.0, 0.0), (0.55, 0.0), (0.9, 0.25), (0.9, 0.75), (0.55, 1.0), (0.0, 1.0)]],
+        'O' => vec![arc(0.5, 0.5, 0.45, 0.5, 0.0, 2.0 * PI)],
+        'C' => vec![arc(0.5, 0.5, 0.45, 0.5, 0.25 * PI, 1.75 * PI)],
+        'K' => vec![vec![(0.0, 0.0), (0.0, 1.0)], vec![(0.9, 0.0), (0.0, 0.6)], vec![(0.3, 0.4), (0.9, 1.0)]],
+        'I' => vec![vec![(0.5, 0.0), (0.5, 1.0)], vec![(0.2, 0.0), (0.8, 0.0)], vec![(0.2, 1.0), (0.8, 1.0)]],
+        'N' => vec![vec![(0.0, 1.0), (0.0, 0.0), (0.9, 1.0), (0.9, 0.0)]],
+        'G' => {
+            // (round from the top right, down the left and up to the
+            // middle of the right side, then in along a bar)
+            let mut a = arc(0.5, 0.5, 0.45, 0.5, -0.3 * PI, -2.0 * PI);
+            a.push((0.55, 0.5));
+            vec![a]
+        }
+        'P' => vec![vec![(0.0, 1.0), (0.0, 0.0), (0.65, 0.0), (0.9, 0.15), (0.9, 0.4), (0.65, 0.55), (0.0, 0.55)]],
+        'R' => vec![vec![(0.0, 1.0), (0.0, 0.0), (0.65, 0.0), (0.9, 0.15), (0.9, 0.4), (0.65, 0.55), (0.0, 0.55)], vec![(0.4, 0.55), (0.9, 1.0)]],
+        'T' => vec![vec![(0.0, 0.0), (1.0, 0.0)], vec![(0.5, 0.0), (0.5, 1.0)]],
+        c if c.is_ascii_digit() => digit_strokes(c),
+        _ => vec![],
+    }
+}
+
 /// a digit's strokes, as runs of points in its cell (0..1 across, 0..1
 /// down)
 fn digit_strokes(ch: char) -> Vec<Vec<(f32, f32)>> {

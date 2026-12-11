@@ -841,8 +841,8 @@ impl Builder {
         });
     }
 
-    /// A docking port: a tunnel, a flange, small airlock doors in a
-    /// rubber seal in its middle (the port's number
+    /// A docking port: a tunnel, a flange, a small round airlock door in
+    /// a rubber seal (its name lettered round the flange: `port_gear`) in its middle (the port's number
     /// sprayed on them, and its clamps and floodlights: `GearSpec`), and
     /// four lamp housings round it.
     pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, _main: bool) -> bool {
@@ -861,16 +861,17 @@ impl Builder {
         self.add(Mat::Gold, lathe(&[(0.8, 0.0), (0.8, 0.9)], 32), t);
         // the flange, its face sunk round the doors
         self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.72, 1.3), (0.72, 1.22), (0.0, 1.22)], 32), t);
-        // a rubber seal round the doors, standing proud of the face
-        self.add(Mat::Rubber, Mesh::from(Torus::new(0.62, 0.74)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.27).with_rotation(Quat::from_rotation_x(FRAC_PI_2))));
-        // the doors: a dark frame, two leaves meeting in a seam down the
-        // middle, a hazard band across their foot and handles by the seam
-        self.add(Mat::Dark, Mesh::from(Cuboid::new(1.0, 1.0, 0.06)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.23)));
+        // the airlock: a round door, small, in a dark frame, its two
+        // halves meeting in a seam with a handle either side; a rubber seal
+        // round it standing proud of the face
+        let on_face = |z: f32| t.mul_transform(Transform::from_xyz(0.0, 0.0, z).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+        self.add(Mat::Dark, Mesh::from(Cylinder::new(0.44, 0.05)), on_face(1.235));
+        self.add(Mat::Door, Mesh::from(Cylinder::new(0.38, 0.05)), on_face(1.26));
+        self.add(Mat::Dark, Mesh::from(Cuboid::new(0.025, 0.76, 0.02)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.286)));
         for side in [-1.0f32, 1.0] {
-            self.add(Mat::Door, Mesh::from(Cuboid::new(0.44, 0.88, 0.05)), t.mul_transform(Transform::from_xyz(side * 0.235, 0.0, 1.27)));
-            self.add(Mat::Hazard, Mesh::from(Cuboid::new(0.44, 0.1, 0.012)), t.mul_transform(Transform::from_xyz(side * 0.235, -0.36, 1.3)));
-            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.04, 0.2, 0.03)), t.mul_transform(Transform::from_xyz(side * 0.06, 0.12, 1.3)));
+            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.035, 0.16, 0.03)), t.mul_transform(Transform::from_xyz(side * 0.07, 0.0, 1.295)));
         }
+        self.add(Mat::Rubber, Mesh::from(Torus::new(0.44, 0.54)), on_face(1.26));
         // the lamp housings, one each side, between the clamps
         for k in 0..4 {
             let a = k as f32 * FRAC_PI_2;
@@ -1248,6 +1249,34 @@ pub fn build(
     (root, ports, shape)
 }
 
+/// A flat ring in the XY plane facing +Z, `r0` to `r1`, its texture
+/// running round it clockwise as seen from in front (from the top), the
+/// texture's top at the outer edge.
+fn ring_strip(r0: f32, r1: f32, segs: usize) -> Mesh {
+    let mut pos = Vec::new();
+    let mut uv = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    for i in 0..=segs {
+        let u = i as f32 / segs as f32;
+        let a = FRAC_PI_2 - u * TAU;
+        let (sn, cs) = a.sin_cos();
+        pos.push([cs * r1, sn * r1, 0.0]);
+        uv.push([u, 0.0]);
+        pos.push([cs * r0, sn * r0, 0.0]);
+        uv.push([u, 1.0]);
+    }
+    for i in 0..segs as u32 {
+        let (o0, i0, o1, i1) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
+        idx.extend([o0, i0, o1, o1, i0, i1]);
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
 /// A docking port's gear, its own entity at the port's base (its Z out
 /// along the port): four jointed clamps hinged round the rim between the lamps,
 /// swung open; four floodlights, off; and the port's number sprayed on
@@ -1406,20 +1435,21 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
         commands.entity(lamp).add_children(&[glow, halo]);
         kids.push(lamp);
     }
-    // the number, sprayed across the doors
-    let number = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.95, 0.93, 0.85),
-        base_color_texture: Some(images.add(crate::factions::port_number(g.port + 1))),
+    // its name lettered round the flange, outside the seal: DOCKING PORT
+    // and its number, three times round
+    let label = images.add(crate::factions::port_label(g.port + 1));
+    let paint = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.92, 0.92, 0.88),
+        base_color_texture: Some(label.clone()),
         alpha_mode: AlphaMode::Blend,
-        // (luminous paint: it reads in the port's shadow)
-        emissive: LinearRgba::rgb(0.5, 0.48, 0.4),
-        emissive_texture: Some(images.add(crate::factions::port_number(g.port + 1))),
-        perceptual_roughness: 0.9,
+        // (a little luminous: it reads in the port's shadow)
+        emissive: LinearRgba::rgb(0.35, 0.35, 0.33),
+        emissive_texture: Some(label),
+        perceptual_roughness: 0.8,
         cull_mode: None,
         ..default()
     });
-    let quad = meshes.add(Rectangle::new(0.85 * s, 0.85 * s));
-    kids.push(commands.spawn((Mesh3d(quad), MeshMaterial3d(number), Transform::from_xyz(0.0, 0.0, 1.309 * s), NotShadowCaster)).id());
+    kids.push(commands.spawn((Mesh3d(meshes.add(ring_strip(0.745 * s, 0.885 * s, 96))), MeshMaterial3d(paint), Transform::from_xyz(0.0, 0.0, 1.303 * s), NotShadowCaster)).id());
     commands.entity(root).add_children(&kids);
     root
 }
