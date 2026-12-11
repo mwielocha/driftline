@@ -1638,9 +1638,8 @@ fn rack_slot_raw(k: usize, tubes: usize) -> Vec3 {
 
 /// A scanner under `parent`, looking ahead (-Z), in the manner of a radar
 /// turret: each dish a flat face, light grey, rings round it and a cluster
-/// of six emitters round a seventh in its middle, a dark rim; the main one
-/// held in a yoke at trunnions, a housing behind it with vents, on a
-/// turntable on a sloped pedestal (`down`: toward what it is mounted on),
+/// of six emitters round a seventh in its middle, a dark rim; behind the
+/// main one a housing with vents, on a turntable on a sloped pedestal (`down`: toward what it is mounted on),
 /// a whip antenna up beside it. A Mk2 a smaller face overlapping the
 /// main one's edge (`across` from it), set back; a Mk3 a third, a little
 /// bigger than the second, below that. Each smaller one on struts from
@@ -1674,13 +1673,7 @@ pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     for k in 0..4 {
         add(commands, Mesh::from(Cuboid::new(0.4, 0.02, 0.02)), &dark, Transform::from_translation(Vec3::Z * (hz + 0.152) - down * (0.15 - k as f32 * 0.08)).with_rotation(frame));
     }
-    for s in [-1.0f32, 1.0] {
-        let at = across * s * 0.58 + Vec3::Z * 0.15;
-        add(commands, Mesh::from(Cuboid::new(0.12, 0.3, 0.5)), &grey, Transform::from_translation(at + down * 0.12).with_rotation(frame));
-        add(commands, Mesh::from(Cylinder::new(0.1, 0.08)), &dark, Transform::from_translation(across * s * 0.52).with_rotation(Quat::from_rotation_arc(Vec3::Y, across)));
-    }
     let turn = down * 0.6 + Vec3::Z * 0.15;
-    add(commands, Mesh::from(Cuboid::new(1.25, 0.1, 0.45)), &grey, Transform::from_translation(down * 0.32 + Vec3::Z * 0.15).with_rotation(frame));
     add(commands, Mesh::from(Cylinder::new(0.3, 0.14)), &dark, Transform::from_translation(turn).with_rotation(Quat::from_rotation_arc(Vec3::Y, -down)));
     add(commands, Mesh::from(Torus::new(0.3, 0.34)), &steel, Transform::from_translation(turn + down * 0.05).with_rotation(Quat::from_rotation_arc(Vec3::Y, -down)));
     add(commands, crate::ship_model::lathe(&[(0.0, 0.0), (0.42, 0.0), (0.42, 0.06), (0.32, 0.22), (0.0, 0.22)], 4), &grey, Transform::from_translation(turn + down * 0.3).with_rotation(Quat::from_rotation_arc(Vec3::Z, -down)));

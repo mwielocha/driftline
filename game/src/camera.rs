@@ -327,51 +327,6 @@ pub fn controls(
 
 /// Place the camera: at the ship looking along its nose, or on the orbit.
 #[allow(clippy::too_many_arguments)]
-/// The docking port's camera, taking over the view (and the controls
-/// locked) through the last of docking and the first seconds after
-/// undocking: whether it is on, which station and port it is on, and
-/// until when it holds after undocking (app clock, s).
-#[derive(Resource, Default)]
-pub struct PortCam {
-    pub on: bool,
-    pub port: Option<(usize, usize)>,
-    until: f32,
-    was_docked: bool,
-}
-
-/// how near the port the docking computer brings the nose before the
-/// port's camera takes over, m; how long it holds after undocking, s
-const PORT_CAM_GAP: f64 = 8.0;
-const PORT_CAM_UNDOCK: f32 = 2.5;
-
-/// Decide the port camera's turn: the docking computer closing in, the
-/// nose within a few metres of the port; docked (the cockpit view); the
-/// first seconds after undocking.
-pub fn port_cam(time: Res<Time>, ship: Res<Ship>, model: Res<crate::world::SystemModel>, clock: Res<crate::player::SimClock>, mut pc: ResMut<PortCam>) {
-    let now = time.elapsed_secs();
-    if ship.docked {
-        pc.port = ship.port.map(|p| (ship.station, p));
-    } else if pc.was_docked {
-        pc.until = now + PORT_CAM_UNDOCK;
-    }
-    pc.was_docked = ship.docked;
-    let mut closing = false;
-    if let Some(d) = ship.docking.filter(|d| d.phase == crate::docking::Phase::CloseIn) {
-        if d.port < model.dock(d.station).ports.len() {
-            let (face, dir) = model.port_frame(d.station, d.port, clock.t);
-            let nose = ship.pos + ship.rot * bevy::math::DVec3::NEG_Z * crate::ships::CLASSES[ship.class].nose;
-            if (nose - face).dot(dir) < PORT_CAM_GAP {
-                closing = true;
-                pc.port = Some((d.station, d.port));
-            }
-        }
-    }
-    let on = ship.wrecked.is_none() && (closing || (!ship.docked && now < pc.until)) && pc.port.is_some_and(|(s, p)| p < model.dock(s).ports.len());
-    if pc.on != on {
-        pc.on = on;
-    }
-}
-
 /// the cockpit view's lens, and the docking port camera's wide one, rad
 const COCKPIT_FOV: f32 = 70.0 * std::f32::consts::PI / 180.0;
 const PORT_FOV: f32 = 80.0 * std::f32::consts::PI / 180.0;
@@ -382,7 +337,6 @@ pub fn place(
     view: Res<View>,
     model: Res<crate::world::SystemModel>,
     clock: Res<crate::player::SimClock>,
-    pc: Res<PortCam>,
     mut projection: Single<&mut Projection, With<ShipCamera>>,
     mut camera: Single<(&mut Transform, &mut RenderLayers), (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
@@ -392,7 +346,7 @@ pub fn place(
     // docked, the cockpit view is a camera by the docking port's
     // floodlight, on its rim, looking back at the ship held in the clamps
     // through a wide lens
-    let port_cam = pc.on || (ship.docked && !view.external && ship.port.is_some_and(|p| p < model.dock(ship.station).ports.len()));
+    let port_cam = ship.docked && !view.external && ship.port.is_some_and(|p| p < model.dock(ship.station).ports.len());
     let fov = if port_cam { PORT_FOV } else { COCKPIT_FOV };
     if let Projection::Perspective(p) = &mut **projection {
         if p.fov != fov {
@@ -412,7 +366,7 @@ pub fn place(
     }
     if port_cam {
         use bevy::math::DVec3;
-        let (st, i) = pc.port.filter(|_| pc.on).unwrap_or((ship.station, ship.port.unwrap_or(0)));
+        let (st, i) = (ship.station, ship.port.unwrap_or(0));
         let t = clock.t;
         let (face, dir) = model.port_frame(st, i, t);
         // (the port's own frame, as its gear's: Z out along it, the first
