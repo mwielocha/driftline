@@ -17,8 +17,8 @@ impl Sfx {
     /// how loud it plays, against the other
     pub fn gain(self) -> f32 {
         match self {
-            Sfx::Engine => 0.4,
-            Sfx::Gatling => 0.25,
+            Sfx::Engine => 0.9,
+            Sfx::Gatling => 0.7,
         }
     }
 

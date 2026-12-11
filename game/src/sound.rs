@@ -8,8 +8,10 @@
 //!   firing; missiles coming at you or the hull hit), "Drift" fading out
 //!   under it and back after a quiet spell. Each picks up where it left
 //!   off.
-//! - the effects: the engine's roar (rising with the throttle) and the
-//!   point defence's fire (yours, and others' by how near).
+//! - the effects, only the player's own ship's (nothing carries sound in
+//!   space: only what rings through its hull into the cabin's air is
+//!   heard): the engine's roar (rising with the throttle) and its point
+//!   defence's fire.
 //!
 //! Two volumes, music and effects (0 to 10), set in the game menu and
 //! kept in ~/.driftline/sound.txt.
@@ -264,16 +266,6 @@ pub struct Looped {
     gain: f32,
 }
 
-/// how loud a sound `d` m off is, against one right here (fading out by
-/// 50 km)
-fn by_distance(d: f64) -> f32 {
-    if d > 50_000.0 {
-        return 0.0;
-    }
-    let k = d / 3000.0;
-    (1.0 / (1.0 + k * k)) as f32
-}
-
 /// The effects, looped: the engine as loud as the throttle (its pitch
 /// rising with it), the point defence while it fires; quiet off the
 /// game, docked, or paused.
@@ -287,7 +279,6 @@ pub fn loops(
     clock: Option<Res<crate::player::SimClock>>,
     ship: Option<Res<crate::player::Ship>>,
     guns: Option<Res<crate::pds::Guns>>,
-    fleet: Option<Res<crate::npc::Fleet>>,
     menu: Option<Res<crate::gamemenu::GameMenu>>,
     mut looped: Query<(&mut Looped, Option<&mut AudioSink>)>,
 ) {
@@ -300,15 +291,9 @@ pub fn loops(
         && ship.wrecked.is_none()
     {
         want.insert(Sfx::Engine, ship.thrust.abs().min(1.0) as f32);
-        let mut g: f32 = 0.0;
-        if let Some(guns) = guns {
-            for s in guns.firing() {
-                g = g.max(match s {
-                    Side::Player => 1.0,
-                    Side::Npc(id) => fleet.as_ref().and_then(|f| f.state(id)).map_or(0.0, |(p, _, _)| by_distance((p - ship.pos).length()) * 0.8),
-                });
-            }
-        }
+        // (only the player's own turrets: nothing carries sound in space,
+        // only what rings through the ship's own hull is heard)
+        let g = if guns.is_some_and(|g| g.player().iter().any(|g| g.firing)) { 1.0 } else { 0.0 };
         want.insert(Sfx::Gatling, g);
     }
     let master = Volumes::gain(vols.effects);
@@ -340,15 +325,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn volumes_and_distance() {
+    fn volumes() {
         assert_eq!(Volumes::parse("music=3\neffects=10\n"), Volumes { music: 3, effects: 10 });
         assert_eq!(Volumes::parse("music=99"), Volumes { music: 10, effects: 8 });
         assert_eq!(Volumes::parse("rubbish"), Volumes::default());
         assert_eq!(Volumes::gain(0), 0.0);
         assert_eq!(Volumes::gain(10), 1.0);
-        assert!(by_distance(0.0) == 1.0);
-        assert!(by_distance(3000.0) == 0.5);
-        assert!(by_distance(60_000.0) == 0.0);
         // the fight's track the louder the harder it is
         assert!(combat_gain(0) == 0.0 && combat_gain(1) < combat_gain(2) && combat_gain(3) == 1.0);
     }
