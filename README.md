@@ -1681,9 +1681,11 @@ the point defence's fire.
   turrets fire, full with missiles coming at you or the hull hit.
   *Drift* fades out under it, and comes back a little while after the
   fight eases. Each picks up where it left off.
-- **Effects.** Two, both from the recordings, their steady parts looped:
-  the engine's roar (louder and a little higher with the throttle), and
-  the point defence's fire (yours, and others' by how near).
+- **Effects.** Only your own ship's: nothing carries sound in space, so
+  you hear only what rings through your hull into the cabin's air. Two,
+  both from the recordings, their steady parts looped: the engine's roar
+  (louder and a little higher with the throttle), and your point
+  defence's fire.
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
   Up / Down picks one, Left / Right turns it down or up, or click its bar
   or its - and +. Kept in `~/.driftline/sound.txt`.
