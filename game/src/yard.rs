@@ -152,7 +152,7 @@ pub fn fit_cost(ship: &Ship, slot: usize, m: &Module) -> Result<i64, String> {
 fn rack_empty(ship: &Ship, slot: usize) -> Result<(), String> {
     if let (Some((Kind::MissileBay, _)), Some(b)) = (ship.fit.slots().0[slot], ship.fit.slots().index(slot)) {
         if ship.bays[b].iter().any(|t| t.is_some()) {
-            return Err(format!("The rack in slot {} still holds missiles: sell them first (Ordnance).", slot + 1));
+            return Err(format!("The rack in slot {} still holds torpedoes: sell them first (Ordnance).", slot + 1));
         }
     }
     Ok(())
@@ -250,7 +250,7 @@ fn racks(ship: &Ship) -> usize {
 /// it would take, and what they cost.
 pub fn rack_room(ship: &Ship, b: usize, k: usize) -> Result<(usize, i64), String> {
     if b >= racks(ship) {
-        return Err("No missile rack fitted: fit a missile bay first (Weapons & modules).".into());
+        return Err("No torpedo rack fitted: fit a torpedo bay first (Weapons & modules).".into());
     }
     let free = ship.bays[b].iter().take(crate::weapons::tubes_of(ship, b)).filter(|t| t.is_none()).count();
     if free == 0 {
@@ -416,7 +416,7 @@ fn figures(m: &Module) -> Vec<(String, String)> {
         Kind::Drone => vec![r("fetches containers within", crate::hud::fmt_dist(crate::drone::drone_range(m.mk))), r("mines a load in", format!("{:.0} s", crate::drone::drone_mine_secs(m.mk)))],
         Kind::Pds => {
             let g = crate::pds::spec(m.mk);
-            vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a missile", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
+            vec![r("rate of fire", format!("{:.0} rounds/s", g.rate)), r("a round", format!("{:.2} warhead points", g.points)), r("downs a torpedo", format!("{:.0}% of close rounds", crate::pds::kill_chance(g.tracking) * 100.0))]
         }
         Kind::MissileBay => vec![r("tubes", format!("{}", crate::modules::bay_tubes(m.mk))), r("releases in", format!("{:.2} s", crate::weapons::bay_delay(m.mk))), r("warheads", format!("x{:.2}", crate::weapons::bay_punch(m.mk)))],
         Kind::FuelPump => vec![r("pumps", "fuel from the hold into the tank".into())],
@@ -519,7 +519,7 @@ fn missile_details(ship: &Ship, k: usize, rack: usize) -> Details {
     let n = racks(ship);
     let status = if n == 0 {
         rows.push(("racks".into(), "none".into()));
-        ("No missile bay fitted: fit one in Weapons & modules.".to_string(), true)
+        ("No torpedo bay fitted: fit one in Weapons & modules.".to_string(), true)
     } else {
         let here = ship.bays[rack].iter().filter(|t| **t == Some(k as u8)).count();
         let full = ship.bays[rack].iter().filter(|t| t.is_some()).count();
@@ -527,7 +527,7 @@ fn missile_details(ship: &Ship, k: usize, rack: usize) -> Details {
         rows.push((format!("rack {}", rack + 1), format!("{full} / {size} loaded, {here} of these")));
         (if full >= size { format!("RACK {} FULL", rack + 1) } else { format!("rack {}: {} tubes empty", rack + 1, size - full) }, false)
     };
-    Details { title: format!("{} MISSILE", ty.name.to_uppercase()), colour: AMBER, about: ty.about.replace('\n', " "), rows, status: status.0, warn: status.1 }
+    Details { title: format!("{} TORPEDO", ty.name.to_uppercase()), colour: AMBER, about: ty.about.replace('\n', " "), rows, status: status.0, warn: status.1 }
 }
 
 // ----------------------------------------------------------------- pages
@@ -744,7 +744,7 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
     // missiles, the missile picked and its details
     p.spawn(page(Yard::Ordnance)).with_children(|row| {
         row.spawn(panel(Node { width: Val::Px(250.0), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), padding: UiRect::all(Val::Px(10.0)), ..default() })).with_children(|l| {
-            l.spawn((Text::new("MISSILE RACKS"), text(13.0, DIM)));
+            l.spawn((Text::new("TORPEDO RACKS"), text(13.0, DIM)));
             for b in 0..MAX_BAYS {
                 l.spawn((Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)), border: UiRect::all(Val::Px(1.0)), ..default() }, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE), YardRow::Rack(b)))
                     .with_children(|r| {
@@ -778,11 +778,11 @@ pub fn pages(p: &mut ChildSpawnerCommands, module_image: Handle<Image>, own_imag
                         }
                     });
             }
-            l.spawn((Text::new("Pick a rack here or on the ship, and a missile: buy them into that rack one by one, or fill its empty tubes. Pick a turret to refill its magazine."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
+            l.spawn((Text::new("Pick a rack here or on the ship, and a torpedo: buy them into that rack one by one, or fill its empty tubes. Pick a turret to refill its magazine."), text(12.0, DIM), Node { margin: UiRect::top(Val::Px(8.0)), ..default() }));
         });
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), width: Val::Px(OWN_VIEW.x + 2.0), flex_shrink: 0.0, min_height: Val::Px(0.0), ..default() }).with_children(|mid| {
             ship_view(mid, Yard::Ordnance, own_image.clone());
-            let missiles = MISSILES.iter().enumerate().map(|(k, m)| (k, format!("{} missile", m.name), m.price, GREEN)).collect();
+            let missiles = MISSILES.iter().enumerate().map(|(k, m)| (k, format!("{} torpedo", m.name), m.price, GREEN)).collect();
             item_list(mid, Yard::Ordnance, missiles, "", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..default() });
         });
         row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), flex_grow: 1.0, min_width: Val::Px(0.0), min_height: Val::Px(0.0), ..default() }).with_children(|side| {
@@ -997,7 +997,7 @@ pub fn update(
                 let k = ship.pds_ammo[p] as f32 / crate::pds::MAGAZINE as f32;
                 (format!("TURRET {}  in slot {}\n  {}: {:.0}% of its rounds", p + 1, ship.fit.slot_of(Kind::Pds, p) + 1, modules::mark_label(Kind::Pds, mk), k * 100.0), crate::weapons::ammo_colour(k))
             }
-            YardText::NoRacks => (if n_racks == 0 { "No missile bay fitted: fit one in Weapons & modules.".into() } else { String::new() }, AMBER),
+            YardText::NoRacks => (if n_racks == 0 { "No torpedo bay fitted: fit one in Weapons & modules.".into() } else { String::new() }, AMBER),
             YardText::Note(y, k) if y == yard => {
                 let s = match y {
                     Yard::Ordnance => match crate::weapons::count(&ship, k) {

@@ -313,7 +313,7 @@ pub fn span(secs: f64) -> String {
 fn arms_word(a: &crate::npc::Arms) -> String {
     let mut v = Vec::new();
     if a.bays > 0 {
-        v.push(format!("{} missile bay{}", a.bays, if a.bays == 1 { "" } else { "s" }));
+        v.push(format!("{} torpedo bay{}", a.bays, if a.bays == 1 { "" } else { "s" }));
     }
     if !a.turrets.is_empty() {
         v.push(format!("{} turret{}", a.turrets.len(), if a.turrets.len() == 1 { "" } else { "s" }));

@@ -59,7 +59,7 @@ fn entries() -> Vec<Entry> {
         v.push(Entry { name: m.name.to_string(), about: format!("{}{whose}", crate::modules::Kind::label(m.kind)), what: What::Module(i) });
     }
     for (k, ty) in crate::weapons::MISSILES.iter().enumerate() {
-        v.push(Entry { name: ty.name.to_string(), about: "a homing missile".into(), what: What::Module(MODULES.len() + k) });
+        v.push(Entry { name: ty.name.to_string(), about: "a homing torpedo".into(), what: What::Module(MODULES.len() + k) });
     }
     for (kind, about) in [(ObjKind::Surveillance, "watches a world from orbit"), (ObjKind::Relay, "carries signals between the systems"), (ObjKind::Telescope, "looks down on what it orbits")] {
         for n in 0..3u32 {

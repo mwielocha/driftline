@@ -1070,7 +1070,7 @@ pub(crate) fn module_buttons(r: &mut ChildSpawnerCommands) {
                                             Some(m) if m.kind == modules::Kind::MissileBay && ship.fit.last_marked(m.kind, m.mk).is_some() => {
                                                 let i = ship.fit.last_marked(m.kind, m.mk).unwrap();
                                                 if ship.bays[i].iter().any(|t| t.is_some()) {
-                                                    msg.show(format!("Empty bay {} first: sell its missiles.", i + 1));
+                                                    msg.show(format!("Empty bay {} first: sell its torpedoes.", i + 1));
                                                 } else {
                                                     msg.show(modules::sell(&mut ship.fit, &mut ship.credits, m));
                                                     ship.bays.copy_within(i + 1.., i);
@@ -1267,7 +1267,7 @@ fn buy_ship(class: usize, ship: &mut Ship, msg: &mut Message) {
     } else if ship.cargo_used() > c.capacity {
         msg.show(format!("The {} holds {} t: sell some cargo first ({} t aboard).", c.name, c.capacity, ship.cargo_used()));
     } else if ship.fit.externals() > c.external_slots() {
-        msg.show(format!("The {} has {} external slots: your drone and missile bays take {}.", c.name, c.external_slots(), ship.fit.externals()));
+        msg.show(format!("The {} has {} external slots: your drone and torpedo bays take {}.", c.name, c.external_slots(), ship.fit.externals()));
     } else if ship.credits < cost {
         msg.show(format!("Not enough credits: the {} costs {cost} cr with your ship in part exchange.", c.name));
     } else {

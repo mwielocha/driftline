@@ -454,10 +454,10 @@ pub fn guns(
             }
         }
         guns.doing = if missile_threats > 0 {
-            format!("tracking {missile_threats} missile{}", if missile_threats == 1 { "" } else { "s" })
+            format!("tracking {missile_threats} torpedo{}", if missile_threats == 1 { "" } else { "es" })
         } else if targets.is_empty() {
             match mode {
-                PdsMode::Defence => "no missiles coming".into(),
+                PdsMode::Defence => "no torpedoes coming".into(),
                 PdsMode::Offence if ship.lock.is_none() => "no lock".into(),
                 _ => "nothing in range".into(),
             }
@@ -755,9 +755,9 @@ pub fn guns(
         let heard = by == Side::Player || m.4 == Side::Player || (m.1 - ship.pos).length() < crate::npc::NEWS_RANGE;
         if heard {
             msg.show(match (by, m.4) {
-                (Side::Player, _) => format!("Point defence shot down a missile from {}.", name(m.4)),
-                (_, Side::Player) => format!("Your missile was shot down by {}'s point defence.", name(by)),
-                _ => format!("{} shot down a missile.", name(by)),
+                (Side::Player, _) => format!("Point defence shot down a torpedo from {}.", name(m.4)),
+                (_, Side::Player) => format!("Your torpedo was shot down by {}'s point defence.", name(by)),
+                _ => format!("{} shot down a torpedo.", name(by)),
             });
         }
         missiles.shoot_down(&mut fx, id, t1);
@@ -877,8 +877,8 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
             fired.push(kind);
         }
         if let Some(&kind) = fired.first() {
-            let what = if fired.len() == 1 { format!("a {}", crate::weapons::MISSILES[kind].name) } else { format!("a salvo of {} missiles", fired.len()) };
-            msg.show(format!("MISSILE: {name} fires {what} at you!"));
+            let what = if fired.len() == 1 { format!("a {}", crate::weapons::MISSILES[kind].name) } else { format!("a salvo of {} torpedoes", fired.len()) };
+            msg.show(format!("TORPEDO: {name} fires {what} at you!"));
             ship.fired_on(t, format!("{name}'s {}", crate::weapons::MISSILES[kind].name));
         }
     }
@@ -940,9 +940,9 @@ pub fn set_mode(guns: &mut Guns, mode: PdsMode, msg: &mut Message) {
     guns.mode = mode;
     msg.show(match mode {
         PdsMode::Off => "Point defence off.",
-        PdsMode::Defence => "Point defence: defence (incoming missiles only).",
+        PdsMode::Defence => "Point defence: defence (incoming torpedoes only).",
         PdsMode::Offence => "Point defence: offence (the locked ship only).",
-        PdsMode::Auto => "Point defence: auto (incoming missiles first, then the locked ship).",
+        PdsMode::Auto => "Point defence: auto (incoming torpedoes first, then the locked ship).",
     });
 }
 

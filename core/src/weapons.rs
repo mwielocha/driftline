@@ -52,7 +52,7 @@ pub const MISSILES: [MissileType; N_MISSILES] = [
         accuracy: 0.5,
         warhead: 30.0,
         colour: [0.75, 0.78, 0.8],
-        about: "A light missile: a small engine, a minute of fuel, a small\nwarhead, and guidance that often misses. Cheap enough to fire\nin pairs.",
+        about: "A light torpedo: a small engine, a minute of fuel, a small\nwarhead, and guidance that often misses. Cheap enough to fire\nin pairs.",
     },
     MissileType {
         name: "Wyvern Mk2",
@@ -62,7 +62,7 @@ pub const MISSILES: [MissileType; N_MISSILES] = [
         accuracy: 0.7,
         warhead: 45.0,
         colour: [0.95, 0.7, 0.2],
-        about: "A medium missile: twice the thrust, half as much fuel again,\na bigger warhead and better guidance: it hits more often\nthan not.",
+        about: "A medium torpedo: twice the thrust, half as much fuel again,\na bigger warhead and better guidance: it hits more often\nthan not.",
     },
     MissileType {
         name: "Wyvern Mk3",
@@ -72,7 +72,7 @@ pub const MISSILES: [MissileType; N_MISSILES] = [
         accuracy: 0.85,
         warhead: 65.0,
         colour: [0.9, 0.25, 0.2],
-        about: "A heavy missile: a strong engine burning two minutes, the\nbiggest warhead and guidance that rarely misses a ship\nholding its course.",
+        about: "A heavy torpedo: a strong engine burning two minutes, the\nbiggest warhead and guidance that rarely misses a ship\nholding its course.",
     },
 ];
 
