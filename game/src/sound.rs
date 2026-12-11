@@ -282,6 +282,7 @@ pub fn loops(
     ship: Option<Res<crate::player::Ship>>,
     guns: Option<Res<crate::pds::Guns>>,
     menu: Option<Res<crate::gamemenu::GameMenu>>,
+    warning: Query<&Text, With<crate::alarm::WarnText>>,
     mut looped: Query<(&mut Looped, Option<&mut AudioSink>)>,
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -297,6 +298,9 @@ pub fn loops(
         // only what rings through the ship's own hull is heard)
         let g = if guns.is_some_and(|g| g.player().iter().any(|g| g.firing)) { 1.0 } else { 0.0 };
         want.insert(Sfx::Gatling, g);
+        // the alarm, while the warning bar shows (locked on, missiles
+        // coming, under fire, hit)
+        want.insert(Sfx::Alarm, if warning.iter().any(|t| !t.0.is_empty()) { 1.0 } else { 0.0 });
         // the thrusters: as hard as they push, or turn the ship
         let turning = ship.torque.length() / ship.perf().ang.max(1e-6);
         want.insert(Sfx::Thrusters, ship.rcs.length().max(turning).min(1.0) as f32);
@@ -308,7 +312,7 @@ pub fn loops(
         let target = want.get(&l.sfx).copied().unwrap_or(0.0);
         // (quick up, a little slower down; the rattle at once)
         let rate = match l.sfx {
-            Sfx::Gatling => 20.0,
+            Sfx::Gatling | Sfx::Alarm => 20.0,
             // (a puff: quick in, quick out)
             Sfx::Thrusters => if target > l.gain { 15.0 } else { 6.0 },
             _ => if target > l.gain { 4.0 } else { 2.5 },
@@ -383,6 +387,7 @@ pub fn launches(
     mut seen: Local<Vec<u32>>,
     mut hit: Local<(f64, f32)>,
     mut arriving: Local<bool>,
+    mut collapsing: Local<bool>,
 ) {
     let own: Vec<u32> = ship.tracks.iter().filter(|m| m.owner == Side::Player).map(|m| m.id).collect();
     let missiles = own.iter().filter(|id| !seen.contains(id)).count();
@@ -393,10 +398,14 @@ pub fn launches(
     if ship.alarm.hit_t < hit.0 || hits > 0 {
         *hit = (ship.alarm.hit_t, now);
     }
-    // a jump's arrival: the gong as the new star rushes in
+    // a jump: winding up as space falls in, the gong as the new star
+    // rushes in
     let arrive = jump.stage == crate::jump_fx::Stage::Arrive;
     let gong = usize::from(arrive && !*arriving);
     *arriving = arrive;
+    let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_));
+    let wind_up = usize::from(falling && !*collapsing);
+    *collapsing = falling;
     let master = Volumes::gain(vols.effects);
     if master <= 0.0 {
         return;
@@ -404,7 +413,7 @@ pub fn launches(
     // (a shot's flash is several pieces: one sound for them all)
     let rail = usize::from(!shots.is_empty());
     let mut room = 6usize.saturating_sub(playing.iter().count());
-    for (s, n) in [(Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
+    for (s, n) in [(Sfx::Jump, wind_up), (Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
         let Some(h) = lib.get(Key::Sfx(s)) else { continue };
         for _ in 0..n.min(room) {
             commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), ..default() }, OneShot));
