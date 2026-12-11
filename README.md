@@ -486,17 +486,15 @@ change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
-  engines and thrusters, how your ship would fly with it. The targeting
-  computer is a wedge terminal in worn cream: a keyboard and a small
-  readout in its front deck, a cartridge slot, a knob and a pad of keys
-  on the step behind, the green screen (a sight) in a dark bezel under a
-  sloping top, a badge, thick cables down its side. The navigation
-  computer Mk1 is a grey desk console: two green screens under a hood,
-  a sloping desk of coloured keys, sliders, dials and a scope, padded
-  rests, a keyboard on a tray, ducts bending down its side; its Mk2 an
-  industrial panel in dark worn steel: a big blue screen and two small
-  ones, knobs, LED bars, a keyboard and a trackball, cables looping down
-  its side. The signal jammer is a ring of emitter discs, deep banded
+  engines and thrusters, how your ship would fly with it. The
+  computers are battered monitors: boxy cases of worn dark steel, edges
+  rubbed bright and rust breaking through, a hood over each screen (a
+  word in orange light, green bars under it), paper labels and lamps on
+  their sides, handles on top, on mechanical arms with orange joint hubs
+  and hoses, over stacks of drive trays with lit orange strips. The
+  targeting computer is one monitor on its arm over three trays; the
+  navigation computer two, one up and one down beside it (its Mk2 a
+  third, small, at their foot, and another tray). The signal jammer is a ring of emitter discs, deep banded
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
   and a whip at Mk3). The scanner is a radar turret: a flat light grey face with rings and a
@@ -507,10 +505,10 @@ change.
   trim is plain dark grey. The fuel pump: a slate plinth of segments with yellow markers round
   its edge, a riveted orange dome on a finned steel skirt, two red
   canisters at its side and a black
-  ribbed hose. The jump drive is a glass field chamber: a clear cylinder with rings
-  of cyan light glowing in it (three, five, seven by mark, the chamber
-  longer), black end caps, a glowing core in a ring at its front, held in
-  a black cradle on a looped frame with a cyan light strip.
+  ribbed hose. The jump drive is a long drum of dark steel plates on four feet, its
+  front a heavy ring with a grille of ribs and the field core glowing
+  orange deep inside, vents, hatches and small lit panels on its flanks,
+  pipes and a rail along its top (longer, with more panels, by mark).
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
