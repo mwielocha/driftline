@@ -402,8 +402,9 @@ dark between. Each docking port has a round airlock hatch
 in its middle in a black rubber seal (its face painted: a dark red band
 and a light rim round it, red and white stripes slanting across a band
 broken by grey panels and latches, a light centre plate with a boss in
-its middle), "DOCKING PORT" and its number painted round the flange
-outside the seal (matt, a little worn), and
+its middle), "DOCKING PORT" and its number sprayed round the flange
+outside the seal as graffiti (fat shaky letters, a black outline,
+overspray, drips), and
 four dark grey clamps hinged round its rim between four floodlights,
 each clamp jointed in the middle, a hydraulic ram along its upper arm,
 stiffeners down its sides, a hose, bolted caps on its joints, a yellow
@@ -428,8 +429,9 @@ attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). Docked, the cockpit view is the port's
-camera: still, straight above the ship, looking down on it held in the
-clamps, its nose to the top of the view (C for the outside view),
+camera: on the top of the docking ring, looking back down along the ship
+held in the clamps through a wide lens, as if someone at the port were
+watching it (C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off

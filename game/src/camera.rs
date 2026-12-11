@@ -332,13 +332,14 @@ pub fn controls(
 #[allow(clippy::too_many_arguments)]
 /// the cockpit view's lens, and the docking port camera's wide one, rad
 const COCKPIT_FOV: f32 = 70.0 * std::f32::consts::PI / 180.0;
-const PORT_FOV: f32 = 80.0 * std::f32::consts::PI / 180.0;
+const PORT_FOV: f32 = 100.0 * std::f32::consts::PI / 180.0;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn place(
     ship: Res<Ship>,
     view: Res<View>,
     model: Res<crate::world::SystemModel>,
+    clock: Res<crate::player::SimClock>,
     mut projection: Single<&mut Projection, With<ShipCamera>>,
     mut camera: Single<(&mut Transform, &mut RenderLayers), (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
@@ -368,17 +369,15 @@ pub fn place(
     }
     if port_cam {
         use bevy::math::DVec3;
-        // (straight above the ship, as it sits, looking down on it, its
-        // nose to the top of the view; high enough to take it all in and
-        // the port its nose is in)
+        // (on the top of the docking ring, as the ship sits, just out
+        // from the port, looking back down along the ship held in the
+        // clamps: as if someone at the port were watching it)
+        let (face, dir) = model.port_frame(ship.station, ship.port.unwrap_or(0), clock.t);
         let up = ship.rot * DVec3::Y;
-        let nose_dir = ship.rot * DVec3::NEG_Z;
-        let c = &crate::ships::CLASSES[ship.class];
-        let len = c.length as f64;
-        let look = nose_dir * (len * 0.15);
-        let h = (len * 0.65 + 6.0) / (PORT_FOV as f64 * 0.5).tan() * 0.55;
-        let at = look + up * h;
-        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), nose_dir.as_vec3());
+        let nose = crate::ships::CLASSES[ship.class].nose;
+        let at = face - ship.pos + up * 1.9 + dir * 0.5;
+        let look = face - ship.pos + dir * (nose * 0.9);
+        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), up.as_vec3());
         **crosshair = Visibility::Hidden;
         // (a little fill, so the ship's shadowed side shows)
         let d = (look - at).length() as f32;
