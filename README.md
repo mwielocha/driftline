@@ -499,9 +499,9 @@ change.
   and a whip at Mk3). The scanner is one dish at Mk1; at Mk2 a smaller
   one overlapping its edge, set back behind it; at Mk3 a third, a little
   bigger, below that. The models carry no colours of their mark: their
-  trim is plain dark grey. The fuel pump is grey steel: a round plinth of segments, a riveted
-  dome on a finned skirt with a second behind it, a banded capsule tank
-  across the top with a handle, two upright canisters at its side and a
+  trim is plain dark grey. The fuel pump: a slate plinth of segments with yellow markers round
+  its edge, a riveted orange dome on a finned steel skirt with a
+  blue-grey one behind it, two red canisters at its side and a black
   ribbed hose. The jump drive is a glass field chamber: a clear cylinder with rings
   of cyan light glowing in it (three, five, seven by mark, the chamber
   longer), black end caps, a glowing core in a ring at its front, held in

@@ -204,32 +204,36 @@ fn jammer(p: &mut Parts, mk: u8) -> f32 {
     1.45
 }
 
-/// The fuel pump, in grey steel: a round plinth of segments, on it the
-/// pump's dome (a sphere on a finned skirt, riveted, a band round its
-/// middle, two slot vents), a second dome behind it, higher, and over
-/// that a long capsule tank lying across, banded, with a handle loop on
-/// top; at its side two upright canisters on a box, their caps domed, a
-/// ribbed hose from them to the plinth.
+/// The fuel pump: a round slate plinth of segments, yellow markers round
+/// its edge; on it the pump's dome, painted orange (a sphere on a finned
+/// steel skirt, riveted, a band round its middle, two slot vents), a
+/// second, blue-grey, behind it, higher; at its side two red canisters on
+/// a box, their caps domed, a black ribbed hose from them to the plinth.
 fn fuel_pump(p: &mut Parts) -> f32 {
-    let grey = p.mat([0.55, 0.56, 0.57], 0.6, 0.5);
+    let grey = p.mat([0.55, 0.56, 0.57], 0.7, 0.45);
     let light = p.mat([0.68, 0.69, 0.7], 0.5, 0.5);
-    let dark = p.mat([0.2, 0.2, 0.22], 0.6, 0.5);
+    let dark = p.mat([0.08, 0.08, 0.09], 0.5, 0.5);
+    let slate = p.mat([0.24, 0.27, 0.3], 0.5, 0.55);
+    let orange = p.mat([0.78, 0.4, 0.12], 0.3, 0.5);
+    let blue = p.mat([0.26, 0.4, 0.5], 0.4, 0.5);
+    let red = p.mat([0.62, 0.12, 0.1], 0.3, 0.5);
+    let yellow = p.mat([0.9, 0.7, 0.12], 0.2, 0.55);
     let y0 = -0.85;
     // the plinth: a ring of segments, a raised middle
-    p.lathe(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.1), (0.92, 0.14), (0.0, 0.14)], 48, &grey, Vec3::Y * y0, Vec3::Y);
+    p.lathe(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.1), (0.92, 0.14), (0.0, 0.14)], 48, &slate, Vec3::Y * y0, Vec3::Y);
     for k in 0..12 {
         let a = k as f32 / 12.0 * TAU;
-        p.add(Cuboid::new(0.02, 0.1, 0.2), &dark, Transform::from_xyz(a.cos() * 0.97, y0 + 0.06, a.sin() * 0.97).with_rotation(Quat::from_rotation_y(-a)));
+        p.add(Cuboid::new(0.02, 0.1, 0.2), if k % 2 == 0 { &yellow } else { &dark }, Transform::from_xyz(a.cos() * 0.995, y0 + 0.05, a.sin() * 0.995).with_rotation(Quat::from_rotation_y(-a)));
     }
     p.lathe(&[(0.0, 0.0), (0.62, 0.0), (0.62, 0.08), (0.0, 0.08)], 40, &light, Vec3::Y * (y0 + 0.14), Vec3::Y);
     // the front dome on its finned skirt
-    let dome = |p: &mut Parts, c: Vec3, r: f32| {
+    let dome = |p: &mut Parts, c: Vec3, r: f32, paint: &Handle<StandardMaterial>| {
         p.lathe(&[(r * 0.95, 0.0), (r * 0.75, r * 0.5), (0.0, r * 0.5)], 32, &dark, c - Vec3::Y * (r * 1.25), Vec3::Y);
         for k in 0..14 {
             let a = k as f32 / 14.0 * TAU;
             p.add(Cuboid::new(0.03, r * 0.4, r * 0.25), &grey, Transform::from_xyz(c.x + a.cos() * r * 0.78, c.y - r * 1.0, c.z + a.sin() * r * 0.78).with_rotation(Quat::from_rotation_y(-a)));
         }
-        p.add(Sphere::new(r).mesh().uv(32, 16), &light, Transform::from_translation(c));
+        p.add(Sphere::new(r).mesh().uv(32, 16), paint, Transform::from_translation(c));
         p.add(Torus::new(r * 0.99, r * 1.04), &grey, Transform::from_translation(c));
         for k in 0..16 {
             let a = k as f32 / 16.0 * TAU;
@@ -242,26 +246,15 @@ fn fuel_pump(p: &mut Parts) -> f32 {
             p.add(Cuboid::new(0.05, 0.14, 0.02), &dark, Transform::from_translation(c + Vec3::new(sx * r, 0.35 * r, r * 0.88)).with_rotation(Quat::from_rotation_x(-0.4)));
         }
     };
-    dome(p, Vec3::new(0.05, y0 + 0.75, 0.2), 0.42);
-    dome(p, Vec3::new(-0.05, y0 + 1.05, -0.35), 0.34);
-    // the capsule tank across the top, banded, its handle
-    let t = Vec3::new(-0.05, y0 + 1.5, -0.4);
-    p.add(Capsule3d::new(0.2, 0.9), &light, Transform::from_translation(t).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-    for x in [-0.35f32, -0.12, 0.12, 0.35] {
-        p.add(Torus::new(0.19, 0.22), &grey, Transform::from_translation(t + Vec3::X * x).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-    }
-    p.add(Cuboid::new(0.3, 0.25, 0.3), &grey, Transform::from_translation(t - Vec3::Y * 0.25));
-    for x in [-0.12f32, 0.12] {
-        p.rod(t + Vec3::new(x, 0.2, 0.0), t + Vec3::new(x, 0.38, 0.0), 0.03, &dark);
-    }
-    p.rod(t + Vec3::new(-0.12, 0.38, 0.0), t + Vec3::new(0.12, 0.38, 0.0), 0.03, &dark);
+    dome(p, Vec3::new(0.05, y0 + 0.75, 0.2), 0.42, &orange);
+    dome(p, Vec3::new(-0.05, y0 + 1.05, -0.35), 0.34, &blue);
     // the canisters at the side on their box, and the hose
     let b = Vec3::new(0.75, y0 + 0.2, 0.25);
-    p.add(Cuboid::new(0.4, 0.25, 0.3), &grey, Transform::from_translation(b));
+    p.add(Cuboid::new(0.4, 0.25, 0.3), &slate, Transform::from_translation(b));
     for (k, dz) in [-0.07f32, 0.12].iter().enumerate() {
         let c = b + Vec3::new(-0.05 + k as f32 * 0.12, 0.45, *dz);
-        p.add(Cylinder::new(0.12, 0.5), &light, Transform::from_translation(c));
-        p.add(Sphere::new(0.12).mesh().uv(16, 8), &light, Transform::from_translation(c + Vec3::Y * 0.25).with_scale(Vec3::new(1.0, 0.6, 1.0)));
+        p.add(Cylinder::new(0.12, 0.5), &red, Transform::from_translation(c));
+        p.add(Sphere::new(0.12).mesh().uv(16, 8), &red, Transform::from_translation(c + Vec3::Y * 0.25).with_scale(Vec3::new(1.0, 0.6, 1.0)));
         for h in [-0.15f32, 0.15] {
             p.add(Torus::new(0.115, 0.135), &grey, Transform::from_translation(c + Vec3::Y * h));
         }
