@@ -287,16 +287,10 @@ pub fn controls(
         }
     }
     if ship.docked != view.was_docked {
+        // (docked, the cockpit view is the port's camera: `place`;
+        // undocking keeps the view as it is)
         view.was_docked = ship.docked;
-        if ship.docked && !view.external {
-            view.external = true;
-            view.auto = true;
-            view.dist = view.dist.max(40.0);
-            behind(&mut view);
-        } else if !ship.docked {
-            // (undocking keeps the view as it is)
-            view.auto = false;
-        }
+        view.auto = false;
     }
     if keys.just_pressed(KeyCode::KeyB) {
         view.rear = !view.rear;
@@ -333,24 +327,66 @@ pub fn controls(
 
 /// Place the camera: at the ship looking along its nose, or on the orbit.
 #[allow(clippy::too_many_arguments)]
+/// the cockpit view's lens, and the docking port camera's wide one, rad
+const COCKPIT_FOV: f32 = 70.0 * std::f32::consts::PI / 180.0;
+const PORT_FOV: f32 = 100.0 * std::f32::consts::PI / 180.0;
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn place(
     ship: Res<Ship>,
     view: Res<View>,
+    model: Res<crate::world::SystemModel>,
+    clock: Res<crate::player::SimClock>,
+    mut projection: Single<&mut Projection, With<ShipCamera>>,
     mut camera: Single<(&mut Transform, &mut RenderLayers), (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
     mut crosshair: Single<&mut Visibility, (With<CrosshairRoot>, Without<RearLabel>)>,
     mut rear_label: Single<&mut Node, (With<RearLabel>, Without<CrosshairRoot>, Without<FillLight>)>,
 ) {
-    let want = if view.looking_back() { Display::Flex } else { Display::None };
+    // docked, the cockpit view is a camera by the docking port's
+    // floodlight, on its rim, looking back at the ship held in the clamps
+    // through a wide lens
+    let port_cam = ship.docked && !view.external && ship.port.is_some_and(|p| p < model.dock(ship.station).ports.len());
+    let fov = if port_cam { PORT_FOV } else { COCKPIT_FOV };
+    if let Projection::Perspective(p) = &mut **projection {
+        if p.fov != fov {
+            p.fov = fov;
+        }
+    }
+    let want = if view.looking_back() && !port_cam { Display::Flex } else { Display::None };
     if rear_label.display != want {
         rear_label.display = want;
     }
     let (ref mut camera, ref mut layers) = *camera;
     // the ship's own model is seen only from outside (from inside, the
     // camera would be in it)
-    let want = if view.external { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER, OWN_SHIP_LAYER]) } else { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER]) };
+    let want = if view.external || port_cam { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER, OWN_SHIP_LAYER]) } else { RenderLayers::from_layers(&[0, ATMOSPHERE_LAYER]) };
     if **layers != want {
         **layers = want;
+    }
+    if port_cam {
+        use bevy::math::{DQuat, DVec3};
+        let (st, i) = (ship.station, ship.port.unwrap_or(0));
+        let t = clock.t;
+        let (face, dir) = model.port_frame(st, i, t);
+        let (_, _, q) = model.station_frame(st, t);
+        // (the port's own frame, as its gear's: Z out along it, the first
+        // floodlight on its X)
+        let frame = q * DQuat::from_rotation_arc(DVec3::Z, model.dock(st).ports[i].dir.as_dvec3());
+        let side = frame * DVec3::X;
+        let at = face - ship.pos + side * 2.5 + dir * 0.6;
+        let nose = crate::ships::CLASSES[ship.class].nose;
+        let look = face - ship.pos + dir * (nose * 0.6);
+        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), (frame * DVec3::Y).as_vec3());
+        **crosshair = Visibility::Hidden;
+        // (a little fill, so the ship's shadowed side shows)
+        let d = (look - at).length() as f32;
+        let (ref mut tr, ref mut light, ref mut vis) = *fill;
+        tr.translation = camera.translation;
+        light.intensity = FILL_LUX * 4.0 * std::f32::consts::PI * d * d;
+        light.range = d * 2.0 + 30.0;
+        **vis = Visibility::Inherited;
+        return;
     }
     if view.external {
         let rot = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
