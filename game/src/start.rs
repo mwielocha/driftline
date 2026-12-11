@@ -100,10 +100,12 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
             fit.set(Kind::Engines, 2);
             fit.set(Kind::Thrusters, 2);
             fit.set(Kind::Railgun, 1);
-            fit.set(Kind::MissileBay, 1);
+            fit.add_marked(Kind::MissileBay, 41);
             fit.set(Kind::Pds, 2);
             fit.set(Kind::Drone, 1);
-            bays[0] = [Some(2); crate::weapons::SLOTS];
+            for t in bays[0].iter_mut().take(crate::modules::bay_tubes(41)) {
+                *t = Some(2);
+            }
         }
         Loadout::Pirating => {
             ship.class = class_named("Kestrel");
@@ -112,7 +114,7 @@ pub fn apply(ship: &mut Ship, l: Loadout) {
                 fit.set(k, 1);
             }
             fit.set(Kind::Drone, 1);
-            fit.add_marked(Kind::MissileBay, 61);
+            fit.add_marked(Kind::MissileBay, 41);
             fit.add_marked(Kind::Pds, 1);
             for t in bays[0].iter_mut().take(6) {
                 *t = Some(1);

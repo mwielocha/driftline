@@ -803,9 +803,9 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
                     for _ in 0..bays.clamp(1, NPC_SALVO) {
                         let Some(kind) = n.arms.missiles.pop() else { break };
                         let Design::Modular(f) = &CLASSES[class].design;
-                        let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+                        let b = (n.arms.missiles.len() / crate::weapons::NPC_TUBES).min(bays.saturating_sub(1));
                         let (at, out) = crate::ship_model::bay_pod(f, b);
-                        let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
+                        let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::NPC_TUBES, crate::weapons::NPC_TUBES);
                         crate::weapons::launch(fx, missiles, kind as usize, Side::Npc(id), Side::Npc(prey), size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
                     }
                 }
@@ -834,15 +834,15 @@ fn npc_combat(fx: &mut Fx, fleet: &mut crate::npc::Fleet, missiles: &mut Missile
             if n.arms.missiles.is_empty() {
                 break;
             }
-            let b = ((n.arms.missiles.len() - 1) / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+            let b = ((n.arms.missiles.len() - 1) / crate::weapons::NPC_TUBES).min(bays.saturating_sub(1));
             if crate::systems::fails(n.health.of(crate::modules::Kind::MissileBay, b), crate::systems::roll()) {
                 continue;
             }
             let kind = n.arms.missiles.pop().unwrap() as usize;
             let Design::Modular(f) = &CLASSES[class].design;
-            let b = (n.arms.missiles.len() / crate::weapons::SLOTS).min(bays.saturating_sub(1));
+            let b = (n.arms.missiles.len() / crate::weapons::NPC_TUBES).min(bays.saturating_sub(1));
             let (at, out) = crate::ship_model::bay_pod(f, b);
-            let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::SLOTS, crate::weapons::SLOTS);
+            let at = at + crate::ship_model::rack_turn(out) * crate::ship_model::rack_slot(n.arms.missiles.len() % crate::weapons::NPC_TUBES, crate::weapons::NPC_TUBES);
             crate::weapons::launch(fx, missiles, kind, Side::Npc(id), Side::Player, size, p + q * at.as_dvec3(), v, q * out.as_dvec3(), q, t, 1.0);
             fired.push(kind);
         }

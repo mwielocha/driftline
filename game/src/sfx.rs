@@ -1,12 +1,11 @@
 //! The sound effects, from two royalty-free recordings baked into the
 //! game (assets/audio/engines.wav and gun.wav): the engine's roar and the
 //! point defence's fire, each its steady part made into a seamless loop
-//! (played as loud as the ship is pushed, or while the turrets fire); and
-//! the thrusters, made from the engine's: its low roar taken out, a
-//! hiss left, pitched up. And, once each time: a missile leaving the
+//! (played as loud as the ship is pushed, or while the turrets fire), and
+//! the thrusters' hiss (assets/audio/thrusters.wav). And, once each time: a missile leaving the
 //! ship (assets/audio/missile.wav), the railgun firing
-//! (assets/audio/railgun.wav), and anything hitting the ship
-//! (assets/audio/hit.wav).
+//! (assets/audio/railgun.wav), and the ship taking damage
+//! (assets/audio/hit.wav: the hit in the middle of its clip).
 
 use crate::synth::*;
 
@@ -53,7 +52,7 @@ impl Sfx {
             Sfx::Thrusters => thrusters(),
             Sfx::Missile => once(include_bytes!("../assets/audio/missile.wav"), 0.04, 3.5, 0.5),
             Sfx::Railgun => once(include_bytes!("../assets/audio/railgun.wav"), 0.08, 1.2, 0.12),
-            Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 0.4, 1.2, 0.1),
+            Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
         };
         normalise(&mut b, 0.9);
         b
@@ -70,42 +69,12 @@ fn engine() -> Buf {
     b
 }
 
-/// The thrusters, from the engine's recording: the rumble under 700 Hz
-/// taken out, a band round 2.5 kHz brought up (the jets' hiss), and
-/// played half as fast again (higher, smaller), looped.
+/// the thrusters' recording, its steady hiss looped (the silent end cut,
+/// the last 0.3 s blended into the first)
 fn thrusters() -> Buf {
-    let src = engine();
-    let mut low = [Svf::default(), Svf::default()];
-    let mut air = [Svf::default(), Svf::default()];
-    for c in 0..2 {
-        low[c].set(700.0, 0.7);
-        air[c].set(2500.0, 0.9);
-    }
-    let thin: Buf = src
-        .iter()
-        .map(|s| {
-            let mut o = [0.0; 2];
-            for c in 0..2 {
-                let high = s[c] - low[c].low(s[c]);
-                o[c] = high + air[c].band(s[c]) * 1.5;
-            }
-            o
-        })
-        .collect();
-    // (pitched up: read through at 1.5 times, between the samples)
-    const UP: f32 = 1.5;
-    let n = ((thin.len() - 1) as f32 / UP) as usize;
-    let mut b: Buf = (0..n)
-        .map(|i| {
-            let x = i as f32 * UP;
-            let (j, k) = (x as usize, x.fract());
-            let (a, z) = (thin[j], thin[(j + 1).min(thin.len() - 1)]);
-            [a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k]
-        })
-        .collect();
-    // (the filters settling at the start: cut, and the ends blended round)
-    b.drain(..samples(0.05).min(b.len()));
-    crossfade_loop(&mut b, samples(0.4));
+    let mut b = read_wav(include_bytes!("../assets/audio/thrusters.wav"));
+    b.truncate(samples(2.33).min(b.len()));
+    crossfade_loop(&mut b, samples(0.3));
     b
 }
 

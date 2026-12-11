@@ -87,9 +87,17 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         // the rack, full, its open side to the viewer
         let rack = commands.spawn((Transform::from_rotation(Quat::from_rotation_y(-FRAC_PI_2 * 0.7)), Visibility::Inherited)).id();
         commands.entity(root).add_child(rack);
-        crate::ship_model::build_rack(commands, rack, meshes, materials, [3, 3, 3, 2, 2, 2, 1, 1], m.mk);
-        // (the short racks framed closer)
-        return if crate::modules::bay_tubes(m.mk) == 8 { 2.2 } else { 1.5 };
+        let mut loaded = [0u8; crate::weapons::SLOTS];
+        for (k, l) in loaded.iter_mut().enumerate() {
+            *l = 3 - (k * 3 / crate::weapons::SLOTS) as u8;
+        }
+        crate::ship_model::build_rack(commands, rack, meshes, materials, loaded, m.mk);
+        // (the broader racks framed further off)
+        return match crate::modules::bay_tubes(m.mk) {
+            0..=8 => 2.2,
+            9..=16 => 2.5,
+            _ => 3.0,
+        };
     }
     if m.kind == Kind::Pds {
         // the ball turret up on its mount, barrels raised a little
