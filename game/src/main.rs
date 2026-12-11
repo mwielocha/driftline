@@ -97,6 +97,7 @@ fn main() {
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<railgun::Kicks>()
+        .init_resource::<camera::PortCam>()
         .init_resource::<weapons::DevCrate>()
         .init_resource::<weapons::DevKill>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
@@ -160,6 +161,7 @@ fn main() {
         .add_systems(Update, devscript::frame_times)
         // the sound: made in the background, played from what happens
         .add_systems(Update, (sound::receive, sound::fight, sound::music, sound::loops).chain())
+        .add_systems(Update, camera::port_cam.after(camera::controls).before(player::controls).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, railgun::recoil.after(railgun::fly).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, target_view::interference.after(target_view::update).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (sound::launches, sound::jump_voice).chain().after(weapons::fly).after(railgun::fire).after(sound::receive).run_if(in_state(start::AppState::Game)))

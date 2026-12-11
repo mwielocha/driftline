@@ -408,7 +408,8 @@ plate with a thick rubber pad, the wrist turning it as the clamp closes
 to lie flat on the capsule's curve: they
 swing in and close on the nose of a ship docked there (yours or the
 traffic's) and out again as it leaves. The floodlights come on only
-with your ship right up at the port (within some 40 m), their lenses
+with your ship's nose right up at the port (within some 3 m), or docked
+there, their lenses
 glowing in a soft halo as the headlamp's does, lighting it in as its
 headlights would. A station's size follows the
 population of the planet below (generated per system, from ten thousand
@@ -422,9 +423,11 @@ Docking (L) hands the ship to the docking computer, which flies it on the
 attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
-clear corridor in front of it). From the cockpit the view goes to the
-port's camera (by a floodlight on its rim, a wide lens looking back
-along the ship as the clamps close on it; C for the outside view),
+clear corridor in front of it). Through the last few metres in, and
+the first seconds after undocking, the view is the port's camera (above
+the ship and off to one side, looking down along it as the clamps close
+or let go), the ship's controls locked (L too); docked, the cockpit
+view stays on that camera (C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
