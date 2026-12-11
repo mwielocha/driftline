@@ -1159,24 +1159,21 @@ slower than yours) whenever its nose is on you within 30 km ("RAILGUN:
 YOU. When the ten minutes are up it goes on its way.
 
 Railguns (an external slot each, as many as there are slots) are heavy
-guns on pylons over their ports, on the same mount as the point defence
-turrets', in the manner of the great railway guns: a heavy carriage, a
-wide lower deck with walkways down its sides behind railings, lockers
-and cabinets on them, ladders up its back and two lattice masts at its
-back corners, the cradle over it holding the barrel at its trunnions,
-recuperator cylinders under the barrel's root; and out of it one long
-round barrel (it fires one slug): a breech ring at the back, a thick
-jacket through the cradle stepped down to a long tube tapering a little
-to a muzzle collar, its bore dark. Firing, the barrel slams back along
-its cradle and runs out again (the warships' too). Better marks are
-bigger and have more to them: two bands round a Mk1's tube, four round
-a Mk2's, six round a Mk3's; a Mk1's capacitors in a plain locker, a
-Mk2's and a Mk3's banks of drums on the decks (a Mk3's with power
-conduits to the cradle); a Mk2's cooling rings along the tube, a Mk3's
-augmenter rails down its sides on standoffs; Vanguard's Lance with
-copper field coils wound round its tube. The mark shows as bands
-painted on the
-cradle's sides (marks are paint everywhere: nothing glows but a firing
+turrets over their ports: on the hull an angular base plate with bolt
+lugs at its corners, a round pedestal on it, and a yoke holding the gun
+at big round trunnion caps; the gun an armoured housing of layered
+blue-grey plates, chamfered, a stepped block on top with a sensor at its
+front, a red mark on its side and a ringed power cell out of its back;
+and out of its front a true rail barrel (it fires one slug): two rails
+side by side, slotted down their outer faces, tied by a shroud over
+their root and braces along them, flared at the muzzle. Firing, the
+rails slam back into the housing and run out again (the warships' too).
+Better marks are bigger and have more to them: one brace on a Mk1's
+rails, two on a Mk2's, three on a Mk3's; a Mk2's and a Mk3's capacitor
+fins on the housing, a Mk3's augmenter rails beside the barrel;
+Vanguard's Lance with copper field coils round its rails. The mark shows
+as bands painted on the
+housing's sides (marks are paint everywhere: nothing glows but a firing
 engine's exhaust; screens and status lamps only faintly).
 It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
