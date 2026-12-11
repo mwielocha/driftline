@@ -739,7 +739,10 @@ stations. When a targeted ship jumps out of the system, the target is
 cleared.
 
 The Target window's picture (with a targeting computer fitted;
-without one it says so), shows whatever is targeted: a planet,
+without one, or with it wrecked, the screen reads NO SIGNAL; damaged,
+static creeps over the picture, the more the worse it is, with now and
+then a burst of it all, until at a quarter whole or less it is all
+static), shows whatever is targeted: a planet,
 moon, asteroid, the star, the station, a ship or the drone, drawn
 by a camera of its own. Close by, the camera orbits the target, starting
 on its sunlit side toward the ship (a ship from behind and to one side):
