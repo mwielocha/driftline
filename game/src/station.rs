@@ -68,11 +68,12 @@ const LAMP_LUX: f32 = 700.0;
 const CLAMP_IN: f32 = 0.35;
 const CLAMP_OUT: f32 = 0.9;
 
-/// How far a clamp closes (`clamp_pose`) to rest its point on ship
+/// How far a clamp closes (`clamp_pose`) to rest its pad on ship
 /// `class`'s nose, docked at a port of scale `sc` (its probe at the
-/// port's face): the nose taken as half an ellipsoid (as round as any of
-/// the cabins, or rounder: the point stops short rather than sinks in).
-pub fn clamp_shut(class: usize, sc: f32) -> f32 {
+/// port's face), and how its wrist turns there so the pad lies flat on
+/// the hull: the nose taken as half an ellipsoid (as round as any of the
+/// cabins, or rounder: the pad stops short rather than sinks in).
+pub fn clamp_shut(class: usize, sc: f32) -> (f32, f32) {
     let c = &crate::ships::CLASSES[class];
     let crate::ships::Design::Modular(spec) = &c.design;
     let r = spec.cabin_r;
@@ -82,7 +83,7 @@ pub fn clamp_shut(class: usize, sc: f32) -> f32 {
         let u = ((behind - probe) / len).clamp(0.0, 1.0);
         r * (2.0 * u - u * u).sqrt()
     };
-    // (where the elbow and the point are, out from the axis and behind
+    // (where the elbow and the pad are, out from the axis and behind
     // the face)
     let reach = |s: f32| {
         let (sh, el) = clamp_pose(s);
@@ -94,12 +95,26 @@ pub fn clamp_shut(class: usize, sc: f32) -> f32 {
     while s < 1.0 {
         let next = s + 0.005;
         let (er, ez, pr, pz) = reach(next);
-        if pr < hull(pz) + 0.04 || er < hull(ez) + 0.15 {
+        if pr < hull(pz) + 0.06 || er < hull(ez) + 0.15 {
             break;
         }
         s = next;
     }
-    s
+    // the hull's slope where the pad meets it: the pad faces in along
+    // its normal (in the plane of the arm: out from the axis, and back
+    // from the face)
+    let (_, _, _, pz) = reach(s);
+    let slope = (hull(pz + 0.05) - hull(pz - 0.05)) / 0.1;
+    let (sh, el) = clamp_pose(s);
+    let into = (-1.0f32).atan2(slope);
+    let mut wrist = into - (sh + el);
+    while wrist > std::f32::consts::PI {
+        wrist -= std::f32::consts::TAU;
+    }
+    while wrist < -std::f32::consts::PI {
+        wrist += std::f32::consts::TAU;
+    }
+    (s, wrist.clamp(-1.2, 1.2))
 }
 
 /// The docking ports' gear: each port's clamps swing in on a ship docked
@@ -118,9 +133,10 @@ pub fn port_gear(
     roots: Query<&crate::world::BodyVisual, With<StationRoot>>,
     gears: Query<(&PortGear, &ChildOf, &Children)>,
     mut clamps: Query<(&mut Clamp, &mut Transform), Without<ClampElbow>>,
-    mut elbows: Query<&mut Transform, (With<ClampElbow>, Without<Clamp>, Without<LampGlow>)>,
+    mut elbows: Query<&mut Transform, (With<ClampElbow>, Without<Clamp>, Without<LampGlow>, Without<ClampWrist>)>,
+    mut wrists: Query<&mut Transform, (With<ClampWrist>, Without<Clamp>, Without<ClampElbow>, Without<LampGlow>)>,
     mut lamps: Query<(&mut SpotLight, &mut Visibility, Has<bevy::camera::visibility::RenderLayers>, &GlobalTransform, &Children), With<PortLamp>>,
-    mut glows: Query<&mut Transform, (With<LampGlow>, Without<Clamp>, Without<ClampElbow>)>,
+    mut glows: Query<&mut Transform, (With<LampGlow>, Without<Clamp>, Without<ClampElbow>, Without<ClampWrist>)>,
     camera: Query<&GlobalTransform, With<crate::player::ShipCamera>>,
 ) {
     let t = clock.t;
@@ -138,7 +154,7 @@ pub fn port_gear(
         } else {
             model.dock(st).occupied.get(g.port).copied().flatten().filter(|&id| fleet.is_docked(id)).and_then(|id| fleet.npc(id)).map(|n| n.class)
         };
-        let want = class.map_or(0.0, |c| clamp_shut(c, g.scale));
+        let (want, tilt) = class.map_or((0.0, 0.0), |c| clamp_shut(c, g.scale));
         // the lamps: the player's ship in front of the port, right up at it
         let (face, dir) = model.port_frame(st, g.port, t);
         let rel = ship.pos - face;
@@ -155,6 +171,11 @@ pub fn port_gear(
                     tr.rotation = c.base * Quat::from_rotation_y(sh);
                     if let Ok(mut e) = elbows.get_mut(c.elbow) {
                         e.rotation = Quat::from_rotation_y(el);
+                    }
+                    // (the wrist turns the pad to the hull as it comes in)
+                    let w = if want > 0.0 { tilt * (c.s / want).clamp(0.0, 1.0) } else { 0.0 };
+                    if let Ok(mut wt) = wrists.get_mut(c.wrist) {
+                        wt.rotation = Quat::from_rotation_y(w);
                     }
                 }
             } else if let Ok((mut spot, mut vis, layered, gt, lamp_kids)) = lamps.get_mut(k) {
@@ -218,7 +239,7 @@ mod tests {
     fn clamps_close_on_every_ship() {
         for c in 0..crate::ships::CLASSES.len() {
             for s in [1.0, 1.6] {
-                let a = clamp_shut(c, s);
+                let (a, _) = clamp_shut(c, s);
                 assert!(a > 0.25 && a < 1.0, "{} at {s}: {a}", crate::ships::CLASSES[c].name);
             }
         }

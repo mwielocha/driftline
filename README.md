@@ -404,7 +404,8 @@ four dark grey clamps hinged round its rim between four floodlights,
 each clamp jointed in the middle, a hydraulic ram along its upper arm,
 stiffeners down its sides, a hose, bolted caps on its joints, a yellow
 and black hazard band, and at its end an attachment on a wrist: a shoe
-plate with a thick rubber pad that bears on the hull: they
+plate with a thick rubber pad, the wrist turning it as the clamp closes
+to lie flat on the capsule's curve: they
 swing in and close on the nose of a ship docked there (yours or the
 traffic's) and out again as it leaves. The floodlights come on only
 with your ship right up at the port (within some 40 m), their lenses
@@ -485,24 +486,25 @@ change.
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it. The targeting
-  computer is an all-in-one terminal of the late 1970s: a cream shell
-  with a big rounded hood, a black face with the green screen (a sight)
-  sunk in it, thumbwheels and a lamp, the keyboard in its sloping foot
-  with a red return key. The navigation computer is an early-1980s
-  luggable: a khaki case, its keyboard the lid let down in front, a
-  small amber screen (a course plot) between two floppy drives, vent
-  grilles, latches and a handle (its Mk2 a modem on its flank with an
-  antenna). The signal jammer is a ring of emitter discs, deep banded
+  computer is a command console: a perforated steel base with grilles
+  and hatches, a black desk between two hex-plated wings with cyan light
+  strips, a keyboard on a lit pad, dial and circuit panels, and over it a
+  wide blue grid screen (a sight) between two angled ones (a radar sweep,
+  a scope) with a narrow one above. The navigation computer is a
+  pedestal console: a ribbed column on a round foot, a curved control
+  desk of panels, keys and lit strips, a big framed screen (a course
+  plot) and smaller ones on arms with cables looping from their backs
+  (two more at Mk2). The signal jammer is a ring of emitter discs, deep banded
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
   and a whip at Mk3). The scanner is one dish at Mk1, a smaller second
   one behind it on a boom at Mk2, and a third the size of the second at
-  Mk3. The fuel pump looks
-  like a filling station's: a red cabinet, its dials and readout, the
-  nozzle in its holster and the hose looping down, a gas bottle
-  strapped to its side. The jump drive is bronze inlaid with glowing
-  cyan: hexagonal field tubes clustered at its front, a panelled drum,
-  glowing ring bands (one a mark) and a crown of spikes at its back.
+  Mk3. The fuel pump is three drums one over another, teal paint worn to
+  rust, big bolted flanges with sight glasses, elbow pipes between them,
+  a pipe over the top, a pressure gauge and collared pipe legs. The jump drive is a field engine in a cage on a wooden plinth: a cast
+  block on two posts, its ignition plug standing out of its top (two at
+  Mk3, with a copper coil round the block), and out of its front a
+  glowing amber field bulb in a cage of rings and rods (bigger at Mk2).
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
