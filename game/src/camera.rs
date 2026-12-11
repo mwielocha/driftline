@@ -41,15 +41,7 @@ pub struct View {
     /// and undocking back, if docking was what switched it
     was_docked: bool,
     auto: bool,
-    /// docked, the port camera turned to look about by dragging (within
-    /// `PORT_SWING`), rad
-    port_yaw: f32,
-    port_pitch: f32,
 }
-
-/// how far the docked port camera turns to look about each way (round,
-/// and up and down), rad: within its lens, so the ship stays in view
-const PORT_SWING: (f32, f32) = (0.45, 0.32);
 
 impl Default for View {
     fn default() -> Self {
@@ -63,8 +55,6 @@ impl Default for View {
             press_on_ui: false,
             was_docked: false,
             auto: false,
-            port_yaw: 0.0,
-            port_pitch: 0.0,
         }
     }
 }
@@ -301,8 +291,6 @@ pub fn controls(
         // undocking keeps the view as it is)
         view.was_docked = ship.docked;
         view.auto = false;
-        view.port_yaw = 0.0;
-        view.port_pitch = 0.0;
     }
     if keys.just_pressed(KeyCode::KeyB) {
         view.rear = !view.rear;
@@ -320,15 +308,7 @@ pub fn controls(
     if map.open || screen.covers() {
         return;
     }
-    // docked, in the cockpit view: dragging turns the port's camera to look
-    // about, a little way each way
     if !view.external {
-        if ship.docked && mouse.pressed(MouseButton::Left) && !view.press_on_ui && !stick.busy() {
-            let d = motion.delta;
-            view.drag += d.length();
-            view.port_yaw = (view.port_yaw - d.x * DRAG_TURN).clamp(-PORT_SWING.0, PORT_SWING.0);
-            view.port_pitch = (view.port_pitch + d.y * DRAG_TURN).clamp(-PORT_SWING.1, PORT_SWING.1);
-        }
         return;
     }
     // (the Thrusters window's stick held: the mouse is its)
@@ -359,7 +339,6 @@ pub fn place(
     ship: Res<Ship>,
     view: Res<View>,
     model: Res<crate::world::SystemModel>,
-    clock: Res<crate::player::SimClock>,
     mut projection: Single<&mut Projection, With<ShipCamera>>,
     mut camera: Single<(&mut Transform, &mut RenderLayers), (With<ShipCamera>, Without<FillLight>)>,
     mut fill: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<FillLight>, Without<CrosshairRoot>, Without<RearLabel>)>,
@@ -389,23 +368,17 @@ pub fn place(
     }
     if port_cam {
         use bevy::math::DVec3;
-        let (st, i) = (ship.station, ship.port.unwrap_or(0));
-        let t = clock.t;
-        let (face, dir) = model.port_frame(st, i, t);
-        // (the port's own frame, as its gear's: Z out along it, the first
-        // floodlight on its X)
-        // (above the ship, as it sits, and off to one side, a little out
-        // from the port, looking down along it)
+        // (straight above the ship, as it sits, looking down on it, its
+        // nose to the top of the view; high enough to take it all in and
+        // the port its nose is in)
         let up = ship.rot * DVec3::Y;
-        let right = ship.rot * DVec3::X;
-        let at = face - ship.pos + up * 4.5 + right * 2.2 + dir * 1.2;
-        let nose = crate::ships::CLASSES[ship.class].nose;
-        let look = face - ship.pos + dir * (nose * 0.8);
-        // (it stays where it is and turns to look about as dragged: round,
-        // then up and down, never so far that the ship leaves the view)
-        let base = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), up.as_vec3());
-        let turn = Quat::from_axis_angle(up.as_vec3(), view.port_yaw) * Quat::from_axis_angle(base.rotation * Vec3::X, view.port_pitch);
-        **camera = Transform::from_translation(at.as_vec3()).with_rotation(turn * base.rotation);
+        let nose_dir = ship.rot * DVec3::NEG_Z;
+        let c = &crate::ships::CLASSES[ship.class];
+        let len = c.length as f64;
+        let look = nose_dir * (len * 0.15);
+        let h = (len * 0.65 + 6.0) / (PORT_FOV as f64 * 0.5).tan() * 0.55;
+        let at = look + up * h;
+        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), nose_dir.as_vec3());
         **crosshair = Visibility::Hidden;
         // (a little fill, so the ship's shadowed side shows)
         let d = (look - at).length() as f32;
