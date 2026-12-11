@@ -132,6 +132,66 @@ pub fn container_ribs() -> Image {
     image_with_mips(N, N, px)
 }
 
+/// A docking port's hatch, seen face on, the disc filling the square:
+/// round its edge a dark red-brown band and a light rim; inside that a
+/// band of red and white stripes slanting across it, broken on the right
+/// by plain grey panels with latches on them, small latches and labels
+/// round it; a dark groove; and the centre plate, light, a ring scored in
+/// it and a small chequered mark under the middle. A little grime.
+pub fn hatch() -> Image {
+    const N: u32 = 512;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    let lin = |c: [f32; 3]| [linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2])];
+    let (red, white, grey, rim, band, dark, plate) = ([0.42f32, 0.035, 0.025], [0.72, 0.72, 0.7], [0.55, 0.56, 0.57], [0.62, 0.62, 0.6], [0.12, 0.035, 0.025], [0.05, 0.05, 0.055], [0.66, 0.66, 0.64]);
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = ((x as f32 + 0.5) / N as f32 * 2.0 - 1.0, (y as f32 + 0.5) / N as f32 * 2.0 - 1.0);
+            let r = (u * u + v * v).sqrt();
+            let a = v.atan2(u);
+            let mut c = if r > 1.0 {
+                continue;
+            } else if r > 0.92 {
+                band
+            } else if r > 0.88 {
+                rim
+            } else if r > 0.86 {
+                dark
+            } else if r > 0.47 {
+                // (panels on the right instead of stripes, with their seams)
+                if a.abs() < 0.75 {
+                    let seam = (a * 3.0).fract().abs() < 0.04 || (r - 0.66).abs() < 0.006;
+                    if seam { dark } else { grey }
+                } else {
+                    let s = ((u + v) * 4.2).rem_euclid(1.0);
+                    if s < 0.5 { red } else { white }
+                }
+            } else if r > 0.44 {
+                dark
+            } else {
+                let ring = (r - 0.32).abs() < 0.006 || (r - 0.12).abs() < 0.004;
+                if ring { dark } else { plate }
+            };
+            // latches round the band, small dark blocks; a chequered mark
+            for k in 0..10 {
+                let la = k as f32 / 10.0 * std::f32::consts::TAU + 0.3;
+                let (lx, ly) = (la.cos() * 0.82, la.sin() * 0.82);
+                if (u - lx).abs() < 0.03 && (v - ly).abs() < 0.03 {
+                    c = dark;
+                }
+            }
+            if (u - 0.0).abs() < 0.045 && (v - 0.24).abs() < 0.045 {
+                let chk = (((u + 0.045) / 0.03) as i32 + ((v - 0.195) / 0.03) as i32) % 2 == 0;
+                c = if chk { dark } else { white };
+            }
+            let grime = 0.9 + 0.1 * (hash2(x as u64 / 3, y as u64 / 3) % 100) as f32 / 100.0;
+            let c = lin([c[0] * grime, c[1] * grime, c[2] * grime]);
+            let i = ((y * N + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    image_with_mips(N, N, px)
+}
+
 /// Hull plating: light panels with darker seams in a staggered pattern,
 /// rivet lines and a little wear, to be tinted by the paint colour. One
 /// tile is 4 x 4 m (see the hull UVs).
