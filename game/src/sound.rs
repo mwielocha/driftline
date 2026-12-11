@@ -13,7 +13,7 @@
 //!   heard): the engine's roar (rising with the throttle), the
 //!   thrusters' hiss (as hard as they push or turn the ship), its point
 //!   defence's fire, its missiles leaving it, its railgun firing, and
-//!   anything hitting it.
+//!   anything hitting it, and the gong as a jump arrives.
 //!
 //! Two volumes, music and effects (0 to 10), set in the game menu and
 //! kept in ~/.driftline/sound.txt.
@@ -366,8 +366,8 @@ mod baked {
     }
 }
 
-/// The player's missiles leaving the ship, its railgun firing, and
-/// anything hitting it (a missile, a slug, gunfire, a collision): each
+/// The player's missiles leaving the ship, its railgun firing, a jump
+/// arriving (the gong), and anything hitting it (a missile, a slug, gunfire, a collision): each
 /// its sound, once (a few at once at most; the hits no closer than a
 /// tenth of a second apart, real time).
 #[allow(clippy::too_many_arguments)]
@@ -379,8 +379,10 @@ pub fn launches(
     shots: Query<(), Added<crate::railgun::MuzzleFx>>,
     playing: Query<(), With<OneShot>>,
     time: Res<Time>,
+    jump: Res<crate::jump_fx::JumpSeq>,
     mut seen: Local<Vec<u32>>,
     mut hit: Local<(f64, f32)>,
+    mut arriving: Local<bool>,
 ) {
     let own: Vec<u32> = ship.tracks.iter().filter(|m| m.owner == Side::Player).map(|m| m.id).collect();
     let missiles = own.iter().filter(|id| !seen.contains(id)).count();
@@ -391,6 +393,10 @@ pub fn launches(
     if ship.alarm.hit_t < hit.0 || hits > 0 {
         *hit = (ship.alarm.hit_t, now);
     }
+    // a jump's arrival: the gong as the new star rushes in
+    let arrive = jump.stage == crate::jump_fx::Stage::Arrive;
+    let gong = usize::from(arrive && !*arriving);
+    *arriving = arrive;
     let master = Volumes::gain(vols.effects);
     if master <= 0.0 {
         return;
@@ -398,7 +404,7 @@ pub fn launches(
     // (a shot's flash is several pieces: one sound for them all)
     let rail = usize::from(!shots.is_empty());
     let mut room = 6usize.saturating_sub(playing.iter().count());
-    for (s, n) in [(Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
+    for (s, n) in [(Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
         let Some(h) = lib.get(Key::Sfx(s)) else { continue };
         for _ in 0..n.min(room) {
             commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), ..default() }, OneShot));

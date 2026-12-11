@@ -4,8 +4,9 @@
 //! (played as loud as the ship is pushed, or while the turrets fire), and
 //! the thrusters' hiss (assets/audio/thrusters.wav). And, once each time: a missile leaving the
 //! ship (assets/audio/missile.wav), the railgun firing
-//! (assets/audio/railgun.wav), and the ship taking damage
-//! (assets/audio/hit.wav: the hit in the middle of its clip).
+//! (assets/audio/railgun.wav), the ship taking damage
+//! (assets/audio/hit.wav: the hit in the middle of its clip), and a
+//! jump's arrival (assets/audio/gong.wav).
 
 use crate::synth::*;
 
@@ -17,15 +18,16 @@ pub enum Sfx {
     Missile,
     Railgun,
     Hit,
+    Gong,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 6] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters, Sfx::Missile, Sfx::Railgun, Sfx::Hit];
+    pub const ALL: [Sfx; 7] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters, Sfx::Missile, Sfx::Railgun, Sfx::Hit, Sfx::Gong];
 
     /// played over and over (its loudness following what the ship does),
     /// not once
     pub fn looped(self) -> bool {
-        !matches!(self, Sfx::Missile | Sfx::Railgun | Sfx::Hit)
+        !matches!(self, Sfx::Missile | Sfx::Railgun | Sfx::Hit | Sfx::Gong)
     }
 
     /// how loud it plays, against the other
@@ -37,6 +39,7 @@ impl Sfx {
             Sfx::Missile => 0.9,
             Sfx::Railgun => 0.9,
             Sfx::Hit => 1.0,
+            Sfx::Gong => 0.85,
         }
     }
 
@@ -53,6 +56,7 @@ impl Sfx {
             Sfx::Missile => once(include_bytes!("../assets/audio/missile.wav"), 0.04, 3.5, 0.5),
             Sfx::Railgun => once(include_bytes!("../assets/audio/railgun.wav"), 0.08, 1.2, 0.12),
             Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
+            Sfx::Gong => once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6),
         };
         normalise(&mut b, 0.9);
         b
