@@ -229,6 +229,9 @@ pub struct Ship {
     /// what the attitude thrusters are pushing the ship with, in its own
     /// frame, -1..1 (for the thruster puffs)
     pub rcs: DVec3,
+    /// the point defence's wish: roll this far (rad, about the ship's
+    /// long axis) to bring a turret to bear on what its hull hides
+    pub pds_roll: Option<f64>,
     /// which ship it is (ships.rs)
     pub class: usize,
     /// the modules fitted (modules.rs)
@@ -584,6 +587,7 @@ pub fn new_ship(_galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         autopilot: None,
         docking: None,
         rcs: DVec3::ZERO,
+        pds_roll: None,
         class,
         fit,
         drones_out: Vec::new(),
@@ -872,6 +876,8 @@ pub fn controls(
     want.z = axis_key(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
     // (and the Thrusters window's yoke: turned right, the ship rolls right)
     want.z = (want.z - stick.roll as f64 * perf.turn_rate).clamp(-perf.turn_rate, perf.turn_rate);
+    // (rolled by hand: the point defence's roll waits)
+    let hand_roll = want.z != 0.0;
     if mouse.pressed(MouseButton::Right) && steer_mouse && dt > 0.0 {
         let m = DVec3::new(-motion.delta.y as f64, -motion.delta.x as f64, 0.0) * MOUSE_TURN / dt as f64;
         want += m.clamp_length_max(MOUSE_MAX_RATE);
@@ -1029,6 +1035,15 @@ pub fn controls(
             ship.reverse = None;
             msg.show("Autopilot: turned round.");
         }
+    }
+
+    // no roll by hand: the point defence's, to bring a turret round to
+    // what the hull hides from them all (easing in as it lines up; the
+    // nose left where the rest has it)
+    if !hand_roll
+        && let Some(r) = ship.pds_roll
+    {
+        want.z = (r * 2.0).clamp(-perf.turn_rate, perf.turn_rate);
     }
 
     let dt = dt as f64;

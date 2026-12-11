@@ -1027,6 +1027,15 @@ and loses the track of anything crossing its sights faster than it
 follows (0.25 / 0.4 / 0.6 rad/s, the Bulwark 0.75): a missile sprinting
 in close, jinking, breaks it, and it has to lock on afresh.
 
+The turrets can't fire through the ship's own hull. With point defence
+on, when something in reach is hidden from them all, the ship rolls
+about its long axis to bring the turret nearest it round ("rolling to
+bring a turret round" in the Weapon control window), easing off as it
+lines up; a roll of your own (Q / E, the yoke) comes first, and
+whatever else is steering the nose (the autopilot, facing, holding
+station) keeps it. Something dead ahead or astern no roll can clear:
+turn the ship.
+
 Missiles cruise most of the way at three quarters of their thrust, the
 fuel saved; within 6 km of their target (just short of the turrets'
 reach) they sprint, at 1.6 / 2 / 2.4 times their thrust (Mk1 / Mk2 /

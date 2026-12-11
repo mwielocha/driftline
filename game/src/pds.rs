@@ -281,6 +281,26 @@ fn mounts(class: usize, slots: &crate::modules::Slots) -> Vec<(DVec3, DVec3)> {
         .collect()
 }
 
+/// How far to roll the ship (rad, about its long axis, + turning its X
+/// toward its Y) to bring the turret whose side faces nearest the way
+/// to `d` (ship frame) round to face it; None if `d` is near the long
+/// axis (ahead or astern: rolling won't clear the hull).
+fn roll_to_bear(mounts: &[(DVec3, DVec3)], d: DVec3) -> Option<f64> {
+    if d.truncate().length() < 0.25 * d.length() {
+        return None;
+    }
+    let want = d.y.atan2(d.x);
+    mounts
+        .iter()
+        .filter(|(_, out)| out.truncate().length() > 0.3)
+        .map(|(_, out)| {
+            let r = want - out.y.atan2(out.x);
+            // (the short way round)
+            (r + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+        })
+        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+}
+
 /// Ship class `class`'s hull, for what it shades from its own turrets:
 /// sections along its length (z from, z to, radius), ship frame.
 fn hull(class: usize) -> Vec<(f64, f64, f64)> {
@@ -401,6 +421,7 @@ pub fn guns(
     let (t0, t1) = (guns.flown_to, clock.t);
     guns.flown_to = t1;
     if t1 <= t0 {
+        ship.pds_roll = None;
         return;
     }
     let dt = t1 - t0;
@@ -505,12 +526,15 @@ pub fn guns(
     let mut fired: Vec<Round> = Vec::new();
     let mut seen = Vec::new();
     let mut player_blocked = false;
+    let mut player_roll = None;
     let mut player_dry = false;
     for s in shooters.iter_mut() {
         seen.push(s.side);
         let shade = hull(s.class);
         let mut any_shot = false;
         let mut any_blocked = false;
+        // (the first target the hull hid, the way to it in the ship's frame)
+        let mut hidden: Option<DVec3> = None;
         let n = s.mounts.len();
         let Guns { turrets, rng, .. } = &mut *guns;
         let turrets = turrets.entry(s.side).or_insert_with(Vec::new);
@@ -536,6 +560,7 @@ pub fn guns(
                 }
                 if blocked(&shade, local_muzzle, s.rot.inverse() * dir) {
                     any_blocked = true;
+                    hidden.get_or_insert(s.rot.inverse() * dir);
                     return None;
                 }
                 let vrel = a.vel - s.vel;
@@ -626,10 +651,15 @@ pub fn guns(
         // every turret with a target in reach has it behind the hull
         if s.side == Side::Player && any_blocked && !any_shot {
             player_blocked = true;
+            player_roll = hidden.and_then(|d| roll_to_bear(&s.mounts, d));
         }
     }
+    // the hull in the way of them all: the ship rolled to bring the
+    // nearest turret round to it (none rolled with the turrets off, or
+    // the target dead ahead or astern, where rolling won't clear it)
+    ship.pds_roll = if guns.mode != PdsMode::Off && ship.wrecked.is_none() { player_roll } else { None };
     if player_blocked && guns.mode != PdsMode::Off {
-        guns.doing = "target behind the hull: turn the ship".into();
+        guns.doing = if ship.pds_roll.is_some() { "target behind the hull: rolling to bring a turret round".into() } else { "target behind the hull: turn the ship".into() };
     }
     // what the player's turrets fired, out of their magazines
     if let Some(s) = shooters.iter().find(|s| s.side == Side::Player) {
@@ -923,6 +953,20 @@ mod tests {
     /// A turret on the capsule's side can't fire through the ship, but has
     /// clear shots out to its side and forward past the bow; so a ship
     /// turned nose-on to a missile has every turret on it.
+    #[test]
+    fn rolls_the_short_way_to_a_turret() {
+        // turrets on either side (+X, -X): a target up (+Y) is a quarter
+        // turn from both; one off to +X a little up, a small roll
+        let mounts = [(DVec3::ZERO, DVec3::X), (DVec3::ZERO, DVec3::NEG_X)];
+        let r = roll_to_bear(&mounts, DVec3::new(1.0, 0.3, 0.0)).unwrap();
+        assert!((r - 0.3f64.atan()).abs() < 1e-9);
+        let r = roll_to_bear(&mounts, DVec3::new(-1.0, -0.2, 0.0)).unwrap();
+        assert!((r - 0.2f64.atan()).abs() < 1e-9, "{r}");
+        assert!((roll_to_bear(&mounts, DVec3::Y).unwrap().abs() - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+        // dead ahead: no roll clears the hull
+        assert!(roll_to_bear(&mounts, DVec3::new(0.1, 0.0, -1.0)).is_none());
+    }
+
     #[test]
     fn the_hull_shades_its_turrets() {
         for class in 0..CLASSES.len() {
