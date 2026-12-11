@@ -61,6 +61,8 @@ pub enum Mat {
     Radiator,
     Glass,
     LitGlass,
+    /// the small windows in rows along the modules, lit cool white
+    Window,
     /// a docking port's doors, and its clamps' yellow paint
     Door,
     Hazard,
@@ -333,6 +335,8 @@ pub struct Hull {
     pub len: f32,
     pub taken: Vec<(f32, f32)>,
     pub strip: Option<f32>,
+    /// the angles round it of its rows of small windows
+    pub rows: Vec<f32>,
 }
 
 pub struct Builder {
@@ -696,7 +700,7 @@ impl Builder {
             let z = 0.85 + (len - 1.95) * i as f32 / (ridges - 1) as f32;
             self.add(Mat::Dark, lathe(&[(MOD_R + 0.05, z), (MOD_R + 0.05, z + 0.25)], 40), t);
         }
-        let mut hull_spot = Hull { at, dir, len, taken: Vec::new(), strip: None };
+        let mut hull_spot = Hull { at, dir, len, taken: Vec::new(), strip: None, rows: Vec::new() };
         // the module's frame: round its axis, angle 0 along its local X
         let local_x = q * Vec3::X;
         let local_y = q * Vec3::Y;
@@ -743,6 +747,45 @@ impl Builder {
                 let b = Aabb::new(root + s * 0.2 - side * sweep, root + s * (reach + 0.6) + side * sweep);
                 if self.claim(b) {
                     self.module_wing(root, s, reach);
+                }
+            }
+        }
+        // bands of small windows along it, a row or two each, lit in runs
+        // (decks with people in them), dark between; clear of what is on
+        // the hull already
+        let bands = self.rng.int(1, 3);
+        for _ in 0..bands {
+            let a0 = self.f(0.0, TAU);
+            if hull_spot.strip.is_some_and(|s| {
+                let d = (a0 - s).rem_euclid(TAU);
+                d.min(TAU - d) < 0.6
+            }) {
+                continue;
+            }
+            let rows = if self.chance(0.6) { 2 } else { 1 };
+            let busy = self.f(0.35, 0.85) as f64;
+            for r in 0..rows {
+                let a = a0 + r as f32 * 0.17;
+                hull_spot.rows.push(a);
+                let n = Vec3::new(a.cos(), a.sin(), 0.0);
+                let rot = Quat::from_rotation_z(a - FRAC_PI_2);
+                let mut lit = self.chance(busy);
+                let mut z = 1.2;
+                while z < len - 1.2 {
+                    let near = hull_spot.taken.iter().any(|&(ta, tz)| {
+                        let d = (a - ta).rem_euclid(TAU);
+                        d.min(TAU - d) * MOD_R < 0.7 && (z - tz).abs() < 0.9
+                    });
+                    if !near {
+                        if self.chance(0.22) {
+                            lit = self.chance(busy);
+                        }
+                        let frame = Transform::from_translation(n * MOD_R + Vec3::Z * z).with_rotation(rot);
+                        self.add(Mat::Dark, Mesh::from(Cuboid::new(0.26, 0.04, 0.34)), t.mul_transform(frame));
+                        let pane = Transform::from_translation(n * (MOD_R + 0.016) + Vec3::Z * z).with_rotation(rot);
+                        self.add(if lit { Mat::Window } else { Mat::Glass }, Mesh::from(Cuboid::new(0.17, 0.02, 0.24)), t.mul_transform(pane));
+                    }
+                    z += 0.5;
                 }
             }
         }
@@ -1009,6 +1052,9 @@ impl Builder {
                 if let Some(s) = h.strip {
                     clear = clear.min(gap(s));
                 }
+                for &r in &h.rows {
+                    clear = clear.min(gap(r) + 0.6);
+                }
                 if clear < TAG * 0.5 + 0.5 {
                     continue;
                 }
@@ -1064,13 +1110,24 @@ pub fn build(
         })
     };
     let ribs = images.add(textures::container_ribs());
+    let plates = images.add(textures::hull_plates());
     let mut mats: HashMap<Mat, Handle<StandardMaterial>> = HashMap::new();
     let mut keys: Vec<Mat> = b.parts.keys().copied().collect();
     keys.push(Mat::Metal);
     for m in keys {
         let h = match m {
-            Mat::White => surface(materials, [0.86, 0.86, 0.84], 0.05, 0.6),
-            Mat::Beige => surface(materials, [0.8, 0.76, 0.64], 0.05, 0.65),
+            // (the hulls plated: a tile 4 m square, some three round a
+            // module)
+            Mat::White | Mat::Beige => materials.add(StandardMaterial {
+                base_color: if m == Mat::White { Color::srgb(0.3, 0.31, 0.34) } else { Color::srgb(0.33, 0.3, 0.25) },
+                base_color_texture: Some(plates.clone()),
+                uv_transform: bevy::math::Affine2::from_scale(Vec2::new(3.0, 0.25)),
+                metallic: 0.25,
+                perceptual_roughness: 0.55,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
             Mat::Metal => surface(materials, [0.62, 0.63, 0.66], 0.7, 0.4),
             Mat::Dark => surface(materials, [0.16, 0.16, 0.18], 0.3, 0.6),
             Mat::Gold => surface(materials, [0.85, 0.66, 0.3], 0.9, 0.35),
@@ -1086,6 +1143,14 @@ pub fn build(
             Mat::LitGlass => materials.add(StandardMaterial {
                 base_color: Color::srgb(0.9, 0.75, 0.5),
                 emissive: LinearRgba::rgb(5.0, 3.6, 1.8),
+                perceptual_roughness: 0.1,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
+            Mat::Window => materials.add(StandardMaterial {
+                base_color: Color::srgb(0.85, 0.9, 1.0),
+                emissive: LinearRgba::rgb(4.0, 4.4, 5.2),
                 perceptual_roughness: 0.1,
                 double_sided: true,
                 cull_mode: None,

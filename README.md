@@ -395,7 +395,10 @@ Stations are assembled from parts in the style of the ISS, differently
 for each system: modules and nodes branching from a core, a lattice truss
 with solar arrays that turn to face the star, radiators, storage racks of
 cargo containers, docking ports, cupolas, windows lit from inside,
-antennas and flashing lights. Each docking port has small airlock doors
+antennas and flashing lights. The modules are dark, plated hulls (panels,
+seams and rivets), with bands of small windows down their length, a row
+or two each, lit cool white in runs (decks with people in them) and
+dark between. Each docking port has small airlock doors
 in its middle with its number sprayed on them, latches and guide petals
 round its rim, four yellow clamps hinged between four floodlights: the
 clamps swing in and close on the nose of a ship docked there (yours or
