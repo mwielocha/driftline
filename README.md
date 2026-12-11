@@ -397,9 +397,10 @@ with solar arrays that turn to face the star, radiators, storage racks of
 cargo containers, docking ports with latches, cupolas, windows lit from
 inside, antennas and flashing lights. A station's size follows the
 population of the planet below (generated per system, from ten thousand
-to tens of billions): an outpost has a few modules and one docking port,
-a big one dozens of modules, long trusses, many racks and up to six
-ports. The main docking port, ringed with blue lights, faces away from
+to tens of billions): an outpost has a few modules and three docking
+ports (the fewest any station has: where its modules leave no room, on
+its truss, at the ends or underneath), a big one dozens of modules, long
+trusses, many racks and up to six ports or more. The main docking port, ringed with blue lights, faces away from
 the planet.
 
 Docking (L) hands the ship to the docking computer, which flies it on the
