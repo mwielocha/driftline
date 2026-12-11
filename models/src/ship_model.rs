@@ -882,30 +882,50 @@ fn build_modular(
         part(commands, m, &metal, t, meshes);
         part(commands, Sphere::new(0.05 * k.max(0.8)).mesh().uv(8, 6), &accent, Transform::from_translation(tip), meshes);
     }
-    // the headlamp: one pod under the cabin, near its widest, looking
-    // ahead; a dark lens, and over it the lit one with a halo round it and
-    // a light on the hull near (head_lamps)
+    // the headlamp, a searchlight under the cabin near its widest,
+    // looking ahead: a short drum held at its middle in a yoke on a
+    // turntable, cooling rings round its back, a bezel round its front;
+    // a dark lens, and over it the lit one with a halo round it and a
+    // light on the hull near (head_lamps)
     {
         let lens = mat(materials, [0.08, 0.09, 0.1], 0.9, 0.08);
         let glow = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.85), emissive: LinearRgba::rgb(160.0, 150.0, 120.0), unlit: true, ..default() });
         let halo = materials.add(StandardMaterial { base_color: Color::srgb(1.6, 1.48, 1.2), base_color_texture: Some(halo_image(images)), unlit: true, alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, ..default() });
         let z = c1 - (c1 - z0) * 0.22;
-        // (the light as bright as a lamp of 1.3 k; the lamp itself smaller)
+        // (the light as bright as a lamp of 1.3 k; the lamp itself small)
         let lk = k * 1.3;
-        let k = k * 0.8;
+        let k = k * 0.55;
         let out = Vec3::NEG_Y;
-        let at = out * (r * 0.97 + 0.36 * k) + Vec3::Z * z;
-        let (m, t) = beam(out * (r * 0.85) + Vec3::Z * z, at, 0.12 * k);
-        part(commands, m, &dark, t, meshes);
         let fwd = Quat::from_rotation_x(-FRAC_PI_2);
-        part(commands, Mesh::from(Cylinder::new(0.4 * k, 0.6 * k)), &dark, Transform::from_translation(at).with_rotation(fwd), meshes);
-        part(commands, Mesh::from(Torus::new(0.3 * k, 0.42 * k)), &metal, Transform::from_translation(at - Vec3::Z * 0.3 * k).with_rotation(fwd), meshes);
-        part(commands, Mesh::from(Cylinder::new(0.31 * k, 0.02)), &lens, Transform::from_translation(at - Vec3::Z * 0.31 * k).with_rotation(fwd), meshes);
-        let lit = at - Vec3::Z * 0.33 * k;
+        // the turntable on the hull, a post, and the yoke's foot
+        let foot = out * (r * 0.97) + Vec3::Z * z;
+        part(commands, Mesh::from(Cylinder::new(0.3 * k, 0.12 * k)), &metal, Transform::from_translation(foot + out * 0.04 * k), meshes);
+        let at = out * (r * 0.97 + 0.62 * k) + Vec3::Z * z;
+        let (m, t) = beam(foot, out * (r * 0.97 + 0.2 * k) + Vec3::Z * z, 0.1 * k);
+        part(commands, m, &dark, t, meshes);
+        // (the yoke: a bar across under the drum, an arm up each side to
+        // its trunnions)
+        let base_y = out * (r * 0.97 + 0.22 * k) + Vec3::Z * z;
+        part(commands, Mesh::from(Cuboid::new(1.0 * k, 0.08 * k, 0.16 * k)), &dark, Transform::from_translation(base_y), meshes);
+        for sx in [-1.0f32, 1.0] {
+            let side = Vec3::X * sx * 0.46 * k;
+            part(commands, Mesh::from(Cuboid::new(0.07 * k, 0.42 * k, 0.16 * k)), &dark, Transform::from_translation((base_y + at) * 0.5 + side), meshes);
+            part(commands, Mesh::from(Cylinder::new(0.08 * k, 0.12 * k)), &metal, Transform::from_translation(at + side).with_rotation(Quat::from_rotation_z(FRAC_PI_2)), meshes);
+        }
+        // the drum, a touch longer than wide, its back rounded off
+        part(commands, Mesh::from(Cylinder::new(0.36 * k, 0.8 * k)), &dark, Transform::from_translation(at).with_rotation(fwd), meshes);
+        part(commands, Sphere::new(0.36 * k).mesh().uv(16, 8).scaled_by(Vec3::new(1.0, 1.0, 0.45)), &dark, Transform::from_translation(at + Vec3::Z * 0.4 * k), meshes);
+        for i in 0..3 {
+            part(commands, Mesh::from(Torus::new(0.35 * k, 0.41 * k)), &metal, Transform::from_translation(at + Vec3::Z * (0.08 + 0.1 * i as f32) * k).with_rotation(fwd), meshes);
+        }
+        // the bezel round the front, and the glass in it
+        part(commands, Mesh::from(Torus::new(0.3 * k, 0.42 * k)), &metal, Transform::from_translation(at - Vec3::Z * 0.4 * k).with_rotation(fwd), meshes);
+        part(commands, Mesh::from(Cylinder::new(0.31 * k, 0.02)), &lens, Transform::from_translation(at - Vec3::Z * 0.41 * k).with_rotation(fwd), meshes);
+        let lit = at - Vec3::Z * 0.43 * k;
         let e = commands.spawn((Mesh3d(meshes.add(Cylinder::new(0.31 * k, 0.02))), MeshMaterial3d(glow), Transform::from_translation(lit).with_rotation(fwd), NotShadowCaster, Visibility::Hidden, HeadLamp(root))).id();
         commands.entity(root).add_child(e);
         // (the halo: a soft round glow, turned to the camera: head_lamps)
-        let e = commands.spawn((Mesh3d(meshes.add(Rectangle::new(2.1 * k, 2.1 * k))), MeshMaterial3d(halo), Transform::from_translation(lit - Vec3::Z * 0.25 * k), NotShadowCaster, bevy::light::NotShadowReceiver, Visibility::Hidden, HeadLamp(root), LampHalo)).id();
+        let e = commands.spawn((Mesh3d(meshes.add(Rectangle::new(2.0 * k, 2.0 * k))), MeshMaterial3d(halo), Transform::from_translation(lit - Vec3::Z * 0.25 * k), NotShadowCaster, bevy::light::NotShadowReceiver, Visibility::Hidden, HeadLamp(root), LampHalo)).id();
         commands.entity(root).add_child(e);
         let e = commands.spawn((PointLight { color: Color::srgb(1.0, 0.94, 0.8), intensity: 40_000.0 * lk * lk, range: 6.0 * lk, shadow_maps_enabled: false, ..default() }, Transform::from_translation(lit - Vec3::Z * 0.4 * k), Visibility::Hidden, HeadLamp(root))).id();
         commands.entity(root).add_child(e);

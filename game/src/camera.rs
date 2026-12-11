@@ -122,7 +122,7 @@ pub struct HeadLight;
 /// rad (half angle)
 const HEAD_LUMENS: f32 = 4.0e12;
 const HEAD_RANGE: f32 = 6_000.0;
-const HEAD_CONE: f32 = 0.4;
+const HEAD_CONE: f32 = 0.26;
 
 /// the headlights' power for each square metre of the distance to the
 /// nearest thing in the beam (light falls off as the square of the
