@@ -1708,8 +1708,8 @@ launch, the railgun, a hit, the jump and a gong.
   fire, hit); and,
   each from its own recording, once: each of your missiles leaving the
   ship, each railgun shot, damage taken (a missile, a slug, gunfire, a
-  collision), the jump winding up as space falls in, and a gong as it
-  arrives (the flash, the new star rushing in).
+  collision), the jump winding up as space falls in (ending as the screen
+  whites out), and a gong as it arrives (the flash, the new star rushing in).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
   Up / Down picks one, Left / Right turns it down or up, or click its bar
   or its - and +. Kept in `~/.driftline/sound.txt`.

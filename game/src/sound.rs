@@ -403,7 +403,8 @@ pub fn launches(
     let arrive = jump.stage == crate::jump_fx::Stage::Arrive;
     let gong = usize::from(arrive && !*arriving);
     *arriving = arrive;
-    let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_));
+    // (started so it ends as the screen whites out, at the collapse's end)
+    let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_)) && jump.t >= crate::jump_fx::COLLAPSE_SECS - crate::sfx::JUMP_SECS;
     let wind_up = usize::from(falling && !*collapsing);
     *collapsing = falling;
     let master = Volumes::gain(vols.effects);
