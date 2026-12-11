@@ -1,7 +1,6 @@
 //! A missile's model.
 
 use bevy::light::NotShadowCaster;
-use crate::weapons::MISSILES;
 use bevy::prelude::*;
 
 /// the nozzle's exit: where along the missile, and its radius
@@ -10,14 +9,12 @@ pub const NOZZLE_R: f32 = 0.12;
 
 /// Build a missile of type `kind` under `root`: a torpedo some 3 m long,
 /// its nose -Z: slim and dark, no fins (nothing to bite on out here), a
-/// rounded nose with its seeker's window, a thin band of its type's
-/// colour, a tapered tail and the engine's bell. With `flames`, the
+/// rounded nose with its seeker's window, a thin dark band, a tapered tail and the engine's bell. With `flames`, the
 /// attitude puffs (hidden until they fire; its plume: `missile_plume`).
-pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kind: usize, flames: bool) {
-    let c = MISSILES[kind].colour;
+pub fn build_missile(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, _kind: usize, flames: bool) {
     let hull = materials.add(StandardMaterial { base_color: Color::srgb(0.11, 0.115, 0.125), metallic: 0.65, perceptual_roughness: 0.45, ..default() });
     let seam = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.05, 0.055), metallic: 0.5, perceptual_roughness: 0.6, ..default() });
-    let band = materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.5, ..default() });
+    let band = materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.05, 0.055), metallic: 0.2, perceptual_roughness: 0.5, ..default() });
     let glass = materials.add(StandardMaterial { base_color: Color::srgb(0.02, 0.03, 0.05), metallic: 0.1, perceptual_roughness: 0.05, reflectance: 1.0, ..default() });
     let bell = materials.add(StandardMaterial {
         base_color: Color::srgb(0.2, 0.19, 0.18),

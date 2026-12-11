@@ -486,25 +486,26 @@ change.
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it. The targeting
-  computer is a command console: a perforated steel base with grilles
-  and hatches, a black desk between two hex-plated wings with cyan light
+  computer is a command console (no stand: it sits on what it is
+  fitted to): a black desk between two hex-plated wings with cyan light
   strips, a keyboard on a lit pad, dial and circuit panels, and over it a
   wide blue grid screen (a sight) between two angled ones (a radar sweep,
   a scope) with a narrow one above. The navigation computer is a
-  pedestal console: a ribbed column on a round foot, a curved control
-  desk of panels, keys and lit strips, a big framed screen (a course
+  pedestal console, also without a stand: a curved control desk of panels, keys and lit strips, a big framed screen (a course
   plot) and smaller ones on arms with cables looping from their backs
   (two more at Mk2). The signal jammer is a ring of emitter discs, deep banded
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
-  and a whip at Mk3). The scanner is one dish at Mk1, a smaller second
-  one behind it on a boom at Mk2, and a third the size of the second at
-  Mk3. The fuel pump is three drums one over another, teal paint worn to
-  rust, big bolted flanges with sight glasses, elbow pipes between them,
-  a pipe over the top, a pressure gauge and collared pipe legs. The jump drive is a field engine in a cage on a wooden plinth: a cast
-  block on two posts, its ignition plug standing out of its top (two at
-  Mk3, with a copper coil round the block), and out of its front a
-  glowing amber field bulb in a cage of rings and rods (bigger at Mk2).
+  and a whip at Mk3). The scanner is one dish at Mk1; at Mk2 a smaller
+  one overlapping its edge, set back behind it; at Mk3 a third, a little
+  bigger, below that. The models carry no colours of their mark: their
+  trim is plain dark grey. The fuel pump is grey steel: a round plinth of segments, a riveted
+  dome on a finned skirt with a second behind it, a banded capsule tank
+  across the top with a handle, two upright canisters at its side and a
+  ribbed hose. The jump drive is a glass field chamber: a clear cylinder with rings
+  of cyan light glowing in it (three, five, seven by mark, the chamber
+  longer), black end caps, a glowing core in a ring at its front, held in
+  a black cradle on a looped frame with a cyan light strip.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
@@ -1038,7 +1039,7 @@ or disarm it, its missiles dimmed; and the window's ARM ALL (DISARM ALL once all
 every railgun and the point defence (on Auto, if it was off) with them. Click a missile in an armed
 bay to fire it at the locked ship, and its tube shows empty. The
 missiles are torpedoes: slim, long and dark, a rounded nose with its
-seeker's window, a thin band of its type's colour, no fins (nothing to
+seeker's window, a thin dark band, no fins (nothing to
 bite on in space), a tapered tail and an engine bell. A missile is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume (as the main
 engine's: the glowing disc in its bell and the glow behind it) and its

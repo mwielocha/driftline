@@ -48,11 +48,11 @@ pub struct DockHose {
 /// coupling on its leg. `owner`, its ship model and which drone: for the
 /// jaws, the lights and the hose to follow it.
 pub fn build_cradle(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8, owner: Option<(Entity, usize)>) {
-    let mk = mk.clamp(1, 5);
+    let _ = mk;
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
-    let trim = mat(materials, crate::modules::trim(crate::modules::Kind::Drone, mk), 0.4, 0.45);
+    let trim = mat(materials, crate::ship_model::TRIM, 0.4, 0.45);
     let steel = mat(materials, [0.7, 0.71, 0.74], 0.45, 0.35);
     let dark = mat(materials, [0.22, 0.23, 0.25], 0.5, 0.45);
     let black = mat(materials, [0.04, 0.04, 0.05], 0.3, 0.6);
@@ -173,7 +173,7 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     commands.entity(root).add_child(model);
     const PLATE: f32 = TOP_Z / SCALE;
     use std::f32::consts::PI;
-    let mk = mk.clamp(1, 5);
+    let _ = mk;
     let mat = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32, rough: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: rough, ..default() })
     };
@@ -186,7 +186,7 @@ pub fn build_pod(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh
     };
     let hull = mat(materials, body, 0.15, 0.55);
     let trim = {
-        let c = crate::modules::trim(crate::modules::Kind::Drone, mk);
+        let c = crate::ship_model::TRIM;
         mat(materials, c, 0.4, 0.45)
     };
     let graphite = mat(materials, [0.16, 0.17, 0.18], 0.75, 0.38);

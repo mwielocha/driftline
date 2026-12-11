@@ -510,10 +510,13 @@ struct QuadLook {
     tank: Handle<StandardMaterial>,
 }
 
-/// A band painted in the trim colour of model `mk` of `kind` (paint, not
-/// light: nothing glows but the drives).
-fn mark_material(materials: &mut Assets<StandardMaterial>, kind: Kind, mk: u8) -> Handle<StandardMaterial> {
-    let c = crate::modules::trim(kind, mk);
+/// the trim on the models' parts: a plain dark grey (no colours: the
+/// marks show in what is on them, not in paint)
+pub const TRIM: [f32; 3] = [0.2, 0.21, 0.23];
+
+/// A band in the trim (paint, not light: nothing glows but the drives).
+fn mark_material(materials: &mut Assets<StandardMaterial>, _kind: Kind, _mk: u8) -> Handle<StandardMaterial> {
+    let c = crate::ship_model::TRIM;
     materials.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), metallic: 0.2, perceptual_roughness: 0.55, ..default() })
 }
 
@@ -939,7 +942,7 @@ fn build_modular(
         let reach = 0.75;
         let dish = commands.spawn((Transform::from_translation(foot + out * reach), Visibility::Inherited)).id();
         commands.entity(root).add_child(dish);
-        build_scanner(commands, dish, meshes, materials, marks.scanner);
+        build_scanner(commands, dish, meshes, materials, marks.scanner, Vec3::new(-out.y, out.x, 0.0));
         let (m, t) = beam(foot, foot + out * reach, 0.07);
         part(commands, m, &dark, t, meshes);
     }
@@ -1459,7 +1462,7 @@ pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     let steel = mat(materials, [0.55, 0.57, 0.6], 0.85, 0.35);
     let red = mat(materials, [0.75, 0.12, 0.1], 0.2, 0.5);
     let yellow = mat(materials, [0.9, 0.7, 0.1], 0.2, 0.55);
-    let tc = crate::modules::trim(Kind::Railgun, raw);
+    let tc = crate::ship_model::TRIM;
     let stripe = mat(materials, tc, 0.3, 0.5);
     let copper = mat(materials, [0.62, 0.38, 0.2], 0.9, 0.4);
     let barrel = commands.spawn((Transform::default(), Visibility::Inherited)).id();
@@ -1634,11 +1637,12 @@ fn rack_slot_raw(k: usize, tubes: usize) -> Vec3 {
 }
 
 /// A scanner under `parent`, looking ahead (-Z): a Mk1 one dish; a Mk2
-/// the same dish and a smaller one behind it on a boom; a Mk3 a third
-/// dish the size of the second, behind that. Each dish on a gimbal ring,
+/// the same dish and a smaller one overlapping its edge (`across` from
+/// it), set back behind it; a Mk3 a third, a little bigger than the
+/// second, below that. Each dish on a gimbal ring,
 /// its feed on three struts out in front, a housing at its back, a band
 /// of the mark's colour round its rim.
-pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8) {
+pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8, across: Vec3) {
     let mk = mk.clamp(1, 3);
     let white = materials.add(StandardMaterial { base_color: Color::srgb(0.82, 0.83, 0.85), metallic: 0.2, perceptual_roughness: 0.45, double_sided: true, cull_mode: None, ..default() });
     let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
@@ -1650,22 +1654,21 @@ pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Asset
     };
     let face = Quat::from_rotation_x(-FRAC_PI_2);
     // (where each dish is, and how big)
+    // (the smaller ones overlapping its edge, set back behind it: one off
+    // to its side, `across`, the other below that, on struts from its
+    // housing)
+    let across = across.normalize_or(Vec3::X);
+    let up = Vec3::Z.cross(across);
     let mut dishes = vec![(Vec3::ZERO, 0.5f32)];
     if mk >= 2 {
-        dishes.push((Vec3::new(0.0, 0.18, 0.95), 0.3));
+        dishes.push((across * 0.6 + up * 0.03 + Vec3::Z * 0.2, 0.28));
     }
     if mk >= 3 {
-        dishes.push((Vec3::new(0.0, 0.18, 1.6), 0.3));
+        dishes.push((across * 0.45 - up * 0.45 + Vec3::Z * 0.38, 0.32));
     }
-    // the boom back to the smaller ones
-    if mk >= 2 {
-        let end = dishes.last().unwrap().0;
-        let (m, t) = beam(Vec3::new(0.0, 0.0, 0.3), Vec3::new(0.0, 0.0, end.z + 0.25), 0.04);
+    for d in &dishes[1..] {
+        let (m, t) = beam(Vec3::Z * 0.35, d.0 + Vec3::Z * (d.1 * 0.55), 0.03);
         add(commands, m, &dark, t);
-        for d in &dishes[1..] {
-            let (m, t) = beam(Vec3::new(0.0, 0.0, d.0.z + 0.2), d.0 + Vec3::Z * 0.2, 0.03);
-            add(commands, m, &steel, t);
-        }
     }
     for (at, r) in dishes {
         let depth = r * 0.35;
