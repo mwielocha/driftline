@@ -570,7 +570,7 @@ impl ShipClass {
     /// are stronger, but not in proportion to their mass; warships are
     /// armoured.
     pub fn hull_strength(&self) -> f64 {
-        12.0 * self.dry_t.sqrt() * self.spec().armour
+        13.8 * self.dry_t.sqrt() * self.spec().armour
     }
 
     /// tonnes, with `cargo_t` aboard
