@@ -329,7 +329,7 @@ pub fn controls(
 #[allow(clippy::too_many_arguments)]
 /// the cockpit view's lens, and the docking port camera's wide one, rad
 const COCKPIT_FOV: f32 = 70.0 * std::f32::consts::PI / 180.0;
-const PORT_FOV: f32 = 100.0 * std::f32::consts::PI / 180.0;
+const PORT_FOV: f32 = 80.0 * std::f32::consts::PI / 180.0;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn place(
@@ -365,19 +365,20 @@ pub fn place(
         **layers = want;
     }
     if port_cam {
-        use bevy::math::{DQuat, DVec3};
+        use bevy::math::DVec3;
         let (st, i) = (ship.station, ship.port.unwrap_or(0));
         let t = clock.t;
         let (face, dir) = model.port_frame(st, i, t);
-        let (_, _, q) = model.station_frame(st, t);
         // (the port's own frame, as its gear's: Z out along it, the first
         // floodlight on its X)
-        let frame = q * DQuat::from_rotation_arc(DVec3::Z, model.dock(st).ports[i].dir.as_dvec3());
-        let side = frame * DVec3::X;
-        let at = face - ship.pos + side * 2.5 + dir * 0.6;
+        // (above the ship, as it sits, and off to one side, a little out
+        // from the port, looking down along it)
+        let up = ship.rot * DVec3::Y;
+        let right = ship.rot * DVec3::X;
+        let at = face - ship.pos + up * 4.5 + right * 2.2 + dir * 1.2;
         let nose = crate::ships::CLASSES[ship.class].nose;
-        let look = face - ship.pos + dir * (nose * 0.6);
-        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), (frame * DVec3::Y).as_vec3());
+        let look = face - ship.pos + dir * (nose * 0.8);
+        **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), up.as_vec3());
         **crosshair = Visibility::Hidden;
         // (a little fill, so the ship's shadowed side shows)
         let d = (look - at).length() as f32;
