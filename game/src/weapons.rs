@@ -1503,9 +1503,9 @@ pub struct MissileIcons {
 
 /// icon size on screen, px (drawn at twice that)
 const ICON: (u32, u32) = crate::wire::TUBE;
-/// a tube's box in the bays' card: the icon at 60%, framed
-const TUBE_W: f32 = ICON.0 as f32 * 0.6 + 4.0;
-const TUBE_H: f32 = ICON.1 as f32 * 0.6 + 3.0;
+/// a tube's box in the bays' card: the icon at 85%, framed
+const TUBE_W: f32 = ICON.0 as f32 * 0.85 + 5.0;
+const TUBE_H: f32 = ICON.1 as f32 * 0.85 + 4.0;
 
 /// A missile drawn as lines, nose up, in an image `ICON` x 2: its outline,
 /// the rings round its body and a line down its middle, in green, with
@@ -1832,9 +1832,9 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                         msg.show(s);
                     }
                 });
-                // (twelve to a row, small: a bigger rack's tubes in rows
+                // (eight to a row: a bigger rack's tubes in full rows
                 // under)
-                let per = 12.0;
+                let per = 8.0;
                 r.spawn(Node { column_gap: Val::Px(2.0), row_gap: Val::Px(2.0), flex_wrap: FlexWrap::Wrap, max_width: Val::Px(per * TUBE_W + (per - 1.0) * 2.0), ..default() }).with_children(|row| {
                     for tube in 0..SLOTS {
                         row.spawn((

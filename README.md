@@ -987,7 +987,7 @@ whatever else you target, until it goes out of range; K on it again lets
 go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
-bays two to a line, each its tubes in rows of twelve, a wireframe picture of the
+bays two to a line, each its tubes in rows of eight, a wireframe picture of the
 missile in each loaded one (its shape and bands by mark) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
