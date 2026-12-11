@@ -31,7 +31,7 @@ pub struct LampHalo;
 
 /// A soft round glow: white, fading from the middle out to nothing at
 /// the edge (made once).
-fn halo_image(images: &mut Assets<Image>) -> Handle<Image> {
+pub fn halo_image(images: &mut Assets<Image>) -> Handle<Image> {
     static HALO: std::sync::OnceLock<Handle<Image>> = std::sync::OnceLock::new();
     HALO.get_or_init(|| {
         let n = 64usize;

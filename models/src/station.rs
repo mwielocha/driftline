@@ -63,8 +63,9 @@ pub enum Mat {
     LitGlass,
     /// the small windows in rows along the modules, lit cool white
     Window,
-    /// a docking port's doors, and its clamps' yellow paint
+    /// a docking port's doors, its seal, and its hazard paint
     Door,
+    Rubber,
     Hazard,
     /// a cargo container, in one of the CONTAINER colours
     Container(u8),
@@ -108,24 +109,39 @@ pub struct PortGear {
     pub scale: f32,
 }
 
-/// A clamp: an arm hinged at the port's rim, swung out (open, positive)
-/// or in over a docked ship's nose (negative), rad. Its pivot's rotation
-/// is `base` then the swing about its own Y.
+/// A clamp: an arm in two, hinged at the port's rim and jointed in the
+/// middle, ending in a point; `s` how far it has closed (0 wide open, 1
+/// as far in as it goes: `clamp_pose`). Its pivot's rotation is `base`
+/// then the shoulder's swing about its own Y; the elbow's, its bend.
 #[derive(Component)]
 pub struct Clamp {
     pub base: Quat,
-    pub angle: f32,
+    pub s: f32,
+    pub elbow: Entity,
 }
 
-/// a clamp's arm, m long; its hinge's distance out from the port's axis
-/// (times the port's scale), and how far along it
-pub const CLAMP_LEN: f32 = 3.0;
+/// a clamp's elbow joint
+#[derive(Component)]
+pub struct ClampElbow;
+
+/// a clamp's two segments, m long; its hinge's distance out from the
+/// port's axis (times the port's scale), and how far along it
+pub const CLAMP_UPPER: f32 = 1.6;
+pub const CLAMP_LOWER: f32 = 1.5;
 pub const CLAMP_HINGE_R: f32 = 1.22;
 pub const CLAMP_HINGE_Z: f32 = 1.2;
-/// how far the pad at the clamp's tip reaches in from its arm
-pub const CLAMP_PAD: f32 = 0.42;
 /// a clamp swung wide open, rad
 pub const CLAMP_OPEN: f32 = 0.7;
+
+/// A clamp `s` of the way closed: its shoulder's swing (out from the
+/// axis positive) and its elbow's bend (in negative), rad.
+pub fn clamp_pose(s: f32) -> (f32, f32) {
+    (CLAMP_OPEN - 1.3 * s, -1.0 * s)
+}
+
+/// a port's lamp's glow, turned to the camera (station.rs in the game)
+#[derive(Component)]
+pub struct LampGlow;
 
 /// A port's floodlight: a spot light by its rim, aimed out along its axis
 /// and a little in (hidden until a ship comes near).
@@ -817,11 +833,11 @@ impl Builder {
         });
     }
 
-    /// A docking port: a tunnel, a flange with latches round its rim and
-    /// guide petals, small airlock doors in its middle (the port's number
+    /// A docking port: a tunnel, a flange, small airlock doors in a
+    /// rubber seal in its middle (the port's number
     /// sprayed on them, and its clamps and floodlights: `GearSpec`), and
     /// four lamp housings round it.
-    pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
+    pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, _main: bool) -> bool {
         // the port, and the corridor a ship comes in along, kept clear
         let corridor = cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, CORRIDOR_R);
         if !self.fits(&corridor) {
@@ -837,21 +853,8 @@ impl Builder {
         self.add(Mat::Gold, lathe(&[(0.8, 0.0), (0.8, 0.9)], 32), t);
         // the flange, its face sunk round the doors
         self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.72, 1.3), (0.72, 1.22), (0.0, 1.22)], 32), t);
-        // latches round the rim
-        let latches = if main { 12 } else { 8 };
-        for k in 0..latches {
-            let a = k as f32 / latches as f32 * TAU;
-            let local = Transform::from_translation(Vec3::new(a.cos() * 0.98, a.sin() * 0.98, 1.42))
-                .with_rotation(Quat::from_rotation_z(a));
-            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.26, 0.14, 0.26)), t.mul_transform(local));
-        }
-        // three guide petals, leaning in
-        for k in 0..3 {
-            let a = k as f32 / 3.0 * TAU + 0.5;
-            let local = Transform::from_translation(Vec3::new(a.cos() * 0.62, a.sin() * 0.62, 1.6))
-                .with_rotation(Quat::from_rotation_z(a) * Quat::from_rotation_y(-0.5));
-            self.add(Mat::Metal, Mesh::from(Cuboid::new(0.07, 0.5, 0.6)), t.mul_transform(local));
-        }
+        // a rubber seal round the doors, standing proud of the face
+        self.add(Mat::Rubber, Mesh::from(Torus::new(0.62, 0.74)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.27).with_rotation(Quat::from_rotation_x(FRAC_PI_2))));
         // the doors: a dark frame, two leaves meeting in a seam down the
         // middle, a hazard band across their foot and handles by the seam
         self.add(Mat::Dark, Mesh::from(Cuboid::new(1.0, 1.0, 0.06)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.23)));
@@ -1156,6 +1159,7 @@ pub fn build(
                 cull_mode: None,
                 ..default()
             }),
+            Mat::Rubber => surface(materials, [0.05, 0.05, 0.055], 0.0, 0.95),
             Mat::Door => surface(materials, [0.38, 0.4, 0.43], 0.55, 0.45),
             Mat::Hazard => surface(materials, [0.9, 0.62, 0.08], 0.2, 0.6),
             Mat::Container(i) => {
@@ -1237,7 +1241,7 @@ pub fn build(
 }
 
 /// A docking port's gear, its own entity at the port's base (its Z out
-/// along the port): four clamps hinged round the rim between the lamps,
+/// along the port): four jointed clamps hinged round the rim between the lamps,
 /// swung open; four floodlights, off; and the port's number sprayed on
 /// its doors.
 pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) -> Entity {
@@ -1245,7 +1249,6 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
     let paint = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32| {
         materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: 0.5, ..default() })
     };
-    let yellow = paint(materials, [0.85, 0.6, 0.1], 0.3);
     let dark = paint(materials, [0.13, 0.13, 0.15], 0.5);
     let steel = paint(materials, [0.55, 0.56, 0.6], 0.8);
     let root = commands
@@ -1255,30 +1258,42 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
             PortGear { port: g.port, scale: s },
         ))
         .id();
-    // the clamps: each an arm in hazard yellow from a knuckle at the rim
-    // to a dark pad at its tip, turned in to the axis; its frame X out from
-    // the axis, Y round it, Z along it
-    let arm = meshes.add(Cuboid::new(0.2, 0.32, CLAMP_LEN).mesh().build().translated_by(Vec3::Z * CLAMP_LEN * 0.5));
-    let pad = meshes.add(Cuboid::new(CLAMP_PAD + 0.1, 0.42, 0.34).mesh().build().translated_by(Vec3::new(0.05 - (CLAMP_PAD + 0.1) * 0.5, 0.0, CLAMP_LEN - 0.17)));
-    let knuckle = meshes.add(Cylinder::new(0.2, 0.42));
+    // the clamps: each in dark grey, an upper arm from a knuckle at the
+    // rim to a joint in its middle, and a lower arm on to a sharp point;
+    // the frame X out from the axis, Y round it, Z along it
+    let grey = paint(materials, [0.22, 0.23, 0.25], 0.6);
+    let upper = meshes.add(Cuboid::new(0.2, 0.28, CLAMP_UPPER).mesh().build().translated_by(Vec3::Z * CLAMP_UPPER * 0.5));
+    let lower = meshes.add(Cuboid::new(0.17, 0.24, CLAMP_LOWER - 0.35).mesh().build().translated_by(Vec3::Z * (CLAMP_LOWER - 0.35) * 0.5));
+    let point = meshes.add(Cone { radius: 0.14, height: 0.4 }.mesh().build().rotated_by(Quat::from_rotation_x(FRAC_PI_2)).translated_by(Vec3::Z * (CLAMP_LOWER - 0.2)));
+    let knuckle = meshes.add(Cylinder::new(0.18, 0.38));
+    let joint = meshes.add(Cylinder::new(0.15, 0.34));
     let mut kids = Vec::new();
+    let (sh, el) = clamp_pose(0.0);
     for k in 0..4 {
         let a = (k as f32 + 0.5) * FRAC_PI_2;
         let base = Quat::from_rotation_z(a);
         let at = Vec3::new(a.cos(), a.sin(), 0.0) * CLAMP_HINGE_R * s + Vec3::Z * CLAMP_HINGE_Z * s;
+        let elbow = commands
+            .spawn((Transform::from_xyz(0.0, 0.0, CLAMP_UPPER).with_rotation(Quat::from_rotation_y(el)), Visibility::default(), ClampElbow))
+            .with_children(|e| {
+                e.spawn((Mesh3d(joint.clone()), MeshMaterial3d(steel.clone()), NotShadowCaster));
+                e.spawn((Mesh3d(lower.clone()), MeshMaterial3d(grey.clone()), NotShadowCaster));
+                e.spawn((Mesh3d(point.clone()), MeshMaterial3d(dark.clone()), NotShadowCaster));
+            })
+            .id();
         let pivot = commands
             .spawn((
-                Transform::from_translation(at).with_rotation(base * Quat::from_rotation_y(CLAMP_OPEN)),
+                Transform::from_translation(at).with_rotation(base * Quat::from_rotation_y(sh)),
                 Visibility::default(),
-                Clamp { base, angle: CLAMP_OPEN },
+                Clamp { base, s: 0.0, elbow },
                 NotShadowCaster,
             ))
             .with_children(|p| {
-                p.spawn((Mesh3d(arm.clone()), MeshMaterial3d(yellow.clone()), NotShadowCaster));
-                p.spawn((Mesh3d(pad.clone()), MeshMaterial3d(dark.clone()), NotShadowCaster));
+                p.spawn((Mesh3d(upper.clone()), MeshMaterial3d(grey.clone()), NotShadowCaster));
                 // (the knuckle's axis round the port: the cylinder's Y)
-                p.spawn((Mesh3d(knuckle.clone()), MeshMaterial3d(steel.clone()), Transform::default(), NotShadowCaster));
+                p.spawn((Mesh3d(knuckle.clone()), MeshMaterial3d(steel.clone()), NotShadowCaster));
             })
+            .add_child(elbow)
             .id();
         kids.push(pivot);
     }
@@ -1286,6 +1301,8 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
     // the axis
     let lit = materials.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(30.0, 28.0, 24.0), unlit: true, ..default() });
     let lens = meshes.add(Cuboid::new(0.22, 0.26, 0.02));
+    let halo_mesh = meshes.add(Rectangle::new(0.9 * s, 0.9 * s));
+    let halo_mat = materials.add(StandardMaterial { base_color: Color::srgb(1.6, 1.48, 1.2), base_color_texture: Some(crate::ship_model::halo_image(images)), unlit: true, alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, ..default() });
     for k in 0..4 {
         let a = k as f32 * FRAC_PI_2;
         let at = Vec3::new(a.cos(), a.sin(), 0.0) * 1.3 * s + Vec3::Z * 1.26 * s;
@@ -1302,7 +1319,12 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
         let glow = commands
             .spawn((Mesh3d(lens.clone()), MeshMaterial3d(lit.clone()), Transform::from_scale(Vec3::splat(s)), NotShadowCaster))
             .id();
-        commands.entity(lamp).add_child(glow);
+        // (and a soft halo round it, as the headlamp's, turned to the
+        // camera)
+        let halo = commands
+            .spawn((Mesh3d(halo_mesh.clone()), MeshMaterial3d(halo_mat.clone()), Transform::from_xyz(0.0, 0.0, -0.05 * s), NotShadowCaster, bevy::light::NotShadowReceiver, LampGlow))
+            .id();
+        commands.entity(lamp).add_children(&[glow, halo]);
         kids.push(lamp);
     }
     // the number, sprayed across the doors
