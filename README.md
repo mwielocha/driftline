@@ -556,7 +556,7 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Torpedo bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four torpedoes: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
 | Torpedo bay (6) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of six, three abreast: the same by mark |
 | Torpedo bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
-| Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
+| Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.0575 / 0.075 / 0.092 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
 | Scanner Mk1 / Mk2 / Mk3 | 7,000 / 15,000 / 30,000 | scans a ship (its cargo and where it is bound) within 5 / 10 / 20 km in 12 / 7 / 4 s (a dish on an arm out from the cabin's side, looking ahead, bigger with the mark) |
 | Signal jammer Mk1 / Mk2 / Mk3 | 9,000 / 20,000 / 42,000 | a scan of the ship (customs', another's) fails 30 / 50 / 70% of the time (inside: a finned box with whip antennas) |
@@ -1136,7 +1136,7 @@ hits it, and brings it down as often as the turret tracks well (the
 rest glance off its casing): a Mk1's rounds one time in four, a Mk2's
 45%, a Mk3's 60%, Aegis's Bulwark's 65%; so a torpedo often gets through
 a short burst from a poor turret;
-one that hits a ship takes 0.05 to 0.11 warhead points off it, by the
+one that hits a ship takes 0.0575 to 0.1265 warhead points off it, by the
 turret's model. Gunfire breaking out drops time to x1 the same way.
 
 Some of the traffic is armed: about two ships in five carry torpedo
@@ -1306,7 +1306,7 @@ or its engines (the main engines first, then the thrusters): the "aim
 at" buttons in the Weapon control window.
 
 Your hull can be hit now: a torpedo takes its warhead, a point defence
-round 0.06 (the guns are for torpedoes; against ships they only
+round 0.06 to 0.13 by mark (the guns are for torpedoes; against ships they only
 scratch, so a fight is won with torpedoes),
 a railgun slug 110, over your hull's strength off it. A station with a
 shipyard mends it (the station screen's Repairs tab), by the damage and the hull's size (a
