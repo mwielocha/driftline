@@ -1,7 +1,9 @@
 //! The sound effects, from two royalty-free recordings baked into the
 //! game (assets/audio/engines.wav and gun.wav): the engine's roar and the
 //! point defence's fire, each its steady part made into a seamless loop
-//! (played as loud as the ship is pushed, or while the turrets fire).
+//! (played as loud as the ship is pushed, or while the turrets fire); and
+//! the thrusters, made from the engine's: its low roar taken out, a
+//! hiss left, pitched up.
 
 use crate::synth::*;
 
@@ -9,16 +11,18 @@ use crate::synth::*;
 pub enum Sfx {
     Engine,
     Gatling,
+    Thrusters,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 2] = [Sfx::Engine, Sfx::Gatling];
+    pub const ALL: [Sfx; 3] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters];
 
     /// how loud it plays, against the other
     pub fn gain(self) -> f32 {
         match self {
             Sfx::Engine => 0.9,
             Sfx::Gatling => 0.7,
+            Sfx::Thrusters => 0.8,
         }
     }
 
@@ -31,6 +35,7 @@ impl Sfx {
         let mut b = match self {
             Sfx::Engine => engine(),
             Sfx::Gatling => gatling(),
+            Sfx::Thrusters => thrusters(),
         };
         normalise(&mut b, 0.9);
         b
@@ -44,6 +49,45 @@ fn engine() -> Buf {
     b.truncate(b.len().saturating_sub(samples(0.15)));
     b.drain(..samples(0.05).min(b.len()));
     crossfade_loop(&mut b, samples(0.6));
+    b
+}
+
+/// The thrusters, from the engine's recording: the rumble under 700 Hz
+/// taken out, a band round 2.5 kHz brought up (the jets' hiss), and
+/// played half as fast again (higher, smaller), looped.
+fn thrusters() -> Buf {
+    let src = engine();
+    let mut low = [Svf::default(), Svf::default()];
+    let mut air = [Svf::default(), Svf::default()];
+    for c in 0..2 {
+        low[c].set(700.0, 0.7);
+        air[c].set(2500.0, 0.9);
+    }
+    let thin: Buf = src
+        .iter()
+        .map(|s| {
+            let mut o = [0.0; 2];
+            for c in 0..2 {
+                let high = s[c] - low[c].low(s[c]);
+                o[c] = high + air[c].band(s[c]) * 1.5;
+            }
+            o
+        })
+        .collect();
+    // (pitched up: read through at 1.5 times, between the samples)
+    const UP: f32 = 1.5;
+    let n = ((thin.len() - 1) as f32 / UP) as usize;
+    let mut b: Buf = (0..n)
+        .map(|i| {
+            let x = i as f32 * UP;
+            let (j, k) = (x as usize, x.fract());
+            let (a, z) = (thin[j], thin[(j + 1).min(thin.len() - 1)]);
+            [a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k]
+        })
+        .collect();
+    // (the filters settling at the start: cut, and the ends blended round)
+    b.drain(..samples(0.05).min(b.len()));
+    crossfade_loop(&mut b, samples(0.4));
     b
 }
 
