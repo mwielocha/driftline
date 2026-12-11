@@ -448,7 +448,7 @@ fn asteroid(ship: &Ship, model: &SystemModel, deposits: &Deposits, t: f64, _i: u
     };
     let b = &model.bodies[i];
     if !bound_to(i) {
-        return Err(format!("get into orbit round {} (the autopilot parks there)", b.name));
+        return Err(format!("get into orbit round {} (the navigation computer parks there)", b.name));
     }
     if deposits.left(model.index, i, b.radius) == 0 {
         return Err(format!("{} is mined out", b.name));

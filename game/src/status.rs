@@ -589,7 +589,7 @@ pub fn repairs(mut commands: Commands, ship: Res<Ship>, model: Res<crate::world:
         }
         if !yard && all.iter().any(|x| !x.2) {
             l.spawn((
-                Text::new("No shipyard here: the engines, thrusters and what is inside the hull (targeting computer, autopilot, jump drive) are mended here; the hull, and what is in the external slots, at a shipyard."),
+                Text::new("No shipyard here: the engines, thrusters and what is inside the hull (targeting computer, navigation computer, jump drive) are mended here; the hull, and what is in the external slots, at a shipyard."),
                 text(12.0, DIM),
                 Node { margin: UiRect::bottom(Val::Px(4.0)), max_width: Val::Px(520.0), ..default() },
             ));

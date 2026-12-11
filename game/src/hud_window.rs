@@ -49,7 +49,7 @@ impl Win {
             Win::Flight => "Flight",
             Win::Ship => "Systems",
             Win::Navigation => "Navigation",
-            Win::Autopilot => "Autopilot",
+            Win::Autopilot => "Navigation computer",
             Win::Target => "Target",
             Win::Mining => "Drone control",
             Win::Weapons => "Weapon control",

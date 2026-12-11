@@ -1,5 +1,5 @@
 //! 3D models of the ship modules, for the shipyard's Upgrades tab: engines
-//! and thrusters by mark, the targeting computer, the autopilot, the jump
+//! and thrusters by mark, the targeting computer, the navigation computer, the jump
 //! drive and the drone. Each is built round the origin, up +Y, a
 //! few metres across.
 
@@ -326,92 +326,164 @@ fn thrusters(p: &mut Parts, mk: u8) -> f32 {
     reach + 0.55
 }
 
-/// The targeting computer: an avionics box with cooling fins and a lit
-/// display, a turret on top holding the tracking telescope in a yoke.
+/// The targeting computer: a terminal (`terminal`), its screen a sight:
+/// crosshairs, a range ring, a box round a target and range bars.
 fn targeting(p: &mut Parts) -> f32 {
-    let body = p.mat([0.32, 0.34, 0.36], 0.6, 0.45);
-    let fin = p.mat([0.55, 0.56, 0.58], 0.9, 0.3);
-    let dark = p.mat([0.08, 0.08, 0.09], 0.3, 0.4);
-    let lens = p.materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.1, 0.2), perceptual_roughness: 0.05, reflectance: 1.0, metallic: 0.2, ..default() });
-    // (a screen's and a lamp's faint light, no more)
-    let screen = p.glow([0.3, 1.0, 0.45], 0.25);
-    let red = p.glow([1.0, 0.25, 0.15], 0.5);
-
-    // the box, fins down both sides
-    p.add(Cuboid::new(1.6, 0.8, 1.1), &body, Transform::from_xyz(0.0, -0.5, 0.0));
-    for k in 0..7 {
-        let z = -0.45 + k as f32 * 0.15;
-        for x in [-0.84, 0.84] {
-            p.add(Cuboid::new(0.08, 0.7, 0.04), &fin, Transform::from_xyz(x, -0.5, z));
-        }
-    }
-    // the front: a display with a crosshair and range ticks, and a red lamp
-    p.add(Cuboid::new(0.9, 0.45, 0.02), &dark, Transform::from_xyz(-0.15, -0.48, 0.56));
-    p.add(Cuboid::new(0.6, 0.015, 0.01), &screen, Transform::from_xyz(-0.15, -0.48, 0.575));
-    p.add(Cuboid::new(0.015, 0.33, 0.01), &screen, Transform::from_xyz(-0.15, -0.48, 0.575));
-    p.add(Torus::new(0.1, 0.115), &screen, Transform::from_xyz(-0.15, -0.48, 0.575).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    p.add(Sphere::new(0.05).mesh().uv(12, 6), &red, Transform::from_xyz(0.55, -0.35, 0.56));
-    // the turret: a turntable, a yoke, the telescope tube with its lens
-    // and sunshade, and a small ranging dish beside it
-    p.add(Cylinder::new(0.45, 0.14), &fin, Transform::from_xyz(0.0, -0.03, 0.0));
-    p.add(Cylinder::new(0.3, 0.2), &body, Transform::from_xyz(0.0, 0.14, 0.0));
-    for x in [-0.42, 0.42] {
-        p.add(Cuboid::new(0.08, 0.6, 0.25), &body, Transform::from_xyz(x, 0.45, 0.0));
-    }
-    let tilt = Quat::from_rotation_x(-0.35);
-    let axis = tilt * Vec3::Z;
-    let mid = Vec3::Y * 0.58;
-    p.lathe(&[(0.3, -0.55), (0.3, 0.4), (0.33, 0.42), (0.36, 0.75)], 28, &dark, mid, axis);
-    p.add(Cylinder::new(0.31, 0.2), &body, Transform::from_translation(mid).with_rotation(Quat::from_rotation_arc(Vec3::Y, axis)));
-    p.add(Cylinder::new(0.26, 0.02), &lens, Transform::from_translation(mid + axis * 0.4).with_rotation(Quat::from_rotation_arc(Vec3::Y, axis)));
-    p.add(Cylinder::new(0.3, 0.04), &body, Transform::from_translation(mid - axis * 0.56).with_rotation(Quat::from_rotation_arc(Vec3::Y, axis)));
-    p.rod(Vec3::new(0.46, 0.6, 0.0), Vec3::new(0.7, 0.8, 0.0), 0.025, &fin);
-    let dish = p.mat2([0.8, 0.8, 0.78], 0.6, 0.35);
-    p.lathe(&[(0.02, 0.0), (0.14, 0.04), (0.2, 0.09)], 20, &dish, Vec3::new(0.7, 0.8, 0.0), tilt * Vec3::new(0.3, 0.2, 1.0));
-    1.4
+    terminal(p, false)
 }
 
-/// The autopilot: a flight computer in a rack, and on it the inertial
-/// platform, a gyro sphere held in three gimbal rings, under a frame.
+/// The navigation computer: a terminal (`terminal`), its screen a plot of
+/// a course: a world, an orbit round it, the ship on it and its course
+/// out, on a faint grid.
 fn autopilot(p: &mut Parts) -> f32 {
-    let body = p.mat([0.18, 0.22, 0.3], 0.5, 0.5);
-    let steel = p.mat([0.62, 0.63, 0.65], 0.9, 0.3);
-    let gold = p.mat([0.85, 0.65, 0.3], 0.95, 0.3);
-    let dark = p.mat([0.07, 0.07, 0.08], 0.3, 0.4);
-    let green = p.glow([0.3, 1.0, 0.45], 0.5);
-    let amber = p.glow([1.0, 0.7, 0.2], 0.5);
-    let blue = p.glow([0.3, 0.6, 1.0], 0.4);
+    terminal(p, true)
+}
 
-    // the rack: a base and three computer cards standing in it, handles
-    // and status lamps on their fronts
-    p.add(Cuboid::new(1.8, 0.2, 1.2), &steel, Transform::from_xyz(0.0, -0.9, 0.0));
-    for k in 0..3 {
-        let x = -0.55 + k as f32 * 0.55;
-        p.add(Cuboid::new(0.45, 0.6, 1.0), &body, Transform::from_xyz(x, -0.5, 0.0));
-        p.add(Cuboid::new(0.3, 0.05, 0.06), &steel, Transform::from_xyz(x, -0.3, 0.53));
-        for j in 0..3 {
-            let lamp = if (j + k) % 3 == 0 { &amber } else { &green };
-            p.add(Cuboid::new(0.06, 0.04, 0.02), lamp, Transform::from_xyz(x - 0.12 + j as f32 * 0.12, -0.6, 0.51));
+/// A ship's computer as a chunky terminal, front +Z: a plinth; a keyboard
+/// deck in tan with rows of cream keys (a few orange) and a speaker grille;
+/// over it the screen's housing, a deep bezel round the screen with orange
+/// lit ticks down its sides and along its top, a row of buttons under it;
+/// a hood over the housing leaning forward, two small amber displays set
+/// in its front edge, a vent on top; on its right side a slate panel
+/// painted with a livery of orange, cream and red stripes, a yellow
+/// warning sticker and a carrying handle; seams down its left; a cable
+/// out of its back. `nav`: the navigation computer (its plot, blue
+/// stripes) or the targeting computer (its sight).
+fn terminal(p: &mut Parts, nav: bool) -> f32 {
+    let housing = p.mat([0.4, 0.45, 0.43], 0.25, 0.55);
+    let slate = p.mat(if nav { [0.24, 0.32, 0.45] } else { [0.3, 0.34, 0.4] }, 0.3, 0.5);
+    let tan = p.mat([0.72, 0.5, 0.26], 0.15, 0.6);
+    let cream = p.mat([0.86, 0.82, 0.7], 0.05, 0.55);
+    let dark = p.mat([0.08, 0.08, 0.09], 0.3, 0.45);
+    let grey = p.mat([0.22, 0.23, 0.24], 0.4, 0.5);
+    let orange = p.mat([0.9, 0.45, 0.14], 0.1, 0.55);
+    let red = p.mat([0.7, 0.18, 0.13], 0.1, 0.55);
+    let blue = p.mat([0.2, 0.45, 0.8], 0.1, 0.55);
+    let yellow = p.mat([0.95, 0.8, 0.1], 0.05, 0.6);
+    let glass = p.materials.add(StandardMaterial { base_color: Color::srgb(0.02, 0.025, 0.03), perceptual_roughness: 0.08, reflectance: 0.9, ..default() });
+    let tick = p.glow([1.0, 0.5, 0.12], 3.0);
+    let amber = p.glow([1.0, 0.62, 0.15], 2.0);
+    let pic = if nav { p.glow([0.4, 0.9, 1.0], 2.2) } else { p.glow([1.0, 0.55, 0.15], 2.4) };
+    let faint = if nav { p.glow([0.2, 0.45, 0.5], 0.8) } else { p.glow([0.5, 0.27, 0.07], 0.8) };
+
+    // the plinth, and the keyboard deck on it, leaning back a touch
+    p.add(Cuboid::new(1.5, 0.12, 1.3), &dark, Transform::from_xyz(0.0, -0.86, 0.0));
+    let deck = Quat::from_rotation_x(0.07);
+    p.add(Cuboid::new(1.42, 0.14, 0.56), &tan, Transform::from_xyz(0.0, -0.73, 0.36).with_rotation(deck));
+    p.add(Cuboid::new(1.02, 0.02, 0.36), &dark, Transform::from_xyz(-0.1, -0.655, 0.4).with_rotation(deck));
+    for r in 0..4 {
+        for k in 0..12 {
+            let key = if r == 0 && k % 5 == 4 { &orange } else { &cream };
+            let at = Vec3::new(-0.54 + k as f32 * 0.08 + (r % 2) as f32 * 0.02, -0.64, 0.27 + r as f32 * 0.08);
+            p.add(Cuboid::new(0.064, 0.03, 0.064), key, Transform::from_translation(at).with_rotation(deck));
         }
     }
-    // cables from the cards up to the platform
-    for x in [-0.55, 0.0, 0.55] {
-        p.rod(Vec3::new(x, -0.2, -0.3), Vec3::new(x * 0.4, 0.05, -0.2), 0.03, &dark);
+    // (a long bar along the front, and a grille at the right)
+    p.add(Cuboid::new(0.5, 0.03, 0.064), &cream, Transform::from_xyz(-0.1, -0.632, 0.6).with_rotation(deck));
+    p.add(Cuboid::new(0.2, 0.02, 0.3), &dark, Transform::from_xyz(0.55, -0.655, 0.4).with_rotation(deck));
+    for k in 0..6 {
+        p.add(Cuboid::new(0.16, 0.025, 0.012), &grey, Transform::from_xyz(0.55, -0.645, 0.28 + k as f32 * 0.048).with_rotation(deck));
     }
-    // the platform: a frame of four posts, three rings round each other at
-    // angles, the gyro sphere in the middle with a lit band
-    p.add(Cylinder::new(0.65, 0.08), &steel, Transform::from_xyz(0.0, -0.15, 0.0));
-    for (x, z) in [(-0.5f32, -0.5f32), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
-        p.rod(Vec3::new(x * 0.9, -0.15, z * 0.9), Vec3::new(x * 0.9, 1.0, z * 0.9), 0.03, &steel);
+    // the housing
+    p.add(Cuboid::new(1.2, 0.86, 0.76), &housing, Transform::from_xyz(0.0, -0.17, -0.12));
+    // the bezel round the screen, deep, and the screen sunk in it
+    let (sy, sz) = (-0.1, 0.26);
+    let (sw, sh) = (0.8, 0.56);
+    for (w, h, x, y) in [(sw + 0.24, 0.12, 0.0, sy + sh * 0.5 + 0.06), (sw + 0.24, 0.14, 0.0, sy - sh * 0.5 - 0.07), (0.12, sh, -sw * 0.5 - 0.06, sy), (0.12, sh, sw * 0.5 + 0.06, sy)] {
+        p.add(Cuboid::new(w, h, 0.16), &grey, Transform::from_xyz(x, y, sz + 0.02));
     }
-    let c = Vec3::Y * 0.45;
-    p.add(Torus::new(0.52, 0.57), &steel, Transform::from_translation(c).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    p.add(Torus::new(0.43, 0.48), &gold, Transform::from_translation(c).with_rotation(Quat::from_rotation_z(0.5) * Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_z(FRAC_PI_2)));
-    p.add(Torus::new(0.34, 0.39), &steel, Transform::from_translation(c).with_rotation(Quat::from_rotation_x(0.6)));
-    p.add(Sphere::new(0.27).mesh().uv(32, 16), &dark, Transform::from_translation(c));
-    p.add(Torus::new(0.265, 0.285), &blue, Transform::from_translation(c).with_rotation(Quat::from_rotation_x(0.6)));
-    p.rod(c - Vec3::Y * 0.55, c - Vec3::Y * 0.3, 0.04, &steel);
-    1.3
+    p.add(Cuboid::new(sw, sh, 0.02), &glass, Transform::from_xyz(0.0, sy, sz - 0.04));
+    // the lit ticks down its sides and along its top
+    for k in 0..8 {
+        let y = sy - sh * 0.5 + 0.05 + k as f32 * (sh - 0.1) / 7.0;
+        for x in [-sw * 0.5 - 0.02, sw * 0.5 + 0.02] {
+            p.add(Cuboid::new(0.03, 0.012, 0.01), &tick, Transform::from_xyz(x, y, sz + 0.105));
+        }
+    }
+    for k in 0..10 {
+        let x = -sw * 0.5 + 0.06 + k as f32 * (sw - 0.12) / 9.0;
+        p.add(Cuboid::new(0.012, 0.03, 0.01), &tick, Transform::from_xyz(x, sy + sh * 0.5 + 0.02, sz + 0.105));
+    }
+    // the picture on the screen
+    let at = |x: f32, y: f32| Transform::from_xyz(x, sy + y, sz - 0.028);
+    if nav {
+        // a faint grid, the world, its orbit, the ship on it and its
+        // course out
+        for k in 0..5 {
+            let x = -0.3 + k as f32 * 0.15;
+            p.add(Cuboid::new(0.004, sh - 0.08, 0.004), &faint, at(x, 0.0));
+        }
+        for k in 0..4 {
+            let y = -0.2 + k as f32 * 0.135;
+            p.add(Cuboid::new(sw - 0.08, 0.004, 0.004), &faint, at(0.0, y));
+        }
+        p.add(Sphere::new(0.06).mesh().uv(16, 8), &pic, at(-0.08, -0.02).with_scale(Vec3::new(1.0, 1.0, 0.1)));
+        p.add(Torus::new(0.19, 0.2), &pic, at(-0.08, -0.02).with_rotation(Quat::from_rotation_x(FRAC_PI_2)).with_scale(Vec3::new(1.35, 1.0, 0.8)));
+        p.add(Cuboid::new(0.03, 0.03, 0.005), &amber, at(0.17, 0.1));
+        for k in 0..5 {
+            let u = k as f32 / 5.0;
+            p.add(Cuboid::new(0.03, 0.008, 0.004), &pic, at(0.21 + u * 0.15, 0.12 + u * u * 0.12).with_rotation(Quat::from_rotation_z(0.5 + u)));
+        }
+    } else {
+        // crosshairs, a range ring, a box round a target, range bars
+        p.add(Cuboid::new(sw - 0.1, 0.006, 0.004), &pic, at(0.0, 0.0));
+        p.add(Cuboid::new(0.006, sh - 0.1, 0.004), &pic, at(0.0, 0.0));
+        p.add(Torus::new(0.15, 0.158), &pic, at(0.0, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+        p.add(Torus::new(0.075, 0.08), &faint, at(0.0, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+        let (tx, ty) = (0.17, 0.1);
+        for (w, h, x, y) in [(0.1, 0.006, 0.0, 0.05), (0.1, 0.006, 0.0, -0.05), (0.006, 0.1, 0.05, 0.0), (0.006, 0.1, -0.05, 0.0)] {
+            p.add(Cuboid::new(w, h, 0.004), &amber, at(tx + x, ty + y));
+        }
+        for k in 0..5 {
+            let len = 0.04 + 0.03 * ((k * 7) % 5) as f32;
+            p.add(Cuboid::new(len, 0.014, 0.004), &faint, at(-0.34 + len * 0.5, -0.2 + k as f32 * 0.025));
+        }
+    }
+    // the buttons under the screen, and a red one
+    for k in 0..5 {
+        let m = if k == 4 { &red } else { &dark };
+        p.add(Cuboid::new(0.09, 0.05, 0.04), m, Transform::from_xyz(-0.24 + k as f32 * 0.12, sy - sh * 0.5 - 0.07, sz + 0.11));
+    }
+    // the hood, leaning forward over the housing; its two small displays
+    // in its front edge, tilted down to the eye; a vent on top
+    let lean = Quat::from_rotation_x(0.12);
+    p.add(Cuboid::new(1.26, 0.16, 0.9), &slate, Transform::from_xyz(0.0, 0.33, -0.06).with_rotation(lean));
+    for x in [-0.28f32, 0.28] {
+        let face = Transform::from_xyz(x, 0.34, 0.39).with_rotation(Quat::from_rotation_x(-0.35));
+        p.add(Cuboid::new(0.42, 0.13, 0.04), &dark, face);
+        for k in 0..6 {
+            let h = 0.02 + 0.06 * ((k * 3 + if x > 0.0 { 1 } else { 0 }) % 4) as f32 / 3.0;
+            let tr = face.mul_transform(Transform::from_xyz(-0.15 + k as f32 * 0.06, -0.045 + h * 0.5, 0.022));
+            p.add(Cuboid::new(0.035, h, 0.004), &amber, tr);
+        }
+    }
+    p.add(Cuboid::new(0.6, 0.04, 0.4), &dark, Transform::from_xyz(0.1, 0.42, -0.2).with_rotation(lean));
+    for k in 0..7 {
+        p.add(Cuboid::new(0.56, 0.045, 0.015), &grey, Transform::from_xyz(0.1, 0.43, -0.37 + k as f32 * 0.055).with_rotation(lean));
+    }
+    // the right side: the painted panel, its stripes running back and
+    // kinking up; the warning sticker; the handle
+    let x = 0.615;
+    p.add(Cuboid::new(0.03, 0.78, 0.72), &slate, Transform::from_xyz(x, -0.17, -0.12));
+    let stripes: [&Handle<StandardMaterial>; 3] = if nav { [&blue, &cream, &orange] } else { [&orange, &cream, &red] };
+    for (k, m) in stripes.iter().enumerate() {
+        let y = 0.02 - k as f32 * 0.05;
+        p.add(Cuboid::new(0.006, 0.036, 0.36), m, Transform::from_xyz(x + 0.017, y, 0.06));
+        p.add(Cuboid::new(0.006, 0.036, 0.3), m, Transform::from_xyz(x + 0.017, y + 0.07, -0.33).with_rotation(Quat::from_rotation_x(-0.45)));
+    }
+    p.add(Cuboid::new(0.006, 0.11, 0.09), &yellow, Transform::from_xyz(x + 0.018, -0.33, 0.12));
+    p.add(Cylinder::new(0.022, 0.004), &dark, Transform::from_xyz(x + 0.022, -0.33, 0.12).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    p.rod(Vec3::new(x + 0.09, -0.48, -0.25), Vec3::new(x + 0.09, -0.48, 0.15), 0.025, &dark);
+    for z in [-0.25f32, 0.15] {
+        p.rod(Vec3::new(x + 0.01, -0.48, z), Vec3::new(x + 0.09, -0.48, z), 0.02, &grey);
+    }
+    // seams down the left side, and the cable out of the back
+    for z in [-0.35f32, 0.05] {
+        p.add(Cuboid::new(0.006, 0.8, 0.01), &dark, Transform::from_xyz(-0.602, -0.17, z));
+    }
+    p.add(Cuboid::new(0.006, 0.01, 0.74), &dark, Transform::from_xyz(-0.602, -0.3, -0.12));
+    p.rod(Vec3::new(-0.3, -0.4, -0.5), Vec3::new(-0.45, -0.78, -0.62), 0.035, &dark);
+    1.6
 }
 
 /// A jump drive, lying along X. A Mk1: one field core (violet) in three
