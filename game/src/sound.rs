@@ -8,11 +8,8 @@
 //!   firing; missiles coming at you or the hull hit), "Drift" fading out
 //!   under it and back after a quiet spell. Each picks up where it left
 //!   off.
-//! - the engine's roar (rising with the throttle) and the thrusters'
-//!   hiss, the point defence's fire (yours, others' by how near),
-//!   missiles away, blasts (by size and how near), hits on the hull, the
-//!   railgun, docking and leaving, the jump, the warning's tones (and the
-//!   autopilot's COURSE BLOCKED), and a click on anything clickable.
+//! - the effects: the engine's roar (rising with the throttle) and the
+//!   point defence's fire (yours, and others' by how near).
 //!
 //! Two volumes, music and effects (0 to 10), set in the game menu and
 //! kept in ~/.driftline/sound.txt.
@@ -260,21 +257,12 @@ pub fn music(
 // ---------------------------------------------------------------------
 // the effects
 
-/// An effect playing once.
-#[derive(Component)]
-pub struct OneShot(Sfx);
-
 /// A looped effect, and how loud it is now.
 #[derive(Component)]
 pub struct Looped {
     sfx: Sfx,
     gain: f32,
 }
-
-/// When each effect last started (real seconds): one doesn't start again
-/// straight away (a run of them in one frame, or many with time sped up).
-#[derive(Resource, Default)]
-pub struct Played(HashMap<Sfx, f32>);
 
 /// how loud a sound `d` m off is, against one right here (fading out by
 /// 50 km)
@@ -286,164 +274,9 @@ fn by_distance(d: f64) -> f32 {
     (1.0 / (1.0 + k * k)) as f32
 }
 
-/// Effects to start this frame: (which, how loud 0..1).
-#[derive(Resource, Default)]
-pub struct Queue(pub Vec<(Sfx, f32)>);
-
-impl Queue {
-    pub fn play(&mut self, s: Sfx, loud: f32) {
-        if loud > 0.01 {
-            self.0.push((s, loud.min(1.0)));
-        }
-    }
-}
-
-/// Start what was asked for (a few at most of each at once, none too
-/// soon after the last), each a touch higher or lower than the last.
-pub fn start_effects(mut commands: Commands, time: Res<Time>, lib: Res<Library>, vols: Res<Volumes>, mut queue: ResMut<Queue>, mut played: ResMut<Played>, playing: Query<&OneShot>, mut rng: Local<u32>) {
-    let now = time.elapsed_secs();
-    let master = Volumes::gain(vols.effects);
-    let mut asked: Vec<(Sfx, f32)> = std::mem::take(&mut queue.0);
-    // (the loudest of each kind this frame)
-    asked.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut started: Vec<Sfx> = Vec::new();
-    for (s, loud) in asked {
-        if started.contains(&s) || master <= 0.0 {
-            continue;
-        }
-        let gap = match s {
-            Sfx::Click => 0.04,
-            Sfx::Alarm => 0.9,
-            Sfx::Railgun => 0.15,
-            _ => 0.08,
-        };
-        if played.0.get(&s).is_some_and(|&t| now - t < gap) {
-            continue;
-        }
-        if playing.iter().filter(|o| o.0 == s).count() >= 6 {
-            continue;
-        }
-        let Some(h) = lib.get(Key::Sfx(s)) else { continue };
-        *rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        let speed = if matches!(s, Sfx::Click | Sfx::Alarm | Sfx::Jump) { 1.0 } else { 0.94 + 0.12 * (*rng >> 8) as f32 / (1u32 << 24) as f32 };
-        commands.spawn((AudioPlayer(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(loud * s.gain() * master), speed, ..default() }, OneShot(s)));
-        played.0.insert(s, now);
-        started.push(s);
-    }
-}
-
-/// What happened since the last frame, for the effects.
-#[derive(Default)]
-pub struct Seen {
-    docked: Option<bool>,
-    hit_t: f64,
-    missiles: Vec<u32>,
-    warned: bool,
-    coming: usize,
-    alarm_at: f32,
-    jumping: bool,
-    last_msg: Option<String>,
-    system: usize,
-}
-
-/// The game's happenings heard: blasts, missiles away, hits, the
-/// railgun, docking, the jump, warnings.
-#[allow(clippy::too_many_arguments)]
-pub fn happenings(
-    time: Res<Time>,
-    clock: Res<crate::player::SimClock>,
-    ship: Res<crate::player::Ship>,
-    msg: Res<crate::player::Message>,
-    model: Res<crate::world::SystemModel>,
-    jump: Res<crate::jump_fx::JumpSeq>,
-    blasts: Query<&crate::weapons::Blast, Added<crate::weapons::Blast>>,
-    muzzles: Query<(), Added<crate::railgun::MuzzleFx>>,
-    warn: Query<&Text, With<crate::alarm::WarnText>>,
-    mut queue: ResMut<Queue>,
-    mut seen: Local<Seen>,
-) {
-    let t = clock.t;
-    let now = time.elapsed_secs();
-    // (a new game, or a jump: nothing carried over)
-    if seen.system != model.index || seen.docked.is_none() {
-        *seen = Seen { docked: Some(ship.docked), hit_t: ship.alarm.hit_t, missiles: ship.tracks.iter().map(|m| m.id).collect(), system: model.index, ..Seen::default() };
-        seen.last_msg = msg.log.back().map(|m| m.0.clone());
-    }
-    for b in blasts.iter() {
-        let (at, size) = b.heard(t);
-        let near = by_distance((at - ship.pos).length());
-        if size >= 8.0 {
-            queue.play(Sfx::Blast, near);
-        } else {
-            queue.play(Sfx::SmallBlast, near * (size / 6.0).clamp(0.25, 1.0));
-        }
-    }
-    // missiles away: yours, or others' by how near
-    let ids: Vec<u32> = ship.tracks.iter().map(|m| m.id).collect();
-    for m in ship.tracks.iter().filter(|m| !seen.missiles.contains(&m.id)) {
-        let loud = if m.owner == Side::Player { 1.0 } else { by_distance((m.pos - ship.pos).length()) };
-        queue.play(Sfx::Missile, loud);
-    }
-    seen.missiles = ids;
-    if ship.alarm.hit_t > seen.hit_t {
-        queue.play(Sfx::Hit, 1.0);
-    }
-    seen.hit_t = ship.alarm.hit_t;
-    if !muzzles.is_empty() {
-        queue.play(Sfx::Railgun, 1.0);
-    }
-    if seen.docked != Some(ship.docked) {
-        queue.play(if ship.docked { Sfx::Dock } else { Sfx::Undock }, 1.0);
-        seen.docked = Some(ship.docked);
-    }
-    if jump.busy() && !seen.jumping && matches!(jump.stage, crate::jump_fx::Stage::Collapse(_)) {
-        queue.play(Sfx::Jump, 1.0);
-    }
-    seen.jumping = jump.busy();
-    // the warning: as it comes up, with each more missile coming, and
-    // every few seconds while they are
-    let warned = warn.iter().any(|w| !w.0.is_empty());
-    let coming = ship.tracks.iter().filter(|m| m.target == Side::Player).count();
-    if (warned && !seen.warned) || coming > seen.coming || (coming > 0 && now - seen.alarm_at > 3.0) {
-        queue.play(Sfx::Alarm, 1.0);
-        seen.alarm_at = now;
-    }
-    seen.warned = warned;
-    seen.coming = coming;
-    // the autopilot giving up
-    let last = msg.log.back().map(|m| &m.0);
-    if last != seen.last_msg.as_ref() {
-        if last.is_some_and(|m| m.starts_with("COURSE BLOCKED")) {
-            queue.play(Sfx::Alarm, 1.0);
-        }
-        seen.last_msg = last.cloned();
-    }
-}
-
-/// A click on anything that answers one (a button, a row, a title):
-/// what it landed on, or what holds it, listening for clicks.
-pub fn clicks(mut clicks: MessageReader<bevy::picking::events::PointerClick>, parents: Query<&ChildOf>, listening: Query<(), (With<bevy::ecs::observer::ObservedBy>, With<Node>)>, mut queue: ResMut<Queue>) {
-    for c in clicks.read() {
-        if c.button != bevy::picking::pointer::PointerButton::Primary {
-            continue;
-        }
-        let mut e = c.entity;
-        for _ in 0..4 {
-            if listening.contains(e) {
-                queue.play(Sfx::Click, 1.0);
-                break;
-            }
-            match parents.get(e) {
-                Ok(p) => e = p.parent(),
-                Err(_) => break,
-            }
-        }
-    }
-}
-
-/// The looped effects: the engine as loud as the throttle (its pitch
-/// rising with it), the thrusters as they push, the point defence while
-/// it fires; quiet off the game, docked, or paused.
+/// The effects, looped: the engine as loud as the throttle (its pitch
+/// rising with it), the point defence while it fires; quiet off the
+/// game, docked, or paused.
 #[allow(clippy::too_many_arguments)]
 pub fn loops(
     mut commands: Commands,
@@ -467,8 +300,6 @@ pub fn loops(
         && ship.wrecked.is_none()
     {
         want.insert(Sfx::Engine, ship.thrust.abs().min(1.0) as f32);
-        let spin = (ship.spin.length() as f32 * 2.0).min(0.5);
-        want.insert(Sfx::Thrusters, (ship.rcs.length() as f32).min(1.0).max(spin));
         let mut g: f32 = 0.0;
         if let Some(guns) = guns {
             for s in guns.firing() {
@@ -495,7 +326,7 @@ pub fn loops(
             }
         }
     }
-    for s in [Sfx::Engine, Sfx::Thrusters, Sfx::Gatling] {
+    for s in Sfx::ALL {
         if !have.contains(&s)
             && let Some(h) = lib.get(Key::Sfx(s))
         {

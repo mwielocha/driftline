@@ -94,15 +94,6 @@ impl Osc {
         2.0 * p - 1.0 - blep(p, dt)
     }
 
-    /// a square (pulse `width` 0..1), band-limited
-    pub fn pulse(&mut self, freq: f32, width: f32) -> f32 {
-        let p = self.phase;
-        let dt = self.step(freq);
-        let mut v = if p < width { 1.0 } else { -1.0 };
-        v += blep(p, dt);
-        let q = (p - width + 1.0).fract();
-        v - blep(q, dt)
-    }
 }
 
 /// A state-variable filter (topology preserving): low, band and high
@@ -120,16 +111,9 @@ pub struct Svf {
 pub struct Bands {
     pub low: f32,
     pub band: f32,
-    pub high: f32,
 }
 
 impl Svf {
-    pub fn new(cutoff: f32, q: f32) -> Svf {
-        let mut f = Svf::default();
-        f.set(cutoff, q);
-        f
-    }
-
     /// cutoff Hz, resonance `q` (0.5 none, 0.707 flat, higher rings)
     pub fn set(&mut self, cutoff: f32, q: f32) {
         let g = (PI * cutoff.clamp(10.0, SR * 0.45) / SR).tan();
@@ -145,7 +129,7 @@ impl Svf {
         let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;
         self.ic1 = 2.0 * v1 - self.ic1;
         self.ic2 = 2.0 * v2 - self.ic2;
-        Bands { low: v2, band: v1, high: x - self.k * v1 - v2 }
+        Bands { low: v2, band: v1 }
     }
 
     pub fn low(&mut self, x: f32) -> f32 {
@@ -154,10 +138,6 @@ impl Svf {
 
     pub fn band(&mut self, x: f32) -> f32 {
         self.run(x).band
-    }
-
-    pub fn high(&mut self, x: f32) -> f32 {
-        self.run(x).high
     }
 }
 
@@ -195,16 +175,6 @@ pub fn adsr(t: f32, len: f32, a: f32, d: f32, s: f32, r: f32) -> f32 {
         let k = 1.0 - (t - len) / r.max(1e-5);
         if k <= 0.0 { 0.0 } else { at_off * k * k }
     }
-}
-
-/// a decay: 1 at 0, falling by e every `tau` s
-pub fn decay(t: f32, tau: f32) -> f32 {
-    if t < 0.0 { 0.0 } else { (-t / tau).exp() }
-}
-
-/// a soft clip
-pub fn soft(x: f32) -> f32 {
-    x.tanh()
 }
 
 /// equal-power pan, -1 left .. 1 right
@@ -345,19 +315,6 @@ pub fn scale(buf: &mut [[f32; 2]], k: f32) {
     for s in buf.iter_mut() {
         s[0] *= k;
         s[1] *= k;
-    }
-}
-
-/// Fade the first and last `secs` in and out (no click).
-pub fn ends(buf: &mut [[f32; 2]], secs: f32) {
-    let n = samples(secs).min(buf.len() / 2);
-    let len = buf.len();
-    for i in 0..n {
-        let k = i as f32 / n as f32;
-        for c in 0..2 {
-            buf[i][c] *= k;
-            buf[len - 1 - i][c] *= k;
-        }
     }
 }
 
