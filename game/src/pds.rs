@@ -48,7 +48,9 @@ pub struct GunSpec {
     pub heat: f64,
     pub cooling: f64,
     pub shutdown: f64,
-    /// damage a round does to a ship, warhead points
+    /// damage a round does to a ship, warhead points (15% more than they
+    /// were when the hulls were made 15% stronger: the guns hurt as
+    /// they did)
     pub points: f64,
 }
 
@@ -57,10 +59,10 @@ pub struct GunSpec {
 /// (the fourth: Aegis's Bulwark, lasting some five seconds, back in one
 /// and a half, its rounds heavier)
 pub const SPECS: [GunSpec; 4] = [
-    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 4.0, cooling: 6.0, shutdown: 4.0, points: 0.05 },
-    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 2.6, cooling: 10.0, shutdown: 3.0, points: 0.065 },
-    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 1.8, cooling: 14.0, shutdown: 2.0, points: 0.08 },
-    GunSpec { rate: 26.0, scatter: 0.0022, tracking: 0.1, heat: 1.4, cooling: 18.0, shutdown: 1.5, points: 0.11 },
+    GunSpec { rate: 10.0, scatter: 0.008, tracking: 0.5, heat: 4.0, cooling: 6.0, shutdown: 4.0, points: 0.0575 },
+    GunSpec { rate: 15.0, scatter: 0.005, tracking: 0.3, heat: 2.6, cooling: 10.0, shutdown: 3.0, points: 0.075 },
+    GunSpec { rate: 22.0, scatter: 0.003, tracking: 0.15, heat: 1.8, cooling: 14.0, shutdown: 2.0, points: 0.092 },
+    GunSpec { rate: 26.0, scatter: 0.0022, tracking: 0.1, heat: 1.4, cooling: 18.0, shutdown: 1.5, points: 0.1265 },
 ];
 
 /// a turret's spec, by mark (or model)
