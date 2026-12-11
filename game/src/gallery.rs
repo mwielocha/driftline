@@ -219,7 +219,7 @@ pub fn show(
     // if the camera went round it)
     for (c, mut tr) in cameras.iter_mut() {
         let v = gallery.views[c.0];
-        *tr = Transform::from_translation(Vec3::Z * v.dist * v.zoom).looking_at(Vec3::ZERO, Vec3::Y);
+        *tr = Transform::from_translation(AT + Vec3::Z * v.dist * v.zoom).looking_at(AT, Vec3::Y);
     }
     for (m, mut tr) in turned.iter_mut() {
         let v = gallery.views[m.0];
@@ -258,7 +258,7 @@ pub fn show(
         }
         let Some(entry) = entry else { continue };
         // (a turntable for it, and the model on it)
-        let root = commands.spawn((Transform::default(), Visibility::Inherited, Propagate(RenderLayers::layer(LAYER0 + k)), GalleryModel, GalleryPart, ModelFor(k))).id();
+        let root = commands.spawn((Transform::from_translation(AT), Visibility::Inherited, Propagate(RenderLayers::layer(LAYER0 + k)), GalleryModel, GalleryPart, ModelFor(k))).id();
         sizes[k] = build(&mut commands, root, &mut meshes, &mut materials, &mut images, entry.what);
     }
     // (each view afresh: far enough to take its model in, from a little
@@ -284,6 +284,11 @@ pub fn cold_engines(gallery: Res<Gallery>, mut flames: Query<(Entity, &mut Visib
 
 /// the cells' cameras' field of view, rad
 const FOV: f32 = 0.6;
+
+/// where the gallery's models stand: far off the origin, out of reach of
+/// any light near it (the title screen's star is a point light there, and
+/// point lights reach past their render layers)
+const AT: Vec3 = Vec3::new(0.0, 20_000.0, 0.0);
 
 /// a cell's camera: which cell
 #[derive(Component)]
@@ -340,7 +345,7 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
             Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.05, far: 5_000.0, ..default() }),
             bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
             AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: 250.0, ..default() },
-            Transform::from_xyz(0.0, 0.0, 10.0),
+            Transform::from_translation(AT + Vec3::Z * 10.0),
             RenderLayers::layer(LAYER0 + k),
             CameraFor(k),
             GalleryPart,
