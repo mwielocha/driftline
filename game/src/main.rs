@@ -67,6 +67,7 @@ fn main() {
         }))
         .add_plugins(devscript::DevScriptPlugin)
         .init_resource::<gallery::Gallery>()
+        .add_systems(Update, gallery::preview)
         .add_systems(PreUpdate, gallery::keys.after(bevy::input::InputSystems).after(devscript::ScriptSet).before(gamemenu::keys))
         .add_systems(Update, (gallery::show, gallery::cold_engines).chain())
         .add_plugins(bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin::<jump_fx::JumpLens>::default())
