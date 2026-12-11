@@ -402,9 +402,7 @@ dark between. Each docking port has a round airlock hatch
 in its middle in a black rubber seal (its face painted: a dark red band
 and a light rim round it, red and white stripes slanting across a band
 broken by grey panels and latches, a light centre plate with a boss in
-its middle), "DOCKING PORT" and its number sprayed round the flange
-outside the seal as graffiti (fat shaky letters, a black outline,
-overspray, drips), and
+its middle), and
 four dark grey clamps hinged round its rim between four floodlights,
 each clamp jointed in the middle, a hydraulic ram along its upper arm,
 stiffeners down its sides, a hose, bolted caps on its joints, a yellow
@@ -429,9 +427,9 @@ attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). Docked, the cockpit view is the port's
-camera: on the top of the docking ring, looking back down along the ship
-held in the clamps through a wide lens, as if someone at the port were
-watching it (C for the outside view),
+camera: still, by a floodlight on the docking ring's rim to the ship's
+side, looking back along it held in the clamps through a wide lens (C
+for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
@@ -1458,7 +1456,8 @@ ships jumping in. After a run, good or bad, a raider goes home, refuels,
 and sets off again, for a system and a kind of raid picked anew. The Target window says whose
 a ship or a station is, and their logos are sprayed on them as graffiti (shaky strokes in
 the faction's colour, a black outline, overspray, drips and spatter): a
-ship's on top of its cabin, a little to one side; a station's small, on
+ship's on the bare plating of its body down one flank, in the gap no
+external slot ever fills; a station's small, on
 the bare hull of one of its modules, facing out. The station screen's Station page
 has an Owner panel beside the station's facts: the faction's logo, name
 and kind, a line about it, and your standing with it (and a warning if

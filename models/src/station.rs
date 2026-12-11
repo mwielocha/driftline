@@ -843,8 +843,8 @@ impl Builder {
         });
     }
 
-    /// A docking port: a tunnel, a flange, a small round airlock door in
-    /// a rubber seal (its name lettered round the flange: `port_gear`) in its middle (the port's number
+    /// A docking port: a tunnel, a flange, a round airlock hatch in a
+    /// rubber seal in its middle (the port's number
     /// sprayed on them, and its clamps and floodlights: `GearSpec`), and
     /// four lamp housings round it.
     pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, _main: bool) -> bool {
@@ -1255,34 +1255,6 @@ pub fn build(
     (root, ports, shape)
 }
 
-/// A flat ring in the XY plane facing +Z, `r0` to `r1`, its texture
-/// running round it clockwise as seen from in front (from the top), the
-/// texture's top at the outer edge.
-fn ring_strip(r0: f32, r1: f32, segs: usize) -> Mesh {
-    let mut pos = Vec::new();
-    let mut uv = Vec::new();
-    let mut idx: Vec<u32> = Vec::new();
-    for i in 0..=segs {
-        let u = i as f32 / segs as f32;
-        let a = FRAC_PI_2 - u * TAU;
-        let (sn, cs) = a.sin_cos();
-        pos.push([cs * r1, sn * r1, 0.0]);
-        uv.push([u, 0.0]);
-        pos.push([cs * r0, sn * r0, 0.0]);
-        uv.push([u, 1.0]);
-    }
-    for i in 0..segs as u32 {
-        let (o0, i0, o1, i1) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
-        idx.extend([o0, i0, o1, o1, i0, i1]);
-    }
-    let n = pos.len();
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-        .with_inserted_indices(Indices::U32(idx))
-}
-
 /// A docking port's gear, its own entity at the port's base (its Z out
 /// along the port): four jointed clamps hinged round the rim between the lamps,
 /// swung open; four floodlights, off; and the port's number sprayed on
@@ -1441,21 +1413,6 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
         commands.entity(lamp).add_children(&[glow, halo]);
         kids.push(lamp);
     }
-    // its name sprayed round the flange, outside the seal: DOCKING PORT
-    // and its number, three times round
-    let label = images.add(crate::factions::port_label(g.port + 1));
-    let paint = materials.add(StandardMaterial {
-        // (spray paint: matt, a touch lit so it reads in the port's shadow)
-        base_color: Color::srgb(0.95, 0.93, 0.85),
-        base_color_texture: Some(label.clone()),
-        alpha_mode: AlphaMode::Blend,
-        emissive: LinearRgba::rgb(0.2, 0.2, 0.18),
-        emissive_texture: Some(label),
-        perceptual_roughness: 0.9,
-        cull_mode: None,
-        ..default()
-    });
-    kids.push(commands.spawn((Mesh3d(meshes.add(ring_strip(0.745 * s, 0.885 * s, 96))), MeshMaterial3d(paint), Transform::from_xyz(0.0, 0.0, 1.303 * s), NotShadowCaster)).id());
     commands.entity(root).add_children(&kids);
     root
 }
