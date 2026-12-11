@@ -1318,7 +1318,13 @@ pub fn physics(
     let perf = ship.perf();
     let steps = (span / 1.0).ceil().clamp(1.0, 4000.0) as usize;
     let h = span / steps as f64;
+    // (time dropped to x1 mid-frame: the rest of the frame's steps not
+    // taken, so what it was dropped for is seen at x1)
+    let mut halt = false;
     for _ in 0..steps {
+        if halt {
+            break;
+        }
         clock.t += h;
         let t = clock.t;
         if ship.docked {
@@ -1381,6 +1387,14 @@ pub fn physics(
             // retros for small corrections.
             // (the ship's position is still the one from the start of the step)
             let cmd = autopilot::command(&model, &ap, ship.pos, ship.vel, t - h, ship.flip_secs(), perf.main);
+            // turning round to brake: time to x1, once, to see it (any
+            // rate may be picked again after)
+            if cmd.braking && !ap.braking && ap.phase == Phase::Approach && clock.wanted > 0 {
+                clock.wanted = 0;
+                clock.accel = 1.0;
+                halt = true;
+                msg.show(format!("Autopilot: turning round to brake for {} (time x1).", model.bodies[ap.target].name));
+            }
             ap.braking = cmd.braking;
             ap.detour = cmd.detour;
             let forward = if clock.accel > 1.0 && cmd.accel.length() > 0.05 && cmd.aim != DVec3::ZERO {
