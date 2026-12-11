@@ -942,7 +942,7 @@ fn build_modular(
         let reach = 0.75;
         let dish = commands.spawn((Transform::from_translation(foot + out * reach), Visibility::Inherited)).id();
         commands.entity(root).add_child(dish);
-        build_scanner(commands, dish, meshes, materials, marks.scanner, Vec3::new(-out.y, out.x, 0.0));
+        build_scanner(commands, dish, meshes, materials, marks.scanner, Vec3::new(-out.y, out.x, 0.0), -out);
         let (m, t) = beam(foot, foot + out * reach, 0.07);
         part(commands, m, &dark, t, meshes);
     }
@@ -1636,54 +1636,77 @@ fn rack_slot_raw(k: usize, tubes: usize) -> Vec3 {
     Vec3::new((layer - 0.5) * RACK_LAYER, (col - (cols as f32 - 1.0) * 0.5) * RACK_COL, z)
 }
 
-/// A scanner under `parent`, looking ahead (-Z): a Mk1 one dish; a Mk2
-/// the same dish and a smaller one overlapping its edge (`across` from
-/// it), set back behind it; a Mk3 a third, a little bigger than the
-/// second, below that. Each dish on a gimbal ring,
-/// its feed on three struts out in front, a housing at its back, a band
-/// of the mark's colour round its rim.
-pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8, across: Vec3) {
+/// A scanner under `parent`, looking ahead (-Z), in the manner of a radar
+/// turret: each dish a flat face, light grey, rings round it and a cluster
+/// of six emitters round a seventh in its middle, a dark rim; the main one
+/// held in a yoke at trunnions, a housing behind it with vents, on a
+/// turntable on a sloped pedestal (`down`: toward what it is mounted on),
+/// a whip antenna up beside it. A Mk2 a smaller face overlapping the
+/// main one's edge (`across` from it), set back; a Mk3 a third, a little
+/// bigger than the second, below that. Each smaller one on struts from
+/// the housing.
+pub fn build_scanner(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, mk: u8, across: Vec3, down: Vec3) {
     let mk = mk.clamp(1, 3);
-    let white = materials.add(StandardMaterial { base_color: Color::srgb(0.82, 0.83, 0.85), metallic: 0.2, perceptual_roughness: 0.45, double_sided: true, cull_mode: None, ..default() });
+    let face_m = mat(materials, [0.78, 0.79, 0.8], 0.3, 0.45);
+    let grey = mat(materials, [0.45, 0.46, 0.48], 0.6, 0.45);
     let dark = mat(materials, [0.16, 0.17, 0.18], 0.6, 0.45);
     let steel = mat(materials, [0.6, 0.61, 0.63], 0.9, 0.3);
-    let band = mark_material(materials, Kind::Scanner, mk);
     let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
         commands.entity(parent).add_child(e);
     };
     let face = Quat::from_rotation_x(-FRAC_PI_2);
-    // (where each dish is, and how big)
-    // (the smaller ones overlapping its edge, set back behind it: one off
-    // to its side, `across`, the other below that, on struts from its
-    // housing)
     let across = across.normalize_or(Vec3::X);
-    let up = Vec3::Z.cross(across);
+    let down = down.normalize_or(Vec3::NEG_Y);
     let mut dishes = vec![(Vec3::ZERO, 0.5f32)];
     if mk >= 2 {
-        dishes.push((across * 0.6 + up * 0.03 + Vec3::Z * 0.2, 0.28));
+        dishes.push((across * 0.6 - down * 0.03 + Vec3::Z * 0.22, 0.28));
     }
     if mk >= 3 {
-        dishes.push((across * 0.45 - up * 0.45 + Vec3::Z * 0.38, 0.32));
+        dishes.push((across * 0.45 + down * 0.45 + Vec3::Z * 0.4, 0.32));
     }
+    // the main one's mount: a housing behind, the yoke's cheeks at its
+    // sides, a turntable and the pedestal toward the mount, a whip
+    // (the mount's frame: X across, Y away from what it is on)
+    let frame = Quat::from_mat3(&Mat3::from_cols(across, -down, across.cross(-down).normalize_or(Vec3::Z)));
+    let hz = 0.32;
+    add(commands, Mesh::from(Cuboid::new(0.5, 0.5, 0.3)), &grey, Transform::from_xyz(0.0, 0.0, hz).with_rotation(frame));
+    for k in 0..4 {
+        add(commands, Mesh::from(Cuboid::new(0.4, 0.02, 0.02)), &dark, Transform::from_translation(Vec3::Z * (hz + 0.152) - down * (0.15 - k as f32 * 0.08)).with_rotation(frame));
+    }
+    for s in [-1.0f32, 1.0] {
+        let at = across * s * 0.58 + Vec3::Z * 0.15;
+        add(commands, Mesh::from(Cuboid::new(0.12, 0.3, 0.5)), &grey, Transform::from_translation(at + down * 0.12).with_rotation(frame));
+        add(commands, Mesh::from(Cylinder::new(0.1, 0.08)), &dark, Transform::from_translation(across * s * 0.52).with_rotation(Quat::from_rotation_arc(Vec3::Y, across)));
+    }
+    let turn = down * 0.6 + Vec3::Z * 0.15;
+    add(commands, Mesh::from(Cuboid::new(1.25, 0.1, 0.45)), &grey, Transform::from_translation(down * 0.32 + Vec3::Z * 0.15).with_rotation(frame));
+    add(commands, Mesh::from(Cylinder::new(0.3, 0.14)), &dark, Transform::from_translation(turn).with_rotation(Quat::from_rotation_arc(Vec3::Y, -down)));
+    add(commands, Mesh::from(Torus::new(0.3, 0.34)), &steel, Transform::from_translation(turn + down * 0.05).with_rotation(Quat::from_rotation_arc(Vec3::Y, -down)));
+    add(commands, crate::ship_model::lathe(&[(0.0, 0.0), (0.42, 0.0), (0.42, 0.06), (0.32, 0.22), (0.0, 0.22)], 4), &grey, Transform::from_translation(turn + down * 0.3).with_rotation(Quat::from_rotation_arc(Vec3::Z, -down)));
+    let (m, t) = beam(across * 0.7 + Vec3::Z * 0.3, across * 0.75 - down * 1.1 + Vec3::Z * 0.3, 0.012);
+    add(commands, m, &steel, t);
+    // the struts out to the smaller ones
     for d in &dishes[1..] {
-        let (m, t) = beam(Vec3::Z * 0.35, d.0 + Vec3::Z * (d.1 * 0.55), 0.03);
+        let (m, t) = beam(Vec3::Z * hz, d.0 + Vec3::Z * 0.06, 0.03);
         add(commands, m, &dark, t);
     }
+    // the faces
     for (at, r) in dishes {
-        let depth = r * 0.35;
-        add(commands, crate::parts::dish(r, depth), &white, Transform::from_translation(at + Vec3::Z * depth).with_rotation(face));
-        add(commands, Mesh::from(Torus::new(r * 0.97, r * 1.03)), &band, Transform::from_translation(at).with_rotation(face));
-        let feed = at + Vec3::new(0.0, 0.0, -r * 0.8);
-        add(commands, Mesh::from(Cylinder::new(r * 0.09, r * 0.2)), &dark, Transform::from_translation(feed).with_rotation(face));
-        for k in 0..3 {
-            let a = k as f32 / 3.0 * TAU + FRAC_PI_2;
-            let rim = at + Vec3::new(a.cos() * r * 0.95, a.sin() * r * 0.95, 0.0);
-            let (m, t) = beam(rim, feed, 0.012);
-            add(commands, m, &steel, t);
+        add(commands, Mesh::from(Cylinder::new(r, 0.08)), &face_m, Transform::from_translation(at).with_rotation(face));
+        add(commands, Mesh::from(Torus::new(r * 0.96, r * 1.04)), &dark, Transform::from_translation(at).with_rotation(face));
+        for k in [0.78f32, 0.55] {
+            add(commands, Mesh::from(Torus::new(r * k - 0.006, r * k + 0.006)), &grey, Transform::from_translation(at - Vec3::Z * 0.041).with_rotation(face));
         }
-        add(commands, Mesh::from(Cylinder::new(r * 0.35, r * 0.4)), &dark, Transform::from_translation(at + Vec3::Z * (depth + r * 0.2)).with_rotation(face));
-        add(commands, Mesh::from(Torus::new(r * 0.42, r * 0.5)), &steel, Transform::from_translation(at + Vec3::Z * (depth + r * 0.2)));
+        // the emitters: six round a seventh, hexagonal
+        let e = r * 0.09;
+        for k in 0..7 {
+            let off = if k == 6 { Vec3::ZERO } else {
+                let a = k as f32 / 6.0 * TAU;
+                Vec3::new(a.cos(), a.sin(), 0.0) * e * 2.05
+            };
+            add(commands, Cylinder::new(e, 0.03).mesh().resolution(6).build(), &dark, Transform::from_translation(at + off - Vec3::Z * 0.05).with_rotation(face));
+        }
     }
 }
 
