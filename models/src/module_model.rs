@@ -206,8 +206,8 @@ fn jammer(p: &mut Parts, mk: u8) -> f32 {
 
 /// The fuel pump: a round slate plinth of segments, yellow markers round
 /// its edge; on it the pump's dome, painted orange (a sphere on a finned
-/// steel skirt, riveted, a band round its middle, two slot vents), a
-/// second, blue-grey, behind it, higher; at its side two red canisters on
+/// steel skirt, riveted, a band round its middle, two slot vents); at its
+/// side two red canisters on
 /// a box, their caps domed, a black ribbed hose from them to the plinth.
 fn fuel_pump(p: &mut Parts) -> f32 {
     let grey = p.mat([0.55, 0.56, 0.57], 0.7, 0.45);
@@ -215,7 +215,6 @@ fn fuel_pump(p: &mut Parts) -> f32 {
     let dark = p.mat([0.08, 0.08, 0.09], 0.5, 0.5);
     let slate = p.mat([0.24, 0.27, 0.3], 0.5, 0.55);
     let orange = p.mat([0.78, 0.4, 0.12], 0.3, 0.5);
-    let blue = p.mat([0.26, 0.4, 0.5], 0.4, 0.5);
     let red = p.mat([0.62, 0.12, 0.1], 0.3, 0.5);
     let yellow = p.mat([0.9, 0.7, 0.12], 0.2, 0.55);
     let y0 = -0.85;
@@ -247,7 +246,6 @@ fn fuel_pump(p: &mut Parts) -> f32 {
         }
     };
     dome(p, Vec3::new(0.05, y0 + 0.75, 0.2), 0.42, &orange);
-    dome(p, Vec3::new(-0.05, y0 + 1.05, -0.35), 0.34, &blue);
     // the canisters at the side on their box, and the hose
     let b = Vec3::new(0.75, y0 + 0.2, 0.25);
     p.add(Cuboid::new(0.4, 0.25, 0.3), &slate, Transform::from_translation(b));
