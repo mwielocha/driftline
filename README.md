@@ -1333,10 +1333,10 @@ by mark, and its turrets; HOSTILE while it is fighting back), and your torpedoes
 anything else (Tab, or a click), with their fuel as a bar, the ship they
 are after and how fast they are closing on it.
 
-Every ship has a hull: its integrity (100% new) and its strength, 12 x
-the square root of its empty mass in tonnes (some 50 for the smallest,
-250 for the biggest). A hit is a small, quick white round blast and takes the warhead
-over the strength off the integrity: a Wyvern Mk1 takes 62% off a Skiff, 12%
+Every ship has a hull: its integrity (100% new) and its strength, 13.8 x
+the square root of its empty mass in tonnes (some 58 for the smallest,
+290 for the biggest). A hit is a small, quick white round blast and takes the warhead
+over the strength off the integrity: a Wyvern Mk1 takes 54% off a Skiff, 10%
 off a Colossus. At nothing the ship is destroyed, in a bigger blast: it
 breaks into its capsule, the two halves of its spine and its engines,
 each drifting off and tumbling, and if it had cargo racks some of the
