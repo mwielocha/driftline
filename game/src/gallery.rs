@@ -183,8 +183,8 @@ pub fn show(
     mut abouts: Query<(&CellAbout, &mut Text), Without<CellName>>,
     mut boxes: Query<(&CellBox, &mut Visibility)>,
     mut page_word: Query<&mut Text, (With<PageWord>, Without<CellName>, Without<CellAbout>)>,
-    mut cameras: Query<(&CameraFor, &mut Transform), (Without<GalleryModel>, Without<CellLight>)>,
-    mut lights: Query<(&CellLight, &mut Transform), (Without<GalleryModel>, Without<CameraFor>)>,
+    mut cameras: Query<(&CameraFor, &mut Transform), (Without<GalleryModel>, Without<ModelFor>)>,
+    mut turned: Query<(&ModelFor, &mut Transform), Without<CameraFor>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -215,16 +215,15 @@ pub fn show(
             v.yaw += dt * 0.35;
         }
     }
-    let mut turns = [Quat::IDENTITY; CELLS];
+    // (the camera straight in front, the model turned the other way: as
+    // if the camera went round it)
     for (c, mut tr) in cameras.iter_mut() {
         let v = gallery.views[c.0];
-        let eye = Quat::from_euler(EulerRot::YXZ, v.yaw, -v.pitch, 0.0) * Vec3::Z * v.dist * v.zoom;
-        *tr = Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y);
-        turns[c.0] = tr.rotation;
+        *tr = Transform::from_translation(Vec3::Z * v.dist * v.zoom).looking_at(Vec3::ZERO, Vec3::Y);
     }
-    for (l, mut tr) in lights.iter_mut() {
-        let from = turns[l.0] * l.1;
-        *tr = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
+    for (m, mut tr) in turned.iter_mut() {
+        let v = gallery.views[m.0];
+        tr.rotation = Quat::from_rotation_x(v.pitch) * Quat::from_rotation_y(-v.yaw);
     }
     if gallery.built == Some(gallery.page) {
         return;
@@ -258,7 +257,8 @@ pub fn show(
             }
         }
         let Some(entry) = entry else { continue };
-        let root = commands.spawn((Transform::default(), Visibility::Inherited, Propagate(RenderLayers::layer(LAYER0 + k)), GalleryModel, GalleryPart)).id();
+        // (a turntable for it, and the model on it)
+        let root = commands.spawn((Transform::default(), Visibility::Inherited, Propagate(RenderLayers::layer(LAYER0 + k)), GalleryModel, GalleryPart, ModelFor(k))).id();
         sizes[k] = build(&mut commands, root, &mut meshes, &mut materials, &mut images, entry.what);
     }
     // (each view afresh: far enough to take its model in, from a little
@@ -288,10 +288,9 @@ const FOV: f32 = 0.6;
 /// a cell's camera: which cell
 #[derive(Component)]
 pub struct CameraFor(usize);
-/// a cell's light: which cell, and where it shines from in its camera's
-/// frame
+/// a cell's model's root: which cell (it turns, the camera stays put)
 #[derive(Component)]
-pub struct CellLight(usize, Vec3);
+pub struct ModelFor(usize);
 
 /// Build `what` under `root`, centred on it: how big it is across, m.
 fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>, what: What) -> f32 {
@@ -347,14 +346,13 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
             GalleryPart,
         ));
     }
-    // (lit as the shipyard's views are, each cell its own lights turning
-    // with its camera: a key light from above one shoulder of the camera,
-    // a dimmer rim light from behind the other, so whichever side is seen
-    // is lit and the models have shape)
-    for k in 0..pictures.len() {
-        for (from, lux) in [(Vec3::new(-0.6, 0.7, 0.6), 12_000.0), (Vec3::new(0.8, -0.2, -0.7), 3_000.0)] {
-            commands.spawn((DirectionalLight { illuminance: lux, ..default() }, Transform::default(), RenderLayers::layer(LAYER0 + k), CellLight(k, from.normalize()), GalleryPart));
-        }
+    // (lit as the shipyard's views are: a key light from above one
+    // shoulder of the cameras, a dimmer rim light from behind the other;
+    // the cameras stay put and the models turn, so the side seen is lit
+    // (two lights for all the cells: there may only be so many))
+    let layers: Vec<usize> = (0..pictures.len()).map(|k| LAYER0 + k).collect();
+    for (from, lux) in [(Vec3::new(-0.6, 0.7, 0.6), 12_000.0), (Vec3::new(0.8, -0.2, -0.7), 3_000.0)] {
+        commands.spawn((DirectionalLight { illuminance: lux, ..default() }, Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y), RenderLayers::from_layers(&layers), GalleryPart));
     }
     commands
         .spawn((
