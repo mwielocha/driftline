@@ -364,7 +364,7 @@ pub fn flame_material(materials: &mut Assets<StandardMaterial>) -> Handle<Standa
 
 /// The main drive's glowing nozzle disc and its glow sprites, for a bell
 /// ending at `exit_z` with radius `exit_r`.
-fn add_drive_glow(
+pub fn add_drive_glow(
     commands: &mut Commands,
     root: Entity,
     meshes: &mut Assets<Mesh>,

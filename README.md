@@ -997,14 +997,19 @@ go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
 bays two to a line, each a row of its tubes, a wireframe picture of the
-missile in each loaded one (its shape and bands by mark) and a dotted
+missile in each loaded one (a finless torpedo, longer and fatter by
+mark, its band in its type's colour) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
 or disarm it, its missiles dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
 every railgun and the point defence (on Auto, if it was off) with them. Click a missile in an armed
-bay to fire it at the locked ship, and its tube shows empty. A missile is thrown out of its place in the rack sideways,
-then lights its engine and flies itself, its plume and its attitude jets
-showing: each moment it works out when it would meet the target burning
+bay to fire it at the locked ship, and its tube shows empty. The
+missiles are torpedoes: slim, long and dark, a rounded nose with its
+seeker's window, a thin band of its type's colour, no fins (nothing to
+bite on in space), a tapered tail and an engine bell. A missile is thrown out of its place in the rack sideways,
+then lights its engine and flies itself, its plume (as the main
+engine's: the glowing disc in its bell and the glow behind it) and its
+attitude jets showing: each moment it works out when it would meet the target burning
 flat out (the soonest such time) and pushes that way, so it hits at full
 speed, aiming a little off the target's middle, more the less accurate
 it is. One that misses comes round for another try, aiming afresh, and
