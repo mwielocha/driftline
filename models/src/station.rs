@@ -28,6 +28,9 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+/// the fewest docking ports a station has
+pub const MIN_PORTS: usize = 3;
+
 /// The station's root entity.
 #[derive(Component)]
 pub struct StationRoot;
@@ -306,6 +309,8 @@ pub struct Builder {
     pub size: f32,
     pub ports: Vec<DockPort>,
     pub min_ports: usize,
+    /// the truss's half length
+    pub truss_half: f32,
     pub racks: u32,
     pub min_racks: u32,
     /// free ports not used yet: (where, facing); closed with hatches at the end
@@ -360,6 +365,7 @@ impl Builder {
 
     pub fn truss(&mut self) {
         let half = (30.0 + 42.0 * self.size + self.f(0.0, 8.0)).round();
+        self.truss_half = half;
         let y = -TRUSS_Y;
         self.claim_always(Aabb::new(
             Vec3::new(-half, y - TRUSS_HY, -TRUSS_HZ),
@@ -854,7 +860,8 @@ impl Builder {
             beige,
             size,
             ports: Vec::new(),
-            min_ports: 1 + (size * 5.0).round() as usize,
+            min_ports: (1 + (size * 5.0).round() as usize).max(MIN_PORTS),
+            truss_half: 0.0,
             racks: 0,
             min_racks: 1 + (size * 5.0).round() as u32,
             spare: Vec::new(),
@@ -891,6 +898,24 @@ impl Builder {
             if !used {
                 left.push((at, dir));
             }
+        }
+        // still short: ports on the truss, at its ends and along its
+        // underside (out of the way of all that grows from the core)
+        let half = b.truss_half;
+        let y = -TRUSS_Y;
+        let spots = [
+            (Vec3::new(half, y, 0.0), Vec3::X),
+            (Vec3::new(-half, y, 0.0), Vec3::NEG_X),
+            (Vec3::new(half * 0.6, y - TRUSS_HY, 0.0), Vec3::NEG_Y),
+            (Vec3::new(-half * 0.6, y - TRUSS_HY, 0.0), Vec3::NEG_Y),
+            (Vec3::new(half * 0.3, y - TRUSS_HY, 0.0), Vec3::NEG_Y),
+            (Vec3::new(-half * 0.3, y - TRUSS_HY, 0.0), Vec3::NEG_Y),
+        ];
+        for (at, dir) in spots {
+            if b.ports.len() >= b.min_ports {
+                break;
+            }
+            b.docking_port(at, dir, 1.0, false);
         }
         for (at, dir) in left {
             b.hatch(at, dir);
@@ -1336,3 +1361,30 @@ mod overlap_probe {
         eprintln!("stations {} kinds {:?}", all.len(), kinds);
     }
 }
+
+#[cfg(test)]
+mod port_count {
+    use super::*;
+
+    /// every station in the galaxy has at least MIN_PORTS docking ports
+    #[test]
+    fn every_station_has_enough_ports() {
+        let g = game_core::galaxy::generate_galaxy(game_core::galaxy::GALAXY_SEED);
+        let mut hist: HashMap<usize, usize> = HashMap::new();
+        let mut short = Vec::new();
+        for s in &g.systems {
+            for st in game_core::galaxy::generate_system(s).stations {
+                let n = Builder::build(st.seed, st.size()).ports.len();
+                *hist.entry(n).or_default() += 1;
+                if n < MIN_PORTS {
+                    short.push((st.name.clone(), n, st.size()));
+                }
+            }
+        }
+        let mut h: Vec<_> = hist.into_iter().collect();
+        h.sort();
+        eprintln!("ports: {h:?}");
+        assert!(short.is_empty(), "{} stations short: {:?}", short.len(), &short[..short.len().min(10)]);
+    }
+}
+
