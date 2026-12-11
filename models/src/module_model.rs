@@ -412,273 +412,216 @@ fn thrusters(p: &mut Parts, mk: u8) -> f32 {
     reach + 0.55
 }
 
-/// The targeting computer: one battered monitor on an arm, a stack of
-/// drive trays under it (`crt`, `trays`, `arm`).
+/// The targeting computer: a clamshell (`clamshell`), a sight on its
+/// screen.
 fn targeting(p: &mut Parts) -> f32 {
-    let k = Kit::new(p);
-    crt(p, &k, Vec3::new(-0.1, 0.25, 0.0), 1.0, 0.15, true);
-    trays(p, &k, Vec3::new(0.0, -0.45, 0.05), 3);
-    arm(p, &k, Vec3::new(0.62, 0.25, -0.1), Vec3::new(0.7, 1.0, -0.5));
-    hub(p, &k, Vec3::new(0.6, -0.2, 0.15), Vec3::X);
-    1.45
+    clamshell(p, Screen::Sight, false)
 }
 
-/// The navigation computer: a Mk1 two battered monitors, one up and one
-/// down beside it, on arms, drive trays under the upper; a Mk2 three, the
-/// third small at their foot, more trays.
+/// The navigation computer: a clamshell (`clamshell`), a course plot on
+/// its screen; a Mk2 a handset on a coiled cord beside it.
 fn autopilot(p: &mut Parts, mk: u8) -> f32 {
-    let k = Kit::new(p);
-    crt(p, &k, Vec3::new(-0.45, 0.35, -0.1), 0.85, 0.2, false);
-    crt(p, &k, Vec3::new(0.45, 0.05, 0.1), 0.85, -0.15, false);
-    trays(p, &k, Vec3::new(-0.45, -0.3, -0.05), 2 + (mk >= 2) as usize);
-    arm(p, &k, Vec3::new(0.05, 0.5, -0.4), Vec3::new(0.3, 1.1, -0.8));
-    hub(p, &k, Vec3::new(0.95, 0.15, 0.0), Vec3::X);
-    hub(p, &k, Vec3::new(0.05, 0.35, -0.05), Vec3::X);
-    if mk >= 2 {
-        crt(p, &k, Vec3::new(0.5, -0.6, 0.25), 0.55, -0.3, true);
-        arm(p, &k, Vec3::new(0.95, -0.4, 0.1), Vec3::new(1.15, 0.6, -0.3));
-    }
-    1.6
+    clamshell(p, Screen::Plot, mk >= 2)
 }
 
-/// The battered kit's paint: worn dark steel, rust, orange, the screens'
-/// orange and green, paper labels, black.
-struct Kit {
-    steel: Handle<StandardMaterial>,
-    edge: Handle<StandardMaterial>,
-    rust: Handle<StandardMaterial>,
-    orange: Handle<StandardMaterial>,
-    black: Handle<StandardMaterial>,
-    paper: Handle<StandardMaterial>,
-    glass: Handle<StandardMaterial>,
-    text: Handle<StandardMaterial>,
-    green: Handle<StandardMaterial>,
-    lamp: Handle<StandardMaterial>,
+#[derive(Clone, Copy, PartialEq)]
+enum Screen {
+    Sight,
+    Plot,
 }
 
-impl Kit {
-    fn new(p: &mut Parts) -> Kit {
-        Kit {
-            steel: p.mat([0.12, 0.13, 0.13], 0.6, 0.65),
-            edge: p.mat([0.3, 0.31, 0.3], 0.7, 0.55),
-            rust: p.mat([0.4, 0.17, 0.07], 0.3, 0.85),
-            orange: p.mat([0.82, 0.28, 0.08], 0.3, 0.6),
-            black: p.mat([0.03, 0.03, 0.03], 0.3, 0.5),
-            paper: p.mat([0.85, 0.83, 0.75], 0.0, 0.8),
-            glass: p.materials.add(StandardMaterial { base_color: Color::srgb(0.02, 0.05, 0.05), perceptual_roughness: 0.08, reflectance: 0.9, ..default() }),
-            text: p.glow([1.0, 0.32, 0.08], 2.8),
-            green: p.glow([0.3, 1.0, 0.65], 2.4),
-            lamp: p.glow([1.0, 0.15, 0.1], 3.0),
-        }
+/// A clamshell computer of the early 1980s, front +Z, in black
+/// magnesium: a flat base, its rear raised into the hinge block; the lid
+/// hinged at the back and tilted up, a thick bezel round its amber
+/// display, latches at its sides; on the base a strip of printed key
+/// legends in orange and cream, the keyboard (black keys, a few grey),
+/// a vent along its rear edge; a badge on the lid. `handset`: a handset
+/// in a cradle beside it on a coiled cord.
+fn clamshell(p: &mut Parts, screen: Screen, handset: bool) -> f32 {
+    let black = p.mat([0.06, 0.06, 0.065], 0.5, 0.45);
+    let body = p.mat([0.1, 0.1, 0.105], 0.55, 0.4);
+    let keys = p.mat([0.04, 0.04, 0.045], 0.3, 0.5);
+    let grey = p.mat([0.3, 0.3, 0.32], 0.3, 0.5);
+    let orange = p.mat([0.85, 0.42, 0.1], 0.1, 0.6);
+    let cream = p.mat([0.85, 0.82, 0.72], 0.05, 0.6);
+    let glass = p.materials.add(StandardMaterial { base_color: Color::srgb(0.06, 0.03, 0.01), perceptual_roughness: 0.1, reflectance: 0.6, ..default() });
+    let amber = p.glow([1.0, 0.5, 0.1], 2.6);
+    let dim = p.glow([0.9, 0.42, 0.08], 0.8);
+    let (w, d) = (1.5f32, 1.05f32);
+    let y0 = -0.6;
+    // the base, and the hinge block raised along its rear
+    p.add(Cuboid::new(w, 0.12, d), &body, Transform::from_xyz(0.0, y0, 0.0));
+    p.add(Cuboid::new(w + 0.01, 0.02, d + 0.01), &black, Transform::from_xyz(0.0, y0 - 0.05, 0.0));
+    p.add(Cuboid::new(w, 0.12, 0.3), &body, Transform::from_xyz(0.0, y0 + 0.1, -d * 0.5 + 0.15));
+    for k in 0..14 {
+        p.add(Cuboid::new(0.05, 0.005, 0.12), &black, Transform::from_xyz(-0.5 + k as f32 * 0.075, y0 + 0.163, -d * 0.5 + 0.08));
     }
-}
-
-/// A battered monitor at `at`, `w` wide, turned `turn` about Y, front +Z:
-/// a boxy case of worn dark steel, its edges rubbed bright, rust breaking
-/// through; a deep hood over the screen; on the screen a word in orange
-/// and green bars under it; a paper label and a stencilled number on its
-/// side; a handle bar on top; `rust_patch` a rusted plate bolted on.
-fn crt(p: &mut Parts, k: &Kit, at: Vec3, w: f32, turn: f32, rust_patch: bool) {
-    let q = Quat::from_rotation_y(turn);
-    let t = Transform::from_translation(at).with_rotation(q);
-    let (h, d) = (w * 0.78, w * 0.85);
-    let on = |x: f32, y: f32, z: f32| t.mul_transform(Transform::from_xyz(x, y, z));
-    p.add(Cuboid::new(w, h, d), &k.steel, t);
-    // (edges rubbed bright, a seam round it)
-    for (x, y) in [(-1.0f32, 1.0f32), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
-        p.add(Cuboid::new(0.025, 0.025, d + 0.005), &k.edge, on(x * w * 0.5, y * h * 0.5, 0.0));
-    }
-    p.add(Cuboid::new(w + 0.01, 0.012, 0.01), &k.black, on(0.0, 0.0, -d * 0.2));
-    // the hood over the screen, the bezel, the screen, its picture
-    p.add(Cuboid::new(w + 0.04, 0.04, 0.16), &k.steel, on(0.0, h * 0.5 - 0.01, d * 0.5 + 0.07));
-    p.add(Cuboid::new(w * 0.86, h * 0.8, 0.03), &k.black, on(0.0, 0.0, d * 0.5 + 0.005));
-    let (sw, sh) = (w * 0.72, h * 0.62);
-    p.add(Cuboid::new(sw, sh, 0.02), &k.glass, on(0.0, 0.02, d * 0.5 + 0.012));
-    let face = d * 0.5 + 0.024;
-    // (a word, as blocks of light, a line over it, bars under it)
-    for (kx, wd) in [(-0.3f32, 0.09f32), (-0.18, 0.07), (-0.07, 0.1), (0.05, 0.08), (0.16, 0.09)] {
-        p.add(Cuboid::new(wd * w, sh * 0.2, 0.004), &k.text, on(kx * w, 0.06 * w, face));
-    }
-    p.add(Cuboid::new(sw * 0.5, 0.01, 0.004), &k.text, on(-0.08 * w, 0.17 * w, face));
-    for r in 0..2 {
-        p.add(Cuboid::new(sw * (0.3 - 0.1 * r as f32), 0.025 * w, 0.004), &k.green, on(0.15 * w, -0.08 * w - r as f32 * 0.05 * w, face));
-    }
-    // a label and a number on the side, a lamp, the handle on top
-    p.add(Cuboid::new(0.005, h * 0.3, d * 0.25), &k.paper, on(w * 0.5 + 0.003, h * 0.15, d * 0.15));
+    // the legend strip, printed in orange and cream
+    let ly = y0 + 0.062;
+    p.add(Cuboid::new(w * 0.86, 0.004, 0.13), &black, Transform::from_xyz(0.0, ly, -0.05));
     for r in 0..3 {
-        p.add(Cuboid::new(0.004, 0.012, d * 0.18), &k.black, on(w * 0.5 + 0.007, h * 0.24 - r as f32 * 0.04, d * 0.15));
-    }
-    p.add(Cuboid::new(0.004, h * 0.07, d * 0.2), &k.paper, on(w * 0.5 + 0.003, -h * 0.15, d * 0.15));
-    p.add(Cylinder::new(0.025, 0.02), &k.lamp, on(w * 0.5 + 0.01, -h * 0.3, -d * 0.2).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-    for x in [-w * 0.3, w * 0.3] {
-        p.add(Cuboid::new(0.03, 0.1, 0.03), &k.edge, on(x, h * 0.5 + 0.05, -d * 0.1));
-    }
-    p.add(Cuboid::new(w * 0.6 + 0.03, 0.03, 0.03), &k.edge, on(0.0, h * 0.5 + 0.1, -d * 0.1));
-    // rust where the paint has gone, and maybe a rusted plate
-    for (x, y, z, sx, sy) in [(-0.45f32, -0.35f32, 0.2f32, 0.12f32, 0.06f32), (0.3, 0.42, -0.1, 0.2, 0.03), (-0.2, 0.39, 0.3, 0.08, 0.02)] {
-        p.add(Cuboid::new(sx * w, sy * w, 0.01), &k.rust, on(x * w, y * h, d * 0.5 * z.signum() * 0.0 + z * d));
-    }
-    if rust_patch {
-        p.add(Cuboid::new(0.01, h * 0.45, d * 0.3), &k.rust, on(w * 0.5 + 0.006, -h * 0.05, -d * 0.22));
-        for (y, z) in [(-0.2f32, -0.32f32), (0.12, -0.32), (-0.2, -0.12), (0.12, -0.12)] {
-            p.add(Cylinder::new(0.012, 0.01), &k.edge, on(w * 0.5 + 0.012, y * h, z * d).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+        for k in 0..12 {
+            let m = if (k + r) % 3 == 0 { &orange } else { &cream };
+            p.add(Cuboid::new(0.06, 0.003, 0.012), m, Transform::from_xyz(-0.56 + k as f32 * 0.1, ly + 0.003, -0.09 + r as f32 * 0.035));
         }
     }
-}
-
-/// A stack of `n` drive trays at `at`: slotted drawers in dark steel, a lit
-/// orange strip in each, its handle; on a frame.
-fn trays(p: &mut Parts, k: &Kit, at: Vec3, n: usize) {
-    let (w, h, d) = (0.75f32, 0.13f32, 0.55f32);
-    for i in 0..n {
-        let y = at.y - i as f32 * (h + 0.02);
-        let c = Vec3::new(at.x + 0.02 * (i % 2) as f32, y, at.z + 0.03 * i as f32);
-        p.add(Cuboid::new(w, h, d), &k.steel, Transform::from_translation(c));
-        p.add(Cuboid::new(w * 0.7, h * 0.3, 0.01), &k.black, Transform::from_translation(c + Vec3::new(-0.03, 0.0, d * 0.5 + 0.003)));
-        p.add(Cuboid::new(w * 0.6, h * 0.12, 0.008), &k.text, Transform::from_translation(c + Vec3::new(-0.03, 0.0, d * 0.5 + 0.008)));
-        p.add(Cuboid::new(0.08, 0.03, 0.04), &k.edge, Transform::from_translation(c + Vec3::new(w * 0.4, 0.0, d * 0.5 + 0.015)));
-        p.add(Cuboid::new(0.04, 0.03, 0.006), &k.paper, Transform::from_translation(c + Vec3::new(w * 0.42, h * 0.3, d * 0.5 + 0.003)));
-    }
-    let bottom = at.y - (n as f32 - 0.5) * (h + 0.02);
-    for x in [-w * 0.5 - 0.02, w * 0.5 + 0.02] {
-        p.rod(Vec3::new(at.x + x, at.y + h * 0.5, at.z + d * 0.4), Vec3::new(at.x + x, bottom, at.z + d * 0.4), 0.018, &k.edge);
-    }
-}
-
-/// An orange joint hub at `at`, facing `n`: a toothed disc, a ring, a dark
-/// boss with a red lamp in it.
-fn hub(p: &mut Parts, k: &Kit, at: Vec3, n: Vec3) {
-    let q = Quat::from_rotation_arc(Vec3::Y, n);
-    p.add(Cylinder::new(0.17, 0.08), &k.orange, Transform::from_translation(at).with_rotation(q));
-    for i in 0..8 {
-        let a = i as f32 / 8.0 * TAU;
-        let off = q * Vec3::new(a.cos() * 0.19, 0.0, a.sin() * 0.19);
-        p.add(Cuboid::new(0.05, 0.07, 0.05), &k.orange, Transform::from_translation(at + off).with_rotation(q * Quat::from_rotation_y(-a)));
-    }
-    p.add(Torus::new(0.1, 0.12), &k.steel, Transform::from_translation(at + n * 0.045).with_rotation(q));
-    p.add(Cylinder::new(0.08, 0.1), &k.steel, Transform::from_translation(at + n * 0.03).with_rotation(q));
-    p.add(Cylinder::new(0.03, 0.02), &k.lamp, Transform::from_translation(at + n * 0.085).with_rotation(q));
-}
-
-/// A mechanical arm from `a` up and back to `b`: two dark segments, a joint
-/// between them, hoses looping along it.
-fn arm(p: &mut Parts, k: &Kit, a: Vec3, b: Vec3) {
-    let mid = (a + b) * 0.5 + Vec3::new(0.0, 0.15, 0.1);
-    p.rod(a, mid, 0.07, &k.steel);
-    p.rod(mid, b, 0.06, &k.steel);
-    p.add(Sphere::new(0.1).mesh().uv(14, 8), &k.orange, Transform::from_translation(mid));
-    p.add(Sphere::new(0.08).mesh().uv(12, 6), &k.edge, Transform::from_translation(a));
-    for off in [0.09f32, -0.09] {
-        let o = Vec3::new(0.0, 0.0, off);
-        let pts: Vec<Vec3> = (0..=6).map(|i| {
-            let u = i as f32 / 6.0;
-            a.lerp(b, u) + o + Vec3::new(0.0, 0.12 * (u * std::f32::consts::PI).sin(), 0.0)
-        }).collect();
-        for seg in pts.windows(2) {
-            p.rod(seg[0], seg[1], 0.018, &k.black);
+    // the keyboard
+    for r in 0..5 {
+        for k in 0..14 {
+            let m = if (r == 0 && k > 11) || (r == 3 && k == 0) || (r == 4 && (k == 0 || k == 13)) { &grey } else { &keys };
+            p.add(Cuboid::new(0.07, 0.035, 0.065), m, Transform::from_xyz(-0.6 + k as f32 * 0.085 + (r % 2) as f32 * 0.02, y0 + 0.075, 0.06 + r as f32 * 0.078));
         }
     }
+    p.add(Cuboid::new(0.5, 0.035, 0.065), &keys, Transform::from_xyz(-0.05, y0 + 0.075, 0.06 + 5.0 * 0.078));
+    // the lid: hinged at the back of the block, tilted up and back
+    let hinge = Vec3::new(0.0, y0 + 0.16, -d * 0.5 + 0.05);
+    let lid = Transform::from_translation(hinge).with_rotation(Quat::from_rotation_x(-0.28));
+    let lh = 0.85;
+    let at = |x: f32, y: f32, z: f32| lid.mul_transform(Transform::from_xyz(x, y, z));
+    p.add(Cuboid::new(w - 0.02, lh, 0.09), &body, at(0.0, lh * 0.5, 0.0));
+    p.add(Cuboid::new(w * 0.62, lh * 0.66, 0.02), &black, at(0.0, lh * 0.52, 0.05));
+    let (sw, sh) = (w * 0.5, lh * 0.52);
+    p.add(Cuboid::new(sw, sh, 0.01), &glass, at(0.0, lh * 0.52, 0.06));
+    let on = |x: f32, y: f32| at(x, lh * 0.52 + y, 0.066);
+    match screen {
+        Screen::Sight => {
+            p.add(Cuboid::new(sw * 0.8, 0.006, 0.003), &amber, on(0.0, 0.0));
+            p.add(Cuboid::new(0.006, sh * 0.8, 0.003), &amber, on(0.0, 0.0));
+            p.add(Torus::new(0.08, 0.087), &amber, on(0.0, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+            for (bw, bh, x, y) in [(0.06, 0.005, 0.0, 0.03), (0.06, 0.005, 0.0, -0.03), (0.005, 0.06, 0.03, 0.0), (0.005, 0.06, -0.03, 0.0)] {
+                p.add(Cuboid::new(bw, bh, 0.003), &amber, on(0.14 + x, 0.08 + y));
+            }
+            for k in 0..4 {
+                p.add(Cuboid::new(0.05 + 0.04 * (k % 3) as f32, 0.012, 0.003), &dim, on(-0.25, -0.12 - k as f32 * 0.025));
+            }
+        }
+        Screen::Plot => {
+            p.add(Sphere::new(0.04).mesh().uv(12, 6), &amber, on(-0.05, 0.0).with_scale(Vec3::new(1.0, 1.0, 0.1)));
+            p.add(Torus::new(0.13, 0.136), &amber, on(-0.05, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)).with_scale(Vec3::new(1.35, 1.0, 0.8)));
+            p.add(Cuboid::new(0.02, 0.02, 0.003), &amber, on(0.13, 0.08));
+            for k in 0..7 {
+                p.add(Cuboid::new(0.07 + 0.05 * ((k * 3) % 4) as f32 / 3.0, 0.012, 0.003), &dim, on(0.22, 0.13 - k as f32 * 0.035));
+            }
+        }
+    }
+    // the badge, the latches at its sides
+    p.add(Cuboid::new(0.14, 0.035, 0.005), &orange, at(-w * 0.32, lh * 0.12, 0.048));
+    for sx in [-1.0f32, 1.0] {
+        p.add(Cuboid::new(0.04, 0.16, 0.12), &black, at(sx * (w * 0.5 + 0.01), lh * 0.85, 0.0));
+        p.add(Cylinder::new(0.045, 0.05), &grey, Transform::from_translation(hinge + Vec3::new(sx * (w * 0.5 + 0.02), 0.0, 0.0)).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    }
+    // a handset in its cradle beside it, on a coiled cord
+    if handset {
+        let c = Vec3::new(w * 0.5 + 0.35, y0 - 0.02, 0.1);
+        p.add(Cuboid::new(0.3, 0.08, 0.5), &body, Transform::from_translation(c));
+        p.add(Capsule3d::new(0.06, 0.34), &black, Transform::from_translation(c + Vec3::Y * 0.1).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
+        for k in 0..3 {
+            p.add(Cuboid::new(0.03, 0.01, 0.03), &amber, Transform::from_translation(c + Vec3::new(-0.08 + k as f32 * 0.08, 0.045, 0.2)));
+        }
+        for k in 0..8 {
+            p.add(Torus::new(0.025, 0.035), &black, Transform::from_translation(c + Vec3::new(-0.12 - k as f32 * 0.03, 0.06, -0.25)).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+        }
+    }
+    1.35
 }
 
-
-
-
-
-/// A jump drive, lying along X: a long drum of dark steel plates, seams
-/// round it and along it, on four feet; its front (+X) a heavy ring, a
-/// grille of ribs in it and behind that the field core glowing orange,
-/// deep inside; round vents and hatches on its flanks, small lit panels
-/// (orange, red), pipes running along its top past their clamps, a rail
-/// along its crest, cable bundles where the front ring meets the drum.
-/// A Mk1 short, a Mk2 longer with a second band of panels, a Mk3 longer
-/// still and a third.
+/// A jump drive, lying along X, a compact field reactor: on an angular
+/// dark base plate with a red edge, a ribbed steel drum on cradles, blue
+/// lit segments in its rear ribs; its front a cone in a red band, its
+/// face a fan of glowing blue slats round a dark boss, a ring of bolts
+/// and red studs where it meets the drum; four capacitor towers round it
+/// (boxes with vent grilles and a slot, capped, a knob on each cap), lit
+/// strips at their feet; a small control box with lamps at the base's
+/// front corner, cables between. A Mk2 longer with more ribs; a Mk3
+/// longer still, six towers.
 fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
     let mk = mk.clamp(1, 3);
-    let steel = p.mat([0.3, 0.31, 0.33], 0.85, 0.35);
-    let plate = p.mat([0.38, 0.39, 0.41], 0.8, 0.4);
-    let dark = p.mat([0.08, 0.08, 0.09], 0.6, 0.45);
-    let bright = p.mat([0.62, 0.63, 0.66], 0.9, 0.3);
-    let rail = p.mat([0.8, 0.5, 0.15], 0.4, 0.5);
-    let core = p.glow([1.0, 0.38, 0.06], 2.2);
-    let glow = p.glow([1.0, 0.42, 0.08], 1.8);
-    let red = p.glow([1.0, 0.12, 0.08], 3.0);
+    let steel = p.mat([0.48, 0.5, 0.54], 0.85, 0.35);
+    let grey = p.mat([0.36, 0.37, 0.4], 0.6, 0.45);
+    let dark = p.mat([0.1, 0.1, 0.12], 0.5, 0.45);
+    let red = p.mat([0.7, 0.1, 0.08], 0.3, 0.45);
+    let blue = p.glow([0.25, 0.7, 1.0], 3.0);
+    let lamp = p.glow([1.0, 0.25, 0.15], 3.0);
     let along = Quat::from_rotation_z(-FRAC_PI_2);
-    let len = [2.0f32, 2.4, 2.8][(mk - 1) as usize];
-    let r = 0.52;
+    let len = [1.0f32, 1.25, 1.5][(mk - 1) as usize];
+    let r = 0.42;
+    let y = -0.2;
     let (x0, x1) = (-len * 0.5, len * 0.5);
-    // the drum, its seams round and along it, its rear cap
-    p.lathe(&[(0.0, 0.0), (r * 0.8, 0.0), (r, 0.12), (r, len - 0.3)], 40, &steel, Vec3::X * x0, Vec3::X);
-    let bands = 3 + mk as usize;
-    for k in 0..bands {
-        let x = x0 + 0.15 + (len - 0.5) * k as f32 / (bands - 1) as f32;
-        p.add(Torus::new(r - 0.01, r + 0.02), &dark, Transform::from_xyz(x, 0.0, 0.0).with_rotation(along));
+    let yb = -0.78;
+    // the base: an angular plate, its red edge, a raised deck
+    let bw = len * 0.5 + 0.85;
+    p.add(Cuboid::new(bw * 2.0, 0.1, 1.7), &dark, Transform::from_xyz(0.0, yb + 0.06, 0.0));
+    p.add(Cuboid::new(bw * 2.0 + 0.04, 0.03, 1.74), &red, Transform::from_xyz(0.0, yb + 0.02, 0.0));
+    p.add(Cuboid::new(bw * 1.6, 0.06, 1.3), &grey, Transform::from_xyz(0.0, yb + 0.14, 0.0));
+    // the cradles, the drum, its ribs (the rear ones lit blue)
+    for x in [x0 + 0.2, x1 - 0.2] {
+        p.add(Cuboid::new(0.18, 0.3, 0.7), &dark, Transform::from_xyz(x, yb + 0.3, 0.0));
     }
-    for k in 0..12 {
-        let a = k as f32 / 12.0 * TAU;
-        p.add(Cuboid::new(len - 0.45, 0.008, 0.012), &dark, Transform::from_xyz(-0.07, a.cos() * (r + 0.002), a.sin() * (r + 0.002)).with_rotation(Quat::from_rotation_x(a)));
+    p.add(Cylinder::new(r, len), &steel, Transform::from_xyz(0.0, y, 0.0).with_rotation(along));
+    let ribs = 4 + 2 * mk as usize;
+    for k in 0..ribs {
+        let x = x0 + 0.05 + (len - 0.1) * k as f32 / (ribs - 1) as f32;
+        p.add(Torus::new(r - 0.01, r + 0.035), &grey, Transform::from_xyz(x, y, 0.0).with_rotation(along));
     }
-    // a band of raised panels on its flank (one a mark)
-    for k in 0..mk {
-        let x = x0 + 0.5 + k as f32 * 0.7;
-        for a in [0.3f32, -0.5, 2.6] {
-            p.add(Cuboid::new(0.4, 0.02, 0.26), &plate, Transform::from_xyz(x, a.cos() * (r + 0.01), a.sin() * (r + 0.01)).with_rotation(Quat::from_rotation_x(a - FRAC_PI_2) * Quat::from_rotation_x(FRAC_PI_2)));
-        }
+    for k in 0..6 {
+        let a = 1.2 + k as f32 * 0.22;
+        p.add(Cuboid::new(0.06, 0.02, 0.09), &blue, Transform::from_xyz(x0 + 0.12, y + a.cos() * (r + 0.03), a.sin() * (r + 0.03)).with_rotation(Quat::from_rotation_x(a - FRAC_PI_2) * Quat::from_rotation_x(FRAC_PI_2)));
     }
-    // the front: the drum flaring to a heavy ring, ribs across its mouth,
-    // the core glowing deep inside
-    let f = x1 - 0.3;
-    p.lathe(&[(r, 0.0), (r + 0.08, 0.1), (r + 0.1, 0.28), (r * 0.78, 0.3), (r * 0.72, 0.22)], 48, &bright, Vec3::X * f, Vec3::X);
-    p.add(Torus::new(r + 0.07, r + 0.12), &dark, Transform::from_xyz(f + 0.2, 0.0, 0.0).with_rotation(along));
-    for k in 0..24 {
-        let a = k as f32 / 24.0 * TAU;
-        p.add(Cuboid::new(0.04, 0.03, 0.03), &bright, Transform::from_xyz(f + 0.29, a.cos() * (r + 0.09), a.sin() * (r + 0.09)));
+    p.lathe(&[(0.0, 0.0), (r * 0.9, 0.0), (r, 0.08)], 32, &grey, Vec3::new(x0, y, 0.0), Vec3::NEG_X);
+    // the front: a ring of bolts and red studs, the cone in its red band,
+    // the fan of blue slats, the boss
+    p.add(Torus::new(r + 0.02, r + 0.08), &dark, Transform::from_xyz(x1, y, 0.0).with_rotation(along));
+    for k in 0..16 {
+        let a = k as f32 / 16.0 * TAU;
+        let m = if k % 2 == 0 { &red } else { &steel };
+        p.rod(Vec3::new(x1 - 0.06, y + a.cos() * (r + 0.06), a.sin() * (r + 0.06)), Vec3::new(x1 + 0.04, y + a.cos() * (r + 0.06), a.sin() * (r + 0.06)), 0.02, m);
     }
-    p.add(Cylinder::new(r * 0.7, 0.02), &core, Transform::from_xyz(f + 0.02, 0.0, 0.0).with_rotation(along));
-    for k in 0..7 {
-        let y = -0.3 + k as f32 * 0.1;
-        let half = (r * 0.72 * r * 0.72 - y * y).max(0.0).sqrt();
-        p.add(Cuboid::new(0.03, 0.025, half * 2.0), &dark, Transform::from_xyz(f + 0.2, y, 0.0));
-    }
-    p.add(Torus::new(r * 0.5, r * 0.55), &glow, Transform::from_xyz(f + 0.1, 0.0, 0.0).with_rotation(along));
-    // round vents and a hatch on its flanks, lit panels
-    for (x, a) in [(f - 0.15, 1.0f32), (f - 0.15, -1.2)] {
+    p.lathe(&[(r + 0.04, 0.0), (r + 0.02, 0.12), (r * 0.75, 0.32), (r * 0.3, 0.42)], 40, &red, Vec3::new(x1, y, 0.0), Vec3::X);
+    for k in 0..14 {
+        let a = k as f32 / 14.0 * TAU;
         let n = Vec3::new(0.0, a.cos(), a.sin());
-        p.add(Cylinder::new(0.08, 0.03), &dark, Transform::from_translation(Vec3::X * x + n * r).with_rotation(Quat::from_rotation_arc(Vec3::Y, n)));
-        for k in 0..3 {
-            p.add(Cuboid::new(0.1, 0.035, 0.012), &steel, Transform::from_translation(Vec3::X * x + n * (r + 0.016) + Vec3::X * 0.0).with_rotation(Quat::from_rotation_arc(Vec3::Y, n)).mul_transform(Transform::from_xyz(0.0, 0.0, -0.04 + k as f32 * 0.04)));
+        // (along the cone's slope, from (r + 0.02, 0.12) to (0.75 r, 0.32),
+        // standing just proud of it)
+        let (ra, za, rb, zb) = (r + 0.02, 0.12f32, r * 0.75, 0.32f32);
+        let a0 = Vec3::new(x1 + za, y, 0.0) + n * ra;
+        let b0 = Vec3::new(x1 + zb, y, 0.0) + n * rb;
+        let slope = (b0 - a0).normalize();
+        let normal = (n * (zb - za) + Vec3::X * (ra - rb)).normalize();
+        let mid = (a0 + b0) * 0.5 + normal * 0.012;
+        let len = (b0 - a0).length();
+        p.add(Cuboid::new(0.035, 0.012, len * 0.85), &blue, Transform::from_translation(mid).with_rotation(Quat::from_mat3(&Mat3::from_cols(normal.cross(slope), normal, slope))));
+    }
+    p.add(Cylinder::new(r * 0.3, 0.06), &dark, Transform::from_xyz(x1 + 0.41, y, 0.0).with_rotation(along));
+    // the capacitor towers round it
+    let mut towers = vec![(x0 - 0.2, -0.55f32), (x0 - 0.2, 0.55), (x1 + 0.2, -0.6), (x1 - 0.1, 0.62)];
+    if mk >= 3 {
+        towers.push((0.0, -0.66));
+        towers.push((0.0, 0.66));
+    }
+    for (k, (x, z)) in towers.iter().enumerate() {
+        let h = if k % 2 == 0 { 0.75 } else { 0.6 };
+        let c = Vec3::new(*x, yb + 0.17 + h * 0.5, *z);
+        p.add(Cuboid::new(0.34, h, 0.3), &grey, Transform::from_translation(c));
+        p.add(Cuboid::new(0.38, 0.12, 0.34), &dark, Transform::from_translation(c - Vec3::Y * (h * 0.5 - 0.06)));
+        p.add(Cuboid::new(0.36, 0.08, 0.32), &steel, Transform::from_translation(c + Vec3::Y * (h * 0.5 + 0.04)));
+        p.add(Cylinder::new(0.05, 0.05), &dark, Transform::from_translation(c + Vec3::Y * (h * 0.5 + 0.1)));
+        // (the vent grille and a slot on its outer face, a lit strip at
+        // its foot)
+        let out = z.signum();
+        for g in 0..5 {
+            p.add(Cuboid::new(0.24, 0.02, 0.01), &dark, Transform::from_translation(c + Vec3::new(0.0, h * 0.25 - g as f32 * 0.04, out * 0.152)));
         }
+        p.add(Cuboid::new(0.14, 0.03, 0.01), &dark, Transform::from_translation(c + Vec3::new(0.0, -h * 0.12, out * 0.152)));
+        p.add(Cuboid::new(0.3, 0.015, 0.01), &blue, Transform::from_translation(c + Vec3::new(0.0, -h * 0.5 + 0.13, out * 0.172)));
     }
-    for (k, (x, a)) in [(x0 + 0.6, 0.2f32), (x0 + 1.0, 0.5), (0.2, -0.1)].iter().enumerate() {
-        let n = Vec3::new(0.0, a.cos(), a.sin());
-        let m = if k == 1 { &red } else { &glow };
-        p.add(Cuboid::new(0.08, 0.01, 0.04), m, Transform::from_translation(Vec3::X * *x + n * (r + 0.005)).with_rotation(Quat::from_rotation_arc(Vec3::Y, n)));
+    // the control box at the front corner, its lamps; cables
+    let cb = Vec3::new(x1 + 0.45, yb + 0.25, 0.45);
+    p.add(Cuboid::new(0.2, 0.15, 0.25), &dark, Transform::from_translation(cb));
+    for k in 0..3 {
+        p.add(Cuboid::new(0.02, 0.02, 0.01), if k == 1 { &lamp } else { &blue }, Transform::from_translation(cb + Vec3::new(-0.05 + k as f32 * 0.05, 0.03, 0.13)));
     }
-    p.add(Cuboid::new(len * 0.35, 0.006, 0.015), &glow, Transform::from_xyz(-0.05, -0.15, r - 0.02).with_rotation(Quat::from_rotation_x(-0.3)));
-    // pipes along its top past their clamps, the rail on its crest
-    for z in [-0.18f32, 0.18] {
-        let y = (r * r - z * z).sqrt() + 0.05;
-        p.rod(Vec3::new(x0 + 0.2, y, z), Vec3::new(f - 0.05, y, z), 0.03, &bright);
-        for k in 0..4 {
-            let x = x0 + 0.35 + k as f32 * (len - 0.9) / 3.0;
-            p.add(Cuboid::new(0.05, 0.06, 0.08), &dark, Transform::from_xyz(x, y - 0.01, z));
-        }
-    }
-    p.add(Cuboid::new(len * 0.4, 0.03, 0.03), &rail, Transform::from_xyz(-0.1, r + 0.16, 0.0));
-    for x in [-0.1 - len * 0.18, -0.1 + len * 0.18] {
-        p.add(Cuboid::new(0.03, 0.12, 0.03), &rail, Transform::from_xyz(x, r + 0.1, 0.0));
-    }
-    // cable bundles where the front ring meets the drum
-    for a in [0.8f32, 2.3, -0.9] {
-        let n = Vec3::new(0.0, a.cos(), a.sin());
-        p.rod(Vec3::X * (f - 0.35) + n * (r + 0.03), Vec3::X * (f + 0.05) + n * (r + 0.1), 0.025, &dark);
-    }
-    // the feet
-    for x in [x0 + 0.35, x1 - 0.5] {
-        for z in [-0.3f32, 0.3] {
-            p.rod(Vec3::new(x, -r * 0.7, z * 0.7), Vec3::new(x, -r - 0.22, z), 0.035, &dark);
-            p.add(Cuboid::new(0.16, 0.03, 0.12), &plate, Transform::from_xyz(x, -r - 0.23, z));
-        }
-    }
-    [1.5, 1.7, 1.9][(mk - 1) as usize]
+    p.rod(cb - Vec3::X * 0.1, Vec3::new(x1 - 0.1, yb + 0.2, 0.3), 0.02, &dark);
+    p.rod(Vec3::new(x0 - 0.05, yb + 0.25, 0.45), Vec3::new(x0 + 0.2, yb + 0.22, 0.3), 0.02, &dark);
+    [1.4, 1.5, 1.6][(mk - 1) as usize]
 }
 

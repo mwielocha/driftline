@@ -487,14 +487,13 @@ change.
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it. The
-  computers are battered monitors: boxy cases of worn dark steel, edges
-  rubbed bright and rust breaking through, a hood over each screen (a
-  word in orange light, green bars under it), paper labels and lamps on
-  their sides, handles on top, on mechanical arms with orange joint hubs
-  and hoses, over stacks of drive trays with lit orange strips. The
-  targeting computer is one monitor on its arm over three trays; the
-  navigation computer two, one up and one down beside it (its Mk2 a
-  third, small, at their foot, and another tray). The signal jammer is a ring of emitter discs, deep banded
+  computers are clamshells of the early 1980s in black magnesium: a flat
+  base raised at its rear into the hinge block, the lid hinged there and
+  tilted up, its amber display in a thick bezel, latches at its sides, a
+  strip of printed key legends in orange and cream over a black
+  keyboard. The targeting computer's display shows a sight, the
+  navigation computer's a course plot (its Mk2 a handset in a cradle
+  beside it on a coiled cord). The signal jammer is a ring of emitter discs, deep banded
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
   and a whip at Mk3). The scanner is a radar turret: a flat light grey face with rings and a
@@ -505,10 +504,12 @@ change.
   trim is plain dark grey. The fuel pump: a slate plinth of segments with yellow markers round
   its edge, a riveted orange dome on a finned steel skirt, two red
   canisters at its side and a black
-  ribbed hose. The jump drive is a long drum of dark steel plates on four feet, its
-  front a heavy ring with a grille of ribs and the field core glowing
-  orange deep inside, vents, hatches and small lit panels on its flanks,
-  pipes and a rail along its top (longer, with more panels, by mark).
+  ribbed hose. The jump drive is a compact field reactor on an angular dark base with
+  a red edge: a ribbed steel drum on cradles, blue lit segments in its
+  rear ribs, its front a red cone with a fan of glowing blue slats round
+  a dark boss, a ring of bolts and red studs; capacitor towers round it
+  with vent grilles and lit strips, a control box with lamps (longer, with
+  more ribs, by mark; six towers at Mk3).
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
@@ -1865,3 +1866,6 @@ title screen says which version wrote it.
   `DRIFTLINE_SCRIPT="60:tap L,90:hold W,200:rel W,201:shot out.png,202:quit" cargo run`
   (`npcgo` sends the docked NPC ships off, `npcin` brings the arriving
   ones to the station).
+- `gallery.rs`: a quick look at a model, `DRIFTLINE_PREVIEW="jump drive mk2"
+  cargo run`: the gallery opens on the page of the first model whose
+  name holds those words.

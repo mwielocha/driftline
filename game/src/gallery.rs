@@ -128,6 +128,22 @@ pub struct CellBox(usize);
 #[derive(Component)]
 pub struct PageWord;
 
+/// A quick look at a model: DRIFTLINE_PREVIEW holding a piece of its
+/// name (e.g. "jump drive mk2") opens the gallery on its page as the
+/// game starts.
+pub fn preview(mut gallery: ResMut<Gallery>, mut done: Local<bool>) {
+    if *done {
+        return;
+    }
+    *done = true;
+    let Ok(want) = std::env::var("DRIFTLINE_PREVIEW") else { return };
+    let want = want.to_lowercase();
+    if let Some(i) = entries().iter().position(|e| e.name.to_lowercase().contains(&want)) {
+        gallery.page = i / CELLS;
+        gallery.open = true;
+    }
+}
+
 /// Its keys, while it is open (before anything else hears them): the
 /// arrows page, Esc closes; G opens it from the title screen or the game
 /// menu.
