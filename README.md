@@ -1042,11 +1042,9 @@ starts disarmed: click its name (B1 and its mark) to arm it, lit red,
 or disarm it, its torpedoes dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
 every railgun and the point defence (on Auto, if it was off) with them. Click a torpedo in an armed
 bay to fire it at the locked ship, and its tube shows empty. The
-torpedoes are slim, long and dark, each type its own: a Mk1 slim with a
-pointed nose and one band, a Mk2 thicker, its nose rounded, two bands
-and a raised collar, a Mk3 thicker still, a blunt nose on a wider
-warhead section, three bands, two collars and a longer bell; all with
-the seeker's window at the tip, no fins (nothing to
+torpedoes are slim, long and dark, a rounded nose painted in its type's
+colour (a Mk1's silver, a Mk2's amber, a Mk3's red) with the seeker's
+window at its tip, a thin dark band, no fins (nothing to
 bite on in space), a tapered tail and an engine bell. A torpedo is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume (as the main
 engine's: the glowing disc in its bell and the glow behind it) and its
