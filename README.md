@@ -489,19 +489,23 @@ change.
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it. The targeting
-  computer is a command console (no stand: it sits on what it is
-  fitted to): a black desk between two hex-plated wings with cyan light
-  strips, a keyboard on a lit pad, dial and circuit panels, and over it a
-  wide blue grid screen (a sight) between two angled ones (a radar sweep,
-  a scope) with a narrow one above. The navigation computer is a
-  pedestal console, also without a stand: a curved control desk of panels, keys and lit strips, a big framed screen (a course
-  plot) and smaller ones on arms with cables looping from their backs
-  (two more at Mk2). The signal jammer is a ring of emitter discs, deep banded
+  computer is a wedge terminal in worn cream: a keyboard and a small
+  readout in its front deck, a cartridge slot, a knob and a pad of keys
+  on the step behind, the green screen (a sight) in a dark bezel under a
+  sloping top, a badge, thick cables down its side. The navigation
+  computer Mk1 is a grey desk console: two green screens under a hood,
+  a sloping desk of coloured keys, sliders, dials and a scope, padded
+  rests, a keyboard on a tray, ducts bending down its side; its Mk2 an
+  industrial panel in dark worn steel: a big blue screen and two small
+  ones, knobs, LED bars, a keyboard and a trackball, cables looping down
+  its side. The signal jammer is a ring of emitter discs, deep banded
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
-  and a whip at Mk3). The scanner is one dish at Mk1; at Mk2 a smaller
-  one overlapping its edge, set back behind it; at Mk3 a third, a little
-  bigger, below that. The models carry no colours of their mark: their
+  and a whip at Mk3). The scanner is a radar turret: a flat light grey face with rings and a
+  cluster of six emitters round a seventh, held in a yoke at trunnions,
+  a vented housing behind, on a turntable and a pedestal, a whip
+  antenna; at Mk2 a smaller face overlapping its edge, set back; at Mk3
+  a third, a little bigger, below that. The models carry no colours of their mark: their
   trim is plain dark grey. The fuel pump: a slate plinth of segments with yellow markers round
   its edge, a riveted orange dome on a finned steel skirt with a
   blue-grey one behind it, two red canisters at its side and a black
