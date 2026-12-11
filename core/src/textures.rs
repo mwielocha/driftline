@@ -132,6 +132,101 @@ pub fn container_ribs() -> Image {
     image_with_mips(N, N, px)
 }
 
+/// Battle damage on a hull, to lay over it (512 px, its own alpha), of
+/// three kinds: a scorch (soot blown out from a blast, black at its heart,
+/// brown and fading at its edge, a faint heat tint), scratches (gouges
+/// with bright bare metal in them, dark at their edges), and a breach
+/// (a torn hole, black inside, its plating peeled back in bright jagged
+/// petals, soot all round). `seed` makes each its own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Wound {
+    Scorch,
+    Scratches,
+    Breach,
+}
+
+pub fn wound(kind: Wound, seed: u64) -> Image {
+    const N: usize = 512;
+    let mut px = vec![0u8; N * N * 4];
+    let mut rng = Rng::new(seed ^ 0xDA3A_6E);
+    // gouges for the scratches: (start, direction, length, width)
+    let gouges: Vec<(f32, f32, f32, f32, f32, f32)> = (0..rng.int(5, 9))
+        .map(|_| {
+            let a = rng.range(0.0, std::f64::consts::TAU) as f32;
+            (rng.range(-0.6, 0.6) as f32, rng.range(-0.6, 0.6) as f32, a.cos(), a.sin(), rng.range(0.3, 0.9) as f32, rng.range(0.006, 0.02) as f32)
+        })
+        .collect();
+    let petals = rng.int(7, 12) as f32;
+    let twist = rng.range(0.0, 6.0) as f32;
+    for y in 0..N {
+        for x in 0..N {
+            let (u, v) = ((x as f32 + 0.5) / N as f32 * 2.0 - 1.0, (y as f32 + 0.5) / N as f32 * 2.0 - 1.0);
+            let r = (u * u + v * v).sqrt();
+            let a = v.atan2(u);
+            let n = fbm(seed, u as f64 * 3.0, v as f64 * 3.0, 0.5, 5) as f32;
+            let fine = fbm(seed ^ 0x77, u as f64 * 14.0, v as f64 * 14.0, 1.5, 3) as f32;
+            // (colour, linear, and how opaque)
+            let (c, alpha): ([f32; 3], f32) = match kind {
+                Wound::Scorch => {
+                    let edge = 0.7 + 0.25 * n;
+                    let k = (1.0 - (r / edge)).clamp(0.0, 1.0);
+                    let soot = k.powf(0.45);
+                    let heat = (1.0 - ((r / edge) - 0.45).abs() * 4.0).clamp(0.0, 1.0) * 0.25;
+                    let c = [0.02 + 0.05 * (1.0 - soot) + 0.03 * heat, 0.015 + 0.03 * (1.0 - soot) + 0.01 * heat, 0.01 + 0.02 * (1.0 - soot) + 0.05 * heat];
+                    (c, (soot * 1.15 * (0.8 + 0.2 * fine)).clamp(0.0, 0.97))
+                }
+                Wound::Scratches => {
+                    let mut best = 0.0f32;
+                    let mut edge = 0.0f32;
+                    for &(sx, sy, dx, dy, len, w) in &gouges {
+                        let (px_, py) = (u - sx, v - sy);
+                        let along = px_ * dx + py * dy;
+                        if along < 0.0 || along > len {
+                            continue;
+                        }
+                        let across = (px_ * -dy + py * dx).abs();
+                        // (narrowing to its ends, a little ragged)
+                        let ww = w * (1.0 - (along / len - 0.5).abs() * 1.6).max(0.15) * (1.0 + 0.5 * fine);
+                        if across < ww {
+                            best = best.max(1.0 - across / ww);
+                        } else if across < ww * 2.2 {
+                            edge = edge.max(1.0 - (across - ww) / (ww * 1.2));
+                        }
+                    }
+                    if best > 0.0 {
+                        let b = 0.55 + 0.35 * best;
+                        ([b, b, b * 1.02], 0.95)
+                    } else {
+                        ([0.03, 0.03, 0.03], edge * 0.7)
+                    }
+                }
+                Wound::Breach => {
+                    // the hole's ragged edge, petals torn back round it
+                    let hole = 0.2 + 0.05 * n + 0.03 * (a * petals + twist).sin();
+                    let lip = hole + 0.1 + 0.08 * ((a * petals + twist).sin() * 0.5 + 0.5) + 0.04 * fine;
+                    if r < hole {
+                        ([0.004, 0.004, 0.005], 1.0)
+                    } else if r < lip {
+                        // (bent metal: bright where it catches the light,
+                        // streaked outward, scorched at its tip)
+                        let t = (r - hole) / (lip - hole);
+                        let streak = 0.5 + 0.5 * (a * 40.0 + fine * 4.0).sin();
+                        let b = (0.25 + 0.5 * (1.0 - t) * streak) * (1.0 - 0.4 * t);
+                        ([b, b * 0.97, b * 0.94], 1.0)
+                    } else {
+                        let edge = lip + 0.25 + 0.15 * n;
+                        let k = (1.0 - (r - lip) / (edge - lip)).clamp(0.0, 1.0);
+                        ([0.02, 0.016, 0.012], (k.powf(0.8) * (0.8 + 0.2 * fine)).clamp(0.0, 0.92))
+                    }
+                }
+            };
+            let i = (y * N + x) * 4;
+            px[i..i + 4].copy_from_slice(&[linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2]), (alpha.clamp(0.0, 1.0) * 255.0) as u8]);
+        }
+    }
+    image_with_mips(N as u32, N as u32, px)
+}
+
 /// A docking port's hatch, seen face on, the disc filling the square:
 /// round its edge a dark red-brown band and a light rim; inside that a
 /// band of red and white stripes slanting across it, broken on the right

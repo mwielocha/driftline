@@ -10,6 +10,7 @@ mod collide;
 mod jettison;
 mod cargo_screen;
 mod cursor;
+mod damage_fx;
 mod devscript;
 mod drone;
 mod factions;
@@ -98,6 +99,8 @@ fn main() {
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
         .init_resource::<railgun::Kicks>()
+        .init_resource::<damage_fx::WoundLook>()
+        .add_systems(Update, (damage_fx::marks, damage_fx::sparks).chain().after(ship_model::rebuild).run_if(in_state(start::AppState::Game)))
         .init_resource::<weapons::DevCrate>()
         .init_resource::<weapons::DevKill>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
