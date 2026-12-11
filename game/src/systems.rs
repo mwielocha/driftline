@@ -58,7 +58,7 @@ impl Sys {
             Kind::Autopilot => "Navigation computer".into(),
             Kind::JumpDrive => "Jump drive".into(),
             Kind::Drone => format!("Drone {n}"),
-            Kind::MissileBay => format!("Missile bay {n}"),
+            Kind::MissileBay => format!("Torpedo bay {n}"),
             Kind::Pds => format!("Point defence {n}"),
             Kind::Railgun => format!("Railgun {n}"),
             Kind::FuelPump => "Fuel pump".into(),

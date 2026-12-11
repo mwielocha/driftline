@@ -1241,7 +1241,7 @@ pub fn select_ship(ship: &mut Ship, fleet: &Fleet, id: u32, msg: &mut Message) {
     } else if let Some(c) = ship.crates.iter().find(|c| c.id == id) {
         msg.show(format!("Target: a cargo {} ({} t of {})", if c.small { "crate" } else { "container" }, c.tons, crate::market::GOODS[c.good].to_lowercase()));
     } else if let Some(m) = ship.tracks.iter().find(|m| m.id == id) {
-        msg.show(format!("Target: {} missile", crate::weapons::MISSILES[m.kind].name));
+        msg.show(format!("Target: {} torpedo", crate::weapons::MISSILES[m.kind].name));
     } else if let Some(o) = ship.objects.iter().find(|o| o.id == id) {
         msg.show(format!("Target: {}, a {} ({})", o.name, o.kind.name(), crate::factions::FACTIONS[o.owner as usize].tag));
     } else if let Some(n) = fleet.npc(id) {

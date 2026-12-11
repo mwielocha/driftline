@@ -471,7 +471,7 @@ pub fn buy_missile(ship: &mut Ship, k: usize) -> String {
     let n = bays(ship);
     let free = (0..n).flat_map(|b| (0..tubes_of(ship, b)).map(move |s| (b, s))).find(|&(b, s)| ship.bays[b][s].is_none());
     if n == 0 {
-        "Missiles need a missile bay to go in.".into()
+        "Torpedoes need a torpedo bay to go in.".into()
     } else if ship.credits < ty.price {
         format!("Not enough credits: a {} costs {} cr.", ty.name, ty.price)
     } else if let Some((b, s)) = free {
@@ -488,7 +488,7 @@ pub fn sell_missile(ship: &mut Ship, k: usize) -> String {
     let ty = &MISSILES[k];
     let last = (0..MAX_BAYS).flat_map(|b| (0..SLOTS).map(move |s| (b, s))).filter(|&(b, s)| ship.bays[b][s] == Some(k as u8)).last();
     match last {
-        None => format!("No {} missiles aboard.", ty.name),
+        None => format!("No {} torpedoes aboard.", ty.name),
         Some((b, s)) => {
             ship.bays[b][s] = None;
             ship.credits += ty.price / 2;
@@ -625,7 +625,7 @@ pub fn length_of(fleet: &crate::npc::Fleet, ship: &Ship, id: u32) -> f64 {
 fn can_lock(ship: &Ship, fleet: &crate::npc::Fleet) -> Result<u32, String> {
     use crate::modules::Kind;
     if !armed(ship) {
-        return Err("No missile bay or point defence fitted: a shipyard can fit them.".into());
+        return Err("No torpedo bay or point defence fitted: a shipyard can fit them.".into());
     }
     if !ship.fit.has(Kind::Targeting) {
         return Err("Locking on needs a targeting computer.".into());
@@ -675,7 +675,7 @@ pub fn input(
                         ship.lock = None;
                         msg.show(format!("The targeting computer failed to lock on {name} ({:.0}%).", h * 100.0));
                     } else {
-                        msg.show(format!("Locked on {name}: Enter (or click a missile) fires."));
+                        msg.show(format!("Locked on {name}: Enter (or click a torpedo) fires."));
                     }
                 }
             }
@@ -760,7 +760,7 @@ pub fn input(
                 request.0 = Some((b, tube));
             }
             None if !missiles.armed[..n_bays.min(MAX_BAYS)].iter().any(|&a| a) => msg.show("No bay is armed: arm them in the Weapon control window."),
-            None => msg.show("No missiles left in the armed bays."),
+            None => msg.show("No torpedoes left in the armed bays."),
         }
     }
     // a tube to fire (clicked in the Weapon control window, or Enter)
@@ -798,7 +798,7 @@ pub fn input(
     // a damaged bay may not let it go
     let h = ship.health.of(crate::modules::Kind::MissileBay, tube.0);
     if crate::systems::fails(h, crate::systems::roll()) {
-        msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the missile hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
+        msg.show(if h <= 0.0 { format!("Bay {} is wrecked: it can't fire.", tube.0 + 1) } else { format!("Bay {}: the torpedo hangs on its rail ({:.0}%).", tube.0 + 1, h * 100.0) });
         return;
     }
     // it waits its turn behind those ordered before it from its bay, then
@@ -1798,7 +1798,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     ))
     .with_children(|card| {
     card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(8.0), height: Val::Px(20.0), ..default() }).with_children(|t| {
-        t.spawn((Text::new("MISSILE BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65)), TextLayout::no_wrap()));
+        t.spawn((Text::new("TORPEDO BAYS"), text(13.0, Color::srgb(0.55, 1.0, 0.65)), TextLayout::no_wrap()));
     });
     // what is loaded and flying
     card.spawn((Text::new(""), text(12.0, Color::srgb(0.5, 0.65, 0.58)), BaysWord));
@@ -1958,7 +1958,7 @@ fn arm_all(ship: &Ship, missiles: &mut Missiles, rail: &mut crate::railgun::Rail
             guns.mode = crate::pds::PdsMode::Off;
         }
     }
-    msg.show(if on { "All weapons armed: railguns on, missile bays armed, point defence on." } else { "All weapons disarmed." });
+    msg.show(if on { "All weapons armed: railguns on, torpedo bays armed, point defence on." } else { "All weapons disarmed." });
 }
 
 /// a card's border at rest, and its background (as the Drone control's)

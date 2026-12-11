@@ -22,11 +22,11 @@ once and left alone:
 
 - `core/` (`game_core`): the data and what is worked out from it alone:
   the galaxy and its systems, goods and prices, factions, ship classes
-  and modules, missiles' specs, objects' kinds, the procedural textures
+  and modules, torpedoes' specs, objects' kinds, the procedural textures
   and drawings (`rng`, `ships`, `galaxy`, `market`, `factions`,
   `modules`, `weapons`, `objects`, `textures`, `wire`).
 - `models/`: the 3D models, built from the data: ships (hull, racks,
-  containers, crates, external slots), modules, missiles, drones and their
+  containers, crates, external slots), modules, torpedoes, drones and their
   cradles, stations, objects in space, faction decals.
 - `game/`: the game (the `driftline` binary, and its `assets/`): flight,
   the simulation, the traffic, weapons, the HUD and screens. A game module
@@ -51,7 +51,7 @@ the title and a choice of how to start (click one, or 1 to 5):
   targeting computer, jump drive Mk2 for longer routes and two point
   defence turrets.
 - **Combat**: a Lancer gunboat (armoured, six slots) with a Mk1
-  railgun, a missile bay of Mk3 missiles, two point defence turrets, a
+  railgun, a torpedo bay of Mk3 torpedoes, two point defence turrets, a
   drone (to salvage wrecks), Navigation computer Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters;
   starting at the nearest navy's station (Aegis, Vanguard) with a
@@ -59,7 +59,7 @@ the title and a choice of how to start (click one, or 1 to 5):
 - **Pirating**: a Kestrel patrol boat out of the nearest pirates' haven
   with a shipyard,
   with a scanner (what ships carry), a signal jammer (against customs),
-  a six-tube missile bay of Mk2s, a point defence turret, a drone (to
+  a six-tube torpedo bay of Mk2s, a point defence turret, a drone (to
   fetch the cargo), Navigation computer Mk2 (to intercept), targeting computer,
   jump drive Mk1, and 3 t of narcotics in the hold to sell where they
   are outlawed.
@@ -72,7 +72,7 @@ shows every model in the game, six to a page, three to a row, each
 turning slowly in a picture of its own with its name and a line on what
 it is (drag one to turn it, the wheel to zoom in and out; handled, it
 stops turning by itself): the ships (fully loaded, nothing fitted), the modules and the
-missiles, the objects in space (three of each kind, each built its own
+torpedoes, the objects in space (three of each kind, each built its own
 way) and stations of three sizes. The arrows (or Previous / Next) turn
 the pages; Esc closes it.
 
@@ -106,7 +106,7 @@ targeting computer: the target drawn, and what it is, in a short box
 that scrolls with the wheel, a bar down its side when there is more), Navigation computer (its
 orders, with a navigation computer fitted: fly to the target, face it, match and
 hold, reverse; what it is doing), Drone control and
-Weapon control (with a drone, a missile bay) and Help; the left column
+Weapon control (with a drone, a torpedo bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
 bottom, under SYSTEMS, lists them all, lit when open; click one to open
 a closed window, unroll a rolled-up one, or close an open one. In a
@@ -152,12 +152,12 @@ behind (no target picked, no camera turned).
 | I | the ship screen |
 | G | the cargo screen: jettison cargo (not docked) |
 | Y | the missions on |
-| K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
+| K | lock on the targeted ship (with torpedo bays or point defence); torpedoes fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
 | 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), a narrow beam, a searchlight's, from a small searchlight under the cabin (a drum in a yoke on a turntable, cooling rings round its back) that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
-| Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue by bay, each missile waiting behind those ordered from its own bay and then released after its bay's delay (bays release side by side) (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
+| Enter | fire a torpedo at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue by bay, each torpedo waiting behind those ordered from its own bay and then released after its bay's delay (bays release side by side) (a click on a torpedo in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
 | N / J | next hyperspace destination / jump (not too close to planets; needs a jump drive). There is no destination until you pick one (N, or a click on the star map), and none again once you have jumped |
 | M | star map open / close; open, the left and right arrows step through its views (galaxy, system, profile, round again; they don't steer the ship while it is up); F2 galaxy, F3 system, F4 profile. Every view shows the TIME buttons, bottom right, and the Messages, bottom left, as in flight |
 | F1 | help window open / close |
@@ -165,7 +165,7 @@ behind (no target picked, no camera turned).
 Time runs at x1 to x10,000: the TIME buttons at the right end of the
 taskbar, one for each rate, light the rate asked for (click it again for
 x1); a rate faster than allowed where the ship is (near planets and
-stations, or with missiles flying) is dimmed, and time runs as fast as it
+stations, or with torpedoes flying) is dimmed, and time runs as fast as it
 may; Pause holds game time still. Docked, any rate goes (the station
 holds the ship). Time drops back to x1 when the navigation computer arrives (in
 orbit, at a station to dock, or by a ship it intercepts).
@@ -248,7 +248,7 @@ field green.
 
 **Mass.** Each module has its mass: the short ones a fixed mass (by the
 hull's size), the body, the rod and the tanks by their size; each
-external upgrade adds its own (a drone 1.4 t at Mk1, a missile bay
+external upgrade adds its own (a drone 1.4 t at Mk1, a torpedo bay
 1.8 t, a turret 1 t, a railgun 3.8 t, heavier with the mark). The ship
 screen shows the total, the hull, what is fitted, cargo and fuel; it
 sets how the ship flies, and the fuel it burns, for a jump and under
@@ -269,7 +269,7 @@ boat), the Lancer (a gunboat), the Vanguard (a frigate) and the
 Dominion (a cruiser). The
 traffic is mostly freighters, by the size of the station; about one in
 eight is a warship (named CNS ...), always armed, half its ports
-missile bays of better missiles and the rest better turrets. The
+torpedo bays of better torpedoes and the rest better turrets. The
 traffic's ships fly the engines their class's spec gives them.
 In the
 outside view you can watch the main engine burn and the attitude
@@ -515,13 +515,13 @@ change.
   row, and what is in it), and your ship turns in 3D with each slot
   marked on it: click a marker or a line of the list to pick a slot, the
   one picked in a yellow square. Under the ship, what is for sale (the
-  drones, missile bays, point defence turrets and railguns, and the
+  drones, torpedo bays, point defence turrets and railguns, and the
   factions' makes). Fit in slot puts the item picked in the slot picked,
   what was there going in part exchange; Remove sells what is there back.
-  Nothing else moves (a rack must be emptied of its missiles first).
-- **Ordnance**: the missile racks and the point defence turrets, picked
+  Nothing else moves (a rack must be emptied of its torpedoes first).
+- **Ordnance**: the torpedo racks and the point defence turrets, picked
   the same way (the list, or their markers on the ship). With a rack
-  picked and a missile type: Buy one into that rack, Fill rack (its empty
+  picked and a torpedo type: Buy one into that rack, Fill rack (its empty
   tubes, as far as your credits go), or Sell one back for half. With a
   turret picked: Refill turret (its magazine), or Refill all turrets.
 
@@ -553,9 +553,9 @@ to any ship you change to (moved up into its slots, if it has fewer).
 | Navigation computer Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (a terminal on the inertial platform, a course plotted on its screen); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids (from orbit round one, any model) and fetching containers (below): mines a load in 120 / 80 / 50 s, fetches containers within 5 / 10 / 20 km |
-| Missile bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
-| Missile bay (6) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of six, three abreast: the same by mark |
-| Missile bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
+| Torpedo bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four torpedoes: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
+| Torpedo bay (6) Mk1 / Mk2 / Mk3 | 7,000 / 12,000 / 19,000 | a broad rack of six, three abreast: the same by mark |
+| Torpedo bay (8) Mk1 / Mk2 / Mk3 | 9,000 / 15,000 / 24,000 | a long rack of eight, four at either end: the same by mark |
 | Point defence Mk1 / Mk2 / Mk3 | 5,000 / 9,000 / 16,000 | a gatling turret: 10 / 15 / 22 rounds a second, each 0.05 / 0.065 / 0.08 warhead points on a ship |
 | Railgun Mk1 / Mk2 / Mk3 | 30,000 / 55,000 / 90,000 | a slug straight ahead: 95 / 115 / 135 warhead points, charging in 24 / 15 / 9 s |
 | Scanner Mk1 / Mk2 / Mk3 | 7,000 / 15,000 / 30,000 | scans a ship (its cargo and where it is bound) within 5 / 10 / 20 km in 12 / 7 / 4 s (a dish on an arm out from the cabin's side, looking ahead, bigger with the mark) |
@@ -593,7 +593,7 @@ The traffic's miners fly their corporation's drones.
 Every ship has engines and thrusters, so they can only be exchanged for
 another mark (the old one goes in part exchange at half price). A new
 game starts docked in a Sokol: Mk1 engines and thrusters, a navigation computer, a targeting
-computer, a jump drive, a missile bay full of Wyvern Mk3s and two point
+computer, a jump drive, a torpedo bay full of Wyvern Mk3s and two point
 defence turrets (its three external slots). Buttons for what isn't
 fitted are greyed out, and the keys say what is missing.
 The figures in the shipyard's ship list are with Mk1s.
@@ -1001,27 +1001,27 @@ crowd them. Both pull on the ship and light it from where they are,
 each in its colour, the light shared by how much of each reaches you;
 the stars and their orbit show in the star map's details.
 
-Combat is with homing missiles. Every ship has external slots, its
+Combat is with homing torpedoes. Every ship has external slots, its
 body's ports: three on a short body (the Skiff, the Sokol, the small
 freighters), six on a long one (the big freighters and the warships).
-Each drone takes one, and so does each missile bay. Bays come in three
+Each drone takes one, and so does each torpedo bay. Bays come in three
 sizes, four, six or eight tubes, each in Mk1 to Mk3 (eight: Mk1 9,000,
 Mk2 15,000, Mk3 24,000 cr; six: 7,000, 12,000, 19,000; four: 5,000,
-8,500, 14,000; a missile leaves 0.6, 0.35 or 0.15 s after the order to
+8,500, 14,000; a torpedo leaves 0.6, 0.35 or 0.15 s after the order to
 fire, its warhead x1, x1.1 or x1.2 for the bay's mark, its tube flashing
 amber while it is released; bought as many times as there are slots;
 one sells back for half once its tubes are empty): an open launch rack
 in a port on the cabin's side, a mounting beam along the hull, frames
 across it like the rungs of a ladder, rails along its corners, and its
-rockets hung each on a launch rail of its own, noses forward, two
+torpedoes hung each on a launch rail of its own, noses forward, two
 layers out from the hull: a four's two side by side, a six's three
 abreast (both short), an eight's two side by side at either end; each
 shown while it is aboard. A ship with more drone and bays than a new one has slots can't
-be part-exchanged for it. Missiles are bought in the Ordnance tab, into
+be part-exchanged for it. Torpedoes are bought in the Ordnance tab, into
 the rack picked (and sold back for half). They are all Wyverns, in
 three marks:
 
-| missile | cr | engine | fuel | speed it gives | accuracy (first pass hits a steady ship) | warhead |
+| torpedo | cr | engine | fuel | speed it gives | accuracy (first pass hits a steady ship) | warhead |
 |---|---|---|---|---|---|---|
 | Wyvern Mk1 | 600 | 5 g | 60 s | 3 km/s | 50% (about 35%) | 30 |
 | Wyvern Mk2 | 1,800 | 10 g | 90 s | 9 km/s | 70% (about 55%) | 45 |
@@ -1035,16 +1035,19 @@ go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
 bays two to a line, each a row of its tubes, a wireframe picture of the
-missile in each loaded one (a finless torpedo, longer and fatter by
+torpedo in each loaded one (a finless torpedo, longer and fatter by
 mark, its band in its type's colour) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
-or disarm it, its missiles dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
-every railgun and the point defence (on Auto, if it was off) with them. Click a missile in an armed
+or disarm it, its torpedoes dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
+every railgun and the point defence (on Auto, if it was off) with them. Click a torpedo in an armed
 bay to fire it at the locked ship, and its tube shows empty. The
-missiles are torpedoes: slim, long and dark, a rounded nose with its
-seeker's window, a thin dark band, no fins (nothing to
-bite on in space), a tapered tail and an engine bell. A missile is thrown out of its place in the rack sideways,
+torpedoes are slim, long and dark, each type its own: a Mk1 slim with a
+pointed nose and one band, a Mk2 thicker, its nose rounded, two bands
+and a raised collar, a Mk3 thicker still, a blunt nose on a wider
+warhead section, three bands, two collars and a longer bell; all with
+the seeker's window at the tip, no fins (nothing to
+bite on in space), a tapered tail and an engine bell. A torpedo is thrown out of its place in the rack sideways,
 then lights its engine and flies itself, its plume (as the main
 engine's: the glowing disc in its bell and the glow behind it) and its
 attitude jets showing: each moment it works out when it would meet the target burning
@@ -1053,7 +1056,7 @@ speed, aiming a little off the target's middle, more the less accurate
 it is. One that misses comes round for another try, aiming afresh, and
 another, until its fuel runs out; then it blows itself up (the Mk1 has
 too little fuel to come back from a pass at full speed; a Mk2 hits some
-three times in four in the end, a Mk3 all but always). When missiles
+three times in four in the end, a Mk3 all but always). When torpedoes
 start flying anywhere in the system, time drops to x1, once, so the fight isn't missed; any rate may be picked again after.
 
 Point defence turrets (an external slot each, like the bays) are
@@ -1074,10 +1077,10 @@ marks:
 
 A turret's fire control locks on before it fires: a moment for every new
 target (1 / 0.8 / 0.6 s for a Mk1 / Mk2 / Mk3, 0.5 s for Aegis's
-Bulwark), so missiles coming close behind one another get through while
+Bulwark), so torpedoes coming close behind one another get through while
 it turns from one to the next. It keeps to what it tracks while it can,
 and loses the track of anything crossing its sights faster than it
-follows (0.25 / 0.4 / 0.6 rad/s, the Bulwark 0.75): a missile sprinting
+follows (0.25 / 0.4 / 0.6 rad/s, the Bulwark 0.75): a torpedo sprinting
 in close, jinking, breaks it, and it has to lock on afresh.
 
 The turrets can't fire through the ship's own hull. With point defence
@@ -1089,21 +1092,21 @@ whatever else is steering the nose (the navigation computer, facing, holding
 station) keeps it. Something dead ahead or astern no roll can clear:
 turn the ship.
 
-Missiles cruise most of the way at three quarters of their thrust, the
+Torpedoes cruise most of the way at three quarters of their thrust, the
 fuel saved; within 6 km of their target (just short of the turrets'
 reach) they sprint, at 1.6 / 2 / 2.4 times their thrust (Mk1 / Mk2 /
 Mk3), jinking across the turrets' sights at 100 / 200 / 300 m/s, so they
 are through the guns' reach the faster. Each bay releases its own
-missiles, side by side with the others (a missile waits only behind
+torpedoes, side by side with the others (a torpedo waits only behind
 those ordered from its own bay), so several bays make a dense salvo;
-the traffic fires a salvo too, a missile from each bay at once (up to
+the traffic fires a salvo too, a torpedo from each bay at once (up to
 three), every 15 s.
 
 A turret leads what it shoots at, but not perfectly: each round goes a
 little off by its spread, and further off the faster the target crosses
-its sights (a missile coming head on is easy, a ship crossing fast
-hard), the more so the looser its tracking; and a missile weaves, the
-better ones more, so a Mk3 missile is the hardest to bring down. Each
+its sights (a torpedo coming head on is easy, a ship crossing fast
+hard), the more so the looser its tracking; and a torpedo weaves, the
+better ones more, so a Mk3 torpedo is the hardest to bring down. Each
 round heats the turret, and it cools all the time: hot (over some
 220 C) it fires slower, down to half its rate; at about 380 C it
 overheats and shuts down, cooling, for a few seconds by its mark (the
@@ -1116,7 +1119,7 @@ turret new to a slot comes full). The traffic's never run out. The
 Weapon control window (a full-width ARM ALL at its top: every railgun
 on, every bay armed, point defence on Auto if it was off; DISARM ALL,
 red, once they are) gives each turret a tile, the tiles sharing the
-card's width: its picture from above, in a box like a missile's tube,
+card's width: its picture from above, in a box like a torpedo's tube,
 by its mark, flashing yellow while it fires and red while it pauses
 (the tile's border amber then); beside it its magazine as a bar, green,
 then amber under half, red under a fifth. With one or two turrets the
@@ -1127,23 +1130,23 @@ its rounds left and its health, and a heat bar (green, amber as it
 slows, red counting down the shutdown); with more they are compact,
 the rate and the rounds left under the picture. The window also
 sets their mode,
-with the mouse: Off; Defence, shooting only at missiles coming for the
+with the mouse: Off; Defence, shooting only at torpedoes coming for the
 ship (the nearest first, within 3 km); Offence, shooting only at the
-locked ship, if it is that near; and Auto, both, missiles first. A new
-game starts with them off. A round passing within 2.5 m of a missile
+locked ship, if it is that near; and Auto, both, torpedoes first. A new
+game starts with them off. A round passing within 2.5 m of a torpedo
 hits it, and brings it down as often as the turret tracks well (the
 rest glance off its casing): a Mk1's rounds one time in four, a Mk2's
-45%, a Mk3's 60%, Aegis's Bulwark's 65%; so a missile often gets through
+45%, a Mk3's 60%, Aegis's Bulwark's 65%; so a torpedo often gets through
 a short burst from a poor turret;
 one that hits a ship takes 0.05 to 0.11 warhead points off it, by the
 turret's model. Gunfire breaking out drops time to x1 the same way.
 
-Some of the traffic is armed: about two ships in five carry missile
+Some of the traffic is armed: about two ships in five carry torpedo
 bays (full: mostly Mk1s, some Mk2s, the odd Mk3), about half carry a
 turret or two, as many as their external slots hold; their models show
-them. Their turrets always shoot at missiles coming for them (and, once they
+them. Their turrets always shoot at torpedoes coming for them (and, once they
 have been fired on, at you when you come within 3 km), and once a
-missile is within some 4 km a ship with turrets stops dodging and
+torpedo is within some 4 km a ship with turrets stops dodging and
 turns its nose on it, so they all bear (a docked ship can't). Locked on by
 the player (it feels the lock coming on, and takes it as an attack: "...
 has seen your lock coming on"), or fired on, a ship fights back for
@@ -1151,10 +1154,10 @@ ten minutes (and the warships of its own faction near take up the
 hunt: a pirate's pack rallies to it; the police, the station's defence
 force and the other factions' warships leave you to it). A pirate you have
 a bounty on doesn't fall on you unprovoked (no ambush, no grudge): it
-keeps its head down till you lock on it or fire. Provoked, a ship fights back: it dodges each missile coming for it, burning hard across
+keeps its head down till you lock on it or fire. Provoked, a ship fights back: it dodges each torpedo coming for it, burning hard across
 its path and jinking every few seconds (giving up docking to do it),
-and if it has missiles it fires one at you every 12 s or so, two at a
-time at most, while you are within 100 km. You see them come ("MISSILE:
+and if it has torpedoes it fires one at you every 12 s or so, two at a
+time at most, while you are within 100 km. You see them come ("TORPEDO:
 ... fires a Wyvern Mk2 at you!"); they show in the Target window as
 HOSTILE, and turrets in defence or auto go for them first.
 
@@ -1170,14 +1173,14 @@ within its drive's reach (Mk2 or Mk3) and back. In each it jumps in,
 flies in to the station, docks only if it hasn't the fuel for its next
 jump with a margin (its class's tank; it refuels docked), else turns and burns
 away, and jumps on to the next system of its round; and round again.
-They are always armed: half their ports missile bays of Mk2s and Mk3s,
+They are always armed: half their ports torpedo bays of Mk2s and Mk3s,
 the rest Mk2 or Mk3 turrets, and two in three a railgun. Fire on any
-ship (a missile, gunfire, a slug) and every warship flying within
+ship (a torpedo, gunfire, a slug) and every warship flying within
 100 km of it takes up the hunt for ten minutes ("WARNING: CNS ... is
 coming for you!"); one docked undocks to join it. A hunter closes in on
 you the way the Navigation computer Mk2 intercepts, burning and turning round to
 brake, to some 2 km, then keeps its distance with its nose on you,
-led for its railgun's slug, and fires everything: missiles every 12 s
+led for its railgun's slug, and fires everything: torpedoes every 12 s
 or so, its turrets within 3 km, and its railgun (charging a little
 slower than yours) whenever its nose is on you within 30 km ("RAILGUN:
 ... fires at you!"). Its activity in the Target window reads HUNTING
@@ -1204,7 +1207,7 @@ It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
 guidance, no turret, so you aim it with the ship (the navigation computer's Face
 target helps, but leads nothing). A hit takes 110 warhead points (a
-Leviathan's hull more than half; a passing missile is simply gone), but
+Leviathan's hull more than half; a passing torpedo is simply gone), but
 the capacitors then take a while to charge:
 
 | railgun | cr | charges again in |
@@ -1251,9 +1254,9 @@ fired drops time to x1 the same way.
 
 The Systems window has a warning bar across the top of the ship's
 profile, under a warning sign (a triangle with a "!"), blinking: UNDER FIRE when anyone shoots at you (a
-warship's railgun, a missile launched at you, a ship's point defence
+warship's railgun, a torpedo launched at you, a ship's point defence
 guns turned on you), HIT with the hull left once something strikes
-home, how many missiles are coming for you, and LOCKED ON (amber) while
+home, how many torpedoes are coming for you, and LOCKED ON (amber) while
 a hostile ship has you within its weapons' reach. The first shot after
 a quiet spell drops time to x1.
 
@@ -1262,7 +1265,7 @@ a quiet spell drops time to x1.
 Every module fitted is a system with its own durability, 0 to 100%:
 inside the hull the targeting computer, the navigation computer and the jump
 drive; out on the ship the main engines (at the stern), the thrusters
-(their quads at the bow and the stern), each drone, each missile bay,
+(their quads at the bow and the stern), each drone, each torpedo bay,
 each point defence turret and the railgun. A hit lands somewhere: on a
 part out on the ship, which takes most of it (the rest goes to the
 hull), or on the hull, which takes it all, with a chance (the bigger
@@ -1272,7 +1275,7 @@ scratch a hull but chew up whatever part they strike.
 
 A damaged system may fail when used, the likelier the worse it is
 (about one time in four at 50%), and at 0% it can't be used at all: a
-drone doesn't launch, a missile hangs on its rail, a turret jams, the
+drone doesn't launch, a torpedo hangs on its rail, a turret jams, the
 railgun misfires, the jump drive won't wind up, the targeting computer
 fails to lock; the navigation computer fails to engage or drops out while flying
 (in any of its modes); the main engine and thrusters push less and cut
@@ -1304,9 +1307,9 @@ weapons (racks, turrets, the railgun still working, the nearest first)
 or its engines (the main engines first, then the thrusters): the "aim
 at" buttons in the Weapon control window.
 
-Your hull can be hit now: a missile takes its warhead, a point defence
-round 0.06 (the guns are for missiles; against ships they only
-scratch, so a fight is won with missiles),
+Your hull can be hit now: a torpedo takes its warhead, a point defence
+round 0.06 (the guns are for torpedoes; against ships they only
+scratch, so a fight is won with torpedoes),
 a railgun slug 110, over your hull's strength off it. A station with a
 shipyard mends it (the station screen's Repairs tab), by the damage and the hull's size (a
 Skiff's from nothing is some 2,000 cr). At nothing left the ship is
@@ -1320,15 +1323,15 @@ now against those you started with), light years jumped and the time
 out. Continue (or Enter) goes back to the start screen, and the next
 run begins from scratch: the start system, a new ship, the markets as
 they were, and nobody after you.
-Missiles coming for you while you are docked give up.
+Torpedoes coming for you while you are docked give up.
 
 The Target window is the targeting computer: the target drawn (with a
 targeting computer fitted) over a card as the Drone and Weapon
 control's: its name (red when hostile or locked, the card's frame too)
 and distance, what it is in a line under it, a ship's hull (a
-missile's fuel) as a bar going green to red with its figure, then the
-rest: and its arms (its missile bays and what is left in them,
-by mark, and its turrets; HOSTILE while it is fighting back), and your missiles in flight, which can be targeted like
+torpedo's fuel) as a bar going green to red with its figure, then the
+rest: and its arms (its torpedo bays and what is left in them,
+by mark, and its turrets; HOSTILE while it is fighting back), and your torpedoes in flight, which can be targeted like
 anything else (Tab, or a click), with their fuel as a bar, the ship they
 are after and how fast they are closing on it.
 
@@ -1401,7 +1404,7 @@ own work: the miners mine, the navies patrol, the trading houses
 trade, and a faction that raids (the Black Comet Syndicate; any faction
 can be made one) keeps a few havens, each with three to five raiders
 ("Raider ..."): fast attack ships (patrol boats and gunboats) with the
-best engines, missile bays full of good missiles, a turret and a drone
+best engines, torpedo bays full of good torpedoes, a turret and a drone
 to fetch the cargo of what they bring down. A raider flies scavenger runs: it
 leaves its haven, jumps to a system near with a station, and lies in
 wait at its jump point, where jumps end, for an hour to three; a ship jumping
@@ -1416,7 +1419,7 @@ better ("RAIDERS: ... coming for you!", or "... lets you pass"; a pack
 that lets you pass leaves you be for half an hour), and coming, it hunts
 and fires as warships do. The same off a station. A freighter or miner jumping
 in there may drop out by the star too ("DISTRESS: ... ambushed by
-raiders by the star!"): the pack falls on it with missiles while it runs
+raiders by the star!"): the pack falls on it with torpedoes while it runs
 for it, dodging; if it lasts four minutes it jumps on to its station's
 planet. When a ship goes down near them (theirs, or one you shot down),
 each raider sends out its drone, with a blinking light: out to the
@@ -1425,9 +1428,9 @@ hold, one after another until none is left within 20 km; then, laden,
 the raiders head home.
 
 The Messages window keeps to what is near: others' fights (hits, systems
-damaged, ships destroyed, missiles shot down) are reported only within
+damaged, ships destroyed, torpedoes shot down) are reported only within
 100 km of you, distress calls only within ten million km;
-anything to do with you (your hits and kills, missiles at you, ships
+anything to do with you (your hits and kills, torpedoes at you, ships
 coming for you) always.
 
 Shoot a raider down while it is after another ship, before that ship
@@ -1580,7 +1583,7 @@ within four seconds lets it all go. Not while docked (sell it there).
 - Contraband let go before a customs scan is not aboard when it ends.
 
 **The traffic does it too.** Every ship has a threat score, its
-firepower: its turrets by mark, its missile bays (2 each) and missiles
+firepower: its turrets by mark, its torpedo bays (2 each) and torpedoes
 (0.3 each), its railgun (3 by mark). A ship of the traffic carrying cargo,
 attacked unprovoked (raiders falling on it, or the player, a lock on it
 counting), weighs up its attacker's score against its own: the chance it
@@ -1632,8 +1635,8 @@ on its hull, the same as a ship's), and can be
 targeted (Tab, the Objects filter, or a click on it or its label,
 lilac, its name and its faction's tag): the Target window gives its
 kind, its owner, its hull and what it orbits. They can be locked on (K)
-and fired on like ships: missiles, the railgun, point defence on
-Offence. A surveillance satellite takes about one missile, a telescope
+and fired on like ships: torpedoes, the railgun, point defence on
+Offence. A surveillance satellite takes about one torpedo, a telescope
 two, a communication array three (by their warhead points: 40, 75, 110).
 Firing on one costs standing with the faction holding it; destroying
 it costs more (as a ship of theirs would); it breaks up in a blast and
@@ -1737,7 +1740,7 @@ The music in flight is made by the game's own synthesiser (`synth.rs`) as
 it starts, in the background (it plays once it is ready, a few seconds
 in). Ten royalty-free recordings are baked into the game
 (`game/assets/audio`): the fight's techno track, the engine's roar, the
-point defence's fire, the thrusters, the warning's alarm, a missile
+point defence's fire, the thrusters, the warning's alarm, a torpedo
 launch, the railgun, a hit, the jump and a gong.
 
 - **Music.** *Drift*, in flight, docked and on the title screen: a cloud
@@ -1747,8 +1750,8 @@ launch, the railgun, a hit, the jump and a gong.
   sunrise in its middle.
 - **Fight music.** The techno track (eight minutes, looping), the louder
   the harder the fight: quieter while a hostile ship has you locked,
-  louder once shots are fired at you, your own missiles are out or your
-  turrets fire, full with missiles coming at you or the hull hit.
+  louder once shots are fired at you, your own torpedoes are out or your
+  turrets fire, full with torpedoes coming at you or the hull hit.
   *Drift* fades out under it, and comes back a little while after the
   fight eases. Each picks up where it left off.
 - **Effects.** Only your own ship's: nothing carries sound in space, so
@@ -1756,10 +1759,10 @@ launch, the railgun, a hit, the jump and a gong.
   the recordings, their steady parts looped: the engine's roar whenever it fires,
   yours or the navigation computer's (louder and a little higher with the throttle), the thrusters' hiss (puffing as
   hard as they push or turn the ship), your point defence's fire, the
-  alarm while the warning bar shows (locked on, missiles coming, under
+  alarm while the warning bar shows (locked on, torpedoes coming, under
   fire, hit); and,
-  each from its own recording, once: each of your missiles leaving the
-  ship, each railgun shot, an impact for damage taken (a missile, a slug, gunfire, a
+  each from its own recording, once: each of your torpedoes leaving the
+  ship, each railgun shot, an impact for damage taken (a torpedo, a slug, gunfire, a
   collision), the jump winding up as space falls in (from the start of the
   fall, slow and low and speeding up with it, its peak at the flash), and a gong as it arrives (the flash, the new star rushing in).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
@@ -1780,7 +1783,7 @@ Each slot is a file, `~/.driftline/save1.bin` to `save5.bin` (an older
 single `save.bin` becomes slot 1): binary, a header (the magic
 `DRIFTSAV` and the version of the game that wrote it, three
 little-endian u16s), then the game: the ship (class, fit, each system's
-durability, cargo, fuel, credits, missiles, the run's figures) and
+durability, cargo, fuel, credits, torpedoes, the run's figures) and
 where it is docked, the game time, the traffic (every ship's timetable,
 cargo, hull, arms and grudges), the markets' stocks and the asteroids
 mined.
@@ -1838,10 +1841,10 @@ title screen says which version wrote it.
 - `missions.rs`: the mission boards (bounty hunts, cargo runs, raids),
   the missions on, their screen and their marks on the maps.
 - `yard.rs`: the shipyard's Systems, Weapons & modules and Ordnance tabs:
-  slots and racks picked on the ship, fitting slot by slot, missiles
+  slots and racks picked on the ship, fitting slot by slot, torpedoes
   rack by rack, turrets' rounds.
 - `ship_screen.rs`: the ship screen.
-- `weapons.rs`: missiles (their types, guidance and flight), the lock and
+- `weapons.rs`: torpedoes (their types, guidance and flight), the lock and
   launch, hits, blasts and wreckage.
 - `pds.rs`: point defence turrets and their rounds, and the traffic
   fighting back.

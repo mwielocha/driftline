@@ -52,9 +52,9 @@ impl Loadout {
         match self {
             Loadout::Default => "The cheapest ship there is, a navigation computer and a jump drive Mk1, and 100 credits to your name. Everything else you will have to earn.",
             Loadout::Mining => "A Sokol courier with two drones to mine asteroids for ice and ore and to salvage containers from wrecks. Navigation computer to park in orbit round a rock, targeting computer, jump drive Mk1 and a point defence turret. You start at a mining station.",
-            Loadout::Trading => "A Drayman freighter with a 36 t hold to haul goods between stations. Navigation computer, targeting computer, jump drive Mk2 for longer trade routes, and two point defence turrets against pirates' missiles.",
-            Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a missile bay of Mk3 missiles, two point defence turrets and a drone to salvage the wrecks. Navigation computer Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters. You start at a navy's station.",
-            Loadout::Pirating => "A Kestrel patrol boat out of a pirates' haven: a scanner to see what a ship carries, a jammer against customs, a missile bay of six Mk2s and a point defence turret to take it, a drone to fetch the cargo, and a few tonnes of narcotics to sell where they are outlawed. Navigation computer Mk2 to intercept, jump drive Mk1.",
+            Loadout::Trading => "A Drayman freighter with a 36 t hold to haul goods between stations. Navigation computer, targeting computer, jump drive Mk2 for longer trade routes, and two point defence turrets against pirates' torpedoes.",
+            Loadout::Combat => "A Lancer gunboat, armoured, with six slots: a Mk1 railgun, a torpedo bay of Mk3 torpedoes, two point defence turrets and a drone to salvage the wrecks. Navigation computer Mk2 to intercept ships, targeting computer, jump drive Mk1, Mk2 engines and thrusters. You start at a navy's station.",
+            Loadout::Pirating => "A Kestrel patrol boat out of a pirates' haven: a scanner to see what a ship carries, a jammer against customs, a torpedo bay of six Mk2s and a point defence turret to take it, a drone to fetch the cargo, and a few tonnes of narcotics to sell where they are outlawed. Navigation computer Mk2 to intercept, jump drive Mk1.",
         }
     }
 }

@@ -642,7 +642,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
         crate::weapons::blast_coloured(commands, meshes, materials, now, at, vel, t1, 7.0, 0.45, [14.0, 10.0, 6.0], None);
         if let Some(id) = missile {
             missiles.shoot_down(&mut fx, id, t1);
-            msg.show("Railgun: a missile shot down.");
+            msg.show("Railgun: a torpedo shot down.");
         }
         if let Some(id) = npc {
             let mut rng = Rng::new(rail.rng.next_u64());

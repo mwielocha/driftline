@@ -237,7 +237,7 @@ pub fn autopilot_window(
         }
     }
     let name = match ship.target_ship {
-        Some(id) if crate::weapons::is_missile(id) => "the missile".to_string(),
+        Some(id) if crate::weapons::is_missile(id) => "the torpedo".to_string(),
         Some(id) if crate::player::is_drone(id) => format!("drone {}", crate::player::drone_index(id) + 1),
         Some(id) if crate::weapons::is_crate(id) => "the container".to_string(),
         Some(id) if crate::objects::is_object(id) => crate::objects::name(id),
@@ -1483,7 +1483,7 @@ fn target_window(model: &SystemModel, galaxy: &Galaxy, fleet: &crate::npc::Fleet
         );
     } else if let Some(m) = ship.target_ship.and_then(|id| ship.tracks.iter().find(|m| m.id == id)) {
         let ty = &crate::weapons::MISSILES[m.kind];
-        title = format!("{} MISSILE", ty.name.to_uppercase());
+        title = format!("{} TORPEDO", ty.name.to_uppercase());
         bars.push(("FUEL", (m.fuel / ty.burn) as f32, format!("{:.0} s", m.fuel)));
         use crate::weapons::Side;
         let who = |side: Side| match side {
@@ -1744,7 +1744,7 @@ fn arms(a: &crate::npc::Arms, hostile: bool) -> String {
             })
             .collect();
         let left = if marks.is_empty() { "empty".to_string() } else { marks.join(", ") };
-        parts.push(format!("{} missile bay{} ({left})", a.bays, if a.bays == 1 { "" } else { "s" }));
+        parts.push(format!("{} torpedo bay{} ({left})", a.bays, if a.bays == 1 { "" } else { "s" }));
     }
     if !a.turrets.is_empty() {
         let marks: Vec<String> = a.turrets.iter().map(|m| format!("Mk{m}")).collect();

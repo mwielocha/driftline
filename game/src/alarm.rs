@@ -73,7 +73,7 @@ pub fn update(
         parts.push("UNDER FIRE".into());
     }
     if coming > 0 {
-        parts.push(format!("{coming} MISSILE{} INCOMING", if coming == 1 { "" } else { "S" }));
+        parts.push(format!("{coming} TORPEDO{} INCOMING", if coming == 1 { "" } else { "ES" }));
     }
     if lock && parts.is_empty() {
         parts.push("LOCKED ON".into());

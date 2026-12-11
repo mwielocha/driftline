@@ -287,7 +287,7 @@ pub fn slots(
 fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
     let mk = ship.fit.mk(kind);
     // (several missile bays, of their sizes: told in the line under)
-    let name = if kind == Kind::MissileBay && mk > 0 { "Missile bays".to_string() } else { ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string()) };
+    let name = if kind == Kind::MissileBay && mk > 0 { "Torpedo bays".to_string() } else { ship.fit.current(kind).map_or_else(|| kind.label().to_string(), |m| m.name.to_string()) };
     let what = match kind {
         Kind::Engines => format!("main engine and retros x{:.2}, fuel x{:.2}", crate::modules::engine_k(mk), crate::modules::engine_fuel_k(mk)),
         Kind::Thrusters => {
@@ -303,9 +303,9 @@ fn module_lines(ship: &Ship, kind: Kind) -> (String, String, bool) {
         }
         Kind::MissileBay => {
             let racks: Vec<String> = ship.fit.marks(Kind::MissileBay).iter().map(|&m| format!("{} of {}", crate::modules::mark_label(Kind::MissileBay, m), crate::modules::bay_tubes(m))).collect();
-            if racks.is_empty() { "fires missiles (Enter), once armed".to_string() } else { format!("{} fitted ({}): {} / {} missiles aboard", racks.len(), racks.join(", "), crate::weapons::total(ship), crate::weapons::capacity(ship)) }
+            if racks.is_empty() { "fires torpedoes (Enter), once armed".to_string() } else { format!("{} fitted ({}): {} / {} torpedoes aboard", racks.len(), racks.join(", "), crate::weapons::total(ship), crate::weapons::capacity(ship)) }
         }
-        Kind::Pds => "shoots down missiles, and the locked ship near".to_string(),
+        Kind::Pds => "shoots down torpedoes, and the locked ship near".to_string(),
         Kind::Railgun => "a slug straight ahead (Space, when on)".to_string(),
         Kind::FuelPump => "pumps fuel from the hold into the tank".to_string(),
         Kind::Scanner => format!("scans ships (the Target window): within {}, in {:.0} s", crate::hud::fmt_dist(crate::modules::scan_range(mk.max(1))), crate::modules::scan_secs(mk.max(1))),
