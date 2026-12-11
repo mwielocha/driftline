@@ -11,8 +11,8 @@
 //! - the effects, only the player's own ship's (nothing carries sound in
 //!   space: only what rings through its hull into the cabin's air is
 //!   heard): the engine's roar (rising with the throttle), the
-//!   thrusters' hiss (as hard as they push or turn the ship) and its
-//!   point defence's fire.
+//!   thrusters' hiss (as hard as they push or turn the ship), its point
+//!   defence's fire, and its missiles leaving it.
 //!
 //! Two volumes, music and effects (0 to 10), set in the game menu and
 //! kept in ~/.driftline/sound.txt.
@@ -320,7 +320,7 @@ pub fn loops(
             }
         }
     }
-    for s in Sfx::ALL {
+    for s in Sfx::ALL.into_iter().filter(|s| s.looped()) {
         if !have.contains(&s)
             && let Some(h) = lib.get(Key::Sfx(s))
         {
@@ -364,3 +364,23 @@ mod baked {
         }
     }
 }
+
+/// A missile of the player's leaving the ship: its sound, once (a few at
+/// once at most).
+pub fn launches(mut commands: Commands, lib: Res<Library>, vols: Res<Volumes>, ship: Res<crate::player::Ship>, playing: Query<(), With<OneShot>>, mut seen: Local<Vec<u32>>) {
+    let own: Vec<u32> = ship.tracks.iter().filter(|m| m.owner == Side::Player).map(|m| m.id).collect();
+    let new = own.iter().filter(|id| !seen.contains(id)).count();
+    *seen = own;
+    let master = Volumes::gain(vols.effects);
+    if new == 0 || master <= 0.0 {
+        return;
+    }
+    let Some(h) = lib.get(Key::Sfx(Sfx::Missile)) else { return };
+    for _ in 0..new.min(4usize.saturating_sub(playing.iter().count())) {
+        commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(Sfx::Missile.gain() * master), ..default() }, OneShot));
+    }
+}
+
+/// a sound playing once
+#[derive(Component)]
+pub struct OneShot;

@@ -159,6 +159,7 @@ fn main() {
         .add_systems(Update, devscript::frame_times)
         // the sound: made in the background, played from what happens
         .add_systems(Update, (sound::receive, sound::fight, sound::music, sound::loops).chain())
+        .add_systems(Update, sound::launches.after(weapons::fly).after(sound::receive).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, camera::behind_on_arrival.after(player::hyperspace).before(camera::place).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, npc::contacts.after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (scan::scanning, scan::customs).after(npc::simulate).run_if(in_state(start::AppState::Game)))
