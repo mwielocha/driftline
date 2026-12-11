@@ -425,8 +425,9 @@ pub fn port_number(n: usize) -> Image {
     spray(&c, 31 + n)
 }
 
-/// A docking port's label, lettered plain: "DOCKING PORT n" three times
-/// over along a strip (to run round the port), white on clear.
+/// A docking port's label, painted: "DOCKING PORT n" three times over
+/// along a strip (to run round the port), white on clear, its edges
+/// ragged and the paint worn.
 pub fn port_label(n: usize) -> Image {
     let text: String = (0..3).map(|_| format!("DOCKING PORT {n}   ")).collect();
     let cells = text.chars().count();
@@ -445,6 +446,26 @@ pub fn port_label(n: usize) -> Image {
                     c.line((a.0, a.1 + d), (b.0, b.1 + d), white);
                 }
             }
+        }
+    }
+    // (painted: its edges a little ragged, the paint worn thin in places)
+    let (pw, ph) = (c.w as usize, c.h as usize);
+    let hash = |x: usize, y: usize, k: usize| -> f32 {
+        let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (k as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+        h ^= h >> 31;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 29;
+        (h & 0xFFFF) as f32 / 65535.0
+    };
+    for y in 0..ph {
+        for x in 0..pw {
+            let i = (y * pw + x) * 4;
+            if c.px[i + 3] == 0 {
+                continue;
+            }
+            let wear = 0.55 + 0.45 * hash(x / 5, y / 5, 7 + n);
+            let fleck = if hash(x, y, 3) < 0.08 { 0.3 } else { 1.0 };
+            c.px[i + 3] = (255.0 * (wear * fleck).min(1.0)) as u8;
         }
     }
     c.image()

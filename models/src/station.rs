@@ -66,6 +66,8 @@ pub enum Mat {
     /// a docking port's doors, its seal, and its hazard paint
     Door,
     Rubber,
+    /// a docking port's hatch, its face painted
+    Hatch,
     Hazard,
     /// a cargo container, in one of the CONTAINER colours
     Container(u8),
@@ -861,17 +863,15 @@ impl Builder {
         self.add(Mat::Gold, lathe(&[(0.8, 0.0), (0.8, 0.9)], 32), t);
         // the flange, its face sunk round the doors
         self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.72, 1.3), (0.72, 1.22), (0.0, 1.22)], 32), t);
-        // the airlock: a round door, small, in a dark frame, its two
-        // halves meeting in a seam with a handle either side; a rubber seal
-        // round it standing proud of the face
+        // the airlock: a round hatch in a dark frame, its face painted
+        // (`textures::hatch`), a boss in its middle; a rubber seal round it
+        // standing proud of the face
         let on_face = |z: f32| t.mul_transform(Transform::from_xyz(0.0, 0.0, z).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-        self.add(Mat::Dark, Mesh::from(Cylinder::new(0.44, 0.05)), on_face(1.235));
-        self.add(Mat::Door, Mesh::from(Cylinder::new(0.38, 0.05)), on_face(1.26));
-        self.add(Mat::Dark, Mesh::from(Cuboid::new(0.025, 0.76, 0.02)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.286)));
-        for side in [-1.0f32, 1.0] {
-            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.035, 0.16, 0.03)), t.mul_transform(Transform::from_xyz(side * 0.07, 0.0, 1.295)));
-        }
-        self.add(Mat::Rubber, Mesh::from(Torus::new(0.44, 0.54)), on_face(1.26));
+        self.add(Mat::Dark, Mesh::from(Cylinder::new(0.47, 0.05)), on_face(1.235));
+        self.add(Mat::Door, Mesh::from(Cylinder::new(0.45, 0.05)), on_face(1.26));
+        self.add(Mat::Hatch, Mesh::from(Circle::new(0.45)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.2865)));
+        self.add(Mat::Door, Sphere::new(0.06).mesh().uv(16, 8).scaled_by(Vec3::new(1.0, 1.0, 0.5)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.29)));
+        self.add(Mat::Rubber, Mesh::from(Torus::new(0.47, 0.56)), on_face(1.26));
         // the lamp housings, one each side, between the clamps
         for k in 0..4 {
             let a = k as f32 * FRAC_PI_2;
@@ -1169,6 +1169,12 @@ pub fn build(
                 ..default()
             }),
             Mat::Rubber => surface(materials, [0.05, 0.05, 0.055], 0.0, 0.95),
+            Mat::Hatch => materials.add(StandardMaterial {
+                base_color_texture: Some(images.add(textures::hatch())),
+                metallic: 0.35,
+                perceptual_roughness: 0.5,
+                ..default()
+            }),
             Mat::Door => surface(materials, [0.38, 0.4, 0.43], 0.55, 0.45),
             Mat::Hazard => surface(materials, [0.9, 0.62, 0.08], 0.2, 0.6),
             Mat::Container(i) => {
@@ -1439,13 +1445,11 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
     // and its number, three times round
     let label = images.add(crate::factions::port_label(g.port + 1));
     let paint = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.92, 0.92, 0.88),
-        base_color_texture: Some(label.clone()),
+        // (paint: matt, a little off white, worn)
+        base_color: Color::srgb(0.86, 0.85, 0.8),
+        base_color_texture: Some(label),
         alpha_mode: AlphaMode::Blend,
-        // (a little luminous: it reads in the port's shadow)
-        emissive: LinearRgba::rgb(0.35, 0.35, 0.33),
-        emissive_texture: Some(label),
-        perceptual_roughness: 0.8,
+        perceptual_roughness: 0.95,
         cull_mode: None,
         ..default()
     });

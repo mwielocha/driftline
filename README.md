@@ -398,9 +398,12 @@ cargo containers, docking ports, cupolas, windows lit from inside,
 antennas and flashing lights. The modules are dark, plated hulls (panels,
 seams and rivets), with bands of small windows down their length, a row
 or two each, lit cool white in runs (decks with people in them) and
-dark between. Each docking port has a small round airlock
-door in its middle in a black rubber seal, "DOCKING PORT" and its number
-lettered round the flange outside the seal, and
+dark between. Each docking port has a round airlock hatch
+in its middle in a black rubber seal (its face painted: a dark red band
+and a light rim round it, red and white stripes slanting across a band
+broken by grey panels and latches, a light centre plate with a boss in
+its middle), "DOCKING PORT" and its number painted round the flange
+outside the seal (matt, a little worn), and
 four dark grey clamps hinged round its rim between four floodlights,
 each clamp jointed in the middle, a hydraulic ram along its upper arm,
 stiffeners down its sides, a hose, bolted caps on its joints, a yellow
