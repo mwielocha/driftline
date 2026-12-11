@@ -88,7 +88,7 @@ impl Sfx {
                 let (from, secs) = IMPACTS[(k as usize).min(IMPACTS.len() - 1)];
                 once(include_bytes!("../assets/audio/impact.wav"), from, secs, 0.05)
             }
-            Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.03, 4.0, 0.4), 1.6),
+            Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.1, 6.0, 1.2), 1.4),
             Sfx::Alarm => alarm(),
             // (its rise, its peak (played slow and speeding up through
             // the fall, to reach it at the flash) and a second after)

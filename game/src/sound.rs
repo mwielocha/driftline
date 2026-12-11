@@ -350,12 +350,6 @@ mod tests {
         assert_eq!(Volumes::gain(10), 1.0);
         // the fight's track the louder the harder it is
         assert!(combat_gain(0) == 0.0 && combat_gain(1) < combat_gain(2) && combat_gain(3) == 1.0);
-        // the jump's wind-up: slow at first, full speed at the flash, having
-        // played through to its peak (summed over the fall)
-        assert!((jump_speed(0.0) - 0.25).abs() < 1e-6 && (jump_speed(4.0) - 1.0).abs() < 1e-6);
-        let n = 4000;
-        let played: f32 = (0..n).map(|i| jump_speed((i as f32 + 0.5) / n as f32 * crate::jump_fx::COLLAPSE_SECS)).sum::<f32>() * crate::jump_fx::COLLAPSE_SECS / n as f32;
-        assert!((played - crate::sfx::JUMP_PEAK).abs() < 0.01, "{played}");
     }
 }
 
@@ -393,10 +387,11 @@ pub fn launches(
     playing: Query<(), With<OneShot>>,
     time: Res<Time>,
     jump: Res<crate::jump_fx::JumpSeq>,
+    clock: Res<crate::player::SimClock>,
     mut seen: Local<Vec<u32>>,
     mut hit: Local<(f64, f32)>,
     mut arriving: Local<bool>,
-    mut collapsing: Local<bool>,
+    mut wound: Local<bool>,
     mut last_hit: Local<u8>,
 ) {
     let own: Vec<u32> = ship.tracks.iter().filter(|m| m.owner == Side::Player).map(|m| m.id).collect();
@@ -413,12 +408,19 @@ pub fn launches(
     let arrive = jump.stage == crate::jump_fx::Stage::Arrive;
     let gong = usize::from(arrive && !*arriving);
     *arriving = arrive;
-    // (started so it ends as the screen whites out, at the collapse's end)
-    // (from the start of the fall, played slow and speeding up with it:
-    // `jump_speed`)
+    // (the wind-up started while the drive is still warming, so its peak
+    // comes as the screen whites out at the fall's end: the warm-up's last
+    // seconds, real time, then the fall's; once a jump)
     let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_));
-    let wind_up = usize::from(falling && !*collapsing);
-    *collapsing = falling;
+    let lead = (crate::jump_fx::COLLAPSE_SECS - crate::sfx::JUMP_PEAK) as f64;
+    let warm_end = ship.jump_warm.is_some_and(|(_, ready, _)| (ready - clock.t) / clock.accel.max(1.0) <= lead);
+    let wind_up = usize::from((warm_end || falling) && !*wound);
+    if wind_up > 0 {
+        *wound = true;
+    }
+    if ship.jump_warm.is_none() && !falling {
+        *wound = false;
+    }
     let master = Volumes::gain(vols.effects);
     if master <= 0.0 {
         return;
@@ -436,8 +438,7 @@ pub fn launches(
                 s
             };
             let Some(h) = lib.get(Key::Sfx(s)) else { continue };
-            let speed = if s == Sfx::Jump { jump_speed(0.0) } else { 1.0 };
-            let mut e = commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), speed, ..default() }, OneShot));
+            let mut e = commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), ..default() }, OneShot));
             if s == Sfx::Jump {
                 e.insert(JumpVoice);
             }
@@ -454,24 +455,19 @@ pub struct OneShot;
 #[derive(Component)]
 pub struct JumpVoice;
 
-/// How fast the jump's wind-up plays `t` s into the fall: slow and low
-/// at first, speeding up as space falls in (as the lens does, by a power
-/// of the time), to full speed at the flash, where it has played through
-/// to its peak (`sfx::JUMP_PEAK` s of it).
-pub fn jump_speed(t: f32) -> f32 {
-    let u = (t / crate::jump_fx::COLLAPSE_SECS).clamp(0.0, 1.0);
-    // (played through, the speed's integral over the fall: 4 s x (0.25 +
-    // 0.75 / (k + 1)) = the peak)
-    let k = 0.75 * crate::jump_fx::COLLAPSE_SECS / (crate::sfx::JUMP_PEAK - 0.25 * crate::jump_fx::COLLAPSE_SECS) - 1.0;
-    0.25 + 0.75 * u.powf(k)
-}
-
-/// The wind-up kept in step with the fall, and at full speed after it.
-pub fn jump_voice(jump: Res<crate::jump_fx::JumpSeq>, mut voices: Query<&mut AudioSink, With<JumpVoice>>) {
-    let speed = if matches!(jump.stage, crate::jump_fx::Stage::Collapse(_)) { jump_speed(jump.t) } else { 1.0 };
-    for sink in voices.iter_mut() {
-        if (sink.speed() - speed).abs() > 1e-3 {
-            sink.set_speed(speed);
+/// The wind-up stopped if the jump is called off before the fall (the
+/// drive's warm-up ended by J again, or cut short).
+pub fn jump_voice(mut commands: Commands, time: Res<Time>, ship: Res<crate::player::Ship>, jump: Res<crate::jump_fx::JumpSeq>, voices: Query<Entity, With<JumpVoice>>, mut idle: Local<f32>) {
+    // (no jump going for a moment, not just between the warm-up's end and
+    // the fall's start)
+    if ship.jump_warm.is_none() && jump.stage == crate::jump_fx::Stage::Idle {
+        *idle += time.delta_secs();
+    } else {
+        *idle = 0.0;
+    }
+    if *idle > 0.3 {
+        for e in voices.iter() {
+            commands.entity(e).despawn();
         }
     }
 }
