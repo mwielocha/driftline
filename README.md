@@ -336,6 +336,8 @@ Flight window says the ship is lined up to brake, so a burn on W slows it down.
 
 The autopilot (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
+As it turns round to brake, time drops to x1 so you see it ("turning
+round to brake for ..."); speed it up again whenever you like.
 At a station it stops within docking range and docks; at a planet or
 moon it stops at a quarter of the radius above the surface and goes
 into a circular orbit (an asteroid: a little further out, as it is
