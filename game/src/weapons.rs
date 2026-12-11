@@ -818,14 +818,6 @@ pub fn input(
     });
 }
 
-impl Blast {
-    /// where it went off (at game time `t`), and how big, m (for its
-    /// sound)
-    pub fn heard(&self, t: f64) -> (DVec3, f32) {
-        (self.pos + self.vel * (t - self.at), self.size)
-    }
-}
-
 /// Spawn a white blast of `size` m at `pos`.
 #[allow(clippy::too_many_arguments)]
 fn blast(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, now: f32, pos: DVec3, vel: DVec3, at: f64, size: f32, secs: f32) {

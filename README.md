@@ -1664,11 +1664,11 @@ or the target ship itself.
 
 ## Sound and music
 
-The music in flight and the effects but two are made by the game's own
-synthesiser (`synth.rs`) as it starts, in the background (each plays
-once it is ready, a few seconds in). Three royalty-free recordings are
-baked into the game (`game/assets/audio`): the fight's techno track, the
-engine's roar and the point defence's fire.
+The music in flight is made by the game's own synthesiser (`synth.rs`) as
+it starts, in the background (it plays once it is ready, a few seconds
+in). Three royalty-free recordings are baked into the game
+(`game/assets/audio`): the fight's techno track, the engine's roar and
+the point defence's fire.
 
 - **Music.** *Drift*, in flight, docked and on the title screen: a cloud
   of voices, each moving a semitone at a time within a cluster that
@@ -1681,13 +1681,9 @@ engine's roar and the point defence's fire.
   turrets fire, full with missiles coming at you or the hull hit.
   *Drift* fades out under it, and comes back a little while after the
   fight eases. Each picks up where it left off.
-- **Effects.** The engine's roar (louder and a little higher with the
-  throttle; the recording's steady part looped) and the thrusters' hiss;
-  the point defence's fire (yours, and others' by how near); missiles
-  away; blasts, by their size and how near; hits on the hull; the
-  railgun; docking clamps and leaving; the jump; the warning's two tones
-  (as it comes up, and every few seconds while missiles are coming; and
-  the autopilot's COURSE BLOCKED); a click on anything clickable.
+- **Effects.** Two, both from the recordings, their steady parts looped:
+  the engine's roar (louder and a little higher with the throttle), and
+  the point defence's fire (yours, and others' by how near).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
   Up / Down picks one, Left / Right turns it down or up, or click its bar
   or its - and +. Kept in `~/.driftline/sound.txt`.
