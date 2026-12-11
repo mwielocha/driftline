@@ -341,7 +341,8 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
                 t.spawn(Node { column_gap: Val::Px(8.0), ..default() }).with_children(|b| {
                     for (label, step) in [("< Previous", -1i32), ("Next >", 1), ("Close (Esc)", 0)] {
                         b.spawn((
-                            Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)), border: UiRect::all(Val::Px(1.0)), ..default() },
+                            // (Previous and Next one width, their words in the middle)
+                            Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)), border: UiRect::all(Val::Px(1.0)), width: if step != 0 { Val::Px(120.0) } else { Val::Auto }, justify_content: JustifyContent::Center, ..default() },
                             BorderColor::all(GREEN.with_alpha(0.7)),
                             BackgroundColor(Color::srgba(0.0, 0.08, 0.04, 0.95)),
                         ))
