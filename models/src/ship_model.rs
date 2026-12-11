@@ -1338,7 +1338,7 @@ fn build_modular(
                 // alone)
                 let gun = commands.spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_arc(Vec3::Y, out)), Visibility::Inherited)).id();
                 commands.entity(root).add_child(gun);
-                build_railgun(commands, gun, meshes, materials, mk);
+                build_railgun(commands, gun, meshes, materials, mk, Some((root, i)));
             }
             Kind::Pds => {
                 let (pivot, out) = turret_mount(f, slot);
@@ -1415,147 +1415,212 @@ pub fn rail_muzzle(mk: u8) -> f32 {
     RAIL_MUZZLE * rail_scale(mk)
 }
 
+/// A railgun's barrel, which slides back when it fires (the recoil: the
+/// game moves it): the model it is on and which of its railguns it is.
+#[derive(Component)]
+pub struct RailBarrel {
+    pub owner: Entity,
+    pub gun: usize,
+    /// when it last fired (s, the app's clock)
+    pub fired: f32,
+}
+
+/// how far a railgun's barrel slides back firing, against its length
+pub const RAIL_RECOIL: f32 = 0.42;
+
 /// A railgun under `parent`, its up +Y (out from the hull), its barrel
-/// forward along -Z, its trunnions at the origin: a heavy gun on the point
-/// defence turrets' mount, set under its forward third. An armoured
-/// housing with a sloped glacis and flared side plates, cooling fins along
-/// its back, a rangefinder on top; behind it the breech; and out of its
-/// front its one barrel, a rail barrel (a box beam, the bore's slot down
-/// it) ending in a vented muzzle shroud. Better marks are bigger and have
-/// more to them: two clamps on a Mk1's barrel, four on a Mk2's, six on a
-/// Mk3's; a Mk1's capacitors in a plain box beside the breech, a Mk2's and
-/// Mk3's banks of drums, a Mk3's with power conduits to the barrel; a
-/// Mk2's cooling fins along the barrel, a Mk3's augmenter rails down its
+/// forward along -Z, its trunnions at the origin, in the manner of the
+/// great railway guns: a heavy carriage on the point defence turrets'
+/// mount, a long round barrel out of it. The carriage: a wide lower deck
+/// with walkways down its sides behind railings, the cradle over it
+/// holding the barrel at its trunnions, recuperator cylinders under the
+/// barrel's root, cabinets and lockers on the decks, ladders up its back,
+/// two lattice masts at its back corners. The barrel (its own entity,
+/// `RailBarrel`, recoiling): a breech ring at the back, a thick jacket
+/// through the cradle, stepped down to a long tube tapering a little to a
+/// muzzle collar, its bore dark. Better marks are bigger and have more
+/// to them: two bands round a Mk1's tube, four round a Mk2's, six round a
+/// Mk3's; a Mk1's capacitors in a plain locker, a Mk2's and Mk3's banks
+/// of drums on the decks, a Mk3's with power conduits to the cradle; a
+/// Mk2's cooling rings along the tube, a Mk3's augmenter rails down its
 /// sides on standoffs; Vanguard's Lance a Mk3 with copper field coils
-/// wound round the barrel. Its mark as bands on the side plates.
-pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, raw: u8) {
-    // (Vanguard's Lance: a Mk3's three barrels, bigger, ringed with field
-    // coils in the faction's colour)
+/// wound round the tube. Its mark as bands on the cradle's sides.
+/// `owner`: the model it is on, and which of its railguns it is (for the
+/// recoil).
+pub fn build_railgun(commands: &mut Commands, parent: Entity, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, raw: u8, owner: Option<(Entity, usize)>) {
     let raw = raw.max(1);
     let mk = raw.clamp(1, 3);
     let s = rail_scale(raw);
     let g = commands.spawn((Transform::from_scale(Vec3::splat(s)), Visibility::Inherited)).id();
     commands.entity(parent).add_child(g);
-    // its mount, the point defence turrets', under the housing a third of
-    // the gun's length from its back (the breech's end at 1.22, the
-    // muzzle at -3)
+    // its mount, the point defence turrets', under the carriage
     let mount = commands.spawn((Transform::from_xyz(0.0, -RAIL_PYLON, -0.19), Visibility::Inherited)).id();
     commands.entity(g).add_child(mount);
     build_turret_mount(commands, mount, meshes, materials);
-    let armour = mat(materials, [0.3, 0.32, 0.31], 0.4, 0.6);
+    let armour = mat(materials, [0.27, 0.3, 0.3], 0.45, 0.6);
+    let pale = mat(materials, [0.38, 0.41, 0.41], 0.4, 0.62);
     let dark = mat(materials, [0.1, 0.1, 0.11], 0.6, 0.45);
-    let barrel_m = mat(materials, [0.22, 0.23, 0.24], 0.8, 0.38);
-    let glass = mat(materials, [0.02, 0.03, 0.05], 0.9, 0.05);
-    // (its mark's colour, painted on: nothing on it glows)
+    let barrel_m = mat(materials, [0.33, 0.37, 0.37], 0.75, 0.42);
+    let deck_m = mat(materials, [0.42, 0.33, 0.24], 0.2, 0.8);
     let tc = crate::modules::trim(Kind::Railgun, raw);
     let stripe = mat(materials, tc, 0.3, 0.5);
     let copper = mat(materials, [0.62, 0.38, 0.2], 0.9, 0.4);
-    let mut add = |commands: &mut Commands, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
+    let metal = mat(materials, [0.55, 0.57, 0.6], 0.85, 0.35);
+    let bore = materials.add(StandardMaterial { base_color: Color::srgb(0.02, 0.02, 0.02), perceptual_roughness: 0.9, double_sided: true, cull_mode: None, ..default() });
+    // the barrel's own entity, at the trunnions: it slides back along +Z
+    let barrel = commands.spawn((Transform::default(), Visibility::Inherited)).id();
+    commands.entity(g).add_child(barrel);
+    if let Some((o, gun)) = owner {
+        commands.entity(barrel).insert(RailBarrel { owner: o, gun, fired: f32::NEG_INFINITY });
+    }
+    let mut add_to = |commands: &mut Commands, to: Entity, mesh: Mesh, m: &Handle<StandardMaterial>, tr: Transform| {
         let e = commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(m.clone()), tr, NotShadowCaster)).id();
-        commands.entity(g).add_child(e);
+        commands.entity(to).add_child(e);
     };
     let along = Quat::from_rotation_x(FRAC_PI_2);
-    let metal = mat(materials, [0.55, 0.57, 0.6], 0.85, 0.35);
-    let w = 0.5 + 0.06 * (mk - 1) as f32;
-    // the housing: its body, from a little ahead of the trunnions back
-    // past the mount; a sloped glacis over its front; side plates flared
-    // out; the trunnion caps
-    let (front, back) = (-0.55f32, 0.75f32);
-    let mid = (front + back) * 0.5;
-    add(commands, Mesh::from(Cuboid::new(w, 0.42, back - front)), &armour, Transform::from_xyz(0.0, 0.0, mid));
-    add(commands, Mesh::from(Cuboid::new(w - 0.04, 0.06, 0.5)), &armour, Transform::from_xyz(0.0, 0.18, front + 0.12).with_rotation(Quat::from_rotation_x(-0.45)));
+    let bx = |c: &mut Commands, add_to: &mut dyn FnMut(&mut Commands, Entity, Mesh, &Handle<StandardMaterial>, Transform), m: &Handle<StandardMaterial>, size: Vec3, at: Vec3| {
+        add_to(c, g, Mesh::from(Cuboid::new(size.x, size.y, size.z)), m, Transform::from_translation(at));
+    };
+    let w = 0.5 + 0.05 * (mk - 1) as f32;
+    // ---- the carriage
+    // the lower deck: a long wide block, its walkway plates out each side
+    let (dz0, dz1) = (-0.75f32, 1.15f32);
+    let (dmid, dlen) = ((dz0 + dz1) * 0.5, dz1 - dz0);
+    let dy = -0.34;
+    bx(commands, &mut add_to, &armour, Vec3::new(w + 0.16, 0.2, dlen), Vec3::new(0.0, dy, dmid));
+    bx(commands, &mut add_to, &dark, Vec3::new(w + 0.2, 0.04, dlen + 0.04), Vec3::new(0.0, dy - 0.1, dmid));
     for side in [-1.0f32, 1.0] {
-        add(commands, Mesh::from(Cuboid::new(0.04, 0.48, back - front + 0.1)), &armour, Transform::from_xyz(side * (w * 0.5 + 0.03), -0.01, mid).with_rotation(Quat::from_rotation_z(side * 0.12)));
-        add(commands, Mesh::from(Cylinder::new(0.12, 0.07)), &dark, Transform::from_xyz(side * (w * 0.5 + 0.08), 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
-        for k in 0..mk {
-            add(commands, Mesh::from(Cuboid::new(0.012, 0.3, 0.05)), &stripe, Transform::from_xyz(side * (w * 0.5 + 0.06), 0.0, 0.35 + k as f32 * 0.08).with_rotation(Quat::from_rotation_z(side * 0.12)));
+        let x = side * (w * 0.5 + 0.2);
+        // (the walkway, and its railing: posts and a top rail)
+        bx(commands, &mut add_to, &deck_m, Vec3::new(0.18, 0.02, dlen - 0.1), Vec3::new(x, dy + 0.06, dmid));
+        let xr = side * (w * 0.5 + 0.28);
+        let posts = 8;
+        for k in 0..posts {
+            let z = dz0 + 0.1 + (dlen - 0.2) * k as f32 / (posts - 1) as f32;
+            bx(commands, &mut add_to, &metal, Vec3::new(0.012, 0.16, 0.012), Vec3::new(xr, dy + 0.15, z));
+        }
+        for h in [0.15f32, 0.23] {
+            bx(commands, &mut add_to, &metal, Vec3::new(0.012, 0.012, dlen - 0.18), Vec3::new(xr, dy + h, dmid));
+        }
+        // lockers and cabinets along the walkway, against the cradle
+        for (k, (len, hgt)) in [(0.22f32, 0.14f32), (0.14, 0.1), (0.26, 0.16), (0.12, 0.12)].iter().enumerate() {
+            let z = dz0 + 0.25 + k as f32 * 0.42 + if side > 0.0 { 0.1 } else { 0.0 };
+            let at = Vec3::new(side * (w * 0.5 + 0.1), dy + 0.07 + hgt * 0.5, z);
+            bx(commands, &mut add_to, if k % 2 == 0 { &pale } else { &armour }, Vec3::new(0.12, *hgt, *len), at);
+            bx(commands, &mut add_to, &dark, Vec3::new(0.005, hgt * 0.6, len * 0.7), at + Vec3::X * side * 0.062);
         }
     }
-    // cooling fins across its back half
-    for k in 0..6 {
-        add(commands, Mesh::from(Cuboid::new(w - 0.1, 0.07, 0.025)), &dark, Transform::from_xyz(0.0, 0.245, 0.1 + k as f32 * 0.1));
+    // the cradle over the deck, its front sloped; the trunnion hubs; the
+    // mark's bands on its sides
+    let (front, back) = (-0.5f32, 0.62f32);
+    let mid = (front + back) * 0.5;
+    bx(commands, &mut add_to, &armour, Vec3::new(w, 0.4, back - front), Vec3::new(0.0, 0.0, mid));
+    add_to(commands, g, Mesh::from(Cuboid::new(w - 0.04, 0.05, 0.36)), &armour, Transform::from_xyz(0.0, 0.17, front + 0.08).with_rotation(Quat::from_rotation_x(-0.5)));
+    bx(commands, &mut add_to, &pale, Vec3::new(w * 0.6, 0.12, 0.3), Vec3::new(0.0, 0.26, 0.25));
+    for side in [-1.0f32, 1.0] {
+        add_to(commands, g, Mesh::from(Cylinder::new(0.14, 0.08)), &dark, Transform::from_xyz(side * (w * 0.5 + 0.04), 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+        add_to(commands, g, Mesh::from(Cylinder::new(0.07, 0.1)), &metal, Transform::from_xyz(side * (w * 0.5 + 0.07), 0.0, 0.0).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+        for k in 0..mk {
+            bx(commands, &mut add_to, &stripe, Vec3::new(0.012, 0.28, 0.05), Vec3::new(side * (w * 0.5 + 0.004), 0.0, 0.3 + k as f32 * 0.08));
+        }
+        // (rivet lines along it)
+        for k in 0..6 {
+            bx(commands, &mut add_to, &dark, Vec3::new(0.01, 0.02, 0.02), Vec3::new(side * (w * 0.5 + 0.004), 0.15, front + 0.15 + k as f32 * 0.17));
+        }
     }
-    // the rangefinder on top, to one side
-    add(commands, Mesh::from(Cuboid::new(0.12, 0.1, 0.22)), &dark, Transform::from_xyz(-w * 0.3, 0.28, -0.1));
-    add(commands, Mesh::from(Cylinder::new(0.03, 0.01)), &glass, Transform::from_xyz(-w * 0.3, 0.28, -0.215).with_rotation(along));
-    // the breech behind
-    add(commands, Mesh::from(Cuboid::new(w - 0.1, 0.34, 0.45)), &armour, Transform::from_xyz(0.0, 0.0, back + 0.22));
-    add(commands, Mesh::from(Cuboid::new(w - 0.16, 0.28, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, back + 0.47));
-    // Mk2 on: capacitor banks beside the breech, drums in a frame (a
-    // Mk3's longer)
+    // the recuperators: two cylinders under the barrel's root
+    for side in [-1.0f32, 1.0] {
+        add_to(commands, g, Mesh::from(Cylinder::new(0.06, 0.9)), &metal, Transform::from_xyz(side * 0.1, -0.22, front - 0.15).with_rotation(along));
+        add_to(commands, g, Mesh::from(Cylinder::new(0.075, 0.06)), &dark, Transform::from_xyz(side * 0.1, -0.22, front - 0.58).with_rotation(along));
+    }
+    // ladders up the back, either side of the breech's run
+    for side in [-1.0f32, 1.0] {
+        let x = side * (w * 0.5 - 0.06);
+        let z = dz1 - 0.02;
+        for rx in [-0.05f32, 0.05] {
+            bx(commands, &mut add_to, &metal, Vec3::new(0.012, 0.5, 0.012), Vec3::new(x + rx, dy + 0.3, z));
+        }
+        for k in 0..5 {
+            bx(commands, &mut add_to, &metal, Vec3::new(0.1, 0.01, 0.01), Vec3::new(x, dy + 0.1 + k as f32 * 0.09, z));
+        }
+    }
+    // two lattice masts at the back corners
+    for side in [-1.0f32, 1.0] {
+        let (x, z) = (side * (w * 0.5 + 0.12), dz1 - 0.12);
+        let (y0, y1) = (dy + 0.1, 0.55);
+        for (cx, cz) in [(-0.04f32, -0.04f32), (0.04, -0.04), (0.04, 0.04), (-0.04, 0.04)] {
+            bx(commands, &mut add_to, &dark, Vec3::new(0.012, y1 - y0, 0.012), Vec3::new(x + cx, (y0 + y1) * 0.5, z + cz));
+        }
+        for k in 0..5 {
+            let y = y0 + (y1 - y0) * k as f32 / 4.0;
+            bx(commands, &mut add_to, &dark, Vec3::new(0.09, 0.01, 0.09), Vec3::new(x, y, z));
+        }
+        bx(commands, &mut add_to, &pale, Vec3::new(0.12, 0.05, 0.12), Vec3::new(x, y1 + 0.02, z));
+    }
+    // Mk2 on: capacitor banks on the walkways' back ends, drums in a frame
+    // (a Mk3's longer); a Mk1's in a plain locker
     let caps = if mk >= 2 { mk as usize + 1 } else { 0 };
     for side in [-1.0f32, 1.0] {
+        let x = side * (w * 0.5 + 0.17);
         if caps == 0 {
-            // (a Mk1: one plain box of them)
-            add(commands, Mesh::from(Cuboid::new(0.2, 0.3, 0.45)), &armour, Transform::from_xyz(side * (w * 0.5 + 0.14), -0.04, back + 0.1));
+            bx(commands, &mut add_to, &armour, Vec3::new(0.16, 0.2, 0.3), Vec3::new(x, dy + 0.17, dz1 - 0.35));
             continue;
         }
-        let x = side * (w * 0.5 + 0.17);
-        add(commands, Mesh::from(Cuboid::new(0.26, 0.04, 0.16 * caps as f32 + 0.06)), &dark, Transform::from_xyz(x, -0.2, back + 0.05));
         for k in 0..caps {
-            let z = back - 0.08 * caps as f32 + 0.16 * k as f32 + 0.13;
-            add(commands, Mesh::from(Cylinder::new(0.08, 0.32)), &metal, Transform::from_xyz(x, -0.03, z));
-            add(commands, Mesh::from(Cylinder::new(0.085, 0.03)), &stripe, Transform::from_xyz(x, 0.11, z));
+            let z = dz1 - 0.2 - 0.13 * k as f32;
+            add_to(commands, g, Mesh::from(Cylinder::new(0.055, 0.22)), &metal, Transform::from_xyz(x, dy + 0.18, z));
+            add_to(commands, g, Mesh::from(Cylinder::new(0.058, 0.025)), &stripe, Transform::from_xyz(x, dy + 0.27, z));
         }
-        // Mk3: a power conduit from the bank to the barrel's root
         if mk >= 3 {
-            let (m, t) = beam(Vec3::new(x, 0.1, back - 0.2), Vec3::new(side * 0.16, 0.05, front - 0.25), 0.03);
-            add(commands, m, &dark, t);
+            let (m, t) = beam(Vec3::new(x, dy + 0.28, dz1 - 0.3), Vec3::new(side * w * 0.5, 0.1, back - 0.1), 0.025);
+            add_to(commands, g, m, &dark, t);
         }
     }
-    // the recoil cylinder under the housing's front
-    add(commands, Mesh::from(Cylinder::new(0.06, 0.6)), &dark, Transform::from_xyz(0.0, -0.24, front + 0.1).with_rotation(along));
-    // the barrel: one rail barrel, a box beam from the housing to the
-    // muzzle, the bore's slot dark down its front and back faces
+    // ---- the barrel (recoiling)
     let muzzle = RAIL_MUZZLE;
-    let (bw, bh) = (0.2 + 0.02 * mk as f32, 0.24);
-    let (b0, b1) = (-muzzle + 0.35, front + 0.05);
-    let blen = b1 - b0;
-    let bmid = (b0 + b1) * 0.5;
-    add(commands, Mesh::from(Cuboid::new(bw, bh, blen)), &barrel_m, Transform::from_xyz(0.0, 0.0, bmid));
-    for y in [bh * 0.5 + 0.002, -bh * 0.5 - 0.002] {
-        add(commands, Mesh::from(Cuboid::new(0.04, 0.004, blen - 0.1)), &dark, Transform::from_xyz(0.0, y, bmid));
-    }
-    // its clamps, more with the mark
+    let k = 1.0 + 0.06 * (mk - 1) as f32;
+    let lathe_to = |c: &mut Commands, add_to: &mut dyn FnMut(&mut Commands, Entity, Mesh, &Handle<StandardMaterial>, Transform), m: &Handle<StandardMaterial>, prof: &[(f32, f32)]| {
+        add_to(c, barrel, lathe(prof, 28), m, Transform::default());
+    };
+    // the breech ring at the back, the jacket through the cradle, the step
+    // down to the tube, the tube, the muzzle collar and the bore
+    lathe_to(commands, &mut add_to, &barrel_m, &[(0.0, 0.92), (0.19 * k, 0.92), (0.2 * k, 0.88), (0.2 * k, 0.6), (0.165 * k, 0.56)]);
+    lathe_to(commands, &mut add_to, &dark, &[(0.165 * k, 0.56), (0.165 * k, 0.5)]);
+    lathe_to(commands, &mut add_to, &barrel_m, &[(0.16 * k, 0.5), (0.16 * k, -1.05), (0.15 * k, -1.12), (0.128 * k, -1.18)]);
+    lathe_to(commands, &mut add_to, &barrel_m, &[(0.128 * k, -1.18), (0.112 * k, -muzzle + 0.2)]);
+    lathe_to(commands, &mut add_to, &barrel_m, &[(0.112 * k, -muzzle + 0.2), (0.135 * k, -muzzle + 0.16), (0.135 * k, -muzzle), (0.07 * k, -muzzle)]);
+    lathe_to(commands, &mut add_to, &bore, &[(0.07 * k, -muzzle), (0.07 * k, -muzzle + 0.25), (0.0, -muzzle + 0.25)]);
+    // bands round the tube, more with the mark
     let n = [2usize, 4, 6, 6][(raw.min(4) - 1) as usize];
-    for k in 0..n {
-        let z = b0 + 0.25 + (blen - 0.5) * k as f32 / (n - 1) as f32;
-        add(commands, Mesh::from(Cuboid::new(bw + 0.06, bh + 0.06, 0.07)), &dark, Transform::from_xyz(0.0, 0.0, z));
+    for i in 0..n {
+        let z = -1.35 - (muzzle - 1.75) * i as f32 / (n - 1).max(1) as f32;
+        let r = (0.128 + (0.112 - 0.128) * (-z - 1.18) / (muzzle - 1.38)) * k;
+        lathe_to(commands, &mut add_to, &dark, &[(r + 0.012, z + 0.03), (r + 0.012, z - 0.03)]);
     }
-    // Mk2 on: cooling fins along its top
+    // Mk2 on: cooling rings along the tube's first half
     if mk >= 2 {
-        for k in 0..(2 * mk as usize + 2) {
-            let z = b0 + 0.4 + (blen * 0.55) * k as f32 / (2 * mk as usize + 1) as f32;
-            add(commands, Mesh::from(Cuboid::new(bw - 0.04, 0.06, 0.02)), &dark, Transform::from_xyz(0.0, bh * 0.5 + 0.03, z));
+        for i in 0..(2 * mk as usize + 2) {
+            let z = -1.25 - 0.09 * i as f32;
+            add_to(commands, barrel, Mesh::from(Torus::new(0.12 * k, 0.15 * k)), &dark, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
         }
     }
     // Mk3: augmenter rails down its sides, on standoffs
     if mk >= 3 {
         for side in [-1.0f32, 1.0] {
-            let x = side * (bw * 0.5 + 0.07);
-            add(commands, Mesh::from(Cuboid::new(0.035, 0.12, blen - 0.3)), &metal, Transform::from_xyz(x, 0.0, bmid));
-            for k in 0..4 {
-                let z = b0 + 0.3 + (blen - 0.6) * k as f32 / 3.0;
-                add(commands, Mesh::from(Cuboid::new(0.07, 0.04, 0.04)), &dark, Transform::from_xyz(side * (bw * 0.5 + 0.035), 0.0, z));
+            let x = side * 0.17 * k;
+            let (z0, z1) = (-1.3, -muzzle + 0.35);
+            add_to(commands, barrel, Mesh::from(Cuboid::new(0.03, 0.08, z0 - z1)), &metal, Transform::from_xyz(x, 0.0, (z0 + z1) * 0.5));
+            for i in 0..4 {
+                let z = z0 + (z1 - z0) * i as f32 / 3.0;
+                add_to(commands, barrel, Mesh::from(Cuboid::new(0.06, 0.03, 0.03)), &dark, Transform::from_xyz(side * 0.14 * k, 0.0, z));
             }
         }
     }
-    // the muzzle shroud, vented (bigger with the mark)
-    let sw = bw + 0.08 + 0.03 * mk as f32;
-    add(commands, Mesh::from(Cuboid::new(sw, bh + 0.08, 0.35)), &dark, Transform::from_xyz(0.0, 0.0, -muzzle + 0.17));
-    for k in 0..mk {
-        let z = -muzzle + 0.06 + k as f32 * 0.09;
-        for side in [-1.0f32, 1.0] {
-            add(commands, Mesh::from(Cuboid::new(0.01, bh - 0.04, 0.04)), &barrel_m, Transform::from_xyz(side * (sw * 0.5 + 0.004), 0.0, z));
-        }
-    }
-    // Vanguard's Lance: copper field coils wound round the barrel, ahead
-    // of the housing, each in a dark clamp
+    // Vanguard's Lance: copper field coils wound round the tube
     if raw > 3 {
-        for k in 0..5 {
-            let z = -0.95 - k as f32 * 0.32;
-            add(commands, Mesh::from(Torus::new(0.17, 0.25)), &copper, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
-            add(commands, Mesh::from(Cuboid::new(0.08, 0.5, 0.05)), &dark, Transform::from_xyz(0.0, 0.0, z));
+        for i in 0..5 {
+            let z = -1.3 - i as f32 * 0.3;
+            add_to(commands, barrel, Mesh::from(Torus::new(0.14 * k, 0.21 * k)), &copper, Transform::from_xyz(0.0, 0.0, z).with_rotation(along));
         }
     }
 }

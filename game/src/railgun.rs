@@ -169,6 +169,55 @@ pub struct RailFill(usize);
 #[derive(Component)]
 pub struct RailImage(usize);
 
+/// Railguns fired this frame, whose barrels kick back: the ship (None:
+/// the player's) and which of its guns.
+#[derive(Resource, Default)]
+pub struct Kicks(pub Vec<(Option<u32>, usize)>);
+
+/// how long the barrel takes to slam back, and to run out again, s
+const KICK_BACK: f32 = 0.05;
+const RUN_OUT: f32 = 1.1;
+
+/// The recoil: a railgun's barrel, fired, slams back along its cradle
+/// and runs out again, slowing as it comes home.
+pub fn recoil(
+    time: Res<Time>,
+    mut kicks: ResMut<Kicks>,
+    own: Query<Entity, With<crate::ship_model::ShipModel>>,
+    npcs: Query<(Entity, &crate::npc::NpcModel)>,
+    mut barrels: Query<(&mut crate::ship_model::RailBarrel, &mut Transform)>,
+) {
+    let now = time.elapsed_secs();
+    for (who, gun) in kicks.0.drain(..) {
+        let model = match who {
+            None => own.iter().next(),
+            Some(id) => npcs.iter().find(|(_, n)| n.0 == id).map(|(e, _)| e),
+        };
+        let Some(model) = model else { continue };
+        for (mut b, _) in barrels.iter_mut() {
+            if b.owner == model && b.gun == gun {
+                b.fired = now;
+            }
+        }
+    }
+    for (b, mut tr) in barrels.iter_mut() {
+        let u = now - b.fired;
+        let back = if u < KICK_BACK {
+            u / KICK_BACK
+        } else if u < KICK_BACK + RUN_OUT {
+            let v = (u - KICK_BACK) / RUN_OUT;
+            // (eased: quick at first, settling home)
+            1.0 - v * v * (3.0 - 2.0 * v)
+        } else {
+            0.0
+        };
+        let z = back * crate::ship_model::RAIL_RECOIL;
+        if (tr.translation.z - z).abs() > 1e-4 {
+            tr.translation.z = z;
+        }
+    }
+}
+
 /// where the ship's railgun `i`'s muzzle is, in its own frame
 fn muzzle(ship: &Ship, i: usize) -> Vec3 {
     let Design::Modular(f) = &CLASSES[ship.class].design;
@@ -336,7 +385,7 @@ pub struct RailPct(usize);
 /// Charge the railguns, and fire them (Space, or Fire): one gun a shot,
 /// round they go: the next one on and charged after the last fired.
 #[allow(clippy::too_many_arguments)]
-pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>, mut last_t: Local<f64>) {
+pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, mut ship: ResMut<Ship>, mut rail: ResMut<Rail>, mut msg: ResMut<Message>, mut last_t: Local<f64>, mut kicks: ResMut<Kicks>) {
     let marks: Vec<u8> = ship.fit.marks(crate::modules::Kind::Railgun).to_vec();
     let n = marks.len().min(GUNS);
     let dt = (clock.t - *last_t).clamp(0.0, 60.0);
@@ -369,11 +418,11 @@ pub fn fire(mut fx: Fx, keys: Res<ButtonInput<KeyCode>>, clock: Res<SimClock>, m
     }
     let gun = ready[0];
     rail.next = (gun + 1) % n;
-    fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, vec![gun], t);
+    fire_guns(&mut fx, &mut ship, &mut rail, &mut msg, &marks, vec![gun], t, &mut kicks);
 }
 
 /// Fire railguns `guns` now: their slugs away, their blasts, the kick.
-fn fire_guns(fx: &mut Fx, ship: &mut Ship, rail: &mut Rail, msg: &mut Message, marks: &[u8], guns: Vec<usize>, t: f64) {
+fn fire_guns(fx: &mut Fx, ship: &mut Ship, rail: &mut Rail, msg: &mut Message, marks: &[u8], guns: Vec<usize>, t: f64, kicks: &mut Kicks) {
     let fwd = ship.rot * DVec3::NEG_Z;
     let mut fired = 0;
     let mut said = None;
@@ -424,8 +473,9 @@ fn fire_guns(fx: &mut Fx, ship: &mut Ship, rail: &mut Rail, msg: &mut Message, m
                 crate::world::SystemEntity,
             ));
         }
-        // the kick
+        // the kick, and the barrel slamming back
         ship.vel -= fwd * RECOIL;
+        kicks.0.push((None, i));
         fired += 1;
     }
     msg.show(match (fired, said) {
@@ -461,7 +511,7 @@ const NPC_RAIL_AIM: f64 = 0.012;
 /// traffic, missiles; a warship's: the player). Warships hunting the
 /// player fire their railguns at it, their noses on it.
 #[allow(clippy::too_many_arguments)]
-pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missiles: ResMut<Missiles>, mut fleet: ResMut<crate::npc::Fleet>, mut model: ResMut<SystemModel>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>) {
+pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missiles: ResMut<Missiles>, mut fleet: ResMut<crate::npc::Fleet>, mut model: ResMut<SystemModel>, mut ship: ResMut<Ship>, mut msg: ResMut<Message>, mut kicks: ResMut<Kicks>) {
     if rail.system != model.index {
         rail.system = model.index;
         rail.slugs.clear();
@@ -509,6 +559,7 @@ pub fn fly(mut fx: Fx, clock: Res<SimClock>, mut rail: ResMut<Rail>, mut missile
             let Fx { commands, meshes, materials, .. } = &mut fx;
             spawn_slug_fx(commands, meshes, materials, sid);
             crate::weapons::blast_coloured(commands, meshes, materials, now, at, v, t1, 1.2, 0.25, [16.0, 13.0, 9.0], None);
+            kicks.0.push((Some(id), 0));
             msg.show(format!("RAILGUN: {name} fires at you!"));
             ship.fired_on(t1, format!("{name}'s railgun"));
         }

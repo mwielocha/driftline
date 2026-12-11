@@ -1147,18 +1147,23 @@ YOU. When the ten minutes are up it goes on its way.
 
 Railguns (an external slot each, as many as there are slots) are heavy
 guns on pylons over their ports, on the same mount as the point defence
-turrets', set under the gun a third of its length from the back: an
-armoured housing with a sloped glacis and flared side plates, cooling
-fins along its back and a rangefinder on top, the breech behind, and out
-of its front one barrel (it fires one slug), a rail barrel: a box beam,
-the bore's slot down it, ending in a vented muzzle shroud. Better marks
-are bigger and have more to them: two clamps on a Mk1's barrel, four on
-a Mk2's, six on a Mk3's; a Mk1's capacitors in a plain box beside the
-breech, a Mk2's and a Mk3's banks of drums (a Mk3's with power conduits
-to the barrel); a Mk2's cooling fins along the barrel, a Mk3's augmenter
-rails down its sides on standoffs; Vanguard's Lance with copper field
-coils wound round its barrel. The mark shows as bands painted on the
-housing's sides (marks are paint everywhere: nothing glows but a firing
+turrets', in the manner of the great railway guns: a heavy carriage, a
+wide lower deck with walkways down its sides behind railings, lockers
+and cabinets on them, ladders up its back and two lattice masts at its
+back corners, the cradle over it holding the barrel at its trunnions,
+recuperator cylinders under the barrel's root; and out of it one long
+round barrel (it fires one slug): a breech ring at the back, a thick
+jacket through the cradle stepped down to a long tube tapering a little
+to a muzzle collar, its bore dark. Firing, the barrel slams back along
+its cradle and runs out again (the warships' too). Better marks are
+bigger and have more to them: two bands round a Mk1's tube, four round
+a Mk2's, six round a Mk3's; a Mk1's capacitors in a plain locker, a
+Mk2's and a Mk3's banks of drums on the decks (a Mk3's with power
+conduits to the cradle); a Mk2's cooling rings along the tube, a Mk3's
+augmenter rails down its sides on standoffs; Vanguard's Lance with
+copper field coils wound round its tube. The mark shows as bands
+painted on the
+cradle's sides (marks are paint everywhere: nothing glows but a firing
 engine's exhaust; screens and status lamps only faintly).
 It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
