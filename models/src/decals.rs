@@ -63,14 +63,19 @@ pub fn ship_decal(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mes
     let lay = spec.layout();
     let r = spec.cabin.section_r(spec.cabin_r);
     let len = lay.ports_to - lay.ports_from;
-    let size = (r * 1.1).min(len * 0.8);
+    // (small enough to sit in the gap between the slots round it)
+    let size = (r * 0.8).min(len * 0.8);
     let m = decal_material(materials, images, f);
+    // the slots stand round the body at 0, 45, 90, 135, 180 and 270
+    // degrees (ship_model::slot_angle): the tag goes on the bare plating
+    // between 270 and 360, down one flank, clear of them all
+    let at = -std::f32::consts::FRAC_PI_4;
     let e = commands
         .spawn((
             Mesh3d(meshes.add(curved_patch(r + 0.03, size, size))),
             MeshMaterial3d(m),
-            // (sprayed a little off the top, to one side or the other)
-            Transform::from_xyz(0.0, 0.0, (lay.ports_from + lay.ports_to) * 0.5).with_rotation(Quat::from_rotation_z(if class % 2 == 0 { 0.35 } else { -0.35 })),
+            // (the patch is centred on +Y: turned round to the gap)
+            Transform::from_xyz(0.0, 0.0, (lay.ports_from + lay.ports_to) * 0.5).with_rotation(Quat::from_rotation_z(at - std::f32::consts::FRAC_PI_2)),
             bevy::light::NotShadowCaster,
         ))
         .id();
