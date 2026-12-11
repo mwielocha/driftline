@@ -112,6 +112,13 @@ pub struct VirtualKeys {
     down: HashSet<KeyCode>,
 }
 
+impl VirtualKeys {
+    /// press `k` once, as if tapped on the keyboard
+    pub fn tap(&mut self, k: KeyCode) {
+        self.taps.push(k);
+    }
+}
+
 /// The pointer is over a HUD window or the taskbar: the game leaves the
 /// mouse alone then (no target picking, no camera drag or zoom).
 #[derive(Resource, Default)]

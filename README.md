@@ -148,7 +148,7 @@ behind (no target picked, no camera turned).
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, repairs, shipyard, missions |
+| O | station screen open / close (docked; opening it sets time to x1): station, market, repairs, shipyard, missions |
 | I | the ship screen |
 | G | the cargo screen: jettison cargo (not docked) |
 | Y | the missions on |
@@ -394,21 +394,28 @@ surface gravity.
 Stations are assembled from parts in the style of the ISS, differently
 for each system: modules and nodes branching from a core, a lattice truss
 with solar arrays that turn to face the star, radiators, storage racks of
-cargo containers, docking ports with latches, cupolas, windows lit from
-inside, antennas and flashing lights. A station's size follows the
+cargo containers, docking ports, cupolas, windows lit from inside,
+antennas and flashing lights. Each docking port has small airlock doors
+in its middle with its number sprayed on them, latches and guide petals
+round its rim, four yellow clamps hinged between four floodlights: the
+clamps swing in and close on the nose of a ship docked there (yours or
+the traffic's) and out again as it leaves, and the floodlights come on
+as your ship comes near the port, lighting it in as its headlights
+would. A station's size follows the
 population of the planet below (generated per system, from ten thousand
 to tens of billions): an outpost has a few modules and three docking
 ports (the fewest any station has: where its modules leave no room, on
 its truss, at the ends or underneath), a big one dozens of modules, long
-trusses, many racks and up to six ports or more. The main docking port, ringed with blue lights, faces away from
+trusses, many racks and up to six ports or more. The main docking port, the biggest, faces away from
 the planet.
 
 Docking (L) hands the ship to the docking computer, which flies it on the
 attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
-clear corridor in front of it). It then switches to the outside view; L
-again undocks, and springs push the ship gently off. Stations are solid:
+clear corridor in front of it). It then switches to the outside view,
+and across the top of the Systems window a banner reads DOCKED AT the
+station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
 and the hull takes the blow (see Collisions). At the mouth of a free
 docking port (within 10 m of it) coming in at up to 4 m/s, the latches
@@ -441,8 +448,8 @@ point 150 m in front of the port and in from there, another ship
 (not docked) near that path shuts it; one coming in drops the port and
 holds off when another moves into its way.
 
-The station screen opens when you dock (O opens and closes it, Esc
-closes it, L or its Undock button undocks). It has three tabs:
+The station screen opens with O while docked (O again or Esc closes
+it, L or its Undock button undocks). It has three tabs:
 
 - Station: a 3D model of the station (left drag turns it, the wheel
   zooms; left alone it turns slowly), what kind of station it is, its
