@@ -293,7 +293,10 @@ pub fn loops(
         && !ship.docked
         && ship.wrecked.is_none()
     {
-        want.insert(Sfx::Engine, ship.thrust.abs().min(1.0) as f32);
+        // the engine whenever it fires, whoever flies (as its flame: never
+        // less than about a third, however gently the autopilot burns)
+        let burn = ship.thrust.abs().min(1.0) as f32;
+        want.insert(Sfx::Engine, if burn > 0.0 { 0.35 + 0.65 * burn } else { 0.0 });
         // (only the player's own turrets: nothing carries sound in space,
         // only what rings through the ship's own hull is heard)
         let g = if guns.is_some_and(|g| g.player().iter().any(|g| g.firing)) { 1.0 } else { 0.0 };
