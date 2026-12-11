@@ -485,11 +485,20 @@ change.
 - **Systems**: the modules inside (engines, thrusters, the targeting
   computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
   engines and thrusters, how your ship would fly with it. The two
-  computers are chunky retro terminals: a deep bezel round the screen
-  with orange lit ticks, two small amber displays in the hood over it, a
-  keyboard deck, a side panel painted with stripes, a warning sticker and
-  a handle; the targeting computer's screen shows a sight, the
-  navigation computer's a course plotted round a world.
+  computers are late-1980s PCs in beige: the desktop case with its
+  5.25" and 3.5" drives, badge, key lock, turbo button, lamps and red
+  MHz readout, the CRT monitor on its swivel foot, a keyboard on its
+  coiled cable (the navigation computer a mouse too, its Mk2 a modem);
+  the targeting computer's green screen shows a sight, the navigation
+  computer's amber one a course plotted round a world. The signal
+  jammer is 1980s rack gear, a unit a mark (lit meters, an LED bar
+  graph, knobs and toggles; a red frequency readout and a tuning dial;
+  a vent and a key switch), whip antennas on top. The fuel pump looks
+  like a filling station's: a red cabinet, its dials and readout, the
+  nozzle in its holster and the hose looping down, a gas bottle
+  strapped to its side. The jump drive is bronze inlaid with glowing
+  cyan: hexagonal field tubes clustered at its front, a panelled drum,
+  glowing ring bands (one a mark) and a crown of spikes at its back.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
