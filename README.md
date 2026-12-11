@@ -401,7 +401,10 @@ or two each, lit cool white in runs (decks with people in them) and
 dark between. Each docking port has small airlock doors
 in its middle in a black rubber seal, its number sprayed on them, and
 four dark grey clamps hinged round its rim between four floodlights,
-each clamp jointed in the middle and ending in a sharp point: they
+each clamp jointed in the middle and ending in a sharp point, a
+hydraulic ram along its upper arm, stiffeners down its sides, a hose,
+bolted caps on its joints, a rubber grip pad and a yellow and black
+hazard band near the point: they
 swing in and close on the nose of a ship docked there (yours or the
 traffic's) and out again as it leaves. The floodlights come on only
 with your ship right up at the port (within some 40 m), their lenses

@@ -1267,6 +1267,48 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
     let point = meshes.add(Cone { radius: 0.14, height: 0.4 }.mesh().build().rotated_by(Quat::from_rotation_x(FRAC_PI_2)).translated_by(Vec3::Z * (CLAMP_LOWER - 0.2)));
     let knuckle = meshes.add(Cylinder::new(0.18, 0.38));
     let joint = meshes.add(Cylinder::new(0.15, 0.34));
+    // the arms' detail, in their frames (X out from the axis, Y round it,
+    // Z along the arm): on the upper arm a hydraulic ram along its outer
+    // face (the cylinder from a lug by the knuckle, its rod into a lug by
+    // the elbow), stiffeners down its sides, a hose, and bolted caps on
+    // the knuckle; on the lower arm stiffeners, a rubber grip pad on its
+    // inner face near the point, and a hazard band of yellow and black
+    let rubber = paint(materials, [0.04, 0.04, 0.045], 0.0);
+    let yellow = paint(materials, [0.88, 0.66, 0.1], 0.2);
+    let hose = paint(materials, [0.08, 0.08, 0.09], 0.2);
+    let bx = |meshes: &mut Assets<Mesh>, size: Vec3, at: Vec3| meshes.add(Cuboid::new(size.x, size.y, size.z).mesh().build().translated_by(at));
+    let cyl_z = |meshes: &mut Assets<Mesh>, r: f32, len: f32, at: Vec3| meshes.add(Cylinder::new(r, len).mesh().build().rotated_by(Quat::from_rotation_x(FRAC_PI_2)).translated_by(at));
+    let cyl_y = |meshes: &mut Assets<Mesh>, r: f32, len: f32, at: Vec3| meshes.add(Cylinder::new(r, len).mesh().build().translated_by(at));
+    let mut upper_detail: Vec<(Handle<Mesh>, Handle<StandardMaterial>)> = vec![
+        // the ram: its lugs, cylinder and rod
+        (bx(meshes, Vec3::new(0.1, 0.12, 0.14), Vec3::new(0.14, 0.0, 0.22)), steel.clone()),
+        (bx(meshes, Vec3::new(0.1, 0.12, 0.14), Vec3::new(0.14, 0.0, CLAMP_UPPER - 0.22)), steel.clone()),
+        (cyl_z(meshes, 0.065, 0.75, Vec3::new(0.2, 0.0, 0.62)), dark.clone()),
+        (cyl_z(meshes, 0.07, 0.05, Vec3::new(0.2, 0.0, 0.98)), steel.clone()),
+        (cyl_z(meshes, 0.03, 0.5, Vec3::new(0.2, 0.0, 1.22)), steel.clone()),
+        // the hose, along the inner face
+        (cyl_z(meshes, 0.025, CLAMP_UPPER - 0.3, Vec3::new(-0.12, 0.08, CLAMP_UPPER * 0.5)), hose.clone()),
+    ];
+    for sy in [-1.0f32, 1.0] {
+        upper_detail.push((bx(meshes, Vec3::new(0.24, 0.03, CLAMP_UPPER - 0.3), Vec3::new(0.0, sy * 0.155, CLAMP_UPPER * 0.5)), grey.clone()));
+        upper_detail.push((cyl_y(meshes, 0.12, 0.03, Vec3::new(0.0, sy * 0.205, 0.0)), dark.clone()));
+        for k in 0..4 {
+            let a = k as f32 * FRAC_PI_2 + 0.4;
+            upper_detail.push((cyl_y(meshes, 0.018, 0.02, Vec3::new(a.cos() * 0.085, sy * 0.225, a.sin() * 0.085)), steel.clone()));
+        }
+    }
+    let lz = CLAMP_LOWER - 0.35;
+    let mut lower_detail: Vec<(Handle<Mesh>, Handle<StandardMaterial>)> = vec![
+        (bx(meshes, Vec3::new(0.05, 0.2, 0.42), Vec3::new(-0.11, 0.0, lz - 0.3)), rubber.clone()),
+        (cyl_y(meshes, 0.1, 0.38, Vec3::new(0.0, 0.0, 0.0)), dark.clone()),
+    ];
+    for sy in [-1.0f32, 1.0] {
+        lower_detail.push((bx(meshes, Vec3::new(0.2, 0.025, lz - 0.25), Vec3::new(0.0, sy * 0.13, lz * 0.5 + 0.05)), grey.clone()));
+    }
+    for k in 0..4 {
+        let m = if k % 2 == 0 { yellow.clone() } else { dark.clone() };
+        lower_detail.push((bx(meshes, Vec3::new(0.18, 0.25, 0.07), Vec3::new(0.0, 0.0, lz - 0.62 + k as f32 * 0.07)), m));
+    }
     let mut kids = Vec::new();
     let (sh, el) = clamp_pose(0.0);
     for k in 0..4 {
@@ -1279,6 +1321,9 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
                 e.spawn((Mesh3d(joint.clone()), MeshMaterial3d(steel.clone()), NotShadowCaster));
                 e.spawn((Mesh3d(lower.clone()), MeshMaterial3d(grey.clone()), NotShadowCaster));
                 e.spawn((Mesh3d(point.clone()), MeshMaterial3d(dark.clone()), NotShadowCaster));
+                for m in &lower_detail {
+                    e.spawn((Mesh3d(m.0.clone()), MeshMaterial3d(m.1.clone()), NotShadowCaster));
+                }
             })
             .id();
         let pivot = commands
@@ -1290,6 +1335,9 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
             ))
             .with_children(|p| {
                 p.spawn((Mesh3d(upper.clone()), MeshMaterial3d(grey.clone()), NotShadowCaster));
+                for m in &upper_detail {
+                    p.spawn((Mesh3d(m.0.clone()), MeshMaterial3d(m.1.clone()), NotShadowCaster));
+                }
                 // (the knuckle's axis round the port: the cylinder's Y)
                 p.spawn((Mesh3d(knuckle.clone()), MeshMaterial3d(steel.clone()), NotShadowCaster));
             })

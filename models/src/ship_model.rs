@@ -1846,7 +1846,7 @@ pub fn turret_mount(f: &ShipSpec, slot: usize) -> (Vec3, Vec3) {
 
 /// how much bigger a point defence turret is on a ship than it is built
 /// (to sit beside a drone in its cradle at about its size)
-pub const PDS_SCALE: f32 = 1.17;
+pub const PDS_SCALE: f32 = 1.05;
 
 /// how far out from a point defence turret's pivot its barrels end, m
 pub const TURRET_MUZZLE: f32 = 1.42;
