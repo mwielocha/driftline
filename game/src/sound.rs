@@ -350,6 +350,12 @@ mod tests {
         assert_eq!(Volumes::gain(10), 1.0);
         // the fight's track the louder the harder it is
         assert!(combat_gain(0) == 0.0 && combat_gain(1) < combat_gain(2) && combat_gain(3) == 1.0);
+        // the jump's wind-up: slow at first, full speed at the flash, having
+        // played through to its peak (summed over the fall)
+        assert!((jump_speed(0.0) - 0.25).abs() < 1e-6 && (jump_speed(4.0) - 1.0).abs() < 1e-6);
+        let n = 4000;
+        let played: f32 = (0..n).map(|i| jump_speed((i as f32 + 0.5) / n as f32 * crate::jump_fx::COLLAPSE_SECS)).sum::<f32>() * crate::jump_fx::COLLAPSE_SECS / n as f32;
+        assert!((played - crate::sfx::JUMP_PEAK).abs() < 0.01, "{played}");
     }
 }
 
@@ -407,7 +413,9 @@ pub fn launches(
     let gong = usize::from(arrive && !*arriving);
     *arriving = arrive;
     // (started so it ends as the screen whites out, at the collapse's end)
-    let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_)) && jump.t >= crate::jump_fx::COLLAPSE_SECS - crate::sfx::JUMP_SECS;
+    // (from the start of the fall, played slow and speeding up with it:
+    // `jump_speed`)
+    let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_));
     let wind_up = usize::from(falling && !*collapsing);
     *collapsing = falling;
     let master = Volumes::gain(vols.effects);
@@ -420,7 +428,11 @@ pub fn launches(
     for (s, n) in [(Sfx::Jump, wind_up), (Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
         let Some(h) = lib.get(Key::Sfx(s)) else { continue };
         for _ in 0..n.min(room) {
-            commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), ..default() }, OneShot));
+            let speed = if s == Sfx::Jump { jump_speed(0.0) } else { 1.0 };
+            let mut e = commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), speed, ..default() }, OneShot));
+            if s == Sfx::Jump {
+                e.insert(JumpVoice);
+            }
             room -= 1;
         }
     }
@@ -429,3 +441,29 @@ pub fn launches(
 /// a sound playing once
 #[derive(Component)]
 pub struct OneShot;
+
+/// the jump's wind-up, playing
+#[derive(Component)]
+pub struct JumpVoice;
+
+/// How fast the jump's wind-up plays `t` s into the fall: slow and low
+/// at first, speeding up as space falls in (as the lens does, by a power
+/// of the time), to full speed at the flash, where it has played through
+/// to its peak (`sfx::JUMP_PEAK` s of it).
+pub fn jump_speed(t: f32) -> f32 {
+    let u = (t / crate::jump_fx::COLLAPSE_SECS).clamp(0.0, 1.0);
+    // (played through, the speed's integral over the fall: 4 s x (0.25 +
+    // 0.75 / (k + 1)) = the peak)
+    let k = 0.75 * crate::jump_fx::COLLAPSE_SECS / (crate::sfx::JUMP_PEAK - 0.25 * crate::jump_fx::COLLAPSE_SECS) - 1.0;
+    0.25 + 0.75 * u.powf(k)
+}
+
+/// The wind-up kept in step with the fall, and at full speed after it.
+pub fn jump_voice(jump: Res<crate::jump_fx::JumpSeq>, mut voices: Query<&mut AudioSink, With<JumpVoice>>) {
+    let speed = if matches!(jump.stage, crate::jump_fx::Stage::Collapse(_)) { jump_speed(jump.t) } else { 1.0 };
+    for sink in voices.iter_mut() {
+        if (sink.speed() - speed).abs() > 1e-3 {
+            sink.set_speed(speed);
+        }
+    }
+}

@@ -65,8 +65,8 @@ impl Sfx {
             Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
             Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6), 2.5),
             Sfx::Alarm => alarm(),
-            // (its rise, its peak and a second after, the rest cut: it
-            // ends as the screen whites out)
+            // (its rise, its peak (played slow and speeding up through
+            // the fall, to reach it at the flash) and a second after)
             Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, JUMP_SECS, 0.08),
         };
         normalise(&mut b, 0.9);
@@ -104,6 +104,8 @@ fn alarm() -> Buf {
 
 /// how long the jump's sound runs: started this long before the flash
 pub const JUMP_SECS: f32 = 3.0;
+/// where in it its peak is, s
+pub const JUMP_PEAK: f32 = 1.9;
 
 /// `b` driven `k` times harder into a soft limit: its peaks rounded off,
 /// the whole of it the louder for it
