@@ -10,8 +10,9 @@
 //!   off.
 //! - the effects, only the player's own ship's (nothing carries sound in
 //!   space: only what rings through its hull into the cabin's air is
-//!   heard): the engine's roar (rising with the throttle) and its point
-//!   defence's fire.
+//!   heard): the engine's roar (rising with the throttle), the
+//!   thrusters' hiss (as hard as they push or turn the ship) and its
+//!   point defence's fire.
 //!
 //! Two volumes, music and effects (0 to 10), set in the game menu and
 //! kept in ~/.driftline/sound.txt.
@@ -295,6 +296,9 @@ pub fn loops(
         // only what rings through the ship's own hull is heard)
         let g = if guns.is_some_and(|g| g.player().iter().any(|g| g.firing)) { 1.0 } else { 0.0 };
         want.insert(Sfx::Gatling, g);
+        // the thrusters: as hard as they push, or turn the ship
+        let turning = ship.torque.length() / ship.perf().ang.max(1e-6);
+        want.insert(Sfx::Thrusters, ship.rcs.length().max(turning).min(1.0) as f32);
     }
     let master = Volumes::gain(vols.effects);
     let mut have: Vec<Sfx> = Vec::new();
@@ -302,7 +306,12 @@ pub fn loops(
         have.push(l.sfx);
         let target = want.get(&l.sfx).copied().unwrap_or(0.0);
         // (quick up, a little slower down; the rattle at once)
-        let rate = if l.sfx == Sfx::Gatling { 20.0 } else if target > l.gain { 4.0 } else { 2.5 };
+        let rate = match l.sfx {
+            Sfx::Gatling => 20.0,
+            // (a puff: quick in, quick out)
+            Sfx::Thrusters => if target > l.gain { 15.0 } else { 6.0 },
+            _ => if target > l.gain { 4.0 } else { 2.5 },
+        };
         l.gain += (target - l.gain) * (rate * dt).min(1.0);
         if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(l.gain * l.sfx.gain() * master));
