@@ -332,7 +332,7 @@ pub fn controls(
 #[allow(clippy::too_many_arguments)]
 /// the cockpit view's lens, and the docking port camera's wide one, rad
 const COCKPIT_FOV: f32 = 70.0 * std::f32::consts::PI / 180.0;
-const PORT_FOV: f32 = 100.0 * std::f32::consts::PI / 180.0;
+const PORT_FOV: f32 = 120.0 * std::f32::consts::PI / 180.0;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn place(
