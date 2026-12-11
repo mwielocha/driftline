@@ -1309,6 +1309,17 @@ weapons (racks, turrets, the railgun still working, the nearest first)
 or its engines (the main engines first, then the thrusters): the "aim
 at" buttons in the Weapon control window.
 
+Damage shows. The worse a hull (yours, the traffic's, an object's in
+space), the more marks it carries, laid flat on its plating, hi-res, each
+ship or object its own, always in the same places: scorches (soot blown
+out from a blast), scratches (gouges of bright bare metal) and, as it gets
+worse, torn breaches (black holes, the plating peeled back round them).
+They come in order as the hull falls (up to twelve at nothing left) and go
+again when it is mended. On ships they lie on the body's plating, clear of
+the external slots; on objects, on their body's faces. Sparks spit from
+the breaches now and then, the more often the worse the hull; below about
+a third, smoke vents from them.
+
 Your hull can be hit now: a torpedo takes its warhead, a point defence
 round 0.06 to 0.13 by mark (the guns are for torpedoes; against ships they only
 scratch, so a fight is won with torpedoes),
