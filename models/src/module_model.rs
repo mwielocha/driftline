@@ -132,9 +132,9 @@ pub fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, m
         Kind::JumpDrive => jump_drive(&mut p, m.mk),
         Kind::FuelPump => fuel_pump(&mut p),
         Kind::Scanner => {
-            let dish = p.commands.spawn((Transform::from_rotation(Quat::from_rotation_y(0.6)), Visibility::Inherited)).id();
+            let dish = p.commands.spawn((Transform::from_rotation(Quat::from_rotation_y(-2.75)), Visibility::Inherited)).id();
             p.commands.entity(p.root).add_child(dish);
-            crate::ship_model::build_scanner(p.commands, dish, p.meshes, p.materials, m.mk);
+            crate::ship_model::build_scanner(p.commands, dish, p.meshes, p.materials, m.mk, Vec3::NEG_X);
             1.6
         }
         Kind::Jammer => jammer(&mut p, m.mk),
@@ -156,7 +156,7 @@ fn jammer(p: &mut Parts, mk: u8) -> f32 {
     let dark = p.mat([0.06, 0.06, 0.07], 0.5, 0.55);
     let rust = p.mat([0.3, 0.17, 0.1], 0.4, 0.7);
     let steel = p.mat([0.55, 0.56, 0.58], 0.85, 0.35);
-    let tc = crate::modules::trim(Kind::Jammer, mk);
+    let tc = crate::ship_model::TRIM;
     let stripe = p.mat(tc, 0.3, 0.5);
     let y0 = -0.75;
     // the base, dished, its band of the mark's colour, a hatch of vents
@@ -204,79 +204,81 @@ fn jammer(p: &mut Parts, mk: u8) -> f32 {
     1.45
 }
 
-/// The fuel pump: three drums lying one over another, painted teal and
-/// worn to rust, each ending in a big bolted flange with a sight glass
-/// (on alternate sides); elbow pipes from drum to drum, a pipe up and
-/// over the top and down again, a pressure gauge on a stem; pipe legs
-/// down to the deck, collared.
+/// The fuel pump, in grey steel: a round plinth of segments, on it the
+/// pump's dome (a sphere on a finned skirt, riveted, a band round its
+/// middle, two slot vents), a second dome behind it, higher, and over
+/// that a long capsule tank lying across, banded, with a handle loop on
+/// top; at its side two upright canisters on a box, their caps domed, a
+/// ribbed hose from them to the plinth.
 fn fuel_pump(p: &mut Parts) -> f32 {
-    let teal = p.mat([0.22, 0.5, 0.48], 0.4, 0.65);
-    let rust = p.mat([0.42, 0.24, 0.13], 0.5, 0.8);
-    let worn = p.mat([0.6, 0.5, 0.4], 0.6, 0.6);
-    let dark = p.mat([0.1, 0.09, 0.08], 0.4, 0.6);
-    let glass = p.materials.add(StandardMaterial { base_color: Color::srgb(0.05, 0.07, 0.07), perceptual_roughness: 0.05, reflectance: 0.9, ..default() });
-    let face = p.mat([0.9, 0.88, 0.82], 0.05, 0.5);
-    let along = Quat::from_rotation_z(-FRAC_PI_2);
-    let len = 1.2;
-    let ys = [-0.45f32, 0.0, 0.45];
-    let pipe = |p: &mut Parts, a: Vec3, b: Vec3, m: &Handle<StandardMaterial>| {
-        p.rod(a, b, 0.06, m);
-        for e in [a, b] {
-            p.add(Sphere::new(0.07).mesh().uv(10, 6), m, Transform::from_translation(e));
+    let grey = p.mat([0.55, 0.56, 0.57], 0.6, 0.5);
+    let light = p.mat([0.68, 0.69, 0.7], 0.5, 0.5);
+    let dark = p.mat([0.2, 0.2, 0.22], 0.6, 0.5);
+    let y0 = -0.85;
+    // the plinth: a ring of segments, a raised middle
+    p.lathe(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.1), (0.92, 0.14), (0.0, 0.14)], 48, &grey, Vec3::Y * y0, Vec3::Y);
+    for k in 0..12 {
+        let a = k as f32 / 12.0 * TAU;
+        p.add(Cuboid::new(0.02, 0.1, 0.2), &dark, Transform::from_xyz(a.cos() * 0.97, y0 + 0.06, a.sin() * 0.97).with_rotation(Quat::from_rotation_y(-a)));
+    }
+    p.lathe(&[(0.0, 0.0), (0.62, 0.0), (0.62, 0.08), (0.0, 0.08)], 40, &light, Vec3::Y * (y0 + 0.14), Vec3::Y);
+    // the front dome on its finned skirt
+    let dome = |p: &mut Parts, c: Vec3, r: f32| {
+        p.lathe(&[(r * 0.95, 0.0), (r * 0.75, r * 0.5), (0.0, r * 0.5)], 32, &dark, c - Vec3::Y * (r * 1.25), Vec3::Y);
+        for k in 0..14 {
+            let a = k as f32 / 14.0 * TAU;
+            p.add(Cuboid::new(0.03, r * 0.4, r * 0.25), &grey, Transform::from_xyz(c.x + a.cos() * r * 0.78, c.y - r * 1.0, c.z + a.sin() * r * 0.78).with_rotation(Quat::from_rotation_y(-a)));
+        }
+        p.add(Sphere::new(r).mesh().uv(32, 16), &light, Transform::from_translation(c));
+        p.add(Torus::new(r * 0.99, r * 1.04), &grey, Transform::from_translation(c));
+        for k in 0..16 {
+            let a = k as f32 / 16.0 * TAU;
+            for h in [0.35f32, -0.35] {
+                let rr = r * (1.0 - h * h).sqrt();
+                p.add(Sphere::new(0.018).mesh().uv(6, 4), &dark, Transform::from_translation(c + Vec3::new(a.cos() * rr, h * r, a.sin() * rr)));
+            }
+        }
+        for sx in [-0.3f32, 0.3] {
+            p.add(Cuboid::new(0.05, 0.14, 0.02), &dark, Transform::from_translation(c + Vec3::new(sx * r, 0.35 * r, r * 0.88)).with_rotation(Quat::from_rotation_x(-0.4)));
         }
     };
-    for (k, &y) in ys.iter().enumerate() {
-        let r = if k == 1 { 0.2 } else { 0.18 };
-        // the drum, worn in patches
-        p.add(Cylinder::new(r, len), if k == 1 { &worn } else { &teal }, Transform::from_xyz(0.0, y, 0.0).with_rotation(along));
-        for x in [-0.3f32, 0.25] {
-            p.add(Torus::new(r - 0.005, r + 0.012), &rust, Transform::from_xyz(x, y, 0.0).with_rotation(along));
+    dome(p, Vec3::new(0.05, y0 + 0.75, 0.2), 0.42);
+    dome(p, Vec3::new(-0.05, y0 + 1.05, -0.35), 0.34);
+    // the capsule tank across the top, banded, its handle
+    let t = Vec3::new(-0.05, y0 + 1.5, -0.4);
+    p.add(Capsule3d::new(0.2, 0.9), &light, Transform::from_translation(t).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    for x in [-0.35f32, -0.12, 0.12, 0.35] {
+        p.add(Torus::new(0.19, 0.22), &grey, Transform::from_translation(t + Vec3::X * x).with_rotation(Quat::from_rotation_z(FRAC_PI_2)));
+    }
+    p.add(Cuboid::new(0.3, 0.25, 0.3), &grey, Transform::from_translation(t - Vec3::Y * 0.25));
+    for x in [-0.12f32, 0.12] {
+        p.rod(t + Vec3::new(x, 0.2, 0.0), t + Vec3::new(x, 0.38, 0.0), 0.03, &dark);
+    }
+    p.rod(t + Vec3::new(-0.12, 0.38, 0.0), t + Vec3::new(0.12, 0.38, 0.0), 0.03, &dark);
+    // the canisters at the side on their box, and the hose
+    let b = Vec3::new(0.75, y0 + 0.2, 0.25);
+    p.add(Cuboid::new(0.4, 0.25, 0.3), &grey, Transform::from_translation(b));
+    for (k, dz) in [-0.07f32, 0.12].iter().enumerate() {
+        let c = b + Vec3::new(-0.05 + k as f32 * 0.12, 0.45, *dz);
+        p.add(Cylinder::new(0.12, 0.5), &light, Transform::from_translation(c));
+        p.add(Sphere::new(0.12).mesh().uv(16, 8), &light, Transform::from_translation(c + Vec3::Y * 0.25).with_scale(Vec3::new(1.0, 0.6, 1.0)));
+        for h in [-0.15f32, 0.15] {
+            p.add(Torus::new(0.115, 0.135), &grey, Transform::from_translation(c + Vec3::Y * h));
         }
-        // the flange at one end, alternating, bolted, a sight glass in it
-        let sx = if k % 2 == 0 { -1.0 } else { 1.0 };
-        let fx = sx * (len * 0.5 + 0.04);
-        p.add(Cylinder::new(r + 0.1, 0.08), &teal, Transform::from_xyz(fx, y, 0.0).with_rotation(along));
-        p.add(Cylinder::new(r * 0.6, 0.02), &glass, Transform::from_xyz(fx + sx * 0.045, y, 0.0).with_rotation(along));
-        p.add(Torus::new(r * 0.6, r * 0.68), &rust, Transform::from_xyz(fx + sx * 0.045, y, 0.0).with_rotation(along));
-        for b in 0..10 {
-            let a = b as f32 / 10.0 * TAU;
-            p.add(Cylinder::new(0.022, 0.05).mesh().resolution(6), &worn, Transform::from_xyz(fx + sx * 0.04, y + a.cos() * (r + 0.06), a.sin() * (r + 0.06)).with_rotation(along));
+    }
+    let pts: Vec<Vec3> = (0..=12).map(|k| {
+        let u = k as f32 / 12.0;
+        let a = Vec3::new(0.55, y0 + 0.15, 0.25);
+        let z = Vec3::new(0.35, y0 + 0.35, 0.45);
+        a.lerp(z, u) + Vec3::Y * (0.15 * (u * std::f32::consts::PI).sin())
+    }).collect();
+    for (k, seg) in pts.windows(2).enumerate() {
+        p.rod(seg[0], seg[1], 0.035, &dark);
+        if k % 2 == 0 {
+            p.add(Torus::new(0.03, 0.045), &grey, Transform::from_translation(seg[0]).with_rotation(Quat::from_rotation_arc(Vec3::Y, (seg[1] - seg[0]).normalize())));
         }
-        // the plain end, capped
-        p.add(Cylinder::new(r + 0.02, 0.05), &rust, Transform::from_xyz(-fx * 0.95, y, 0.0).with_rotation(along));
-        // a stub pipe out of the flange end, collared
-        p.rod(Vec3::new(fx, y, 0.0), Vec3::new(fx + sx * 0.25, y, 0.0), 0.05, &rust);
-        p.add(Cylinder::new(0.075, 0.05), &rust, Transform::from_xyz(fx + sx * 0.2, y, 0.0).with_rotation(along));
     }
-    // elbows from drum to drum, in front
-    for (y0, y1, x) in [(ys[0], ys[1], 0.3f32), (ys[1], ys[2], -0.3)] {
-        let (a, b) = (Vec3::new(x, y0, 0.18), Vec3::new(x, y1, 0.2));
-        pipe(p, a, a + Vec3::Z * 0.15, &rust);
-        pipe(p, a + Vec3::Z * 0.15, b + Vec3::Z * 0.15, &worn);
-        pipe(p, b + Vec3::Z * 0.15, b, &rust);
-        p.add(Cylinder::new(0.085, 0.05), &rust, Transform::from_translation((a + b) * 0.5 + Vec3::Z * 0.15));
-    }
-    // a pipe up and over the top and down the side
-    let top = ys[2] + 0.2;
-    pipe(p, Vec3::new(0.35, top - 0.02, -0.05), Vec3::new(0.35, top + 0.3, -0.05), &rust);
-    pipe(p, Vec3::new(0.35, top + 0.3, -0.05), Vec3::new(0.85, top + 0.3, -0.05), &teal);
-    pipe(p, Vec3::new(0.85, top + 0.3, -0.05), Vec3::new(0.85, ys[1], -0.05), &rust);
-    for y in [top + 0.1, ys[1] + 0.2] {
-        p.add(Cylinder::new(0.085, 0.06), &worn, Transform::from_xyz(0.85, y, -0.05));
-    }
-    // the gauge on its stem
-    let g = Vec3::new(-0.3, top + 0.35, 0.0);
-    p.rod(Vec3::new(-0.3, top - 0.02, 0.0), g - Vec3::Y * 0.12, 0.025, &rust);
-    p.add(Cylinder::new(0.15, 0.06), &teal, Transform::from_translation(g).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    p.add(Cylinder::new(0.12, 0.01), &face, Transform::from_translation(g + Vec3::Z * 0.031).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    p.add(Cuboid::new(0.006, 0.1, 0.004), &dark, Transform::from_translation(g + Vec3::new(0.02, 0.02, 0.038)).with_rotation(Quat::from_rotation_z(-0.7)));
-    // the legs, collared, down to the deck
-    for (x, z) in [(-0.4f32, 0.12f32), (0.4, 0.12), (-0.4, -0.12), (0.4, -0.12)] {
-        pipe(p, Vec3::new(x, ys[0] - 0.15, z), Vec3::new(x, -0.95, z), &rust);
-        p.add(Cylinder::new(0.08, 0.06), &worn, Transform::from_xyz(x, -0.75, z));
-        p.add(Cylinder::new(0.1, 0.03), &dark, Transform::from_xyz(x, -0.95, z));
-    }
-    1.45
+    1.35
 }
 
 /// An extra fuel tank: a banded drum (longer for more), its straps and
@@ -308,7 +310,7 @@ fn engines(p: &mut Parts, mk: u8) -> f32 {
     let bell = p.mat2([0.22, 0.2, 0.2], 0.8, 0.45);
     // (the throat's heat-tinted metal: cold, it doesn't glow)
     let hot = p.mat([0.42, 0.26, 0.18], 0.85, 0.4);
-    let stripe = p.mat(crate::modules::trim(Kind::Engines, mk), 0.2, 0.55);
+    let stripe = p.mat(crate::ship_model::TRIM, 0.2, 0.55);
 
     // (Meridian's Tradewind: two long bells; Lantern's Sprint: four)
     let n = match mk {
@@ -377,7 +379,7 @@ fn thrusters(p: &mut Parts, mk: u8) -> f32 {
     let dark = p.mat([0.2, 0.21, 0.23], 0.5, 0.5);
     let nozzle = p.mat2([0.3, 0.27, 0.25], 0.8, 0.4);
     let tank = p.mat([0.86, 0.86, 0.84], 0.3, 0.4);
-    let stripe = p.mat(crate::modules::trim(Kind::Thrusters, mk), 0.2, 0.55);
+    let stripe = p.mat(crate::ship_model::TRIM, 0.2, 0.55);
 
     // the mount: a hub with a stripe per mark
     p.add(Cylinder::new(0.4, 0.5).mesh().resolution(6).build(), &steel, Transform::default());
@@ -440,8 +442,8 @@ fn screen(p: &mut Parts, frame: &Handle<StandardMaterial>, lit: &Handle<Standard
     t.mul_transform(Transform::from_xyz(0.0, 0.0, 0.033))
 }
 
-/// A command console, front +Z: a perforated steel base with grilles and
-/// two access hatches, its top a desk, black, between two raised wings
+/// A command console, front +Z (no stand: it sits on what it is fitted
+/// to): a desk, black, between two raised wings
 /// in hexagonal plating with a cyan light strip down each; on the desk a
 /// keyboard on a lit pad, a dial panel, a yellow-traced circuit panel, a
 /// row of switches, a trackball; over the back of the desk a wide screen
@@ -459,23 +461,6 @@ fn console(p: &mut Parts) -> f32 {
     let white = p.mat([0.85, 0.87, 0.9], 0.1, 0.5);
     let (w, d) = (1.8f32, 0.9f32);
     let y0 = -0.8;
-    // the base, its perforations (rows of dark dots), grilles, hatches
-    p.add(Cuboid::new(w, 0.5, d), &steel, Transform::from_xyz(0.0, y0 + 0.25, 0.0));
-    let fz = d * 0.5 + 0.003;
-    for r in 0..5 {
-        for k in 0..24 {
-            p.add(Cuboid::new(0.018, 0.018, 0.005), &dark, Transform::from_xyz(-0.85 + k as f32 * 0.074 + (r % 2) as f32 * 0.037, y0 + 0.08 + r as f32 * 0.08, fz));
-        }
-    }
-    for sx in [-1.0f32, 1.0] {
-        p.add(Cuboid::new(0.32, 0.3, 0.02), &black, Transform::from_xyz(sx * 0.68, y0 + 0.25, fz + 0.005));
-        for k in 0..7 {
-            p.add(Cuboid::new(0.28, 0.015, 0.01), &steel, Transform::from_xyz(sx * 0.68, y0 + 0.13 + k as f32 * 0.04, fz + 0.015));
-        }
-        p.add(Cuboid::new(0.28, 0.32, 0.02), &hexm, Transform::from_xyz(sx * 0.2, y0 + 0.25, fz + 0.008));
-        p.add(Cuboid::new(0.2, 0.24, 0.01), &dark, Transform::from_xyz(sx * 0.2, y0 + 0.25, fz + 0.02));
-        p.add(Cuboid::new(0.04, 0.02, 0.01), &yellow, Transform::from_xyz(sx * 0.2, y0 + 0.3, fz + 0.026));
-    }
     // the desk, black, and the wings either side with hex plating and a
     // cyan strip
     let dy = y0 + 0.53;
@@ -547,8 +532,8 @@ fn console(p: &mut Parts) -> f32 {
     1.65
 }
 
-/// A pedestal console, front +Z: a round foot, a ribbed column up from
-/// it, and on top a curved control desk, its face moulded with panels and
+/// A pedestal console, front +Z (no stand: it sits on what it is fitted
+/// to): a curved control desk, its face moulded with panels and
 /// rows of keys and a lit strip, two small angled panels either side;
 /// over it a big framed screen (a course plotted round a world), two
 /// smaller ones on arms beside it angled in, cables looping from their
@@ -562,12 +547,6 @@ fn pedestal(p: &mut Parts, mk: u8) -> f32 {
     let trace = p.glow([0.3, 0.65, 1.0], 2.5);
     let amber = p.glow([1.0, 0.62, 0.15], 2.5);
     let y0 = -0.85;
-    // the foot, the column, its ribs
-    p.lathe(&[(0.0, 0.0), (0.45, 0.0), (0.45, 0.05), (0.3, 0.1), (0.0, 0.1)], 32, &steel, Vec3::Y * y0, Vec3::Y);
-    p.add(Cylinder::new(0.14, 0.8), &steel, Transform::from_xyz(0.0, y0 + 0.5, 0.0));
-    for k in 0..6 {
-        p.add(Torus::new(0.13, 0.17), &dark, Transform::from_xyz(0.0, y0 + 0.2 + k as f32 * 0.11, 0.0));
-    }
     // the desk: a curved slab (a ring's sector), its face tilted to the
     // operator, panels and keys on it, a lit strip along its front
     let dy = y0 + 0.95;
@@ -631,87 +610,67 @@ fn pedestal(p: &mut Parts, mk: u8) -> f32 {
     1.2
 }
 
-/// A jump drive, lying along X, as a field engine in a cage: on a dark
-/// wooden plinth two posts carry the engine block, cast, with its ports
-/// and bolts and a feed line out of its back, the ignition plug (white
-/// ceramic, steel cap) standing up out of its top; out of its front a
-/// glowing amber field bulb, its filament coiled, in a cage of rings and
-/// rods with bolted ends. A Mk2 a bigger bulb and a fourth ring; a Mk3
-/// two plugs and a coil wound round the block.
+/// A jump drive, lying along X: a glass field chamber, a long clear
+/// cylinder with rings of cyan light glowing inside it, between two
+/// black end caps, the front one with a glowing core in a ring; the
+/// chamber held in a black cradle, two stands up from a looped tubular
+/// frame with a cyan light strip along it, a box of lamps at its foot.
+/// A Mk1 three rings, a Mk2 five and a longer chamber, a Mk3 seven,
+/// longer still, and a second ring round its core.
 fn jump_drive(p: &mut Parts, mk: u8) -> f32 {
-    let cast = p.mat([0.55, 0.56, 0.58], 0.85, 0.45);
-    let steel = p.mat([0.7, 0.7, 0.72], 0.95, 0.25);
-    let wood = p.mat([0.3, 0.17, 0.09], 0.0, 0.6);
-    let dark = p.mat([0.08, 0.08, 0.08], 0.3, 0.6);
-    let ceramic = p.mat([0.92, 0.9, 0.84], 0.05, 0.3);
-    let copper = p.mat([0.72, 0.42, 0.2], 0.9, 0.35);
-    let glass = p.materials.add(StandardMaterial { base_color: Color::srgba(1.0, 0.75, 0.4, 0.35), emissive: LinearRgba::rgb(2.5, 1.4, 0.4), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.1, ..default() });
-    let filament = p.glow([1.0, 0.65, 0.2], 12.0);
+    let black = p.mat([0.03, 0.035, 0.04], 0.6, 0.25);
+    let dark = p.mat([0.08, 0.09, 0.1], 0.6, 0.35);
+    let glass = p.materials.add(StandardMaterial { base_color: Color::srgba(0.6, 0.85, 0.9, 0.18), alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.05, reflectance: 0.9, double_sided: true, cull_mode: None, ..default() });
+    let cyan = p.glow([0.25, 0.9, 1.0], 4.0);
+    let core = p.glow([0.8, 1.0, 1.0], 10.0);
     let along = Quat::from_rotation_z(-FRAC_PI_2);
-    let y0 = -0.75;
-    let k = 1.0 + 0.12 * (mk - 1) as f32;
-    // the plinth, its edges, and the posts
-    p.add(Cuboid::new(2.0, 0.22, 1.2), &wood, Transform::from_xyz(0.1, y0, 0.0));
-    p.add(Cuboid::new(2.02, 0.03, 1.22), &dark, Transform::from_xyz(0.1, y0 + 0.1, 0.0));
-    for x in [-0.55f32, 0.1] {
-        p.add(Cylinder::new(0.05, 0.55), &steel, Transform::from_xyz(x, y0 + 0.38, 0.0));
-        p.add(Cylinder::new(0.08, 0.03), &steel, Transform::from_xyz(x, y0 + 0.125, 0.0));
+    let len = [1.6f32, 1.9, 2.2][(mk - 1) as usize];
+    let r = 0.5;
+    let y = -0.05;
+    let (x0, x1) = (-len * 0.5, len * 0.5);
+    // the chamber, its glass, the rings of light inside
+    p.add(Cylinder::new(r, len), &glass, Transform::from_xyz(0.0, y, 0.0).with_rotation(along));
+    let n = 1 + 2 * mk as usize;
+    for k in 0..n {
+        let x = x0 + 0.2 + (len - 0.4) * k as f32 / (n - 1) as f32;
+        p.add(Torus::new(r * 0.7, r * 0.76), &cyan, Transform::from_xyz(x, y, 0.0).with_rotation(along));
     }
-    // the block: a body with its rounded back, ports on its flanks, bolts
-    let c = Vec3::new(-0.35, y0 + 0.78, 0.0);
-    p.add(Cuboid::new(0.7, 0.45, 0.5), &cast, Transform::from_translation(c));
-    p.add(Cylinder::new(0.25, 0.5), &cast, Transform::from_translation(c - Vec3::X * 0.35).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-    for sz in [-1.0f32, 1.0] {
-        p.add(Cylinder::new(0.1, 0.12), &cast, Transform::from_translation(c + Vec3::new(-0.05, -0.05, sz * 0.3)).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-        p.add(Cylinder::new(0.05, 0.14), &dark, Transform::from_translation(c + Vec3::new(-0.05, -0.05, sz * 0.31)).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
-        for x in [-0.25f32, 0.0, 0.25] {
-            p.add(Cylinder::new(0.03, 0.03).mesh().resolution(6), &steel, Transform::from_translation(c + Vec3::new(x, 0.2, sz * 0.25)).with_rotation(Quat::from_rotation_x(sz * FRAC_PI_2)));
-        }
+    p.add(Cylinder::new(0.05, len - 0.1), &dark, Transform::from_xyz(0.0, y, 0.0).with_rotation(along));
+    // the end caps, black; the front one's core in its ring(s)
+    for (x, s) in [(x0, -1.0f32), (x1, 1.0)] {
+        p.lathe(&[(r + 0.04, 0.0), (r + 0.06, 0.06), (r + 0.04, 0.2), (r * 0.6, 0.28), (0.0, 0.3)], 40, &black, Vec3::new(x - s * 0.04, y, 0.0), Vec3::X * s);
+        p.add(Torus::new(r + 0.0, r + 0.03), &cyan, Transform::from_xyz(x + s * 0.02, y, 0.0).with_rotation(along));
     }
-    // the plug(s) up out of the top: a boss, a hex nut, the ceramic, the cap
-    let plugs: Vec<f32> = if mk >= 3 { vec![-0.15, 0.1] } else { vec![-0.05] };
-    for px in plugs {
-        let b = c + Vec3::new(px, 0.22, 0.0);
-        p.add(Cylinder::new(0.1, 0.08), &cast, Transform::from_translation(b + Vec3::Y * 0.04));
-        p.add(Cylinder::new(0.07, 0.07).mesh().resolution(6), &steel, Transform::from_translation(b + Vec3::Y * 0.12));
-        p.add(Cylinder::new(0.045, 0.35), &ceramic, Transform::from_translation(b + Vec3::Y * 0.33));
-        p.add(Cylinder::new(0.03, 0.06), &steel, Transform::from_translation(b + Vec3::Y * 0.53));
-    }
-    // a Mk3's coil round the block
+    let f = Vec3::new(x1 + 0.27, y, 0.0);
+    p.add(Torus::new(0.17, 0.2), &cyan, Transform::from_translation(f).with_rotation(along));
     if mk >= 3 {
-        for k in 0..6 {
-            p.add(Torus::new(0.29, 0.32), &copper, Transform::from_translation(c + Vec3::X * (-0.25 + k as f32 * 0.08)).with_rotation(along));
-        }
+        p.add(Torus::new(0.26, 0.28), &cyan, Transform::from_translation(f - Vec3::X * 0.04).with_rotation(along));
     }
-    // the feed line out of its back, down and away
-    p.rod(c - Vec3::X * 0.55, c + Vec3::new(-0.95, -0.25, 0.25), 0.04, &dark);
-    // the collar, the bulb in front, its filament
-    let front = c + Vec3::X * 0.35;
-    p.add(Cylinder::new(0.3 * k, 0.12), &cast, Transform::from_translation(front + Vec3::X * 0.06).with_rotation(along));
-    let bc = front + Vec3::X * (0.45 * k);
-    p.add(Sphere::new(0.33 * k).mesh().uv(28, 14), &glass, Transform::from_translation(bc).with_scale(Vec3::new(1.15, 1.0, 1.0)));
-    for k2 in 0..5 {
-        let x = bc.x - 0.12 + k2 as f32 * 0.06;
-        p.add(Torus::new(0.04, 0.05), &filament, Transform::from_xyz(x, bc.y, bc.z).with_rotation(along));
+    p.add(Sphere::new(0.09).mesh().uv(16, 8), &core, Transform::from_translation(f + Vec3::X * 0.02).with_scale(Vec3::new(0.5, 1.0, 1.0)));
+    // the cradle: two stands from the frame up to the chamber's ends
+    let fy = -0.85;
+    for x in [x0 + 0.15, x1 - 0.15] {
+        p.add(Cuboid::new(0.14, 0.6, 0.5), &black, Transform::from_xyz(x, fy + 0.35, 0.0));
+        p.add(Torus::new(r + 0.01, r + 0.09), &black, Transform::from_xyz(x, y, 0.0).with_rotation(along).with_scale(Vec3::new(1.0, 1.4, 1.0)));
     }
-    p.rod(front + Vec3::X * 0.1, bc - Vec3::X * 0.12, 0.012, &dark);
-    // the cage: rings round the bulb, rods along it, bolted ends
-    let rings = 3 + (mk >= 2) as usize;
-    let len = 0.9 * k;
-    let cr = 0.42 * k;
-    for r in 0..rings {
-        let x = front.x + 0.15 + len * r as f32 / (rings - 1) as f32;
-        p.add(Torus::new(cr - 0.025, cr + 0.025), &steel, Transform::from_xyz(x, bc.y, bc.z).with_rotation(along).with_scale(Vec3::new(1.0, 2.0, 1.0)));
+    // the looped frame round the foot, a light strip along it
+    let (fw, fd) = (len * 0.5 + 0.3, 0.55f32);
+    let loop_pts: Vec<Vec3> = (0..=24).map(|k| {
+        let a = k as f32 / 24.0 * TAU;
+        Vec3::new(a.cos() * fw, fy, a.sin() * fd)
+    }).collect();
+    for seg in loop_pts.windows(2) {
+        p.rod(seg[0], seg[1], 0.06, &black);
+        p.rod(seg[0] + Vec3::Y * 0.055, seg[1] + Vec3::Y * 0.055, 0.012, &cyan);
     }
-    for k2 in 0..4 {
-        let a = (k2 as f32 + 0.5) * FRAC_PI_2;
-        let o = Vec3::new(0.0, a.cos() * cr, a.sin() * cr);
-        p.rod(Vec3::new(front.x + 0.15, bc.y, bc.z) + o, Vec3::new(front.x + 0.15 + len, bc.y, bc.z) + o, 0.025, &steel);
-        p.add(Sphere::new(0.045).mesh().uv(10, 6), &steel, Transform::from_translation(Vec3::new(front.x + 0.15 + len + 0.02, bc.y, bc.z) + o));
+    for x in [x0 + 0.15, x1 - 0.15] {
+        p.add(Cuboid::new(0.14, 0.06, fd * 2.0), &black, Transform::from_xyz(x, fy, 0.0));
     }
-    // (the bulb's light on what is round it)
-    let e = p.commands.spawn((PointLight { color: Color::srgb(1.0, 0.7, 0.35), intensity: 60_000.0, range: 4.0, shadow_maps_enabled: false, ..default() }, Transform::from_translation(bc))).id();
-    p.commands.entity(p.root).add_child(e);
-    [1.5, 1.65, 1.8][(mk - 1) as usize]
+    // the box of lamps at its foot
+    p.add(Cuboid::new(0.3, 0.2, 0.25), &dark, Transform::from_xyz(x0 - 0.2, fy + 0.08, fd * 0.7));
+    for k in 0..3 {
+        p.add(Cuboid::new(0.04, 0.03, 0.01), &cyan, Transform::from_xyz(x0 - 0.28 + k as f32 * 0.07, fy + 0.12, fd * 0.7 + 0.13));
+    }
+    [1.45, 1.6, 1.75][(mk - 1) as usize]
 }
 
