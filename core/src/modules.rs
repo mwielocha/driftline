@@ -60,18 +60,15 @@ pub fn jam_chance(mk: u8) -> f64 {
 }
 
 /// A missile bay's model byte holds its size as well as its mark: 41 to
-/// 43 a rack of eight, Mk1 to Mk3; 61 to 63 a rack of sixteen; 1 to 3
-/// (and the factions' 4 and 5) a rack of twenty-four.
+/// 43 a rack of four, Mk1 to Mk3; 61 to 63 a rack of six; 1 to 3 (and
+/// the factions' 4 and 5) a rack of eight.
 pub fn bay_tubes(mk: u8) -> usize {
     match mk / 10 {
-        4 => 8,
-        6 => 16,
-        _ => 24,
+        4 => 4,
+        6 => 6,
+        _ => 8,
     }
 }
-
-/// the traffic's missile bays: racks of eight, Mk1
-pub const NPC_BAY: u8 = 41;
 
 /// a missile bay's mark (1 to 3, or a faction's 4 or 5), its size aside
 pub fn bay_mark(mk: u8) -> u8 {
@@ -417,73 +414,73 @@ pub const MODULES: [Module; 52] = [
     Module {
         kind: Kind::MissileBay,
         mk: 41,
-        name: "Missile bay (8) Mk1",
+        name: "Missile bay (4) Mk1",
         price: 5_000,
-        about: "A compact open launch rack of eight, two by two at either\nend. With a\ntargeting computer, arm the bay, lock a ship (K) and fire\n(Enter, or click a missile): after 0.6 s it is released,\nthrown clear, and lights its own engine. An external slot.",
+        about: "A short open launch rack of four on the capsule. With a\ntargeting computer, arm the bay, lock a ship (K) and fire\n(Enter, or click a missile): after 0.6 s it is released,\nthrown clear, and lights its own engine. An external slot.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 42,
-        name: "Missile bay (8) Mk2",
+        name: "Missile bay (4) Mk2",
         price: 8_500,
-        about: "A launch rack of eight with quicker release gear: a missile\nleaves 0.35 s after the order to fire.",
+        about: "A launch rack of four with quicker release gear: a missile\nleaves 0.35 s after the order to fire.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 43,
-        name: "Missile bay (8) Mk3",
+        name: "Missile bay (4) Mk3",
         price: 14_000,
-        about: "A launch rack of eight with fast release gear: a missile\nleaves 0.15 s after the order to fire.",
+        about: "A launch rack of four with fast release gear: a missile\nleaves 0.15 s after the order to fire.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 61,
-        name: "Missile bay (16) Mk1",
+        name: "Missile bay (6) Mk1",
         price: 7_000,
-        about: "A broad open launch rack of sixteen, four abreast in two layers\nat either end. A missile leaves 0.6 s after the order to fire. An external\nslot.",
+        about: "A broad open launch rack of six, three abreast in two layers.\nA missile leaves 0.6 s after the order to fire. An external\nslot.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 62,
-        name: "Missile bay (16) Mk2",
+        name: "Missile bay (6) Mk2",
         price: 12_000,
-        about: "A launch rack of sixteen with quicker release gear: a missile\nleaves 0.35 s after the order to fire.",
+        about: "A launch rack of six with quicker release gear: a missile\nleaves 0.35 s after the order to fire.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 63,
-        name: "Missile bay (16) Mk3",
+        name: "Missile bay (6) Mk3",
         price: 19_000,
-        about: "A launch rack of sixteen with fast release gear: a missile\nleaves 0.15 s after the order to fire.",
+        about: "A launch rack of six with fast release gear: a missile\nleaves 0.15 s after the order to fire.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 1,
-        name: "Missile bay (24) Mk1",
+        name: "Missile bay (8) Mk1",
         price: 9_000,
-        about: "A long open launch rack of twenty-four, six abreast in two\nlayers at either end. A missile leaves 0.6 s after the order to fire. An external\nslot.",
+        about: "A long open launch rack of eight, four at either end. A\nmissile leaves 0.6 s after the order to fire. An external\nslot.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 2,
-        name: "Missile bay (24) Mk2",
+        name: "Missile bay (8) Mk2",
         price: 15_000,
-        about: "A launch rack of twenty-four with quicker release gear: a\nmissile leaves 0.35 s after the order to fire.",
+        about: "A launch rack of eight with quicker release gear: a missile\nleaves 0.35 s after the order to fire.",
         faction: None,
     },
     Module {
         kind: Kind::MissileBay,
         mk: 3,
-        name: "Missile bay (24) Mk3",
+        name: "Missile bay (8) Mk3",
         price: 24_000,
-        about: "A launch rack of twenty-four with fast release gear: a\nmissile leaves 0.15 s after the order to fire.",
+        about: "A launch rack of eight with fast release gear: a missile\nleaves 0.15 s after the order to fire.",
         faction: None,
     },
     Module {
@@ -646,7 +643,7 @@ impl Slots {
     /// `rail` (0: none).
     pub fn standard(drones: usize, bays: usize, turrets: &[u8], rail: u8) -> Slots {
         let mut s = Slots::default();
-        let items = std::iter::repeat_n((Kind::Drone, 1), drones).chain(std::iter::repeat_n((Kind::MissileBay, NPC_BAY), bays)).chain(turrets.iter().map(|&m| (Kind::Pds, m))).chain((rail > 0).then_some((Kind::Railgun, rail)));
+        let items = std::iter::repeat_n((Kind::Drone, 1), drones).chain(std::iter::repeat_n((Kind::MissileBay, 1), bays)).chain(turrets.iter().map(|&m| (Kind::Pds, m))).chain((rail > 0).then_some((Kind::Railgun, rail)));
         for (i, it) in items.take(SLOTS).enumerate() {
             s.0[i] = Some(it);
         }
@@ -894,7 +891,7 @@ pub fn item_mass(kind: Kind, mk: u8) -> f64 {
     let (base, per) = match kind {
         Kind::Drone => (1.2, 0.2),
         // (a rack's frame by its size; its gear by its mark)
-        Kind::MissileBay => return 1.0 + bay_tubes(mk) as f64 / 16.0 + 0.3 * bay_mark(mk) as f64,
+        Kind::MissileBay => return 1.5 * bay_tubes(mk) as f64 / 8.0 + 0.3 * bay_mark(mk) as f64,
         Kind::Pds => (0.8, 0.2),
         Kind::Railgun => (3.0, 0.8),
         // (an empty tank's shell and straps)

@@ -1557,16 +1557,14 @@ pub fn rack_slot(k: usize, tubes: usize) -> Vec3 {
     rack_slot_raw(k, tubes) * RACK_SCALE
 }
 
-/// a rack of `tubes`: how many side by side, how many end to end (each
-/// two layers out from the hull; eight: two by two at either end;
-/// sixteen: four abreast; twenty-four: six abreast)
+/// a rack of `tubes`: how many side by side, how many end to end (four:
+/// two by two, short; six: three abreast, short; eight: two by two at
+/// either end)
 fn rack_shape(tubes: usize) -> (usize, usize) {
     match tubes {
         0..=4 => (2, 1),
         5..=6 => (3, 1),
-        7..=8 => (2, 2),
-        9..=16 => (4, 2),
-        _ => (6, 2),
+        _ => (2, 2),
     }
 }
 

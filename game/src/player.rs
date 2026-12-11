@@ -546,13 +546,11 @@ pub fn new_ship(_galaxy: &Galaxy, model: &SystemModel, t: f64) -> Ship {
         for k in [Kind::Autopilot, Kind::Targeting, Kind::JumpDrive] {
             fit.set(k, 1);
         }
-        fit.add_marked(Kind::MissileBay, 41);
+        fit.set(Kind::MissileBay, 1);
         fit.set(Kind::Pds, 2);
     }
     let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
-    for t in bays[0].iter_mut().take(crate::modules::bay_tubes(41)) {
-        *t = Some(2);
-    }
+    bays[0] = [Some(2); crate::weapons::SLOTS];
     // (no jump destination until the player picks one)
     let dest = None;
     Ship {

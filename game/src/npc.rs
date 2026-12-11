@@ -307,7 +307,7 @@ impl Arms {
             for _ in 0..(slots - a.bays as i64).max(0) {
                 a.turrets.push(if rng.f64() < 0.5 { 2 } else { 3 });
             }
-            for _ in 0..a.bays as usize * crate::weapons::NPC_TUBES {
+            for _ in 0..a.bays as usize * crate::weapons::SLOTS {
                 a.missiles.push(if rng.f64() < 0.5 { 1 } else { 2 });
             }
             return a;
@@ -327,7 +327,7 @@ impl Arms {
                 a.turrets.push(if r < 0.6 { 1 } else if r < 0.9 { 2 } else { 3 });
             }
         }
-        for _ in 0..a.bays as usize * crate::weapons::NPC_TUBES {
+        for _ in 0..a.bays as usize * crate::weapons::SLOTS {
             let r = rng.f64();
             a.missiles.push(if r < 0.6 { 0 } else if r < 0.9 { 1 } else { 2 });
         }
@@ -343,7 +343,7 @@ impl Arms {
         let mut a = Arms { engines: 3, drive: if rng.f64() < 0.5 { 2 } else { 3 }, drones: 1, ..default() };
         a.turrets.push(if rng.f64() < 0.5 { 2 } else { 3 });
         a.bays = (slots - 2).max(1) as u8;
-        for _ in 0..a.bays as usize * crate::weapons::NPC_TUBES {
+        for _ in 0..a.bays as usize * crate::weapons::SLOTS {
             a.missiles.push(if rng.f64() < 0.4 { 1 } else { 2 });
         }
         a
@@ -352,7 +352,7 @@ impl Arms {
     /// how its model shows them, on a ship of class `class` (with its
     /// class's engines)
     pub fn marks(&self, class: usize) -> ship_model::Marks {
-        let n = crate::weapons::NPC_TUBES;
+        let n = crate::weapons::SLOTS;
         let mut loaded = [[0u8; crate::weapons::SLOTS]; 6];
         for (k, &m) in self.missiles.iter().enumerate().take(6 * n) {
             loaded[k / n][k % n] = m + 1;

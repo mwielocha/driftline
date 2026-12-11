@@ -72,13 +72,15 @@ pub struct SaveGame {
     pub objects: crate::objects::Objects,
 }
 
-/// The racks' tubes as saved up to 0.26.21 (eight at most), and the game
-/// as saved then: read in, and each rack's tubes widened to today's.
-const OLD_TUBES: usize = 8;
-const OLD_LAST_Z: u16 = 21;
+/// Games saved by 0.26.22 to 0.26.24, when a rack held up to 24 tubes:
+/// read in as they were, and each rack cut back to its size (what was
+/// loaded past it paid back in full).
+const WIDE_TUBES: usize = 24;
+const WIDE_FROM_Z: u16 = 22;
+const WIDE_TO_Z: u16 = 24;
 
 #[derive(Deserialize)]
-struct OldShip {
+struct WideShip {
     class: usize,
     credits: i64,
     cargo: [u32; crate::market::N_GOODS],
@@ -86,7 +88,7 @@ struct OldShip {
     fuel: f32,
     hull: f32,
     fit: crate::modules::Fit,
-    bays: [[Option<u8>; OLD_TUBES]; crate::weapons::MAX_BAYS],
+    bays: [[Option<u8>; WIDE_TUBES]; crate::weapons::MAX_BAYS],
     pds_ammo: [u32; 6],
     health: crate::systems::Health,
     standing: [f32; crate::factions::N_FACTIONS],
@@ -97,10 +99,10 @@ struct OldShip {
 }
 
 #[derive(Deserialize)]
-struct OldGame {
+struct WideGame {
     system: usize,
     t: f64,
-    ship: OldShip,
+    ship: WideShip,
     npcs: Vec<Npc>,
     stocks: Stocks,
     deposits: Deposits,
@@ -108,16 +110,24 @@ struct OldGame {
     objects: crate::objects::Objects,
 }
 
-impl From<OldGame> for SaveGame {
-    fn from(g: OldGame) -> SaveGame {
+impl From<WideGame> for SaveGame {
+    fn from(g: WideGame) -> SaveGame {
         let o = g.ship;
+        let sizes: Vec<usize> = o.fit.marks(crate::modules::Kind::MissileBay).iter().map(|&m| crate::modules::bay_tubes(m)).collect();
         let mut bays = [[None; crate::weapons::SLOTS]; crate::weapons::MAX_BAYS];
-        for (b, old) in bays.iter_mut().zip(o.bays) {
-            b[..OLD_TUBES].copy_from_slice(&old);
+        let mut refund = 0;
+        for (b, (bay, wide)) in bays.iter_mut().zip(o.bays).enumerate() {
+            let size = sizes.get(b).copied().unwrap_or(0).min(crate::weapons::SLOTS);
+            // (loaded tubes kept in order, as many as the rack holds)
+            let mut loaded = wide.into_iter().flatten();
+            for t in bay.iter_mut().take(size) {
+                *t = loaded.next();
+            }
+            refund += loaded.map(|k| crate::weapons::MISSILES[k as usize].price).sum::<i64>();
         }
         let ship = SavedShip {
             class: o.class,
-            credits: o.credits,
+            credits: o.credits + refund,
             cargo: o.cargo,
             paid: o.paid,
             fuel: o.fuel,
@@ -224,9 +234,9 @@ fn read_bytes(bytes: &[u8]) -> Result<SaveGame, String> {
         return Err(format!("saved by version {x}.{y}.{z}, which this one ({}) can't load", version_label()));
     }
     let damaged = |e: bincode::Error| format!("the saved game is damaged ({e})");
-    // (saved before the racks grew: read as it was then)
-    if (x, y, z) <= (0, 26, OLD_LAST_Z) {
-        return bincode::deserialize::<OldGame>(&bytes[14..]).map(SaveGame::from).map_err(damaged);
+    // (saved while the racks were bigger: read as it was then)
+    if (x, y) == (0, 26) && (WIDE_FROM_Z..=WIDE_TO_Z).contains(&z) {
+        return bincode::deserialize::<WideGame>(&bytes[14..]).map(SaveGame::from).map_err(damaged);
     }
     bincode::deserialize(&bytes[14..]).map_err(damaged)
 }
@@ -458,3 +468,4 @@ mod tests {
         assert!(read_bytes(b"nonsense, not a save").is_err());
     }
 }
+
