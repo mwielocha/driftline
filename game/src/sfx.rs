@@ -65,7 +65,9 @@ impl Sfx {
             Sfx::Hit => once(include_bytes!("../assets/audio/hit.wav"), 2.1, 0.9, 0.2),
             Sfx::Gong => once(include_bytes!("../assets/audio/gong.wav"), 0.0, 7.0, 0.6),
             Sfx::Alarm => alarm(),
-            Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, 8.5, 1.0),
+            // (its rise to its peak, the rest cut: it ends as the screen
+            // whites out)
+            Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, JUMP_SECS, 0.08),
         };
         normalise(&mut b, 0.9);
         b
@@ -99,6 +101,9 @@ fn alarm() -> Buf {
     crossfade_loop(&mut b, samples(0.02));
     b
 }
+
+/// how long the jump's sound runs: started this long before the flash
+pub const JUMP_SECS: f32 = 2.0;
 
 /// A sound played once, from its recording: its silent lead-in (`lead`
 /// s) cut, cut off `secs` in, its last `fade` s faded out.
