@@ -423,11 +423,9 @@ Docking (L) hands the ship to the docking computer, which flies it on the
 attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
-clear corridor in front of it). Through the last few metres in, and
-the first seconds after undocking, the view is the port's camera (above
-the ship and off to one side, looking down along it as the clamps close
-or let go), the ship's controls locked (L too); docked, the cockpit
-view stays on that camera (C for the outside view),
+clear corridor in front of it). Docked, the cockpit view is the port's
+camera (above the ship and off to one side, looking down along it held
+in the clamps; C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
@@ -502,8 +500,8 @@ change.
   drums on arms round a finned core on a round base, in dark weathered
   metal, rod antennas past them (three discs at Mk1, four at Mk2, five
   and a whip at Mk3). The scanner is a radar turret: a flat light grey face with rings and a
-  cluster of six emitters round a seventh, held in a yoke at trunnions,
-  a vented housing behind, on a turntable and a pedestal, a whip
+  cluster of six emitters round a seventh, a vented housing behind, on a
+  turntable and a pedestal, a whip
   antenna; at Mk2 a smaller face overlapping its edge, set back; at Mk3
   a third, a little bigger, below that. The models carry no colours of their mark: their
   trim is plain dark grey. The fuel pump: a slate plinth of segments with yellow markers round
