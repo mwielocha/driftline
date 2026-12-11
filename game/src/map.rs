@@ -323,7 +323,7 @@ pub fn setup(mut commands: Commands, mut gizmo_config: ResMut<GizmoConfigStore>)
                  mut msg: ResMut<Message>| { engage(&mut ship, &model, &mut msg) },
             )
             .with_children(|b| {
-                b.spawn((Text::new("Autopilot (P)"), text(14.0, AMBER)));
+                b.spawn((Text::new("Navigation computer (P)"), text(14.0, AMBER)));
             });
         });
         r.spawn((
@@ -678,12 +678,12 @@ fn select(ship: &mut Ship, model: &SystemModel, i: usize, msg: &mut Message) {
 
 fn engage(ship: &mut Ship, model: &SystemModel, msg: &mut Message) {
     if !ship.fit.has(crate::modules::Kind::Autopilot) {
-        msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+        msg.show("No navigation computer fitted: a shipyard can fit one (Upgrades).");
     } else if ship.docked {
         msg.show("Undock first (L).");
     } else if let Some(t) = ship.target {
         crate::player::engage_autopilot(ship, t);
-        msg.show(format!("Autopilot: flying to {}.", model.bodies[t].name));
+        msg.show(format!("Navigation computer: flying to {}.", model.bodies[t].name));
     }
 }
 
@@ -1191,7 +1191,7 @@ pub fn draw(
         }
         MapMode::System => {
             fit_system(&mut map, shown, size);
-            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   map time: , . / backspace   F2: galaxy   arrows: next map   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: autopilot   map time: , slower  . faster  / play  backspace: now   arrows: next map   M: close".into() };
+            help.0 = if remote.is_some() { "drag: pan   scroll: zoom   click: details   (jump here to fly to these)   map time: , . / backspace   F2: galaxy   arrows: next map   M: close".into() } else { "drag: pan   scroll: zoom   click: select a target   P or the button: navigation computer   map time: , slower  . faster  / play  backspace: now   arrows: next map   M: close".into() };
             let spots = system_spots(&map, shown, &ship, t_map, size);
             // orbits
             for (i, b) in shown.bodies.iter().enumerate() {
@@ -1301,7 +1301,7 @@ pub fn draw(
                 if let Some(end) = points.last() {
                     let e = system_screen(&map, end.x, end.z, size);
                     gizmos.circle_2d(to_gizmo(e, size), 5.0, GREEN);
-                    label(&mut commands, e + Vec2::new(8.0, 4.0), "autopilot".into(), 11.0, GREEN);
+                    label(&mut commands, e + Vec2::new(8.0, 4.0), "navigation computer".into(), 11.0, GREEN);
                 }
             } else if let Some(ti) = ship.target {
                 if let Some(&(_, ts, _)) = spots.iter().find(|(j, _, _)| *j == ti) {
@@ -1343,7 +1343,7 @@ pub fn draw(
             );
         }
         MapMode::Profile => {
-            help.0 = if remote.is_some() { "click: details   (jump here to fly to these)   F2: back to the galaxy   arrows: next map   M: close".into() } else { "click: select a target   P or the button: autopilot   arrows: next map   M: close".into() };
+            help.0 = if remote.is_some() { "click: details   (jump here to fly to these)   F2: back to the galaxy   arrows: next map   M: close".into() } else { "click: select a target   P or the button: navigation computer   arrows: next map   M: close".into() };
             title.0 = format!(
                 "PROFILE   {}   bodies by distance from the star{}",
                 galaxy.systems[shown.index].name,
@@ -1609,7 +1609,7 @@ fn body_details(model: &SystemModel, ship: &Ship, i: usize, t: f64, here: bool) 
         return s;
     }
     s += &format!("\n{} from you\n", crate::hud::fmt_dist(dist));
-    s += &format!("autopilot stops {}", match b.kind {
+    s += &format!("navigation computer stops {}", match b.kind {
         BodyKind::Station => "at docking range and docks".to_string(),
         _ => format!("in orbit {} up", crate::hud::fmt_dist(autopilot::stop_distance(model, i) - b.radius)),
     });

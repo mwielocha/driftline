@@ -49,7 +49,7 @@ impl Win {
             Win::Flight => "Flight",
             Win::Ship => "Systems",
             Win::Navigation => "Navigation",
-            Win::Autopilot => "Autopilot",
+            Win::Autopilot => "Navigation computer",
             Win::Target => "Target",
             Win::Mining => "Drone control",
             Win::Weapons => "Weapon control",
@@ -110,6 +110,13 @@ pub struct VirtualKeys {
     taps: Vec<KeyCode>,
     /// what was pressed last frame, to let go of
     down: HashSet<KeyCode>,
+}
+
+impl VirtualKeys {
+    /// press `k` once, as if tapped on the keyboard
+    pub fn tap(&mut self, k: KeyCode) {
+        self.taps.push(k);
+    }
 }
 
 /// The pointer is over a HUD window or the taskbar: the game leaves the

@@ -654,7 +654,7 @@ pub fn setup(
         cap: 1.0,
     });
     let mut msg = Message::default();
-    msg.show("Docked in your Sokol: a bay of Wyvern Mk3s, two point defence turrets, autopilot, targeting computer, jump drive. O: station screen, L: undock, F1: help.");
+    msg.show("Docked in your Sokol: a bay of Wyvern Mk3s, two point defence turrets, navigation computer, targeting computer, jump drive. O: station screen, L: undock, F1: help.");
     commands.insert_resource(msg);
 }
 
@@ -741,13 +741,13 @@ pub fn controls(
     if keys.just_pressed(KeyCode::KeyP) && shift {
         if ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_some()) {
             ship.intercept = None;
-            msg.show("Autopilot: pursuit off.");
+            msg.show("Navigation computer: pursuit off.");
         } else if !ship.fit.has(Kind::Autopilot) {
-            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+            msg.show("No navigation computer fitted: a shipyard can fit one (Upgrades).");
         } else if ship.docked {
             msg.show("Undock first (L).");
         } else if ship.fit.mk(Kind::Autopilot) < 2 {
-            msg.show("Pursuing ships needs an Autopilot Mk2 (a shipyard, Upgrades).");
+            msg.show("Pursuing ships needs a Navigation computer Mk2 (a shipyard, Upgrades).");
         } else if let Some(id) = ship.target_ship.filter(|&id| !crate::weapons::is_missile(id) && !is_drone(id) && !crate::weapons::is_crate(id)) {
             if let Some((tp, tv)) = target_state(&model, &fleet, &ship, clock.t) {
                 let keep = (tp - ship.pos).length().max(ALONGSIDE);
@@ -756,35 +756,35 @@ pub fn controls(
                 ship.hold = None;
                 ship.face = false;
                 ship.face_away = false;
-                msg.show(format!("Autopilot: pursuing the target, keeping {} off it.", crate::hud::fmt_dist(keep)));
+                msg.show(format!("Navigation computer: pursuing the target, keeping {} off it.", crate::hud::fmt_dist(keep)));
             }
         } else {
             msg.show("Target a ship to pursue.");
         }
     } else if keys.just_pressed(KeyCode::KeyP) {
         if ship.intercept.take().is_some() {
-            msg.show("Autopilot: intercept off.");
+            msg.show("Navigation computer: intercept off.");
         } else if ship.autopilot.take().is_some() {
-            msg.show("Autopilot off.");
+            msg.show("Navigation computer off.");
         } else if !ship.fit.has(Kind::Autopilot) {
-            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+            msg.show("No navigation computer fitted: a shipyard can fit one (Upgrades).");
         } else if ship.docked {
             msg.show("Undock first (L).");
         } else if let Some(id) = ship.target_ship.filter(|&id| !crate::weapons::is_missile(id) && !is_drone(id)) {
             if ship.fit.mk(Kind::Autopilot) < 2 {
-                msg.show("Intercepting ships needs an Autopilot Mk2 (a shipyard, Upgrades). The Mk1 flies to planets and stations.");
+                msg.show("Intercepting ships needs a Navigation computer Mk2 (a shipyard, Upgrades). The Mk1 flies to planets and stations.");
             } else if let Some((_, tv)) = target_state(&model, &fleet, &ship, clock.t) {
                 ship.intercept = Some(Intercept::new(id, tv, clock.t, None));
                 ship.hold = None;
                 ship.face = false;
                 ship.face_away = false;
-                msg.show("Autopilot: intercepting the target.");
+                msg.show("Navigation computer: intercepting the target.");
             }
         } else if ship.target_ship.is_some() {
-            msg.show("The autopilot can't fly to that.");
+            msg.show("The navigation computer can't fly to that.");
         } else if let Some(target) = ship.target {
             engage_autopilot(&mut ship, target);
-            msg.show(format!("Autopilot: flying to {}.", model.bodies[target].name));
+            msg.show(format!("Navigation computer: flying to {}.", model.bodies[target].name));
         } else {
             msg.show("Select a target first.");
         }
@@ -803,7 +803,7 @@ pub fn controls(
             continue;
         }
         if !ship.fit.has(Kind::Autopilot) {
-            msg.show("No autopilot fitted: a shipyard can fit one (Upgrades).");
+            msg.show("No navigation computer fitted: a shipyard can fit one (Upgrades).");
             continue;
         }
         if ship.docked {
@@ -816,16 +816,16 @@ pub fn controls(
                 ship.face = !ship.face && tgt.is_some();
                 ship.face_away = false;
                 ship.reverse = None;
-                msg.show(if ship.face { "Autopilot: facing the target." } else if tgt.is_none() { "Select a target first." } else { "Autopilot: facing off." });
+                msg.show(if ship.face { "Navigation computer: facing the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: facing off." });
             }
             1 => {
                 if ship.hold.take().is_some() {
-                    msg.show("Autopilot: holding off.");
+                    msg.show("Navigation computer: holding off.");
                 } else if let Some((tp, _)) = tgt {
                     ship.hold = Some(ship.pos - tp);
                     ship.hold_matched = false;
                     ship.autopilot = None;
-                    msg.show("Autopilot: matching the target's speed, then holding station on it.");
+                    msg.show("Navigation computer: matching the target's speed, then holding station on it.");
                 } else {
                     msg.show("Select a target first.");
                 }
@@ -834,13 +834,13 @@ pub fn controls(
                 ship.reverse = Some(ship.rot * DVec3::Z);
                 ship.face = false;
                 ship.face_away = false;
-                msg.show("Autopilot: turning round.");
+                msg.show("Navigation computer: turning round.");
             }
             _ => {
                 ship.face_away = !ship.face_away && tgt.is_some();
                 ship.face = false;
                 ship.reverse = None;
-                msg.show(if ship.face_away { "Autopilot: facing away from the target." } else if tgt.is_none() { "Select a target first." } else { "Autopilot: facing off." });
+                msg.show(if ship.face_away { "Navigation computer: facing away from the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: facing off." });
             }
         }
     }
@@ -896,19 +896,19 @@ pub fn controls(
     let burning = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyX].iter().any(|k| keys.pressed(*k)) || stick.at != Vec2::ZERO || stick.lever != 0.0;
     let manual = turning || burning;
     if manual && ship.autopilot.take().is_some() {
-        msg.show("Autopilot off.");
+        msg.show("Navigation computer off.");
     }
     if manual && ship.intercept.take().is_some() {
-        msg.show("Autopilot: intercept off.");
+        msg.show("Navigation computer: intercept off.");
     }
     if manual && (ship.face || ship.face_away || ship.reverse.is_some()) {
         ship.face = false;
         ship.face_away = false;
         ship.reverse = None;
-        msg.show("Autopilot: facing off.");
+        msg.show("Navigation computer: facing off.");
     }
     if burning && ship.hold.take().is_some() {
-        msg.show("Autopilot: holding off.");
+        msg.show("Navigation computer: holding off.");
     }
     if manual && ship.docking.take().is_some() {
         msg.show("Docking cancelled.");
@@ -937,7 +937,7 @@ pub fn controls(
         match target {
             None => {
                 ship.intercept = None;
-                msg.show("Autopilot: intercept off: the target is lost.");
+                msg.show("Navigation computer: intercept off: the target is lost.");
             }
             Some((tp, tv)) => {
                 let dt = clock.t - ic.last_t;
@@ -1033,7 +1033,7 @@ pub fn controls(
         want = aim(&ship, to);
         if (ship.rot * DVec3::NEG_Z).angle_between(to) < 0.03 && ship.spin.length() < 0.05 {
             ship.reverse = None;
-            msg.show("Autopilot: turned round.");
+            msg.show("Navigation computer: turned round.");
         }
     }
 
@@ -1377,7 +1377,7 @@ pub fn physics(
                 ship.thrust = 0.0;
                 clock.wanted = 0;
                 clock.accel = 1.0;
-                msg.show(format!("COURSE BLOCKED: {} dead ahead, {}. Cannot plot a way round. Autopilot disengaging, you have the helm (time x1).", model.bodies[b].name, crate::hud::fmt_dist(above)));
+                msg.show(format!("COURSE BLOCKED: {} dead ahead, {}. Cannot plot a way round. Navigation computer disengaging, you have the helm (time x1).", model.bodies[b].name, crate::hud::fmt_dist(above)));
             }
         }
         let forward = ship.rot * DVec3::NEG_Z;
@@ -1393,7 +1393,7 @@ pub fn physics(
                 clock.wanted = 0;
                 clock.accel = 1.0;
                 halt = true;
-                msg.show(format!("Autopilot: turning round to brake for {} (time x1).", model.bodies[ap.target].name));
+                msg.show(format!("Navigation computer: turning round to brake for {} (time x1).", model.bodies[ap.target].name));
             }
             ap.braking = cmd.braking;
             ap.detour = cmd.detour;
@@ -1477,9 +1477,9 @@ pub fn physics(
                             }
                             Some(port) => {
                                 ship.docking = Some(Docking::new(ap.target, port));
-                                msg.show(format!("Autopilot: at {name}, docking at port {}.", port + 1));
+                                msg.show(format!("Navigation computer: at {name}, docking at port {}.", port + 1));
                             }
-                            None => msg.show(format!("Autopilot: no free docking port at {name}. Autopilot off.")),
+                            None => msg.show(format!("Navigation computer: no free docking port at {name}. Navigation computer off.")),
                         }
                     }
                     (Phase::Approach, _) => {
@@ -1495,7 +1495,7 @@ pub fn physics(
                             ship.face = false;
                             ship.face_away = true;
                         }
-                        msg.show(format!("Autopilot: in orbit round {name}, facing away from it (time x1)."));
+                        msg.show(format!("Navigation computer: in orbit round {name}, facing away from it (time x1)."));
                     }
                 }
             }
@@ -1567,7 +1567,7 @@ pub fn physics(
                         ship.hold_matched = true;
                         ship.thrust = 0.0;
                         clock.wanted = 0;
-                        msg.show("Autopilot: alongside the target, holding station (time x1).");
+                        msg.show("Navigation computer: alongside the target, holding station (time x1).");
                     } else if p.dv <= HOLD_RCS {
                         // (the small change left, to the speed planned, on
                         // the thrusters: anything more, it turns and burns)
@@ -1611,7 +1611,7 @@ pub fn physics(
                         ship.hold_matched = true;
                         ship.hold = Some(ship.pos - tp);
                         ship.thrust = 0.0;
-                        msg.show("Autopilot: speed matched, holding station.");
+                        msg.show("Navigation computer: speed matched, holding station.");
                     } else {
                         if clock.accel > 1.0 {
                             slew(&mut ship, need.normalize(), h);

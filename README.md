@@ -41,18 +41,18 @@ at random, glowing in the dark with a few of its own worlds going round
 it as they look in the game, the camera drifting slowly round; over it
 the title and a choice of how to start (click one, or 1 to 5):
 
-- **Default**: the cheapest ship there is (a Skiff), an autopilot and a
+- **Default**: the cheapest ship there is (a Skiff), a navigation computer and a
   jump drive Mk1, and 100 credits; everything else is to be earned.
 - **Mining**: a Sokol courier with two drones (to mine asteroids and
-  salvage containers), autopilot, targeting computer, jump drive Mk1
+  salvage containers), navigation computer, targeting computer, jump drive Mk1
   and a point defence turret; starting at the nearest mining station
   with a shipyard (a mining world's or a mining company's, rocks about it).
-- **Trading**: a Drayman freighter (a 36 t hold) with autopilot,
+- **Trading**: a Drayman freighter (a 36 t hold) with navigation computer,
   targeting computer, jump drive Mk2 for longer routes and two point
   defence turrets.
 - **Combat**: a Lancer gunboat (armoured, six slots) with a Mk1
   railgun, a missile bay of Mk3 missiles, two point defence turrets, a
-  drone (to salvage wrecks), Autopilot Mk2 (to intercept ships),
+  drone (to salvage wrecks), Navigation computer Mk2 (to intercept ships),
   targeting computer, jump drive Mk1 and Mk2 engines and thrusters;
   starting at the nearest navy's station (Aegis, Vanguard) with a
   shipyard.
@@ -60,7 +60,7 @@ the title and a choice of how to start (click one, or 1 to 5):
   with a shipyard,
   with a scanner (what ships carry), a signal jammer (against customs),
   a six-tube missile bay of Mk2s, a point defence turret, a drone (to
-  fetch the cargo), Autopilot Mk2 (to intercept), targeting computer,
+  fetch the cargo), Navigation computer Mk2 (to intercept), targeting computer,
   jump drive Mk1, and 3 t of narcotics in the hold to sell where they
   are outlawed.
 
@@ -92,7 +92,7 @@ a bar across its face, under a scale to 60 degrees either way), dragged
 left or right, rolls it that way. Let go, they spring back to the middle. All show
 what the ship is doing whoever flies it: the grip where the thrusters
 are pushing it across, an amber ring on the stick's gate where it is
-turning (the arrows, right-drag steering, the autopilot), the lever's
+turning (the arrows, right-drag steering, the navigation computer), the lever's
 handle its push ahead or astern, the main engine's too, and the knob
 turning as it rolls, up to 60 degrees at full rate; under them a line
 on the main engine),
@@ -101,10 +101,10 @@ credits and cargo; under the profile the main engine's switch, Main
 engine off / on (0, amber while off), and the headlights', Headlights
 (9, lit while on); a click on the ship opens the ship screen), Messages (the last fifty, scrolling with the wheel, the latest at the foot, the ones about missions bright blue; every ship of the traffic coming into sensor range, 300 km, gets a line, "In range: its name (class, kind, faction), how far", those docked only once they leave port; on the station and ship screens, which hide the
 HUD, the latest shows at the foot), Navigation (docking, the station
-screen, autopilot, jump destination, jump, star map), Target (the
+screen, navigation computer, jump destination, jump, star map), Target (the
 targeting computer: the target drawn, and what it is, in a short box
-that scrolls with the wheel, a bar down its side when there is more), Autopilot (its
-orders, with an autopilot fitted: fly to the target, face it, match and
+that scrolls with the wheel, a bar down its side when there is more), Navigation computer (its
+orders, with a navigation computer fitted: fly to the target, face it, match and
 hold, reverse; what it is doing), Drone control and
 Weapon control (with a drone, a missile bay) and Help; the left column
 wraps into a second when its windows don't fit. The taskbar along the
@@ -131,12 +131,12 @@ behind (no target picked, no camera turned).
 | Q / E | roll |
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |
-| P | autopilot: fly to the target (P again, or any flying by hand, to stop); with an Autopilot Mk2, a ship or a container targeted: intercept it |
-| shift+P | (Autopilot Mk2, a ship targeted; or Pursue in the Autopilot window) pursue it: keep the distance it is at (400 m at the least) for good, on the line to it, its speed matched, turning and burning for big changes and pushing any way for small ones, backing off if it comes closer; the Autopilot window shows how far off it is. If it is the faster (it out-accelerates the ship, or the gap keeps opening for 10 s however the autopilot burns), a message says so ("PURSUIT: ... is faster than you") and the window warns. Again, or flying by hand, to stop |
-| T | autopilot: keep the nose on the target (again: stop; turning by hand stops it) |
-| F | autopilot: keep the tail on the target, the nose away from it (again: stop) |
-| V | autopilot: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
-| R | autopilot: turn round (the nose to where the tail pointed) |
+| P | navigation computer: fly to the target (P again, or any flying by hand, to stop); with a Navigation computer Mk2, a ship or a container targeted: intercept it |
+| shift+P | (Navigation computer Mk2, a ship targeted; or Pursue in the Navigation computer window) pursue it: keep the distance it is at (400 m at the least) for good, on the line to it, its speed matched, turning and burning for big changes and pushing any way for small ones, backing off if it comes closer; the Navigation computer window shows how far off it is. If it is the faster (it out-accelerates the ship, or the gap keeps opening for 10 s however the navigation computer burns), a message says so ("PURSUIT: ... is faster than you") and the window warns. Again, or flying by hand, to stop |
+| T | navigation computer: keep the nose on the target (again: stop; turning by hand stops it) |
+| F | navigation computer: keep the tail on the target, the nose away from it (again: stop) |
+| V | navigation computer: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
+| R | navigation computer: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
 | C | cockpit (from the capsule's tip) / outside view (arriving from a jump in it, the camera goes behind the ship and a little above, so the star is seen rushing in past it) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
@@ -148,13 +148,13 @@ behind (no target picked, no camera turned).
 | [ / ] | time acceleration down / up (x0, paused, then x1 to x10000: [ at x1 pauses, ] un-pauses; limited near planets and stations; any rate docked); the TIME buttons at the taskbar's right end do the same, and pause |
 | Pause | hold game time still (or the taskbar's Pause button) |
 | L | dock (within 5 km of the station, under 150 m/s): the docking computer takes the ship to a port; L again cancels, or undocks |
-| O | station screen open / close (docked; it opens on docking, and opening it sets time to x1): station, market, repairs, shipyard, missions |
+| O | station screen open / close (docked; opening it sets time to x1): station, market, repairs, shipyard, missions |
 | I | the ship screen |
 | G | the cargo screen: jettison cargo (not docked) |
 | Y | the missions on |
 | K | lock on the targeted ship (with missile bays or point defence); missiles fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
-| 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), from a lamp under the cabin that glows while they are on (a soft halo round it, its light on the hull near) |
+| 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), a narrow beam, a searchlight's, from a small searchlight under the cabin (a drum in a yoke on a turntable, cooling rings round its back) that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |
 | Enter | fire a missile at the locked ship, from each armed bay in turn (bays start disarmed: click a bay's name in the Weapon control window to arm it, or ARM ALL at its top): the orders queue by bay, each missile waiting behind those ordered from its own bay and then released after its bay's delay (bays release side by side) (a click on a missile in an armed bay orders it the same way; a click on one waiting or releasing calls it off, those behind it moving up; disarming a bay calls off its own) |
@@ -167,7 +167,7 @@ taskbar, one for each rate, light the rate asked for (click it again for
 x1); a rate faster than allowed where the ship is (near planets and
 stations, or with missiles flying) is dimmed, and time runs as fast as it
 may; Pause holds game time still. Docked, any rate goes (the station
-holds the ship). Time drops back to x1 when the autopilot arrives (in
+holds the ship). Time drops back to x1 when the navigation computer arrives (in
 orbit, at a station to dock, or by a ship it intercepts).
 
 Turning works through attitude thrusters: the ship takes a moment to
@@ -185,7 +185,7 @@ more slowly. Empty with a full tank, a Skiff pulls 2.3 g and turns at the
 second, and fully laden 0.3 g and 15. Everything follows: accelerating,
 braking, starting a turn and stopping it, and the docking computer's
 moves. The Ship window shows the ship's mass, its acceleration and its
-turn rate. The autopilot plans for its ship's
+turn rate. The navigation computer plans for its ship's
 engines and turning time, and the NPC ships fly by the same rules.
 
 Ships are modular (original designs in the manner of real spacecraft),
@@ -278,7 +278,7 @@ correction). The camera orbit stays fixed to the
 stars, so the ship turns in front of it; a left click without dragging
 still selects a target.
 
-An Autopilot Mk2 also intercepts ships and containers (P with one
+A Navigation computer Mk2 also intercepts ships and containers (P with one
 targeted), however they move: it works out afresh all the time, from
 where the target is and how it moves relative to the ship, how fast it
 may close on it and still stop by it on its engine (with a margin), and
@@ -291,7 +291,7 @@ to the target, or the ship's course would take it in too close within
 the next quarter of an hour, it steers for a point off the body's edge
 on its side of the way (keeping its speed, not braking there), going
 round it point by point until the way is clear ("steering round");
-from a low orbit it goes round at the height it is at. The Autopilot window says
+from a low orbit it goes round at the height it is at. The Navigation computer window says
 what it is doing, how far there is to go and about how long, and warns
 in amber when it can't catch the target (it accelerates harder than the
 ship can) or is about to lose it from sensor range. Its orders that stay
@@ -306,7 +306,7 @@ and the clock, speed and altitude read-outs against the nearest world,
 bars for the thrust (green for the main engine, amber for the retros;
 with the engine idle, how hard the thrusters are pushing the ship) and
 the fuel, the time rate, and one status line (docking, the
-autopilot, matching speed or holding station, facing, the engine, or
+navigation computer, matching speed or holding station, facing, the engine, or
 coasting). The velocity markers, the target's and the locked ship's
 squares show in the outside view
 too, seen from the camera (the crosshair, and lining the nose up, are
@@ -334,7 +334,7 @@ and the controls move the view the same way as looking forward. Turn until
 the green ring sits in the middle: everything turns yellow and the
 Flight window says the ship is lined up to brake, so a burn on W slows it down.
 
-The autopilot (P) flies to the target: it burns towards it, turns round
+The navigation computer (P) flies to the target: it burns towards it, turns round
 mid-way and brakes, allowing for gravity and for the time a turn takes.
 As it turns round to brake, time drops to x1 so you see it ("turning
 round to brake for ..."); speed it up again whenever you like.
@@ -394,21 +394,31 @@ surface gravity.
 Stations are assembled from parts in the style of the ISS, differently
 for each system: modules and nodes branching from a core, a lattice truss
 with solar arrays that turn to face the star, radiators, storage racks of
-cargo containers, docking ports with latches, cupolas, windows lit from
-inside, antennas and flashing lights. A station's size follows the
+cargo containers, docking ports, cupolas, windows lit from inside,
+antennas and flashing lights. The modules are dark, plated hulls (panels,
+seams and rivets), with bands of small windows down their length, a row
+or two each, lit cool white in runs (decks with people in them) and
+dark between. Each docking port has small airlock doors
+in its middle with its number sprayed on them, latches and guide petals
+round its rim, four yellow clamps hinged between four floodlights: the
+clamps swing in and close on the nose of a ship docked there (yours or
+the traffic's) and out again as it leaves, and the floodlights come on
+as your ship comes near the port, lighting it in as its headlights
+would. A station's size follows the
 population of the planet below (generated per system, from ten thousand
 to tens of billions): an outpost has a few modules and three docking
 ports (the fewest any station has: where its modules leave no room, on
 its truss, at the ends or underneath), a big one dozens of modules, long
-trusses, many racks and up to six ports or more. The main docking port, ringed with blue lights, faces away from
+trusses, many racks and up to six ports or more. The main docking port, the biggest, faces away from
 the planet.
 
 Docking (L) hands the ship to the docking computer, which flies it on the
 attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
-clear corridor in front of it). It then switches to the outside view; L
-again undocks, and springs push the ship gently off. Stations are solid:
+clear corridor in front of it). It then switches to the outside view,
+and across the top of the Systems window a banner reads DOCKED AT the
+station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
 and the hull takes the blow (see Collisions). At the mouth of a free
 docking port (within 10 m of it) coming in at up to 4 m/s, the latches
@@ -441,8 +451,8 @@ point 150 m in front of the port and in from there, another ship
 (not docked) near that path shuts it; one coming in drops the port and
 holds off when another moves into its way.
 
-The station screen opens when you dock (O opens and closes it, Esc
-closes it, L or its Undock button undocks). It has three tabs:
+The station screen opens with O while docked (O again or Esc closes
+it, L or its Undock button undocks). It has three tabs:
 
 - Station: a 3D model of the station (left drag turns it, the wheel
   zooms; left alone it turns slowly), what kind of station it is, its
@@ -466,8 +476,13 @@ side, and what is fitted. Buttons keep their width as their labels
 change.
 
 - **Systems**: the modules inside (engines, thrusters, the targeting
-  computer, the autopilot, the jump drive, the fuel pump), one of each kind; for
-  engines and thrusters, how your ship would fly with it.
+  computer, the navigation computer, the jump drive, the fuel pump), one of each kind; for
+  engines and thrusters, how your ship would fly with it. The two
+  computers are chunky retro terminals: a deep bezel round the screen
+  with orange lit ticks, two small amber displays in the hood over it, a
+  keyboard deck, a side panel painted with stripes, a warning sticker and
+  a handle; the targeting computer's screen shows a sight, the
+  navigation computer's a course plotted round a world.
 - **Weapons & modules**: what sits in the external slots, slot by slot.
   The slots are listed (each its place: starboard, port or keel, by
   row, and what is in it), and your ship turns in 3D with each slot
@@ -507,8 +522,8 @@ to any ship you change to (moved up into its slots, if it has fewer).
 |---|---|---|
 | Engines Mk1 / Mk2 / Mk3 | 4,000 / 14,000 / 32,000 | main engine and retro thrust x1 / x1.3 / x1.65 (one, two or three chambers on a thrust frame) |
 | Thrusters Mk1 / Mk2 / Mk3 | 2,000 / 6,000 / 14,000 | attitude torque and side push x1 / x1.5 / x2.1, and a higher turn-rate limit (thruster quads and propellant spheres) |
-| Targeting computer | 3,000 | the picture in the Target window (a tracking telescope on a turret) |
-| Autopilot Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (an inertial platform: a gyro in gimbal rings, on a flight computer); the Mk2 also intercepts ships and containers |
+| Targeting computer | 3,000 | the picture in the Target window (a terminal fed by the hull's tracking telescope) |
+| Navigation computer Mk1 / Mk2 | 8,000 / 22,000 | P, from the HUD or the system map (a terminal on the inertial platform, a course plotted on its screen); the Mk2 also intercepts ships and containers |
 | Jump drive Mk1 / Mk2 / Mk3 | 15,000 / 32,000 / 60,000 | J: hyperspace jumps of up to 8 / 12 / 16 ly, the drive warming up 20 / 12 / 7 s first (a Mk1: a violet field core in three coils, with capacitor banks; a Mk2: longer, five coils and a finned cooling jacket, its field cyan; a Mk3: twin amber cores in seven coils each, with radiators and a ring of capacitors) |
 | Drone Mk1 / Mk2 / Mk3 | 6,000 / 12,000 / 21,000 | mining asteroids (from orbit round one, any model) and fetching containers (below): mines a load in 120 / 80 / 50 s, fetches containers within 5 / 10 / 20 km |
 | Missile bay (4) Mk1 / Mk2 / Mk3 | 5,000 / 8,500 / 14,000 | a short rack of four missiles: releases in 0.6 / 0.35 / 0.15 s, its warheads x1 / x1.1 / x1.2 |
@@ -550,7 +565,7 @@ The traffic's miners fly their corporation's drones.
 
 Every ship has engines and thrusters, so they can only be exchanged for
 another mark (the old one goes in part exchange at half price). A new
-game starts docked in a Sokol: Mk1 engines and thrusters, an autopilot, a targeting
+game starts docked in a Sokol: Mk1 engines and thrusters, a navigation computer, a targeting
 computer, a jump drive, a missile bay full of Wyvern Mk3s and two point
 defence turrets (its three external slots). Buttons for what isn't
 fitted are greyed out, and the keys say what is missing.
@@ -580,7 +595,7 @@ whatever happened meanwhile (the ship lost, the title screen).
 The HUD's buttons dim when they can do nothing now: Station unless
 docked, Undock unless docked, Next destination with no system in range,
 Jump unless a jump could start (or the drive is warming, to call it
-off), the autopilot's orders without an autopilot, docked, or with
+off), the navigation computer's orders without a navigation computer, docked, or with
 nothing targeted (unless the order is on, to turn it off), Locked ship
 with no lock.
 
@@ -671,7 +686,7 @@ ships for an outpost and up to forty-two for a big world (bigger worlds see
 bigger ships), in the same ten designs. A ship docks at a free port
 (one nobody holds and with no other ship close in front of it, within
 400 m out and 80 m off its line: a ship backing out, waiting, or the
-player's hanging about there keeps it reserved, and your autopilot's
+player's hanging about there keeps it reserved, and your navigation computer's
 docking passes it over the same way), unloads, loads for its next run (a neighbouring system in jump range, with
 the good that pays best there, its hold mostly full, so its containers
 show), and leaves 40 to 100 minutes after docking: it backs out of the
@@ -687,7 +702,7 @@ so you can wait at it: for a bounty you know is coming, say. A ship of
 the traffic out of its jump takes a navigation fix first, coasting where
 it came out for 15 to 30 minutes ("just jumped in: taking a navigation
 fix" on the Target window), then turns and flies in to the station with
-the same autopilot and docking computer as yours: the planet's distance
+the same navigation computer and docking computer as yours: the planet's distance
 from the star, a day or more. A ship coming out of its jump within your
 sensors' reach is announced ("JUMP-IN: ... has come out of a jump, 61 km
 off"; "JUMP-IN YOUR BOUNTY" if it is the pirate you are after) and time
@@ -704,7 +719,7 @@ The timetable that runs them in systems you are not in allows each the
 time that really takes, measured by flying ships of every size in for
 real. When every port is taken they
 hold near the station until one frees up, and so must you: the docking
-computer says so, and the autopilot stops short and switches off. Ships
+computer says so, and the navigation computer stops short and switches off. Ships
 in other systems run on a timetable, so the traffic carries on while you
 are away; jumping in brings them to life where the timetable has them.
 Their names show next to them within 300 km (docked ones only up close).
@@ -713,18 +728,21 @@ Ships can be targeted: click one (or its label), or Tab through everything
 in range. The Target window (top right, its text always the same height; the
 scroll wheel over it scrolls it, when there is more; buttons below for
 the previous and next target, facing it, matching its speed and the
-autopilot) shows any target: for a ship
+navigation computer) shows any target: for a ship
 its class, its mass (empty plus cargo), what it is doing (docked and
 unloading, waiting for cargo, undocking, leaving, inbound, holding for a
 free port, docking), where it is bound, its cargo, and its distance, speed
 relative to you and closing speed; for the station its economy and free
 docking ports; for a planet or star its size. T turns to face a targeted
-ship and V matches its velocity; the autopilot only flies to planets and
+ship and V matches its velocity; the navigation computer only flies to planets and
 stations. When a targeted ship jumps out of the system, the target is
 cleared.
 
 The Target window's picture (with a targeting computer fitted;
-without one it says so), shows whatever is targeted: a planet,
+without one, or with it wrecked, the screen reads NO SIGNAL; damaged,
+static creeps over the picture, the more the worse it is, with now and
+then a burst of it all, until at a quarter whole or less it is all
+static), shows whatever is targeted: a planet,
 moon, asteroid, the star, the station, a ship or the drone, drawn
 by a camera of its own. Close by, the camera orbits the target, starting
 on its sunlit side toward the ship (a ship from behind and to one side):
@@ -845,7 +863,7 @@ gives it orders, each a button, lit while it is in force and dimmed
 when it can't be given now (clicking one then says why):
 
 - **Mine**, while the ship is in orbit round an asteroid (anywhere out
-  to where the autopilot parks, slow; the targeted one, or else the
+  to where the navigation computer parks, slow; the targeted one, or else the
   nearest so): any model mines from there, as below,
   trip after trip, until the hold is full (allowing for what the drones
   out will bring) or the asteroid is mined out; then it stays aboard.
@@ -905,7 +923,7 @@ holds mostly S- and C-types, a few M-types and icy ones; the small
 moons out round the giants and beyond are mostly icy, or C-types. The
 denser kinds weigh more for their size (metal some 5.3 t a cubic metre,
 stone 2.7, ice 1.8, the porous C-types 1.7). The Target window says
-which kind a rock is and what it holds. Get into orbit round one (the autopilot parks
+which kind a rock is and what it holds. Get into orbit round one (the navigation computer parks
 there) and order drones to Mine: each flies down to a spot on the
 surface below the ship, plate (and eye) down, and hovers over the
 ground as drawn (the rock's facets, not the smooth shape they
@@ -946,7 +964,7 @@ sheath, blazing white close to the star and fading out along their length,
 pulses of light running out along them)
 as it spins (once a second or two). Its worlds are barren, their oceans
 long since stripped away. Its gravity is crushing close in, so jumps
-end, the autopilot stops and jumps are allowed as if it were a small
+end, the navigation computer stops and jumps are allowed as if it were a small
 sun. About one system in three is a binary, with a smaller second star:
 the two go round each other in the middle of the system, about their
 centre of mass (which stays still at the system's centre), each on its
@@ -990,14 +1008,19 @@ go). The locked ship has a red square round it on the view, whatever is
 targeted (flashing while the
 lock is coming). The Weapon control window, shown with a bay, draws the
 bays two to a line, each a row of its tubes, a wireframe picture of the
-missile in each loaded one (its shape and bands by mark) and a dotted
+missile in each loaded one (a finless torpedo, longer and fatter by
+mark, its band in its type's colour) and a dotted
 outline in an empty one. A bay fires only when armed, and every bay
 starts disarmed: click its name (B1 and its mark) to arm it, lit red,
 or disarm it, its missiles dimmed; and the window's ARM ALL (DISARM ALL once all are) does every bay, and
 every railgun and the point defence (on Auto, if it was off) with them. Click a missile in an armed
-bay to fire it at the locked ship, and its tube shows empty. A missile is thrown out of its place in the rack sideways,
-then lights its engine and flies itself, its plume and its attitude jets
-showing: each moment it works out when it would meet the target burning
+bay to fire it at the locked ship, and its tube shows empty. The
+missiles are torpedoes: slim, long and dark, a rounded nose with its
+seeker's window, a thin band of its type's colour, no fins (nothing to
+bite on in space), a tapered tail and an engine bell. A missile is thrown out of its place in the rack sideways,
+then lights its engine and flies itself, its plume (as the main
+engine's: the glowing disc in its bell and the glow behind it) and its
+attitude jets showing: each moment it works out when it would meet the target burning
 flat out (the soonest such time) and pushes that way, so it hits at full
 speed, aiming a little off the target's middle, more the less accurate
 it is. One that misses comes round for another try, aiming afresh, and
@@ -1035,7 +1058,7 @@ on, when something in reach is hidden from them all, the ship rolls
 about its long axis to bring the turret nearest it round ("rolling to
 bring a turret round" in the Weapon control window), easing off as it
 lines up; a roll of your own (Q / E, the yoke) comes first, and
-whatever else is steering the nose (the autopilot, facing, holding
+whatever else is steering the nose (the navigation computer, facing, holding
 station) keeps it. Something dead ahead or astern no roll can clear:
 turn the ship.
 
@@ -1125,7 +1148,7 @@ the rest Mk2 or Mk3 turrets, and two in three a railgun. Fire on any
 ship (a missile, gunfire, a slug) and every warship flying within
 100 km of it takes up the hunt for ten minutes ("WARNING: CNS ... is
 coming for you!"); one docked undocks to join it. A hunter closes in on
-you the way the Autopilot Mk2 intercepts, burning and turning round to
+you the way the Navigation computer Mk2 intercepts, burning and turning round to
 brake, to some 2 km, then keeps its distance with its nose on you,
 led for its railgun's slug, and fires everything: missiles every 12 s
 or so, its turrets within 3 km, and its railgun (charging a little
@@ -1135,22 +1158,27 @@ YOU. When the ten minutes are up it goes on its way.
 
 Railguns (an external slot each, as many as there are slots) are heavy
 guns on pylons over their ports, on the same mount as the point defence
-turrets', set under the gun a third of its length from the back: an
-armoured housing with a sloped glacis and flared side plates, cooling
-fins along its back and a rangefinder on top, the breech behind, and out
-of its front one barrel (it fires one slug), a rail barrel: a box beam,
-the bore's slot down it, ending in a vented muzzle shroud. Better marks
-are bigger and have more to them: two clamps on a Mk1's barrel, four on
-a Mk2's, six on a Mk3's; a Mk1's capacitors in a plain box beside the
-breech, a Mk2's and a Mk3's banks of drums (a Mk3's with power conduits
-to the barrel); a Mk2's cooling fins along the barrel, a Mk3's augmenter
-rails down its sides on standoffs; Vanguard's Lance with copper field
-coils wound round its barrel. The mark shows as bands painted on the
-housing's sides (marks are paint everywhere: nothing glows but a firing
+turrets', in the manner of the great railway guns: a heavy carriage, a
+wide lower deck with walkways down its sides behind railings, lockers
+and cabinets on them, ladders up its back and two lattice masts at its
+back corners, the cradle over it holding the barrel at its trunnions,
+recuperator cylinders under the barrel's root; and out of it one long
+round barrel (it fires one slug): a breech ring at the back, a thick
+jacket through the cradle stepped down to a long tube tapering a little
+to a muzzle collar, its bore dark. Firing, the barrel slams back along
+its cradle and runs out again (the warships' too). Better marks are
+bigger and have more to them: two bands round a Mk1's tube, four round
+a Mk2's, six round a Mk3's; a Mk1's capacitors in a plain locker, a
+Mk2's and a Mk3's banks of drums on the decks (a Mk3's with power
+conduits to the cradle); a Mk2's cooling rings along the tube, a Mk3's
+augmenter rails down its sides on standoffs; Vanguard's Lance with
+copper field coils wound round its tube. The mark shows as bands
+painted on the
+cradle's sides (marks are paint everywhere: nothing glows but a firing
 engine's exhaust; screens and status lamps only faintly).
 It drives a slug out at 8 km/s on top of the ship's own
 speed, straight where the nose points, for 8 s (some 64 km): no
-guidance, no turret, so you aim it with the ship (the autopilot's Face
+guidance, no turret, so you aim it with the ship (the navigation computer's Face
 target helps, but leads nothing). A hit takes 110 warhead points (a
 Leviathan's hull more than half; a passing missile is simply gone), but
 the capacitors then take a while to charge:
@@ -1208,7 +1236,7 @@ a quiet spell drops time to x1.
 ### Systems and damage
 
 Every module fitted is a system with its own durability, 0 to 100%:
-inside the hull the targeting computer, the autopilot and the jump
+inside the hull the targeting computer, the navigation computer and the jump
 drive; out on the ship the main engines (at the stern), the thrusters
 (their quads at the bow and the stern), each drone, each missile bay,
 each point defence turret and the railgun. A hit lands somewhere: on a
@@ -1222,7 +1250,7 @@ A damaged system may fail when used, the likelier the worse it is
 (about one time in four at 50%), and at 0% it can't be used at all: a
 drone doesn't launch, a missile hangs on its rail, a turret jams, the
 railgun misfires, the jump drive won't wind up, the targeting computer
-fails to lock; the autopilot fails to engage or drops out while flying
+fails to lock; the navigation computer fails to engage or drops out while flying
 (in any of its modes); the main engine and thrusters push less and cut
 out for a few seconds now and then. The same holds for the traffic:
 their racks, turrets and railguns fail, and damaged engines leave them
@@ -1241,7 +1269,7 @@ station screen's Repairs tab, at every station, shows the ship's profile
 are) beside a list of all that needs mending, the hull first and then
 each damaged system, each with its price, and Repair all; a click, or the
 arrow keys and Enter, mends one. What is inside the hull (the targeting
-computer, autopilot, jump drive), and the engines and thrusters, are
+computer, navigation computer, jump drive), and the engines and thrusters, are
 mended at any station, so a ship is never stranded; the hull, and what
 sits in the external slots, only at a station with a shipyard: elsewhere they are listed with their price and
 "shipyard", and Repair all mends what can be. A system costs the damaged
@@ -1318,7 +1346,7 @@ columns. In the system view moons show once zoomed in far enough to see
 them apart from their planet, and rings as two circles (or a bar, when
 small). In either, click a body
 to make it the target, see a few lines about it, and press P or the
-Autopilot button to fly there. The system view pans with a left drag and
+Navigation computer button to fly there. The system view pans with a left drag and
 zooms with the scroll wheel. Its map time can run ahead of the game, to
 see where the bodies will be: the buttons at the top (or , . / and
 backspace) set the rate from an hour to a year a second, play or pause,
@@ -1435,7 +1463,7 @@ the traffic within 40 km may take against you, the likelier the lower
 your standing with its faction: a warship below -20 (surely at -100), a
 freighter only when hated (below -60); one that does comes for you as
 if fired on ("... is coming for you!"). At -40 or below, a faction's
-stations turn you away: no docking, by hand, with L or the autopilot.
+stations turn you away: no docking, by hand, with L or the navigation computer.
 
 ## Scanning, smuggling and the stations' defence
 
@@ -1480,27 +1508,27 @@ aside, unless it is the station's own) brings them the same way (far enough in t
 well before it jumps). Once the hunt is over they fly back to their
 places by the station.
 
-## The autopilot and what is in the way
+## The navigation computer and what is in the way
 
-Flying to a body, the autopilot looks ahead along the trip: where the
+Flying to a body, the navigation computer looks ahead along the trip: where the
 ship will be (speeding up, then braking; the speed it has across the way
 cancelled meanwhile) and where each planet, moon, asteroid, star and
 station will be then, as they move on their orbits. A body that will be
 in the way it goes round: by a point past its edge, on the tangent from
 the ship on the target's side, keeping the trip's speed, then on to the
-target ("going round Dragor II" in the Autopilot window). Close in by a
+target ("going round Dragor II" in the Navigation computer window). Close in by a
 planet (leaving a station on its far side, say), the point slides round
 as the ship goes, so it curves round the planet.
 
-If the ship's course runs into a body all the same, the autopilot gives
+If the ship's course runs into a body all the same, the navigation computer gives
 up while there is still room to steer round it by hand (by how fast it
 is closing, and how far sideways the main engine can push it in time,
 with a quarter of a minute to see it coming): "COURSE BLOCKED: Dragor
-II dead ahead, 5,900 km. Cannot plot a way round. Autopilot
+II dead ahead, 5,900 km. Cannot plot a way round. Navigation computer
 disengaging, you have the helm", and time drops to x1. The target's square
 turns grey while a body lies across the straight line to it.
 
-On the system map (F3), while the autopilot flies, the way it means to
+On the system map (F3), while the navigation computer flies, the way it means to
 go is drawn: from the ship, round anything in the way (its point marked
 in amber), to where the target will be by the time it gets there.
 
@@ -1616,7 +1644,7 @@ plain.
   that gave the work. Well paid: 3,000 cr and, a tonne, three times what
   the ore sells for there and 150 more. Not without a drone, nor without
   the room in the hold. The time it gives is the flight's: out to the
-  rock and back as the autopilot flies it, laden, as many round trips as
+  rock and back as the navigation computer flies it, laden, as many round trips as
   your hold needs, two hours a tonne for the mining and two a trip for
   docking, half as much again, and two days to set out (timed for the
   ship you have when you take it on, if it is slower than the one the
@@ -1702,7 +1730,7 @@ launch, the railgun, a hit, the jump and a gong.
 - **Effects.** Only your own ship's: nothing carries sound in space, so
   you hear only what rings through your hull into the cabin's air. From
   the recordings, their steady parts looped: the engine's roar whenever it fires,
-  yours or the autopilot's (louder and a little higher with the throttle), the thrusters' hiss (puffing as
+  yours or the navigation computer's (louder and a little higher with the throttle), the thrusters' hiss (puffing as
   hard as they push or turn the ship), your point defence's fire, the
   alarm while the warning bar shows (locked on, missiles coming, under
   fire, hit); and,

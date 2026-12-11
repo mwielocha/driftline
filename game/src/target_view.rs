@@ -126,6 +126,92 @@ pub struct TargetViewPicture;
 #[derive(Component)]
 pub struct TargetViewCaption;
 
+/// the static over the picture, and the NO SIGNAL over that
+#[derive(Component)]
+pub struct StaticOverlay;
+#[derive(Component)]
+pub struct NoSignal;
+
+/// Frames of a screen's static (snow and a band or two rolling through),
+/// shown one after another.
+#[derive(Resource)]
+pub struct StaticFrames(Vec<Handle<Image>>);
+
+/// how many frames of static, and their size, px
+const STATIC_FRAMES: usize = 6;
+const STATIC_W: u32 = 160;
+const STATIC_H: u32 = 90;
+
+/// One frame of static: grey snow, a little brighter in a band or two,
+/// faint scan lines.
+fn static_frame(seed: u64) -> Image {
+    use bevy::image::{ImageSampler, ImageSamplerDescriptor, ImageFilterMode};
+    let mut rng = crate::rng::Rng::new(seed);
+    let band = rng.range(0.0, STATIC_H as f64) as u32;
+    let mut px = vec![0u8; (STATIC_W * STATIC_H * 4) as usize];
+    for y in 0..STATIC_H {
+        let lift = if (y as i64 - band as i64).abs() < 6 { 0.25 } else { 0.0 };
+        let line = if y % 2 == 0 { 1.0 } else { 0.8 };
+        for x in 0..STATIC_W {
+            let v = ((rng.f64() as f32 * 0.85 + lift) * line).clamp(0.0, 1.0);
+            let c = (v * 255.0) as u8;
+            let i = ((y * STATIC_W + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+        }
+    }
+    let mut img = Image::new(Extent3d { width: STATIC_W, height: STATIC_H, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default());
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mag_filter: ImageFilterMode::Nearest, min_filter: ImageFilterMode::Nearest, ..default() });
+    img
+}
+
+/// The screen as the targeting computer leaves it: without one (none
+/// fitted, or wrecked) NO SIGNAL; damaged, static over the picture, the
+/// more the worse it is (all static at a quarter whole or less), with
+/// now and then a burst of it all.
+pub fn interference(
+    ship: Res<Ship>,
+    time: Res<Time>,
+    frames: Res<StaticFrames>,
+    mut overlay: Single<&mut ImageNode, (With<StaticOverlay>, Without<TargetViewPicture>)>,
+    mut no_signal: Single<&mut Node, With<NoSignal>>,
+    mut tick: Local<(u32, f32)>,
+) {
+    use crate::modules::Kind;
+    let fitted = ship.fit.has(Kind::Targeting);
+    let h = if fitted { ship.health.of(Kind::Targeting, 0) } else { 0.0 };
+    let dead = !fitted || h <= 0.0;
+    let want = if dead { Display::Flex } else { Display::None };
+    if no_signal.display != want {
+        no_signal.display = want;
+    }
+    // (a new frame of snow some 20 times a second, and a burst's chance)
+    let now = time.elapsed_secs();
+    let fresh = now - tick.1 > 0.05;
+    if fresh {
+        tick.1 = now;
+        tick.0 = tick.0.wrapping_add(1 + (now * 997.0) as u32 % 3);
+    }
+    let amount = if !fitted {
+        0.0
+    } else if dead {
+        1.0
+    } else {
+        ((1.0 - h) / 0.75).clamp(0.0, 1.0)
+    };
+    let burst = amount > 0.0 && ((tick.0.wrapping_mul(2_654_435_761) >> 8) % 1000) as f32 / 1000.0 < amount * amount * 0.12;
+    let a = if amount <= 0.0 { 0.0 } else if burst { 1.0 } else { (amount * (0.8 + 0.2 * ((tick.0 % 5) as f32 / 4.0))).min(1.0) };
+    let c = Color::srgba(1.0, 1.0, 1.0, a);
+    if overlay.color != c {
+        overlay.color = c;
+    }
+    if fresh && a > 0.0 {
+        let img = frames.0[tick.0 as usize % frames.0.len()].clone();
+        if overlay.image != img {
+            overlay.image = img;
+        }
+    }
+}
+
 /// The orbit round the target, kept until the target changes.
 #[derive(Resource, Default)]
 pub struct Orbit {
@@ -159,6 +245,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     ));
     commands.insert_resource(TargetViewImage(image));
     commands.insert_resource(Orbit::default());
+    commands.insert_resource(StaticFrames((0..STATIC_FRAMES).map(|k| images.add(static_frame(0x5747_1C00 + k as u64))).collect()));
 }
 
 /// The window's contents: the picture (drag to turn, scroll to zoom) and
@@ -170,6 +257,26 @@ pub fn window_body(b: &mut ChildSpawnerCommands, image: Handle<Image>, height: f
         BackgroundColor(Color::BLACK),
         TargetViewPicture,
     ))
+    // over the picture: the static of a damaged computer, and NO SIGNAL
+    // without one
+    .with_children(|p| {
+        p.spawn((
+            ImageNode { color: Color::NONE, ..default() },
+            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+            Pickable::IGNORE,
+            StaticOverlay,
+        ))
+        .with_children(|o| {
+            o.spawn((
+                Text::new("NO SIGNAL"),
+                crate::hud_window::text(26.0, Color::srgb(0.9, 0.92, 0.95)),
+                Node { padding: UiRect::axes(Val::Px(10.0), Val::Px(3.0)), display: Display::None, ..default() },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.75)),
+                Pickable::IGNORE,
+                NoSignal,
+            ));
+        });
+    })
     .observe(|ev: On<PointerDrag>, mut orbit: ResMut<Orbit>| {
         orbit.yaw -= ev.delta.x * DRAG_TURN;
         orbit.pitch = (orbit.pitch - ev.delta.y * DRAG_TURN).clamp(-1.5, 1.5);
@@ -244,7 +351,8 @@ pub fn update(
     let open = windows.iter().any(|w| w.id == Win::Target && w.open && w.available) && **hud != Visibility::Hidden;
     let (ref mut cam, ref mut tr, ref mut proj, ref mut layers) = *camera;
     // with the camera off, the picture is left black
-    let on = ship.fit.has(crate::modules::Kind::Targeting) && open && target(&ship, &model, &fleet, clock.t).is_some();
+    let working = ship.fit.has(crate::modules::Kind::Targeting) && ship.health.of(crate::modules::Kind::Targeting, 0) > 0.0;
+    let on = working && open && target(&ship, &model, &fleet, clock.t).is_some();
     let tint = if on { Color::WHITE } else { Color::NONE };
     if picture.0.color != tint {
         picture.0.color = tint;
@@ -252,6 +360,11 @@ pub fn update(
     if !ship.fit.has(crate::modules::Kind::Targeting) {
         cam.is_active = false;
         caption.0 = "No targeting computer fitted: the view needs one.\nA shipyard can fit it (Upgrades).".into();
+        return;
+    }
+    if !working {
+        cam.is_active = false;
+        caption.0 = "The targeting computer is wrecked: no picture.\nA shipyard can mend it (Repairs).".into();
         return;
     }
     let Some((name, rel, rot, size)) = target(&ship, &model, &fleet, clock.t).filter(|_| open) else {

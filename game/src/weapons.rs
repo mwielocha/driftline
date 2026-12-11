@@ -1142,9 +1142,10 @@ pub fn launch(fx: &mut Fx, missiles: &mut Missiles, kind: usize, owner: Side, ta
     let aim = aim_off(&mut rng, kind, size);
     missiles.next_id = missiles.next_id.wrapping_add(1);
     let id = MISSILE_IDS + missiles.next_id % 0x0FFF_FFFE;
-    let entity = fx.commands.spawn((Transform::default(), Visibility::Hidden, MissileModel, SystemEntity)).id();
-    let Fx { commands, meshes, materials, .. } = fx;
+    let entity = fx.commands.spawn((Transform::default(), Visibility::Hidden, MissileModel, SystemEntity, crate::ship_model::Drives::default())).id();
+    let Fx { commands, meshes, materials, images, .. } = fx;
     build_missile(commands, entity, meshes, materials, kind, true);
+    missile_plume(commands, entity, meshes, materials, images);
     missiles.list.push(Missile {
         kind,
         target,
@@ -1349,11 +1350,10 @@ pub fn place(
     ship: Res<Ship>,
     model: Res<SystemModel>,
     missiles: Res<Missiles>,
-    mut models: Query<(&mut Transform, &mut Visibility), (With<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>, Without<MissilePuff>)>,
+    mut models: Query<(&mut Transform, &mut Visibility, &mut crate::ship_model::Drives), (With<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePuff>)>,
     mut debris: Query<(&mut Debris, &mut Transform), (Without<MissileModel>, Without<Blast>, Without<HeldBy>)>,
     mut blasts: Query<(Entity, &Blast, &mut Transform), (Without<MissileModel>, Without<Debris>)>,
-    mut plumes: Query<(&MissilePlume, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePuff>)>,
-    mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>, Without<MissilePlume>)>,
+    mut puffs: Query<(&MissilePuff, &mut Transform, &mut Visibility), (Without<MissileModel>, Without<Debris>, Without<Blast>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     camera: Single<&GlobalTransform, With<ShipCamera>>,
     fleet: Res<crate::npc::Fleet>,
@@ -1362,7 +1362,12 @@ pub fn place(
     let flicker = 1.0 + 0.1 * (now * 61.0).sin() * (now * 37.0).cos();
     let mut flames = std::collections::HashMap::new();
     for m in &missiles.list {
-        if let Ok((mut tr, mut vis)) = models.get_mut(m.entity) {
+        if let Ok((mut tr, mut vis, mut drives)) = models.get_mut(m.entity) {
+            // (its plume, as the main engine's: ship_model::animate)
+            let thrust = if m.burning { 1.0 } else { 0.0 };
+            if drives.thrust != thrust {
+                drives.thrust = thrust;
+            }
             tr.translation = (m.pos - ship.pos).as_vec3();
             tr.rotation = m.rot.as_quat();
             // a missile is a few metres long: seen from far off, drawn no
@@ -1372,11 +1377,6 @@ pub fn place(
             *vis = Visibility::Inherited;
         }
         flames.insert(m.entity, (m.burning, m.turning));
-    }
-    for (p, mut tr, mut vis) in plumes.iter_mut() {
-        let on = flames.get(&p.0).is_some_and(|f| f.0);
-        *vis = if on { Visibility::Inherited } else { Visibility::Hidden };
-        tr.scale = Vec3::splat(0.17 * flicker);
     }
     for (p, mut tr, mut vis) in puffs.iter_mut() {
         // the jets that turn the nose the way it is turning: the turn axis
@@ -1536,40 +1536,35 @@ fn icon(kind: Option<usize>) -> Image {
         }
     };
     let green = [140, 255, 166, 255];
-    // proportions by type: half-width, nose length, fins (span, length),
-    // and forward fins
-    let (hw, nose, fin, fin_l, canard) = match kind {
-        Some(0) => (7.0 * K, 22.0 * K, 9.0 * K, 22.0 * K, false),
-        Some(1) => (9.0 * K, 28.0 * K, 12.0 * K, 28.0 * K, true),
-        Some(_) => (11.0 * K, 34.0 * K, 15.0 * K, 32.0 * K, true),
-        None => (9.0 * K, 28.0 * K, 12.0 * K, 28.0 * K, false),
+    // a torpedo, by type a little longer and fatter: half-width, the
+    // nose's length
+    let (hw, nose) = match kind {
+        Some(0) => (6.0 * K, 14.0 * K),
+        Some(1) => (7.5 * K, 17.0 * K),
+        Some(_) => (9.0 * K, 20.0 * K),
+        None => (7.5 * K, 17.0 * K),
     };
+    let fin_l = 14.0 * K;
     let (cx, top, bottom) = (w as f32 / 2.0, 6.0 * K, h as f32 - 10.0 * K);
     let body_top = top + nose;
     let (c, dotted) = match kind {
         Some(_) => (green, false),
         None => ([60, 110, 75, 255], true),
     };
-    // nose cone, body, nozzle
-    line((cx, top), (cx - hw, body_top), c, dotted);
-    line((cx, top), (cx + hw, body_top), c, dotted);
-    line((cx - hw, body_top), (cx - hw, bottom), c, dotted);
-    line((cx + hw, body_top), (cx + hw, bottom), c, dotted);
-    line((cx - hw, bottom), (cx + hw, bottom), c, dotted);
-    line((cx - hw * 0.6, bottom), (cx - hw * 0.8, bottom + 8.0 * K), c, dotted);
-    line((cx + hw * 0.6, bottom), (cx + hw * 0.8, bottom + 8.0 * K), c, dotted);
-    line((cx - hw * 0.8, bottom + 8.0 * K), (cx + hw * 0.8, bottom + 8.0 * K), c, dotted);
-    // tail fins
+    // the rounded nose (a quarter ellipse each side), the body, the tail
+    // tapering in, and the bell
+    let n = 8;
     for s in [-1.0f32, 1.0] {
-        line((cx + s * hw, bottom - fin_l), (cx + s * (hw + fin), bottom - 4.0 * K), c, dotted);
-        line((cx + s * (hw + fin), bottom - 4.0 * K), (cx + s * (hw + fin), bottom + 4.0 * K), c, dotted);
-        line((cx + s * (hw + fin), bottom + 4.0 * K), (cx + s * hw, bottom), c, dotted);
-        if canard {
-            let y = body_top + 14.0 * K;
-            line((cx + s * hw, y), (cx + s * (hw + fin * 0.5), y + 10.0 * K), c, dotted);
-            line((cx + s * (hw + fin * 0.5), y + 10.0 * K), (cx + s * hw, y + 16.0 * K), c, dotted);
+        for i in 0..n {
+            let a0 = i as f32 / n as f32 * std::f32::consts::FRAC_PI_2;
+            let a1 = (i + 1) as f32 / n as f32 * std::f32::consts::FRAC_PI_2;
+            line((cx + s * hw * a0.sin(), body_top - nose * a0.cos()), (cx + s * hw * a1.sin(), body_top - nose * a1.cos()), c, dotted);
         }
+        line((cx + s * hw, body_top), (cx + s * hw, bottom - fin_l), c, dotted);
+        line((cx + s * hw, bottom - fin_l), (cx + s * hw * 0.5, bottom), c, dotted);
+        line((cx + s * hw * 0.5, bottom), (cx + s * hw * 0.85, bottom + 8.0 * K), c, dotted);
     }
+    line((cx - hw * 0.85, bottom + 8.0 * K), (cx + hw * 0.85, bottom + 8.0 * K), c, dotted);
     if let Some(k) = kind {
         // the wireframe: a line down the middle, rings round the body
         let faint = [70, 140, 90, 255];
@@ -1582,7 +1577,7 @@ fn icon(kind: Option<usize>) -> Image {
         // its type's bands, in its colour
         let col = MISSILES[k].colour.map(|v| (v * 255.0) as u8);
         let band = [col[0], col[1], col[2], 255];
-        for y in [body_top + 6.0 * K, bottom - fin_l - 8.0 * K] {
+        for y in [body_top + 4.0 * K] {
             line((cx - hw, y), (cx + hw, y), band, false);
             line((cx - hw, y + 3.0 * K), (cx + hw, y + 3.0 * K), band, false);
         }

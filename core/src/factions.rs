@@ -393,8 +393,84 @@ pub const SPRAY: usize = 128;
 /// (tinted with the faction's colour where it is shown), the outline
 /// black.
 pub fn graffiti(f: usize) -> Image {
+    spray(&logo_canvas(f), f)
+}
+
+/// A port's number as sprayed by its door: the digits in fat shaky
+/// strokes, as a faction's tag is (`spray`).
+pub fn port_number(n: usize) -> Image {
+    let mut c = crate::wire::Canvas::new(LOGO, LOGO);
+    let w = c.w as f32;
+    let s = n.to_string();
+    let k = s.len() as f32;
+    // each digit in a cell, 0..1 across and down, the cells side by side
+    let (dw, dh) = ((w * 0.78 / k).min(w * 0.42), w * 0.62);
+    let x0 = (w - dw * k) * 0.5;
+    let y0 = (w - dh) * 0.5;
+    let white = [255, 255, 255, 255];
+    for (i, ch) in s.chars().enumerate() {
+        let ox = x0 + dw * i as f32;
+        let at = |p: (f32, f32)| (ox + dw * (0.12 + 0.76 * p.0), y0 + dh * p.1);
+        for stroke in digit_strokes(ch) {
+            for seg in stroke.windows(2) {
+                // (thickened: a few lines side by side)
+                for d in [-1.5f32, 0.0, 1.5] {
+                    let (a, b) = (at(seg[0]), at(seg[1]));
+                    c.line((a.0 + d, a.1), (b.0 + d, b.1), white);
+                    c.line((a.0, a.1 + d), (b.0, b.1 + d), white);
+                }
+            }
+        }
+    }
+    spray(&c, 31 + n)
+}
+
+/// a digit's strokes, as runs of points in its cell (0..1 across, 0..1
+/// down)
+fn digit_strokes(ch: char) -> Vec<Vec<(f32, f32)>> {
+    let arc = |cx: f32, cy: f32, rx: f32, ry: f32, a0: f32, a1: f32| -> Vec<(f32, f32)> {
+        (0..=12).map(|k| {
+            let a = a0 + (a1 - a0) * k as f32 / 12.0;
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        }).collect()
+    };
+    use std::f32::consts::PI;
+    match ch {
+        '0' => vec![arc(0.5, 0.5, 0.45, 0.5, 0.0, 2.0 * PI)],
+        '1' => vec![vec![(0.25, 0.2), (0.55, 0.0), (0.55, 1.0)], vec![(0.25, 1.0), (0.85, 1.0)]],
+        '2' => {
+            let mut a = arc(0.5, 0.28, 0.42, 0.28, PI, 2.0 * PI + 0.6);
+            a.extend([(0.05, 1.0), (0.95, 1.0)]);
+            vec![a]
+        }
+        '3' => vec![arc(0.47, 0.25, 0.4, 0.25, -PI * 0.9, PI * 0.5), arc(0.47, 0.73, 0.45, 0.27, -PI * 0.5, PI * 0.9)],
+        '4' => vec![vec![(0.7, 1.0), (0.7, 0.0), (0.05, 0.7), (0.95, 0.7)]],
+        '5' => {
+            let mut a = vec![(0.9, 0.0), (0.15, 0.0), (0.1, 0.45)];
+            a.extend(arc(0.48, 0.68, 0.45, 0.32, -PI * 0.75, PI * 0.85));
+            vec![a]
+        }
+        '6' => {
+            let mut a = arc(0.55, 0.45, 0.45, 0.45, -PI * 0.35, -PI);
+            a.extend(arc(0.5, 0.7, 0.42, 0.3, PI, 3.0 * PI));
+            vec![a]
+        }
+        '7' => vec![vec![(0.05, 0.0), (0.95, 0.0), (0.4, 1.0)], vec![(0.3, 0.5), (0.8, 0.5)]],
+        '8' => vec![arc(0.5, 0.24, 0.36, 0.24, 0.0, 2.0 * PI), arc(0.5, 0.74, 0.45, 0.26, 0.0, 2.0 * PI)],
+        _ => {
+            // 9
+            let mut a = arc(0.5, 0.3, 0.42, 0.3, 0.0, 2.0 * PI);
+            a.extend(arc(0.45, 0.45, 0.47, 0.55, 0.0, PI * 0.65));
+            vec![a]
+        }
+    }
+}
+
+/// `c`'s white lines as sprayed on a hull: the lines shaky and fat, a
+/// black outline round them, overspray, drips and spatter, a little
+/// askew (`f` picks the hand's wobble).
+pub fn spray(c: &crate::wire::Canvas, f: usize) -> Image {
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    let c = logo_canvas(f);
     let (lw, px) = (c.w as usize, c.pixels());
     let n = SPRAY;
     let hash = |x: usize, y: usize, k: usize| -> f32 {

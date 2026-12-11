@@ -96,6 +96,7 @@ fn main() {
         .init_resource::<sound::Fight>()
         .init_resource::<death::DeathScreen>()
         .init_resource::<railgun::Rail>()
+        .init_resource::<railgun::Kicks>()
         .init_resource::<weapons::DevCrate>()
         .init_resource::<weapons::DevKill>()
         .add_plugins(bevy::app::HierarchyPropagatePlugin::<bevy::camera::visibility::RenderLayers>::new(PostUpdate))
@@ -138,7 +139,7 @@ fn main() {
                 player::place_visuals,
                 camera::place,
                 npc::place,
-                station::animate,
+                (station::animate, station::port_gear),
                 ship_model::rebuild,
                 ship_model::sync_player,
                 ship_model::animate,
@@ -159,6 +160,8 @@ fn main() {
         .add_systems(Update, devscript::frame_times)
         // the sound: made in the background, played from what happens
         .add_systems(Update, (sound::receive, sound::fight, sound::music, sound::loops).chain())
+        .add_systems(Update, railgun::recoil.after(railgun::fly).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, target_view::interference.after(target_view::update).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (sound::launches, sound::jump_voice).chain().after(weapons::fly).after(railgun::fire).after(sound::receive).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, camera::behind_on_arrival.after(player::hyperspace).before(camera::place).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, npc::contacts.after(npc::simulate).run_if(in_state(start::AppState::Game)))
@@ -170,7 +173,7 @@ fn main() {
         // the station screen, over the HUD
         .add_systems(Update, (missions::track, missions::screen_ui, station_ui::input, station_ui::update, station_ui::sort_lists, table::heads, missions::board_ui, station_ui::market_keys, status::repair_keys, yard::keys, yard::update, station_ui::owner_panel, station_ui::gate_buttons, station_ui::market_colours, ship_screen::update, ship_screen::slots).chain().run_if(in_state(start::AppState::Game)).after(map::draw))
         .add_systems(Update, (cargo_screen::keys, cargo_screen::update, jettison::run).chain().run_if(in_state(start::AppState::Game)).after(weapons::input))
-        .add_systems(Update, (timebar::update, timebar::show, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, hud::mode_buttons, hud::stick, death::update, alarm::update, systems::running, status::profile, status::update, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, (timebar::update, timebar::show, flight_panel::update.after(player::physics), hud::filter_chips, hud::target_card, hud::scroll_messages, hud::undock_button, hud::engine_button, hud::mode_buttons, hud::stick, death::update, alarm::update, systems::running, status::profile, status::update, status::docked_banner, status::repairs, gamemenu::update, factions::update, factions::grudges).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (world::finish_surfaces, world::star_glow.after(player::physics), world::update_atmospheres.after(camera::place), hud::echo_messages, hud::autopilot_window, weapons::dev_crate, weapons::dev_kill).run_if(in_state(start::AppState::Game)))
         // every text: no "-0" (before it is measured; what is written
         // later in the frame is tidied before the next layout)

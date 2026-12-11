@@ -116,7 +116,7 @@ pub fn update(
     let time = if clock.paused {
         "TIME  x0  (paused)".to_string()
     } else if clock.accel < wanted {
-        let why = if clock.missile_cap { "fighting: real time" } else if clock.autopilot_cap { "autopilot turning" } else { "too close" };
+        let why = if clock.missile_cap { "fighting: real time" } else if clock.autopilot_cap { "navigation computer turning" } else { "too close" };
         format!("TIME  x{:.0}  (x{wanted:.0}: {why})", clock.accel)
     } else {
         format!("TIME  x{:.0}", clock.accel)

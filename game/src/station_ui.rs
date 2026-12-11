@@ -1,4 +1,4 @@
-//! The station screen, open while docked (O, and on docking): tabs for the
+//! The station screen, open while docked (O): tabs for the
 //! station itself (a 3D model to turn with the mouse, facts about the
 //! station and the system, the ships docked), the market (buy and sell
 //! goods, refuel) and the shipyard (ships for sale, each shown in 3D;
@@ -1427,8 +1427,8 @@ pub fn sort_lists(
     }
 }
 
-/// O opens and closes the screen while docked; it opens on docking, and
-/// closes on undocking or with Esc.
+/// O opens and closes the screen while docked; it closes on undocking or
+/// with Esc.
 pub fn input(
     keys: Res<ButtonInput<KeyCode>>,
     ship: Res<Ship>,
@@ -1439,10 +1439,12 @@ pub fn input(
     let was_open = screen.open;
     if ship.docked != screen.was_docked {
         screen.was_docked = ship.docked;
-        screen.open = ship.docked;
+        // (docking leaves the screen shut: O opens it; the Systems
+        // window says where the ship is docked)
         if ship.docked {
-            screen.ship_open = false;
             screen.tab = Tab::Station;
+        } else {
+            screen.open = false;
         }
     }
     if keys.just_pressed(KeyCode::KeyI) {

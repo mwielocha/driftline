@@ -14,7 +14,7 @@
 //! storage racks and the docking ports a station must have.
 //!
 //! The station's +Y is "out" (away from its planet); the main docking port
-//! is there, ringed with lights. Every docking port is listed (`DockPort`)
+//! is there. Every docking port is listed (`DockPort`)
 //! with room in front of it for a ship. The solar arrays turn to face the
 //! star.
 
@@ -61,6 +61,11 @@ pub enum Mat {
     Radiator,
     Glass,
     LitGlass,
+    /// the small windows in rows along the modules, lit cool white
+    Window,
+    /// a docking port's doors, and its clamps' yellow paint
+    Door,
+    Hazard,
     /// a cargo container, in one of the CONTAINER colours
     Container(u8),
 }
@@ -82,6 +87,50 @@ pub struct DockPort {
     pub pos: Vec3,
     pub dir: Vec3,
 }
+
+/// A docking port's moving parts, spawned apart from the station's
+/// meshes: where the port sits (its base, facing `dir`), its size, and
+/// which port it is.
+#[derive(Clone, Copy, Debug)]
+pub struct GearSpec {
+    pub at: Vec3,
+    pub dir: Vec3,
+    pub scale: f32,
+    pub port: usize,
+}
+
+/// A docking port's gear: its clamps and floodlights (station.rs in the
+/// game swings the clamps shut on a docked ship and lights the lamps as
+/// the player comes near).
+#[derive(Component)]
+pub struct PortGear {
+    pub port: usize,
+    pub scale: f32,
+}
+
+/// A clamp: an arm hinged at the port's rim, swung out (open, positive)
+/// or in over a docked ship's nose (negative), rad. Its pivot's rotation
+/// is `base` then the swing about its own Y.
+#[derive(Component)]
+pub struct Clamp {
+    pub base: Quat,
+    pub angle: f32,
+}
+
+/// a clamp's arm, m long; its hinge's distance out from the port's axis
+/// (times the port's scale), and how far along it
+pub const CLAMP_LEN: f32 = 3.0;
+pub const CLAMP_HINGE_R: f32 = 1.22;
+pub const CLAMP_HINGE_Z: f32 = 1.2;
+/// how far the pad at the clamp's tip reaches in from its arm
+pub const CLAMP_PAD: f32 = 0.42;
+/// a clamp swung wide open, rad
+pub const CLAMP_OPEN: f32 = 0.7;
+
+/// A port's floodlight: a spot light by its rim, aimed out along its axis
+/// and a little in (hidden until a ship comes near).
+#[derive(Component)]
+pub struct PortLamp;
 
 /// a clear corridor in front of each docking port, for a ship to come in
 /// along and sit in while docked, m
@@ -286,6 +335,8 @@ pub struct Hull {
     pub len: f32,
     pub taken: Vec<(f32, f32)>,
     pub strip: Option<f32>,
+    /// the angles round it of its rows of small windows
+    pub rows: Vec<f32>,
 }
 
 pub struct Builder {
@@ -308,6 +359,7 @@ pub struct Builder {
     /// 0 (a small outpost) to 1 (a big city in orbit)
     pub size: f32,
     pub ports: Vec<DockPort>,
+    pub gear: Vec<GearSpec>,
     pub min_ports: usize,
     /// the truss's half length
     pub truss_half: f32,
@@ -648,7 +700,7 @@ impl Builder {
             let z = 0.85 + (len - 1.95) * i as f32 / (ridges - 1) as f32;
             self.add(Mat::Dark, lathe(&[(MOD_R + 0.05, z), (MOD_R + 0.05, z + 0.25)], 40), t);
         }
-        let mut hull_spot = Hull { at, dir, len, taken: Vec::new(), strip: None };
+        let mut hull_spot = Hull { at, dir, len, taken: Vec::new(), strip: None, rows: Vec::new() };
         // the module's frame: round its axis, angle 0 along its local X
         let local_x = q * Vec3::X;
         let local_y = q * Vec3::Y;
@@ -698,6 +750,45 @@ impl Builder {
                 }
             }
         }
+        // bands of small windows along it, a row or two each, lit in runs
+        // (decks with people in them), dark between; clear of what is on
+        // the hull already
+        let bands = self.rng.int(1, 3);
+        for _ in 0..bands {
+            let a0 = self.f(0.0, TAU);
+            if hull_spot.strip.is_some_and(|s| {
+                let d = (a0 - s).rem_euclid(TAU);
+                d.min(TAU - d) < 0.6
+            }) {
+                continue;
+            }
+            let rows = if self.chance(0.6) { 2 } else { 1 };
+            let busy = self.f(0.35, 0.85) as f64;
+            for r in 0..rows {
+                let a = a0 + r as f32 * 0.17;
+                hull_spot.rows.push(a);
+                let n = Vec3::new(a.cos(), a.sin(), 0.0);
+                let rot = Quat::from_rotation_z(a - FRAC_PI_2);
+                let mut lit = self.chance(busy);
+                let mut z = 1.2;
+                while z < len - 1.2 {
+                    let near = hull_spot.taken.iter().any(|&(ta, tz)| {
+                        let d = (a - ta).rem_euclid(TAU);
+                        d.min(TAU - d) * MOD_R < 0.7 && (z - tz).abs() < 0.9
+                    });
+                    if !near {
+                        if self.chance(0.22) {
+                            lit = self.chance(busy);
+                        }
+                        let frame = Transform::from_translation(n * MOD_R + Vec3::Z * z).with_rotation(rot);
+                        self.add(Mat::Dark, Mesh::from(Cuboid::new(0.26, 0.04, 0.34)), t.mul_transform(frame));
+                        let pane = Transform::from_translation(n * (MOD_R + 0.016) + Vec3::Z * z).with_rotation(rot);
+                        self.add(if lit { Mat::Window } else { Mat::Glass }, Mesh::from(Cuboid::new(0.17, 0.02, 0.24)), t.mul_transform(pane));
+                    }
+                    z += 0.5;
+                }
+            }
+        }
         self.hulls.push(hull_spot);
     }
 
@@ -727,7 +818,9 @@ impl Builder {
     }
 
     /// A docking port: a tunnel, a flange with latches round its rim and
-    /// guide petals. The main one is bigger and ringed with lights.
+    /// guide petals, small airlock doors in its middle (the port's number
+    /// sprayed on them, and its clamps and floodlights: `GearSpec`), and
+    /// four lamp housings round it.
     pub fn docking_port(&mut self, at: Vec3, dir: Vec3, scale: f32, main: bool) -> bool {
         // the port, and the corridor a ship comes in along, kept clear
         let corridor = cyl_box(at, dir, 1.9 * scale + SHIP_ROOM, CORRIDOR_R);
@@ -736,12 +829,14 @@ impl Builder {
         }
         self.claimed.push(corridor);
         self.solids.push(cyl_box(at, dir, 1.9 * scale, 1.15 * scale));
+        self.gear.push(GearSpec { at, dir, scale, port: self.ports.len() });
         self.ports.push(DockPort { pos: at + dir * 1.32 * scale, dir });
         let t = Transform::from_translation(at)
             .with_rotation(Quat::from_rotation_arc(Vec3::Z, dir))
             .with_scale(Vec3::splat(scale));
         self.add(Mat::Gold, lathe(&[(0.8, 0.0), (0.8, 0.9)], 32), t);
-        self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.0, 1.3)], 32), t);
+        // the flange, its face sunk round the doors
+        self.add(Mat::Metal, lathe(&[(0.8, 0.9), (1.1, 0.9), (1.1, 1.25), (0.9, 1.3), (0.72, 1.3), (0.72, 1.22), (0.0, 1.22)], 32), t);
         // latches round the rim
         let latches = if main { 12 } else { 8 };
         for k in 0..latches {
@@ -757,23 +852,21 @@ impl Builder {
                 .with_rotation(Quat::from_rotation_z(a) * Quat::from_rotation_y(-0.5));
             self.add(Mat::Metal, Mesh::from(Cuboid::new(0.07, 0.5, 0.6)), t.mul_transform(local));
         }
-        // a cross on the face to line up with
-        for r in [0.0, FRAC_PI_2] {
-            let local = Transform::from_xyz(0.0, 0.0, 1.32).with_rotation(Quat::from_rotation_z(r));
-            self.add(Mat::Dark, Mesh::from(Cuboid::new(1.2, 0.08, 0.03)), t.mul_transform(local));
+        // the doors: a dark frame, two leaves meeting in a seam down the
+        // middle, a hazard band across their foot and handles by the seam
+        self.add(Mat::Dark, Mesh::from(Cuboid::new(1.0, 1.0, 0.06)), t.mul_transform(Transform::from_xyz(0.0, 0.0, 1.23)));
+        for side in [-1.0f32, 1.0] {
+            self.add(Mat::Door, Mesh::from(Cuboid::new(0.44, 0.88, 0.05)), t.mul_transform(Transform::from_xyz(side * 0.235, 0.0, 1.27)));
+            self.add(Mat::Hazard, Mesh::from(Cuboid::new(0.44, 0.1, 0.012)), t.mul_transform(Transform::from_xyz(side * 0.235, -0.36, 1.3)));
+            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.04, 0.2, 0.03)), t.mul_transform(Transform::from_xyz(side * 0.06, 0.12, 1.3)));
         }
-        if main {
-            // approach lights round the port, flashing in a chase
-            let n = 8;
-            for k in 0..n {
-                let a = k as f32 / n as f32 * TAU;
-                let p = t.transform_point(Vec3::new(a.cos() * 1.35, a.sin() * 1.35, 1.0));
-                self.light(p, [0.35, 0.9, 1.6], 0.18, Some(Blink { period: 1.2, phase: k as f32 / n as f32, duty: 0.25 }));
-            }
-        } else {
-            let p = t.transform_point(Vec3::new(1.15, 0.0, 1.1));
-            let phase = self.f(0.0, 1.0);
-            self.light(p, [1.6, 1.6, 1.4], 0.12, Some(Blink { period: 2.5, phase, duty: 0.06 }));
+        // the lamp housings, one each side, between the clamps
+        for k in 0..4 {
+            let a = k as f32 * FRAC_PI_2;
+            let local = Transform::from_translation(Vec3::new(a.cos() * 1.3, a.sin() * 1.3, 1.05)).with_rotation(Quat::from_rotation_z(a));
+            self.add(Mat::Dark, Mesh::from(Cuboid::new(0.3, 0.34, 0.36)), t.mul_transform(local));
+            let lens = Transform::from_translation(Vec3::new(a.cos() * 1.3, a.sin() * 1.3, 1.235)).with_rotation(Quat::from_rotation_z(a));
+            self.add(Mat::Glass, Mesh::from(Cuboid::new(0.22, 0.26, 0.02)), t.mul_transform(lens));
         }
         true
     }
@@ -860,6 +953,7 @@ impl Builder {
             beige,
             size,
             ports: Vec::new(),
+            gear: Vec::new(),
             min_ports: (1 + (size * 5.0).round() as usize).max(MIN_PORTS),
             truss_half: 0.0,
             racks: 0,
@@ -958,6 +1052,9 @@ impl Builder {
                 if let Some(s) = h.strip {
                     clear = clear.min(gap(s));
                 }
+                for &r in &h.rows {
+                    clear = clear.min(gap(r) + 0.6);
+                }
                 if clear < TAG * 0.5 + 0.5 {
                     continue;
                 }
@@ -1013,13 +1110,24 @@ pub fn build(
         })
     };
     let ribs = images.add(textures::container_ribs());
+    let plates = images.add(textures::hull_plates());
     let mut mats: HashMap<Mat, Handle<StandardMaterial>> = HashMap::new();
     let mut keys: Vec<Mat> = b.parts.keys().copied().collect();
     keys.push(Mat::Metal);
     for m in keys {
         let h = match m {
-            Mat::White => surface(materials, [0.86, 0.86, 0.84], 0.05, 0.6),
-            Mat::Beige => surface(materials, [0.8, 0.76, 0.64], 0.05, 0.65),
+            // (the hulls plated: a tile 4 m square, some three round a
+            // module)
+            Mat::White | Mat::Beige => materials.add(StandardMaterial {
+                base_color: if m == Mat::White { Color::srgb(0.3, 0.31, 0.34) } else { Color::srgb(0.33, 0.3, 0.25) },
+                base_color_texture: Some(plates.clone()),
+                uv_transform: bevy::math::Affine2::from_scale(Vec2::new(3.0, 0.25)),
+                metallic: 0.25,
+                perceptual_roughness: 0.55,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
             Mat::Metal => surface(materials, [0.62, 0.63, 0.66], 0.7, 0.4),
             Mat::Dark => surface(materials, [0.16, 0.16, 0.18], 0.3, 0.6),
             Mat::Gold => surface(materials, [0.85, 0.66, 0.3], 0.9, 0.35),
@@ -1040,6 +1148,16 @@ pub fn build(
                 cull_mode: None,
                 ..default()
             }),
+            Mat::Window => materials.add(StandardMaterial {
+                base_color: Color::srgb(0.85, 0.9, 1.0),
+                emissive: LinearRgba::rgb(4.0, 4.4, 5.2),
+                perceptual_roughness: 0.1,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            }),
+            Mat::Door => surface(materials, [0.38, 0.4, 0.43], 0.55, 0.45),
+            Mat::Hazard => surface(materials, [0.9, 0.62, 0.08], 0.2, 0.6),
             Mat::Container(i) => {
                 let c = CONTAINER[i as usize];
                 materials.add(StandardMaterial {
@@ -1108,11 +1226,101 @@ pub fn build(
         }
         children.push(e.id());
     }
+    for g in &b.gear {
+        children.push(port_gear(commands, g, meshes, materials, images));
+    }
     if shipyard {
         add_shipyard(commands, &mut children, &mut shape, &ports, &mats, meshes, materials, images, seed);
     }
     commands.entity(root).add_children(&children);
     (root, ports, shape)
+}
+
+/// A docking port's gear, its own entity at the port's base (its Z out
+/// along the port): four clamps hinged round the rim between the lamps,
+/// swung open; four floodlights, off; and the port's number sprayed on
+/// its doors.
+pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) -> Entity {
+    let s = g.scale;
+    let paint = |materials: &mut Assets<StandardMaterial>, rgb: [f32; 3], metallic: f32| {
+        materials.add(StandardMaterial { base_color: Color::srgb(rgb[0], rgb[1], rgb[2]), metallic, perceptual_roughness: 0.5, ..default() })
+    };
+    let yellow = paint(materials, [0.85, 0.6, 0.1], 0.3);
+    let dark = paint(materials, [0.13, 0.13, 0.15], 0.5);
+    let steel = paint(materials, [0.55, 0.56, 0.6], 0.8);
+    let root = commands
+        .spawn((
+            Transform::from_translation(g.at).with_rotation(Quat::from_rotation_arc(Vec3::Z, g.dir)),
+            Visibility::default(),
+            PortGear { port: g.port, scale: s },
+        ))
+        .id();
+    // the clamps: each an arm in hazard yellow from a knuckle at the rim
+    // to a dark pad at its tip, turned in to the axis; its frame X out from
+    // the axis, Y round it, Z along it
+    let arm = meshes.add(Cuboid::new(0.2, 0.32, CLAMP_LEN).mesh().build().translated_by(Vec3::Z * CLAMP_LEN * 0.5));
+    let pad = meshes.add(Cuboid::new(CLAMP_PAD + 0.1, 0.42, 0.34).mesh().build().translated_by(Vec3::new(0.05 - (CLAMP_PAD + 0.1) * 0.5, 0.0, CLAMP_LEN - 0.17)));
+    let knuckle = meshes.add(Cylinder::new(0.2, 0.42));
+    let mut kids = Vec::new();
+    for k in 0..4 {
+        let a = (k as f32 + 0.5) * FRAC_PI_2;
+        let base = Quat::from_rotation_z(a);
+        let at = Vec3::new(a.cos(), a.sin(), 0.0) * CLAMP_HINGE_R * s + Vec3::Z * CLAMP_HINGE_Z * s;
+        let pivot = commands
+            .spawn((
+                Transform::from_translation(at).with_rotation(base * Quat::from_rotation_y(CLAMP_OPEN)),
+                Visibility::default(),
+                Clamp { base, angle: CLAMP_OPEN },
+                NotShadowCaster,
+            ))
+            .with_children(|p| {
+                p.spawn((Mesh3d(arm.clone()), MeshMaterial3d(yellow.clone()), NotShadowCaster));
+                p.spawn((Mesh3d(pad.clone()), MeshMaterial3d(dark.clone()), NotShadowCaster));
+                // (the knuckle's axis round the port: the cylinder's Y)
+                p.spawn((Mesh3d(knuckle.clone()), MeshMaterial3d(steel.clone()), Transform::default(), NotShadowCaster));
+            })
+            .id();
+        kids.push(pivot);
+    }
+    // the floodlights, by the lamp housings, aimed some 12 m out and in to
+    // the axis
+    let lit = materials.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(30.0, 28.0, 24.0), unlit: true, ..default() });
+    let lens = meshes.add(Cuboid::new(0.22, 0.26, 0.02));
+    for k in 0..4 {
+        let a = k as f32 * FRAC_PI_2;
+        let at = Vec3::new(a.cos(), a.sin(), 0.0) * 1.3 * s + Vec3::Z * 1.26 * s;
+        let aim = Vec3::Z * (1.32 * s + 12.0);
+        let lamp = commands
+            .spawn((
+                SpotLight { intensity: 0.0, range: 250.0, outer_angle: 0.32, inner_angle: 0.18, shadow_maps_enabled: false, color: Color::srgb(1.0, 0.95, 0.85), ..default() },
+                Transform::from_translation(at).looking_at(aim, Vec3::new(a.cos(), a.sin(), 0.0)),
+                Visibility::Hidden,
+                PortLamp,
+            ))
+            .id();
+        // (its lens lit with it: a child, facing back along the beam)
+        let glow = commands
+            .spawn((Mesh3d(lens.clone()), MeshMaterial3d(lit.clone()), Transform::from_scale(Vec3::splat(s)), NotShadowCaster))
+            .id();
+        commands.entity(lamp).add_child(glow);
+        kids.push(lamp);
+    }
+    // the number, sprayed across the doors
+    let number = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.95, 0.93, 0.85),
+        base_color_texture: Some(images.add(crate::factions::port_number(g.port + 1))),
+        alpha_mode: AlphaMode::Blend,
+        // (luminous paint: it reads in the port's shadow)
+        emissive: LinearRgba::rgb(0.5, 0.48, 0.4),
+        emissive_texture: Some(images.add(crate::factions::port_number(g.port + 1))),
+        perceptual_roughness: 0.9,
+        cull_mode: None,
+        ..default()
+    });
+    let quad = meshes.add(Rectangle::new(0.85 * s, 0.85 * s));
+    kids.push(commands.spawn((Mesh3d(quad), MeshMaterial3d(number), Transform::from_xyz(0.0, 0.0, 1.309 * s), NotShadowCaster)).id());
+    commands.entity(root).add_children(&kids);
+    root
 }
 
 /// A shipyard, for a big station: a dock out on a boom from the station

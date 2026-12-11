@@ -47,6 +47,34 @@ pub struct SysPct(Sys);
 pub struct Marker(Sys);
 #[derive(Component)]
 pub struct Footer;
+/// the banner across the profile while docked: "DOCKED AT ..." (a click
+/// on it undocks)
+#[derive(Component)]
+pub struct DockRow;
+#[derive(Component)]
+pub struct DockText;
+const DOCK: Color = Color::srgb(0.45, 0.85, 1.0);
+const DOCK_BG: Color = Color::srgba(0.02, 0.12, 0.2, 0.85);
+const DOCK_HOVER: Color = Color::srgba(0.05, 0.22, 0.34, 0.95);
+
+/// Show the docked banner while docked, with the station's name.
+pub fn docked_banner(
+    ship: Res<Ship>,
+    model: Res<crate::world::SystemModel>,
+    mut row: Single<&mut Node, With<DockRow>>,
+    mut text: Single<&mut Text, With<DockText>>,
+) {
+    let want = if ship.docked { Display::Flex } else { Display::None };
+    if row.display != want {
+        row.display = want;
+    }
+    if ship.docked {
+        let s = format!("DOCKED AT {}  -  click to undock", model.bodies[ship.station].name.to_uppercase());
+        if text.0 != s {
+            text.0 = s;
+        }
+    }
+}
 
 /// The window's body, in the Systems window `b`.
 pub fn spawn(b: &mut ChildSpawnerCommands) {
@@ -64,10 +92,37 @@ pub fn spawn(b: &mut ChildSpawnerCommands) {
             w.spawn((Node { width: Val::Px(18.0), height: Val::Px(16.0), ..default() }, crate::alarm::WarnIcon));
             w.spawn((Text::new(""), text(13.0, Color::srgb(1.0, 0.35, 0.3)), crate::alarm::WarnText));
         });
+        // in its place while docked (no warnings then): where, and a
+        // click on it undocks (as L)
+        p.spawn((
+            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Px(PW), height: Val::Px(22.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(Val::Px(1.0)), display: Display::None, ..default() },
+            BorderColor::all(DOCK),
+            BackgroundColor(DOCK_BG),
+            DockRow,
+        ))
+        .with_children(|w| {
+            w.spawn((Text::new(""), text(13.0, DOCK), Pickable::IGNORE, DockText));
+        })
+        .observe(|ev: On<bevy::picking::events::PointerClick>, mut vk: ResMut<crate::hud_window::VirtualKeys>| {
+            if ev.button == bevy::picking::pointer::PointerButton::Primary {
+                vk.tap(KeyCode::KeyL);
+            }
+        })
+        .observe(|ev: On<bevy::picking::events::PointerOver>, mut q: Query<&mut BackgroundColor, With<DockRow>>| {
+            if let Ok(mut b) = q.get_mut(ev.entity) {
+                b.0 = DOCK_HOVER;
+            }
+        })
+        .observe(|ev: On<bevy::picking::events::PointerOut>, mut q: Query<&mut BackgroundColor, With<DockRow>>| {
+            if let Ok(mut b) = q.get_mut(ev.entity) {
+                b.0 = DOCK_BG;
+            }
+        });
     })
     // a click on the ship: the ship screen (as I)
-    .observe(|ev: On<bevy::picking::events::PointerClick>, mut screen: ResMut<crate::station_ui::StationScreen>| {
-        if ev.button == bevy::picking::pointer::PointerButton::Primary {
+    .observe(|ev: On<bevy::picking::events::PointerClick>, mut screen: ResMut<crate::station_ui::StationScreen>, banner: Query<(), With<DockRow>>| {
+        // (not a click on the docked banner, bubbled up)
+        if ev.button == bevy::picking::pointer::PointerButton::Primary && banner.get(ev.original_event_target()).is_err() {
             screen.ship_open = true;
             screen.open = false;
         }
@@ -534,7 +589,7 @@ pub fn repairs(mut commands: Commands, ship: Res<Ship>, model: Res<crate::world:
         }
         if !yard && all.iter().any(|x| !x.2) {
             l.spawn((
-                Text::new("No shipyard here: the engines, thrusters and what is inside the hull (targeting computer, autopilot, jump drive) are mended here; the hull, and what is in the external slots, at a shipyard."),
+                Text::new("No shipyard here: the engines, thrusters and what is inside the hull (targeting computer, navigation computer, jump drive) are mended here; the hull, and what is in the external slots, at a shipyard."),
                 text(12.0, DIM),
                 Node { margin: UiRect::bottom(Val::Px(4.0)), max_width: Val::Px(520.0), ..default() },
             ));

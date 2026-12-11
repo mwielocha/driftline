@@ -55,7 +55,7 @@ impl Sys {
             Kind::Engines => "Engines".into(),
             Kind::Thrusters => "Thrusters".into(),
             Kind::Targeting => "Targeting computer".into(),
-            Kind::Autopilot => "Autopilot".into(),
+            Kind::Autopilot => "Navigation computer".into(),
             Kind::JumpDrive => "Jump drive".into(),
             Kind::Drone => format!("Drone {n}"),
             Kind::MissileBay => format!("Missile bay {n}"),
@@ -317,11 +317,11 @@ pub fn running(time: bevy::prelude::Res<bevy::prelude::Time>, mut ship: bevy::pr
             ship.reverse = None;
             ship.thrust = 0.0;
             msg.show(if a <= 0.0 {
-                "The autopilot is wrecked: it won't engage.".to_string()
+                "The navigation computer is wrecked: it won't engage.".to_string()
             } else if !*was_flying {
-                format!("The autopilot failed to engage ({:.0}%).", a * 100.0)
+                format!("The navigation computer failed to engage ({:.0}%).", a * 100.0)
             } else {
-                format!("The autopilot dropped out ({:.0}%)!", a * 100.0)
+                format!("The navigation computer dropped out ({:.0}%)!", a * 100.0)
             });
         }
     }
