@@ -313,7 +313,7 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
             RenderTarget::Image(pic.clone().into()),
             Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.05, far: 5_000.0, ..default() }),
             bevy::core_pipeline::tonemapping::Tonemapping::TonyMcMapface,
-            AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: 400.0, ..default() },
+            AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: 250.0, ..default() },
             Transform::from_xyz(0.0, 0.0, 10.0),
             RenderLayers::layer(LAYER0 + k),
             CameraFor(k),
@@ -321,7 +321,12 @@ fn spawn_screen(commands: &mut Commands, pictures: &[Handle<Image>]) {
         ));
     }
     let layers: Vec<usize> = (0..CELLS).map(|k| LAYER0 + k).collect();
-    commands.spawn((DirectionalLight { illuminance: crate::world::DAYLIGHT, ..default() }, Transform::from_xyz(1.0, 1.2, 0.8).looking_at(Vec3::ZERO, Vec3::Y), RenderLayers::from_layers(&layers), GalleryPart));
+    // (lit as the shipyard's views are: a key light from above one
+    // shoulder of the cameras, a dimmer rim light from behind the other,
+    // so the models have shape)
+    for (from, lux) in [(Vec3::new(-0.6, 0.7, 0.6), 12_000.0), (Vec3::new(0.8, -0.2, -0.7), 3_000.0)] {
+        commands.spawn((DirectionalLight { illuminance: lux, ..default() }, Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y), RenderLayers::from_layers(&layers), GalleryPart));
+    }
     commands
         .spawn((
             Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(16.0)), row_gap: Val::Px(10.0), ..default() },
