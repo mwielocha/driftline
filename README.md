@@ -138,7 +138,7 @@ behind (no target picked, no camera turned).
 | V | navigation computer: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | navigation computer: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
-| C | cockpit (from the capsule's tip) / outside view (arriving from a jump in it, the camera goes behind the ship and a little above, so the star is seen rushing in past it) |
+| C | cockpit (from the capsule's tip; docked, the port's camera instead: by a floodlight on the port's rim, looking back along the ship held in the clamps through a wide lens) / outside view (arriving from a jump in it, the camera goes behind the ship and a little above, so the star is seen rushing in past it) |
 | left mouse drag, scroll | outside view: look around the ship, zoom |
 | H | target the nearest hostile ship in sensor range (also a button in the Target window) |
 | (taskbar) Clear | close every window, for a clear view (each opens again from its own taskbar button) |
@@ -421,7 +421,9 @@ Docking (L) hands the ship to the docking computer, which flies it on the
 attitude thrusters: round the station if the port faces away (outside
 the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
-clear corridor in front of it). It then switches to the outside view,
+clear corridor in front of it). From the cockpit the view goes to the
+port's camera (by a floodlight on its rim, a wide lens looking back
+along the ship as the clamps close on it; C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
