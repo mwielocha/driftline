@@ -1503,9 +1503,6 @@ pub struct MissileIcons {
 
 /// icon size on screen, px (drawn at twice that)
 const ICON: (u32, u32) = crate::wire::TUBE;
-/// a tube's box in the bays' card: the icon at 85%, framed
-const TUBE_W: f32 = ICON.0 as f32 * 0.85 + 5.0;
-const TUBE_H: f32 = ICON.1 as f32 * 0.85 + 4.0;
 
 /// A missile drawn as lines, nose up, in an image `ICON` x 2: its outline,
 /// the rings round its body and a line down its middle, in green, with
@@ -1813,12 +1810,12 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
     card.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(12.0), row_gap: Val::Px(4.0), ..default() }).with_children(|grid| {
     for bay in 0..MAX_BAYS {
         // each bay a line: its name and mark at the left, its tubes
-        grid.spawn((Node { align_items: AlignItems::FlexStart, column_gap: Val::Px(6.0), ..default() }, BayRow(bay)))
+        grid.spawn((Node { align_items: AlignItems::Center, column_gap: Val::Px(6.0), ..default() }, BayRow(bay)))
             .with_children(|r| {
                 // its name and mark, a switch: click to arm or disarm it
                 r.spawn((
                     // (as tall as the tubes beside it, its words in the middle)
-                    Node { width: Val::Px(34.0), height: Val::Px(TUBE_H), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), ..default() },
+                    Node { width: Val::Px(34.0), height: Val::Px(ICON.1 as f32 + 4.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), ..default() },
                     BorderColor::all(CARD_IDLE),
                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
                     BayArm(bay),
@@ -1832,16 +1829,13 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
                         msg.show(s);
                     }
                 });
-                // (eight to a row: a bigger rack's tubes in full rows
-                // under)
-                let per = 8.0;
-                r.spawn(Node { column_gap: Val::Px(2.0), row_gap: Val::Px(2.0), flex_wrap: FlexWrap::Wrap, max_width: Val::Px(per * TUBE_W + (per - 1.0) * 2.0), ..default() }).with_children(|row| {
+                r.spawn(Node { column_gap: Val::Px(2.0), ..default() }).with_children(|row| {
                     for tube in 0..SLOTS {
                         row.spawn((
                             ImageNode::new(icons.empty.clone()),
                             Node {
-                                width: Val::Px(TUBE_W),
-                                height: Val::Px(TUBE_H),
+                                width: Val::Px(ICON.0 as f32 + 6.0),
+                                height: Val::Px(ICON.1 as f32 + 4.0),
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
                             },
