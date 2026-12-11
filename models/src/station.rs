@@ -1441,15 +1441,17 @@ pub fn port_gear(commands: &mut Commands, g: &GearSpec, meshes: &mut Assets<Mesh
         commands.entity(lamp).add_children(&[glow, halo]);
         kids.push(lamp);
     }
-    // its name lettered round the flange, outside the seal: DOCKING PORT
+    // its name sprayed round the flange, outside the seal: DOCKING PORT
     // and its number, three times round
     let label = images.add(crate::factions::port_label(g.port + 1));
     let paint = materials.add(StandardMaterial {
-        // (paint: matt, a little off white, worn)
-        base_color: Color::srgb(0.86, 0.85, 0.8),
-        base_color_texture: Some(label),
+        // (spray paint: matt, a touch lit so it reads in the port's shadow)
+        base_color: Color::srgb(0.95, 0.93, 0.85),
+        base_color_texture: Some(label.clone()),
         alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.95,
+        emissive: LinearRgba::rgb(0.2, 0.2, 0.18),
+        emissive_texture: Some(label),
+        perceptual_roughness: 0.9,
         cull_mode: None,
         ..default()
     });

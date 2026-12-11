@@ -425,9 +425,9 @@ pub fn port_number(n: usize) -> Image {
     spray(&c, 31 + n)
 }
 
-/// A docking port's label, painted: "DOCKING PORT n" three times over
-/// along a strip (to run round the port), white on clear, its edges
-/// ragged and the paint worn.
+/// A docking port's label, sprayed on: "DOCKING PORT n" three times over
+/// along a strip (to run round the port), white paint with a black
+/// outline, overspray and drips, on clear.
 pub fn port_label(n: usize) -> Image {
     let text: String = (0..3).map(|_| format!("DOCKING PORT {n}   ")).collect();
     let cells = text.chars().count();
@@ -437,7 +437,10 @@ pub fn port_label(n: usize) -> Image {
     let (w, h) = ((cw * 2) as f32, (ch * 2) as f32);
     for (i, chr) in text.chars().enumerate() {
         let ox = w * i as f32;
-        let at = |p: (f32, f32)| (ox + w * (0.18 + 0.64 * p.0), h * (0.2 + 0.6 * p.1));
+        // (by hand: each letter a little up or down, leaning its own way)
+        let jig = ((i * 7919 + n * 31) % 97) as f32 / 97.0 - 0.5;
+        let lean = ((i * 104_729 + n * 17) % 89) as f32 / 89.0 - 0.5;
+        let at = |p: (f32, f32)| (ox + w * (0.14 + 0.72 * p.0) + lean * 0.25 * w * (0.5 - p.1), h * (0.14 + 0.62 * p.1 + 0.08 * jig));
         for stroke in letter_strokes(chr) {
             for seg in stroke.windows(2) {
                 let (a, b) = (at(seg[0]), at(seg[1]));
@@ -448,26 +451,75 @@ pub fn port_label(n: usize) -> Image {
             }
         }
     }
-    // (painted: its edges a little ragged, the paint worn thin in places)
+    // sprayed: the strokes fattened, a black outline round them, a haze of
+    // overspray, paint dripping from their undersides, spatter
     let (pw, ph) = (c.w as usize, c.h as usize);
     let hash = |x: usize, y: usize, k: usize| -> f32 {
-        let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (k as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+        let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ ((k + n * 131) as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
         h ^= h >> 31;
         h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
         h ^= h >> 29;
         (h & 0xFFFF) as f32 / 65535.0
     };
+    let core: Vec<bool> = (0..pw * ph).map(|k| c.px[k * 4 + 3] > 0).collect();
+    let grow = |m: &[bool], r: i32| -> Vec<bool> {
+        let mut o = vec![false; pw * ph];
+        for y in 0..ph as i32 {
+            for x in 0..pw as i32 {
+                'p: for dy in -r..=r {
+                    for dx in -r..=r {
+                        let (a, b) = (x + dx, y + dy);
+                        if dx * dx + dy * dy <= r * r && a >= 0 && b >= 0 && a < pw as i32 && b < ph as i32 && m[b as usize * pw + a as usize] {
+                            o[y as usize * pw + x as usize] = true;
+                            break 'p;
+                        }
+                    }
+                }
+            }
+        }
+        o
+    };
+    let paint = grow(&core, 3);
+    let outline = grow(&paint, 3);
+    let haze = grow(&outline, 5);
+    let mut img = vec![0u8; pw * ph * 4];
+    let put = |img: &mut Vec<u8>, x: usize, y: usize, rgb: u8, a: f32| {
+        let i = (y * pw + x) * 4;
+        let old = img[i + 3] as f32 / 255.0;
+        if a > old || rgb == 255 {
+            img[i..i + 3].copy_from_slice(&[rgb, rgb, rgb]);
+            img[i + 3] = (a.max(old).clamp(0.0, 1.0) * 255.0) as u8;
+        }
+    };
     for y in 0..ph {
         for x in 0..pw {
-            let i = (y * pw + x) * 4;
-            if c.px[i + 3] == 0 {
-                continue;
+            let k = y * pw + x;
+            if paint[k] {
+                put(&mut img, x, y, 255, 0.82 + 0.18 * hash(x, y, 1));
+            } else if outline[k] {
+                put(&mut img, x, y, 10, 0.75 + 0.25 * hash(x, y, 2));
+            } else if haze[k] && hash(x, y, 3) < 0.4 {
+                put(&mut img, x, y, 255, 0.1 + 0.15 * hash(x, y, 4));
             }
-            let wear = 0.55 + 0.45 * hash(x / 5, y / 5, 7 + n);
-            let fleck = if hash(x, y, 3) < 0.08 { 0.3 } else { 1.0 };
-            c.px[i + 3] = (255.0 * (wear * fleck).min(1.0)) as u8;
         }
     }
+    for y in 0..ph - 1 {
+        for x in 0..pw {
+            if paint[y * pw + x] && !paint[(y + 1) * pw + x] && hash(x, y, 5) < 0.03 {
+                let len = 3 + (hash(x, y, 6) * 14.0) as usize;
+                for d in 1..len {
+                    let yy = y + d;
+                    if yy >= ph {
+                        break;
+                    }
+                    let a = 0.9 * (1.0 - d as f32 / len as f32).sqrt();
+                    put(&mut img, x, yy, 255, a);
+                    put(&mut img, (x + 1).min(pw - 1), yy, 255, a * 0.7);
+                }
+            }
+        }
+    }
+    c.px = img;
     c.image()
 }
 
