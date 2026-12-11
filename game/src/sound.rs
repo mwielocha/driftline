@@ -397,6 +397,7 @@ pub fn launches(
     mut hit: Local<(f64, f32)>,
     mut arriving: Local<bool>,
     mut collapsing: Local<bool>,
+    mut last_hit: Local<u8>,
 ) {
     let own: Vec<u32> = ship.tracks.iter().filter(|m| m.owner == Side::Player).map(|m| m.id).collect();
     let missiles = own.iter().filter(|id| !seen.contains(id)).count();
@@ -425,9 +426,16 @@ pub fn launches(
     // (a shot's flash is several pieces: one sound for them all)
     let rail = usize::from(!shots.is_empty());
     let mut room = 6usize.saturating_sub(playing.iter().count());
-    for (s, n) in [(Sfx::Jump, wind_up), (Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit, hits)] {
-        let Some(h) = lib.get(Key::Sfx(s)) else { continue };
+    for (s, n) in [(Sfx::Jump, wind_up), (Sfx::Gong, gong), (Sfx::Missile, missiles), (Sfx::Railgun, rail), (Sfx::Hit(0), hits)] {
         for _ in 0..n.min(room) {
+            // (a hit: one of the recording's, not the one heard last)
+            let s = if let Sfx::Hit(_) = s {
+                *last_hit = (*last_hit + 1 + (time.elapsed_secs() * 7919.0) as u8 % (Sfx::HITS - 1)) % Sfx::HITS;
+                Sfx::Hit(*last_hit)
+            } else {
+                s
+            };
+            let Some(h) = lib.get(Key::Sfx(s)) else { continue };
             let speed = if s == Sfx::Jump { jump_speed(0.0) } else { 1.0 };
             let mut e = commands.spawn((AudioPlayer(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(s.gain() * master), speed, ..default() }, OneShot));
             if s == Sfx::Jump {

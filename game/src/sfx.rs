@@ -7,7 +7,7 @@
 //! once each time: a missile leaving the
 //! ship (assets/audio/missile.wav), the railgun firing
 //! (assets/audio/railgun.wav), the ship taking damage
-//! (assets/audio/impact.wav: the first of its hits), a jump
+//! (assets/audio/impact.wav: its seven hits, one picked each time), a jump
 //! winding up (assets/audio/jump.wav) and its arrival
 //! (assets/audio/gong.wav).
 
@@ -20,19 +20,39 @@ pub enum Sfx {
     Thrusters,
     Missile,
     Railgun,
-    Hit,
+    /// a projectile striking the hull: one of the recording's hits
+    Hit(u8),
     Gong,
     Alarm,
     Jump,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 9] = [Sfx::Engine, Sfx::Gatling, Sfx::Thrusters, Sfx::Missile, Sfx::Railgun, Sfx::Hit, Sfx::Gong, Sfx::Alarm, Sfx::Jump];
+    pub const ALL: [Sfx; 15] = [
+        Sfx::Engine,
+        Sfx::Gatling,
+        Sfx::Thrusters,
+        Sfx::Missile,
+        Sfx::Railgun,
+        Sfx::Hit(0),
+        Sfx::Hit(1),
+        Sfx::Hit(2),
+        Sfx::Hit(3),
+        Sfx::Hit(4),
+        Sfx::Hit(5),
+        Sfx::Hit(6),
+        Sfx::Gong,
+        Sfx::Alarm,
+        Sfx::Jump,
+    ];
+
+    /// how many hits the impacts' recording holds
+    pub const HITS: u8 = 7;
 
     /// played over and over (its loudness following what the ship does),
     /// not once
     pub fn looped(self) -> bool {
-        !matches!(self, Sfx::Missile | Sfx::Railgun | Sfx::Hit | Sfx::Gong | Sfx::Jump)
+        !matches!(self, Sfx::Missile | Sfx::Railgun | Sfx::Hit(_) | Sfx::Gong | Sfx::Jump)
     }
 
     /// how loud it plays, against the other
@@ -43,7 +63,7 @@ impl Sfx {
             Sfx::Thrusters => 0.8,
             Sfx::Missile => 0.9,
             Sfx::Railgun => 0.9,
-            Sfx::Hit => 1.0,
+            Sfx::Hit(_) => 1.0,
             Sfx::Gong => 1.0,
             Sfx::Alarm => 0.6,
             Sfx::Jump => 0.9,
@@ -62,8 +82,12 @@ impl Sfx {
             Sfx::Thrusters => thrusters(),
             Sfx::Missile => once(include_bytes!("../assets/audio/missile.wav"), 0.04, 3.5, 0.5),
             Sfx::Railgun => once(include_bytes!("../assets/audio/railgun.wav"), 0.08, 1.2, 0.12),
-            // (the first of the recording's run of hits)
-            Sfx::Hit => once(include_bytes!("../assets/audio/impact.wav"), 0.03, 0.3, 0.08),
+            // (one of the recording's run of hits: where each starts and
+            // how long it rings)
+            Sfx::Hit(k) => {
+                let (from, secs) = IMPACTS[(k as usize).min(IMPACTS.len() - 1)];
+                once(include_bytes!("../assets/audio/impact.wav"), from, secs, 0.05)
+            }
             Sfx::Gong => louder(once(include_bytes!("../assets/audio/gong.wav"), 0.03, 4.0, 0.4), 1.6),
             Sfx::Alarm => alarm(),
             // (its rise, its peak (played slow and speeding up through
@@ -102,6 +126,11 @@ fn alarm() -> Buf {
     crossfade_loop(&mut b, samples(0.02));
     b
 }
+
+/// the hits in the impacts' recording: where each starts, s, and how long
+/// it rings (found by its loudness: each a sharp rise, its ring down to
+/// near silence before the next)
+const IMPACTS: [(f32, f32); 7] = [(0.13, 0.16), (0.43, 0.22), (0.79, 0.24), (1.2, 0.16), (1.51, 0.2), (1.92, 0.12), (2.24, 0.25)];
 
 /// how long the jump's sound runs: started this long before the flash
 pub const JUMP_SECS: f32 = 3.0;

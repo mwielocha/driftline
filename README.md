@@ -1761,7 +1761,8 @@ launch, the railgun, a hit, the jump and a gong.
   alarm while the warning bar shows (locked on, torpedoes coming, under
   fire, hit); and,
   each from its own recording, once: each of your torpedoes leaving the
-  ship, each railgun shot, an impact for damage taken (a torpedo, a slug, gunfire, a
+  ship, each railgun shot, an impact for damage taken (one of seven hits,
+  a different one each time: a torpedo, a slug, gunfire, a
   collision), the jump winding up as space falls in (from the start of the
   fall, slow and low and speeding up with it, its peak at the flash), and a gong as it arrives (the flash, the new star rushing in).
 - **Volumes.** Music and effects, 0 to 10 each, in the game menu (Esc):
