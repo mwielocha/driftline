@@ -41,7 +41,16 @@ pub struct View {
     /// and undocking back, if docking was what switched it
     was_docked: bool,
     auto: bool,
+    /// docked, the port camera swung round the ship by dragging (within
+    /// `PORT_SWING`), rad
+    port_yaw: f32,
+    port_pitch: f32,
 }
+
+/// how far the docked port camera swings round the ship each way (round
+/// it, and up and down), rad: the ship stays in view, the camera clear of
+/// the station
+const PORT_SWING: (f32, f32) = (0.55, 0.3);
 
 impl Default for View {
     fn default() -> Self {
@@ -55,6 +64,8 @@ impl Default for View {
             press_on_ui: false,
             was_docked: false,
             auto: false,
+            port_yaw: 0.0,
+            port_pitch: 0.0,
         }
     }
 }
@@ -291,6 +302,8 @@ pub fn controls(
         // undocking keeps the view as it is)
         view.was_docked = ship.docked;
         view.auto = false;
+        view.port_yaw = 0.0;
+        view.port_pitch = 0.0;
     }
     if keys.just_pressed(KeyCode::KeyB) {
         view.rear = !view.rear;
@@ -305,7 +318,18 @@ pub fn controls(
         view.press_on_ui = over_ui.0;
     }
     // the station screen's 3D views take the mouse while it is open
-    if !view.external || map.open || screen.covers() {
+    if map.open || screen.covers() {
+        return;
+    }
+    // docked, in the cockpit view: dragging swings the port's camera round
+    // the ship, a little way each way
+    if !view.external {
+        if ship.docked && mouse.pressed(MouseButton::Left) && !view.press_on_ui && !stick.busy() {
+            let d = motion.delta;
+            view.drag += d.length();
+            view.port_yaw = (view.port_yaw - d.x * DRAG_TURN).clamp(-PORT_SWING.0, PORT_SWING.0);
+            view.port_pitch = (view.port_pitch + d.y * DRAG_TURN).clamp(-PORT_SWING.1, PORT_SWING.1);
+        }
         return;
     }
     // (the Thrusters window's stick held: the mouse is its)
@@ -378,6 +402,24 @@ pub fn place(
         let at = face - ship.pos + up * 4.5 + right * 2.2 + dir * 1.2;
         let nose = crate::ships::CLASSES[ship.class].nose;
         let look = face - ship.pos + dir * (nose * 0.8);
+        // (swung round the ship as dragged: about its up, then its side;
+        // but never into the station: the swing cut back until the camera
+        // is clear of its parts)
+        let (sp, _, sq) = model.station_frame(st, t);
+        let sun = model.sun_at_station(st, t);
+        let shape = &model.dock(st).shape;
+        let clear = |p: DVec3| shape.contact((sq.inverse() * (p + ship.pos - sp)).as_vec3(), 1.2, sun).is_none();
+        let mut at_swung = at;
+        for k in 0..=8 {
+            let f = 1.0 - k as f64 / 8.0;
+            let swing = bevy::math::DQuat::from_axis_angle(up, view.port_yaw as f64 * f) * bevy::math::DQuat::from_axis_angle(right, view.port_pitch as f64 * f);
+            let p = look + swing * (at - look);
+            if clear(p) || k == 8 {
+                at_swung = p;
+                break;
+            }
+        }
+        let at = at_swung;
         **camera = Transform::from_translation(at.as_vec3()).looking_at(look.as_vec3(), up.as_vec3());
         **crosshair = Visibility::Hidden;
         // (a little fill, so the ship's shadowed side shows)

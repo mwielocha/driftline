@@ -425,7 +425,8 @@ the station's reach), onto the port's axis, in along it more and more
 slowly, until the probe touches and the latches close (each port keeps a
 clear corridor in front of it). Docked, the cockpit view is the port's
 camera (above the ship and off to one side, looking down along it held
-in the clamps; C for the outside view),
+in the clamps; drag to swing it a little way round the ship, never into
+the station; C for the outside view),
 and across the top of the Systems window a banner reads DOCKED AT the
 station's name: a click on it (or L) undocks, and springs push the ship gently off. Stations are solid:
 touching one gently (under 1 m/s) stops the ship; harder, it bounces off
