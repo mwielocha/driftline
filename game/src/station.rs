@@ -58,20 +58,21 @@ pub fn animate(
     }
 }
 
-/// how near the player's ship turns a port's floodlights on, m
-const LAMP_REACH: f64 = 180.0;
+/// how near the player's ship turns a port's floodlights on, m: only
+/// right up at the port
+const LAMP_REACH: f64 = 40.0;
 /// what the floodlights light a ship with, lux (as the headlights do: a
 /// little dimmer)
 const LAMP_LUX: f32 = 700.0;
-/// how fast the clamps swing, rad/s: in, and back out
-const CLAMP_IN: f32 = 0.45;
-const CLAMP_OUT: f32 = 1.2;
+/// how fast the clamps close and open, of the way a second
+const CLAMP_IN: f32 = 0.35;
+const CLAMP_OUT: f32 = 0.9;
 
-/// How far in a clamp swings to rest its pad on ship `class`'s nose,
-/// docked at a port of scale `s` (its probe at the port's face): the
-/// nose taken as half an ellipsoid (as round as any of the cabins, or
-/// rounder: the pad stops short rather than sinks in).
-pub fn clamp_shut(class: usize, s: f32) -> f32 {
+/// How far a clamp closes (`clamp_pose`) to rest its point on ship
+/// `class`'s nose, docked at a port of scale `sc` (its probe at the
+/// port's face): the nose taken as half an ellipsoid (as round as any of
+/// the cabins, or rounder: the point stops short rather than sinks in).
+pub fn clamp_shut(class: usize, sc: f32) -> f32 {
     let c = &crate::ships::CLASSES[class];
     let crate::ships::Design::Modular(spec) = &c.design;
     let r = spec.cabin_r;
@@ -81,27 +82,32 @@ pub fn clamp_shut(class: usize, s: f32) -> f32 {
         let u = ((behind - probe) / len).clamp(0.0, 1.0);
         r * (2.0 * u - u * u).sqrt()
     };
-    let mut a = CLAMP_OPEN;
-    while a > -1.2 {
-        let next = a - 0.01;
-        let tip_r = CLAMP_HINGE_R * s + CLAMP_LEN * next.sin();
-        let tip_z = CLAMP_HINGE_Z * s + CLAMP_LEN * next.cos() - 1.32 * s;
-        // (the pad's inner face, and its near and far edges along the hull)
-        let inner = tip_r - CLAMP_PAD * next.cos();
-        let touch = hull(tip_z).max(hull(tip_z - 0.34)) + 0.04;
-        if inner < touch {
+    // (where the elbow and the point are, out from the axis and behind
+    // the face)
+    let reach = |s: f32| {
+        let (sh, el) = clamp_pose(s);
+        let (er, ez) = (CLAMP_HINGE_R * sc + CLAMP_UPPER * sh.sin(), CLAMP_HINGE_Z * sc + CLAMP_UPPER * sh.cos() - 1.32 * sc);
+        let (pr, pz) = (er + CLAMP_LOWER * (sh + el).sin(), ez + CLAMP_LOWER * (sh + el).cos());
+        (er, ez, pr, pz)
+    };
+    let mut s = 0.0;
+    while s < 1.0 {
+        let next = s + 0.005;
+        let (er, ez, pr, pz) = reach(next);
+        if pr < hull(pz) + 0.04 || er < hull(ez) + 0.15 {
             break;
         }
-        a = next;
+        s = next;
     }
-    a
+    s
 }
 
 /// The docking ports' gear: each port's clamps swing in on a ship docked
 /// there (the player's, or one of the traffic's), and out again when it
-/// goes; its floodlights come on with the player's ship near, in front of
-/// it, bright enough to light it and no brighter (as the headlights).
-#[allow(clippy::too_many_arguments)]
+/// goes; its floodlights come on with the player's ship right up at it,
+/// in front, bright enough to light it and no brighter (as the
+/// headlights), their lenses glowing.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn port_gear(
     mut commands: Commands,
     model: Res<SystemModel>,
@@ -111,11 +117,15 @@ pub fn port_gear(
     fleet: Res<crate::npc::Fleet>,
     roots: Query<&crate::world::BodyVisual, With<StationRoot>>,
     gears: Query<(&PortGear, &ChildOf, &Children)>,
-    mut clamps: Query<(&mut Clamp, &mut Transform)>,
-    mut lamps: Query<(&mut SpotLight, &mut Visibility, Has<bevy::camera::visibility::RenderLayers>), With<PortLamp>>,
+    mut clamps: Query<(&mut Clamp, &mut Transform), Without<ClampElbow>>,
+    mut elbows: Query<&mut Transform, (With<ClampElbow>, Without<Clamp>, Without<LampGlow>)>,
+    mut lamps: Query<(&mut SpotLight, &mut Visibility, Has<bevy::camera::visibility::RenderLayers>, &GlobalTransform, &Children), With<PortLamp>>,
+    mut glows: Query<&mut Transform, (With<LampGlow>, Without<Clamp>, Without<ClampElbow>)>,
+    camera: Query<&GlobalTransform, With<crate::player::ShipCamera>>,
 ) {
     let t = clock.t;
     let dt = time.delta_secs();
+    let cam = camera.iter().next().map(|c| c.rotation());
     for (g, parent, kids) in gears.iter() {
         let Ok(bv) = roots.get(parent.parent()) else { continue };
         let st = bv.0;
@@ -128,22 +138,26 @@ pub fn port_gear(
         } else {
             model.dock(st).occupied.get(g.port).copied().flatten().filter(|&id| fleet.is_docked(id)).and_then(|id| fleet.npc(id)).map(|n| n.class)
         };
-        let want = class.map_or(CLAMP_OPEN, |c| clamp_shut(c, g.scale));
-        // the lamps: the player's ship in front of the port, near
+        let want = class.map_or(0.0, |c| clamp_shut(c, g.scale));
+        // the lamps: the player's ship in front of the port, right up at it
         let (face, dir) = model.port_frame(st, g.port, t);
         let rel = ship.pos - face;
-        let near = ship.wrecked.is_none() && rel.length() < LAMP_REACH && rel.dot(dir) > -1.0 && model.bodies[st].kind == crate::world::BodyKind::Station;
+        let near = ship.wrecked.is_none() && rel.length() < LAMP_REACH + crate::ships::CLASSES[ship.class].nose && rel.dot(dir) > -1.0;
         // (lit for the ship's middle, its nose a few metres nearer)
         let d = (rel.length() as f32).max(4.0);
         let power = LAMP_LUX * 4.0 * std::f32::consts::PI * d * d;
         for &k in kids {
             if let Ok((mut c, mut tr)) = clamps.get_mut(k) {
-                if (c.angle - want).abs() > 1e-4 {
-                    let step = if want < c.angle { CLAMP_IN } else { CLAMP_OUT } * dt;
-                    c.angle += (want - c.angle).clamp(-step, step);
-                    tr.rotation = c.base * Quat::from_rotation_y(c.angle);
+                if (c.s - want).abs() > 1e-4 {
+                    let step = if want > c.s { CLAMP_IN } else { CLAMP_OUT } * dt;
+                    c.s += (want - c.s).clamp(-step, step);
+                    let (sh, el) = clamp_pose(c.s);
+                    tr.rotation = c.base * Quat::from_rotation_y(sh);
+                    if let Ok(mut e) = elbows.get_mut(c.elbow) {
+                        e.rotation = Quat::from_rotation_y(el);
+                    }
                 }
-            } else if let Ok((mut spot, mut vis, layered)) = lamps.get_mut(k) {
+            } else if let Ok((mut spot, mut vis, layered, gt, lamp_kids)) = lamps.get_mut(k) {
                 let v = if near { Visibility::Inherited } else { Visibility::Hidden };
                 if *vis != v {
                     *vis = v;
@@ -154,6 +168,14 @@ pub fn port_gear(
                 }
                 if near && (spot.intensity - power).abs() > power * 0.02 {
                     spot.intensity = power;
+                }
+                // (the halo face on to the camera)
+                if let (true, Some(cam)) = (near, cam) {
+                    for &h in lamp_kids {
+                        if let Ok(mut ht) = glows.get_mut(h) {
+                            ht.rotation = gt.rotation().inverse() * cam;
+                        }
+                    }
                 }
             }
         }
@@ -190,14 +212,14 @@ mod tests {
         assert!(found * 10 >= all * 9, "{found} of {all}");
     }
 
-    /// The clamps swing in on every class's nose, from open, and stop on
-    /// it (in, but not past the axis).
+    /// The clamps swing well in on every class's nose, from open, and stop
+    /// on it.
     #[test]
     fn clamps_close_on_every_ship() {
         for c in 0..crate::ships::CLASSES.len() {
             for s in [1.0, 1.6] {
                 let a = clamp_shut(c, s);
-                assert!(a < CLAMP_OPEN - 0.3 && a > -1.1, "{} at {s}: {a}", crate::ships::CLASSES[c].name);
+                assert!(a > 0.25 && a < 1.0, "{} at {s}: {a}", crate::ships::CLASSES[c].name);
             }
         }
     }

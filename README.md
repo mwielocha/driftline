@@ -399,12 +399,14 @@ antennas and flashing lights. The modules are dark, plated hulls (panels,
 seams and rivets), with bands of small windows down their length, a row
 or two each, lit cool white in runs (decks with people in them) and
 dark between. Each docking port has small airlock doors
-in its middle with its number sprayed on them, latches and guide petals
-round its rim, four yellow clamps hinged between four floodlights: the
-clamps swing in and close on the nose of a ship docked there (yours or
-the traffic's) and out again as it leaves, and the floodlights come on
-as your ship comes near the port, lighting it in as its headlights
-would. A station's size follows the
+in its middle in a black rubber seal, its number sprayed on them, and
+four dark grey clamps hinged round its rim between four floodlights,
+each clamp jointed in the middle and ending in a sharp point: they
+swing in and close on the nose of a ship docked there (yours or the
+traffic's) and out again as it leaves. The floodlights come on only
+with your ship right up at the port (within some 40 m), their lenses
+glowing in a soft halo as the headlamp's does, lighting it in as its
+headlights would. A station's size follows the
 population of the planet below (generated per system, from ten thousand
 to tens of billions): an outpost has a few modules and three docking
 ports (the fewest any station has: where its modules leave no room, on
