@@ -298,7 +298,9 @@ in amber when it can't catch the target (it accelerates harder than the
 ship can) or is about to lose it from sensor range. Its orders that stay
 on (Fly to target, Pursue, Reverse, Face and Face away while turning, Match &
 hold) are toggles: each button is lit while its order is on, and a second
-press turns it off. Holding station, and pursuing or closing in on the
+press turns it off. Picking another target (a click, Tab, H, shift+K) calls off the orders
+that go by the target (Fly to target, intercepting, Pursue, Face, Face
+away, Match & hold); docking and Reverse go on. Holding station, and pursuing or closing in on the
 thrusters, the thrusters are seen puffing as they push.
 
 The Flight window is an

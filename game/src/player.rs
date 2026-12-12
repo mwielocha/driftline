@@ -72,6 +72,30 @@ pub fn lost(ship: &mut Ship, by: &str) {
 }
 
 
+/// A new target calls off the navigation computer's orders that go by
+/// the target (flying to it, intercepting or pursuing it, matching and
+/// holding on it, facing it or away): they were for the old one. Docking,
+/// which sets its own target, and turning round, which has none, go on.
+pub fn target_changed(mut ship: ResMut<Ship>, model: Res<SystemModel>, mut msg: ResMut<Message>, mut last: Local<Option<(usize, Option<usize>, Option<u32>)>>) {
+    let now = (model.index, ship.target, ship.target_ship);
+    let was = last.replace(now);
+    // (only a change within a system: a jump sets its own)
+    let Some(was) = was.filter(|w| w.0 == now.0) else { return };
+    if was == now {
+        return;
+    }
+    let busy = ship.autopilot.is_some() || ship.intercept.is_some() || ship.hold.is_some() || ship.face || ship.face_away;
+    if !busy {
+        return;
+    }
+    ship.autopilot = None;
+    ship.intercept = None;
+    ship.hold = None;
+    ship.face = false;
+    ship.face_away = false;
+    msg.show("Navigation computer: target changed, orders called off.");
+}
+
 /// The port of station `st` to dock at: the one whose line-up point is
 /// nearest.
 fn choose_port(model: &SystemModel, st: usize, ship: &Ship, t: f64) -> Option<usize> {
