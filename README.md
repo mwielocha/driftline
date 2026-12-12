@@ -154,6 +154,7 @@ behind (no target picked, no camera turned).
 | Y | the missions on |
 | K | lock on the targeted ship (with torpedo bays or point defence); torpedoes fire, and turrets' modes are set, with a click in the Weapon control window |
 | shift+K | target the locked ship again |
+| 8 | arm all weapons (railguns on, torpedo bays armed, point defence on Auto), as ARM ALL in the Weapon control window; again: disarm them all |
 | 9 | the headlights on / off (or Headlights under the Systems window's profile; off to begin with): every ship has them, lighting what is ahead (the night side of a rock, an object in space) out to a few km, their power set so that nothing anywhere in the beam is burnt white (the nearest of each thing in it: a station's parts found along the beam, a ship, an object in space, a rock), a narrow beam, a searchlight's, from a small searchlight under the cabin (a drum in a yoke on a turntable, cooling rings round its back) that glows while they are on (a soft halo round it, its light on the hull near) |
 | / | scan the targeted ship (with a scanner; again to call it off), or Scan in the Target window |
 | Space | fire the next railgun: one gun a press (or a click on Fire in the Weapon control window), round they go, each the next one on and charged after the last fired (the one up next pulses; switch them on by clicking a gun's tile, or ARM ALL) |

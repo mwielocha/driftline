@@ -156,13 +156,15 @@ pub fn wound(kind: Wound, seed: u64) -> Image {
             (rng.range(-0.6, 0.6) as f32, rng.range(-0.6, 0.6) as f32, a.cos(), a.sin(), rng.range(0.3, 0.9) as f32, rng.range(0.006, 0.02) as f32)
         })
         .collect();
-    let petals = rng.int(7, 12) as f32;
-    let twist = rng.range(0.0, 6.0) as f32;
+    // the breach: off the middle a little, squashed, turned
+    let off = (rng.range(-0.08, 0.08) as f32, rng.range(-0.08, 0.08) as f32);
+    let turn = rng.range(0.0, std::f64::consts::TAU) as f32;
+    let spin = (turn.cos(), turn.sin());
+    let squash = rng.range(1.0, 1.7) as f32;
     for y in 0..N {
         for x in 0..N {
             let (u, v) = ((x as f32 + 0.5) / N as f32 * 2.0 - 1.0, (y as f32 + 0.5) / N as f32 * 2.0 - 1.0);
             let r = (u * u + v * v).sqrt();
-            let a = v.atan2(u);
             let n = fbm(seed, u as f64 * 3.0, v as f64 * 3.0, 0.5, 5) as f32;
             let fine = fbm(seed ^ 0x77, u as f64 * 14.0, v as f64 * 14.0, 1.5, 3) as f32;
             // (colour, linear, and how opaque)
@@ -201,30 +203,49 @@ pub fn wound(kind: Wound, seed: u64) -> Image {
                     }
                 }
                 Wound::Breach => {
-                    // the hole's ragged edge, petals torn back round it
-                    let hole = 0.2 + 0.05 * n + 0.03 * (a * petals + twist).sin();
-                    let lip = hole + 0.1 + 0.08 * ((a * petals + twist).sin() * 0.5 + 0.5) + 0.04 * fine;
+                    // a small hole, torn ragged: squashed and turned its
+                    // own way, its edge pushed in and out by noise round
+                    // it (sampled on a circle, so it closes up seamlessly),
+                    // jagged shards of bent metal standing out from it at
+                    // odd places, soot blown out round it all
+                    let (bu, bv) = (u - off.0, v - off.1);
+                    let (bu, bv) = (bu * spin.0 - bv * spin.1, bu * spin.1 + bv * spin.0);
+                    let (bu, bv) = (bu, bv * squash);
+                    let r = (bu * bu + bv * bv).sqrt();
+                    let a = bv.atan2(bu);
+                    let ring = |f: f64, k: u64| fbm(seed ^ k, a.cos() as f64 * f + 7.0, a.sin() as f64 * f + 3.0, 0.5, 4) as f32;
+                    let hole = 0.1 + 0.11 * (ring(1.3, 0x40) - 0.3).max(0.0) + 0.03 * ring(5.0, 0x41);
+                    // (shards: the high spots of a sharper noise round it)
+                    let shard = ((ring(3.2, 0x42) - 0.42) * 3.5).clamp(0.0, 1.0).powf(1.5);
+                    let lip = hole + 0.03 + 0.2 * shard + 0.03 * fine;
                     if r < hole {
                         ([0.004, 0.004, 0.005], 1.0)
                     } else if r < lip {
                         // (bent metal: bright where it catches the light,
                         // streaked outward, scorched at its tip)
                         let t = (r - hole) / (lip - hole);
-                        let streak = 0.5 + 0.5 * (a * 40.0 + fine * 4.0).sin();
-                        let b = (0.25 + 0.5 * (1.0 - t) * streak) * (1.0 - 0.4 * t);
+                        let streak = 0.5 + 0.5 * (a * 23.0 + fine * 6.0).sin();
+                        let b = (0.22 + 0.5 * (1.0 - t) * streak) * (1.0 - 0.5 * t);
                         ([b, b * 0.97, b * 0.94], 1.0)
                     } else {
-                        let edge = lip + 0.25 + 0.15 * n;
+                        let edge = lip + 0.12 + 0.25 * n;
                         let k = (1.0 - (r - lip) / (edge - lip)).clamp(0.0, 1.0);
-                        ([0.02, 0.016, 0.012], (k.powf(0.8) * (0.8 + 0.2 * fine)).clamp(0.0, 0.92))
+                        ([0.02, 0.016, 0.012], (k.powf(0.9) * (0.75 + 0.25 * fine)).clamp(0.0, 0.92))
                     }
                 }
             };
             let i = (y * N + x) * 4;
+            // (clear at its very edge: turned on the hull, what lies past
+            // the picture takes its edge's pixels)
+            let alpha = if x < 2 || y < 2 || x >= N - 2 || y >= N - 2 { 0.0 } else { alpha };
             px[i..i + 4].copy_from_slice(&[linear_to_srgb(c[0]), linear_to_srgb(c[1]), linear_to_srgb(c[2]), (alpha.clamp(0.0, 1.0) * 255.0) as u8]);
         }
     }
-    image_with_mips(N as u32, N as u32, px)
+    let mut img = image_with_mips(N as u32, N as u32, px);
+    if let ImageSampler::Descriptor(d) = &mut img.sampler {
+        d.address_mode_u = ImageAddressMode::ClampToEdge;
+    }
+    img
 }
 
 /// A docking port's hatch, seen face on, the disc filling the square:
