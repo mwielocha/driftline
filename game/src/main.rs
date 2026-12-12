@@ -4,6 +4,7 @@ use game_core::{galaxy, rng, ships, textures, wire};
 use models::module_model;
 mod alarm;
 mod autopilot;
+mod beacon;
 mod camera;
 mod scan;
 mod collide;
@@ -100,6 +101,8 @@ fn main() {
         .init_resource::<railgun::Rail>()
         .init_resource::<railgun::Kicks>()
         .init_resource::<damage_fx::WoundLook>()
+        .add_systems(Update, (beacon::spawn, beacon::place).chain().after(camera::place).after(objects::place).before(hud::update).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, beacon::animate)
         .add_systems(Update, (damage_fx::marks, damage_fx::sparks).chain().after(ship_model::rebuild).run_if(in_state(start::AppState::Game)))
         .init_resource::<weapons::DevCrate>()
         .init_resource::<weapons::DevKill>()

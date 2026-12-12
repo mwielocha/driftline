@@ -40,6 +40,7 @@ enum What {
     Object(ObjKind, u32),
     /// a station: its seed and size
     Station(u64, f32),
+    Beacon,
 }
 
 struct Entry {
@@ -70,6 +71,7 @@ fn entries() -> Vec<Entry> {
     for (name, seed, size) in [("Outpost", 0x5EED_0001u64, 0.15f32), ("Station", 0x5EED_0002, 0.55), ("Orbital city", 0x5EED_0003, 0.95)] {
         v.push(Entry { name: name.into(), about: "a station: its modules built to its trade and size".into(), what: What::Station(seed, size) });
     }
+    v.push(Entry { name: "Navigation beacon".into(), about: "marks a populated system's jump point".into(), what: What::Beacon });
     v
 }
 
@@ -327,6 +329,10 @@ fn build(commands: &mut Commands, root: Entity, meshes: &mut Assets<Mesh>, mater
             let (st, _, shape) = crate::station::build(commands, seed, size, true, meshes, materials, images);
             commands.entity(root).add_child(st);
             shape.radius * 0.75
+        }
+        What::Beacon => {
+            crate::beacon::build(commands, root, meshes, materials, images);
+            crate::beacon::HEIGHT * 0.8
         }
     }
 }

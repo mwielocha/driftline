@@ -804,6 +804,18 @@ fn run(
                     ship.target_ship = near;
                 }
             }
+            // the ship `d` m (150 by default) off the navigation beacon, a
+            // little above, on its sunlit side, facing it
+            "tobeacon" => {
+                let d = arg.trim().parse::<f64>().unwrap_or(150.0);
+                let (bp, bv, bq) = crate::beacon::state(&model, clock.t);
+                let from = ((-bp).normalize() + bq * bevy::math::DVec3::new(0.5, 0.3, 0.0)).normalize();
+                ship.docked = false;
+                ship.port = None;
+                ship.pos = bp + from * d;
+                ship.vel = bv;
+                ship.rot = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::NEG_Z, -from);
+            }
             // the ship at this system's jump point, as out of a jump
             "tojump" => {
                 let (p, v) = crate::player::arrival_spot(&model, clock.t, 1);

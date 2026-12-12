@@ -3,6 +3,7 @@
 //! decals. Built from the data alone (game_core); the game places and
 //! animates them. It changes rarely, and builds apart from the game.
 
+pub mod beacon;
 pub mod decals;
 pub mod drone;
 pub mod missile;
