@@ -146,6 +146,9 @@ fn pursuit_point(pos: DVec3, tp: DVec3, keep: f64) -> DVec3 {
 
 /// intercepting, how far off the target it comes alongside, m
 const ALONGSIDE: f64 = 400.0;
+/// pursuing a ship further off than a lock reaches, it closes to this
+/// share of the lock's reach
+const PURSUE_LOCK: f64 = 0.9;
 
 /// matching a target's speed, holding station takes over below this, m/s
 const HOLD_RCS: f64 = 3.0;
@@ -737,6 +740,7 @@ pub fn controls(
     }
 
     // shift+P: pursuing the target ship, keeping the distance it is at
+    // (or closing to within a lock's reach)
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if keys.just_pressed(KeyCode::KeyP) && shift {
         if ship.intercept.as_ref().is_some_and(|ic| ic.keep.is_some()) {
@@ -750,7 +754,9 @@ pub fn controls(
             msg.show("Pursuing ships needs a Navigation computer Mk2 (a shipyard, Upgrades).");
         } else if let Some(id) = ship.target_ship.filter(|&id| !crate::weapons::is_missile(id) && !is_drone(id) && !crate::weapons::is_crate(id)) {
             if let Some((tp, tv)) = target_state(&model, &fleet, &ship, clock.t) {
-                let keep = (tp - ship.pos).length().max(ALONGSIDE);
+                // (further off than a lock reaches: closing in to within
+                // it, so the targeting computer can lock on)
+                let keep = (tp - ship.pos).length().min(crate::weapons::LOCK_RANGE * PURSUE_LOCK).max(ALONGSIDE);
                 ship.intercept = Some(Intercept::new(id, tv, clock.t, Some(keep)));
                 ship.autopilot = None;
                 ship.hold = None;
@@ -816,7 +822,7 @@ pub fn controls(
                 ship.face = !ship.face && tgt.is_some();
                 ship.face_away = false;
                 ship.reverse = None;
-                msg.show(if ship.face { "Navigation computer: facing the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: facing off." });
+                msg.show(if ship.face { "Navigation computer: turning to face the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: turn called off." });
             }
             1 => {
                 if ship.hold.take().is_some() {
@@ -840,7 +846,7 @@ pub fn controls(
                 ship.face_away = !ship.face_away && tgt.is_some();
                 ship.face = false;
                 ship.reverse = None;
-                msg.show(if ship.face_away { "Navigation computer: facing away from the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: facing off." });
+                msg.show(if ship.face_away { "Navigation computer: turning away from the target." } else if tgt.is_none() { "Select a target first." } else { "Navigation computer: turn called off." });
             }
         }
     }
@@ -1012,14 +1018,21 @@ pub fn controls(
             }
         }
     }
-    // facing the target (or away from it): the nose (or the tail) kept on
-    // it
+    // turning to face the target (or away from it): the nose (or the
+    // tail) brought round onto it, then let go, the ship's turning
+    // stopped (a command, done once, as turning round is)
     if ship.face || ship.face_away {
         match target_state(&model, &fleet, &ship, clock.t) {
             Some((tp, _)) => {
                 let to = (tp - ship.pos).normalize_or_zero();
                 if to != DVec3::ZERO {
-                    want = aim(&ship, if ship.face_away { -to } else { to });
+                    let to = if ship.face_away { -to } else { to };
+                    want = aim(&ship, to);
+                    if (ship.rot * DVec3::NEG_Z).angle_between(to) < 0.03 && ship.spin.length() < 0.05 {
+                        msg.show(if ship.face { "Navigation computer: facing the target." } else { "Navigation computer: facing away from the target." });
+                        ship.face = false;
+                        ship.face_away = false;
+                    }
                 }
             }
             None => {
