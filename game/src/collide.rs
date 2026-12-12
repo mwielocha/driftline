@@ -80,6 +80,32 @@ fn touch_object(a: (DVec3, DQuat, usize), o: (u32, DVec3, DQuat, crate::objects:
     best
 }
 
+/// The deepest touch between ship hull `a` and the navigation beacon
+/// (where, how turned): the way out of it for the ship, how deep, and
+/// where; the beacon as the spheres its parts fill (beacon::shape).
+fn touch_beacon(a: (DVec3, DQuat, usize), bp: DVec3, bq: DQuat) -> Option<(DVec3, f64, DVec3)> {
+    if (a.0 - bp).length() > crate::npc::hull_reach(a.2) + crate::beacon::reach() as f64 {
+        return None;
+    }
+    let mut best: Option<(DVec3, f64, DVec3)> = None;
+    for &(za, ra) in &CLASSES[a.2].spheres {
+        let pa = a.0 + a.1 * DVec3::new(0.0, 0.0, za);
+        for &(c, rb) in crate::beacon::shape().iter() {
+            let pb = bp + bq * c.as_dvec3();
+            let d = pa - pb;
+            let depth = (ra + rb) as f64 - d.length();
+            if depth > 0.0 && best.is_none_or(|x| depth > x.1) {
+                let n = d.normalize_or((a.0 - bp).normalize_or(DVec3::X));
+                best = Some((n, depth, pb + n * rb as f64));
+            }
+        }
+    }
+    best
+}
+
+/// a blow's `other`: the navigation beacon
+const BEACON: u32 = u32::MAX - 1;
+
 /// Two things touching along `n` (out of b, toward a), with inverse
 /// masses `ia` and `ib` (0: held fast): how each one's velocity changes,
 /// if they are closing.
@@ -168,7 +194,25 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
                 crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, points, at, t, &format!("{name} (a collision at {speed:.0} m/s)"), false);
             }
         }
+        // and the navigation beacon (held on its point)
+        if crate::beacon::has_beacon(&model) && ship.wrecked.is_none() {
+            let (bp, bv, bq) = crate::beacon::state(&model, t);
+            if let Some((n, depth, at)) = touch_beacon((ship.pos, ship.rot, ship.class), bp, bq) {
+                ship.pos += n * depth;
+                if let Some((dva, _)) = bounce(ship.vel, bv, n, 1.0, 0.0) {
+                    ship.vel += dva;
+                    let speed = dva.length() / (1.0 + BOUNCE);
+                    let points = hull_share(dva.length()) * CLASSES[ship.class].hull_strength();
+                    if points > 0.0 {
+                        crate::weapons::hit_player(&mut fx, &mut ship, &model, &mut msg, points, at, t, &format!("the navigation beacon (a collision at {speed:.0} m/s)"), false);
+                    } else {
+                        msg.show("Bumped into the navigation beacon.".to_string());
+                    }
+                }
+            }
+        }
     }
+    let beacon = crate::beacon::has_beacon(&model).then(|| crate::beacon::state(&model, t));
     let mut object_blows: Vec<(u32, f32)> = Vec::new();
     // the traffic's ships against each other (those at the ports kept
     // apart by them), and against the stations, out in space
@@ -197,6 +241,13 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
             let dv = bounce(a.vel, o.vel, n, 1.0, 0.0).map_or(DVec3::ZERO, |d| d.0);
             blows.push(Blow { id: a.id, dp: n * depth, dv, hurt: dv.length(), at, other: u32::MAX });
             object_blows.push((o.id, (dv.length() / (1.0 + BOUNCE) / OBJECT_KILL).powi(2) as f32));
+        }
+        // the navigation beacon
+        if let Some((bp, bv, bq)) = beacon {
+            if let Some((n, depth, at)) = touch_beacon((a.pos, a.rot, a.class), bp, bq) {
+                let dv = bounce(a.vel, bv, n, 1.0, 0.0).map_or(DVec3::ZERO, |d| d.0);
+                blows.push(Blow { id: a.id, dp: n * depth, dv, hurt: dv.length(), at, other: BEACON });
+            }
         }
         let Some(st) = model.nearest_station(a.pos, t) else { continue };
         let (sp, sv, sq) = model.station_frame(st, t);
@@ -228,10 +279,10 @@ pub fn collide(mut fx: Fx, clock: Res<SimClock>, mut fleet: ResMut<Fleet>, mut m
         }
         if (b.at - ship.pos).length() < crate::npc::NEWS_RANGE && b.other != crate::world::PLAYER_NEAR {
             let name = fleet.npc(b.id).map_or(String::new(), |n| n.name.clone());
-            let with = if b.other == u32::MAX { "the station".to_string() } else { fleet.npc(b.other).map_or("a ship".to_string(), |n| n.name.clone()) };
+            let with = if b.other == u32::MAX { "the station".to_string() } else if b.other == BEACON { "the navigation beacon".to_string() } else { fleet.npc(b.other).map_or("a ship".to_string(), |n| n.name.clone()) };
             msg.show(format!("{name} has collided with {with}."));
         }
-        let by = if b.other == crate::world::PLAYER_NEAR || b.other == u32::MAX { Side::Npc(b.id) } else { Side::Npc(b.other) };
+        let by = if b.other == crate::world::PLAYER_NEAR || b.other == u32::MAX || b.other == BEACON { Side::Npc(b.id) } else { Side::Npc(b.other) };
         crate::weapons::hit_npc(&mut fx, &mut fleet, &mut model, &mut ship, &mut msg, &mut rng, b.id, points, b.at, t, by, false);
     }
 }

@@ -730,7 +730,15 @@ planet (its leading Lagrange point), going round the star with it. You
 come out of your jump somewhere within 20 to 140 km of it, and so does
 every ship of the traffic, so any two ships there are within sensor range
 of each other. A ship there coasts along with the point (no fuel spent),
-so you can wait at it: for a bounty you know is coming, say. A ship of
+so you can wait at it: for a bounty you know is coming, say.
+In a populated system (one with stations) the point is marked by a
+navigation beacon: a small spacecraft standing on it, a few metres
+across (a gold-foiled hexagonal bus, two solar wings, a dish, whip
+antennas, a mast on top), a red light flashing at the mast's tip every
+1.5 s and glowing as a headlamp does, lighting the craft red. It is named
+on screen at any distance ("Dragor navigation beacon  61 km"), and solid:
+ships bump off it. The empty systems have none. It is in the gallery too.
+A ship of
 the traffic out of its jump takes a navigation fix first, coasting where
 it came out for 15 to 30 minutes ("just jumped in: taking a navigation
 fix" on the Target window), then turns and flies in to the station with
