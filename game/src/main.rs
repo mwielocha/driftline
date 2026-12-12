@@ -174,6 +174,7 @@ fn main() {
         .add_systems(Update, npc::contacts.after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (scan::scanning, scan::customs).after(npc::simulate).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (camera::headlight, hud::headlight_button, hud::scan_bar, ship_model::head_lamps).after(player::physics).after(objects::track).after(npc::simulate).after(drone::fly).run_if(in_state(start::AppState::Game)))
+        .add_systems(Update, player::target_changed.after(player::controls).before(player::physics).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, collide::collide.after(npc::simulate).before(player::place_visuals).run_if(in_state(start::AppState::Game)))
         .add_systems(Update, objects::gallery.run_if(in_state(start::AppState::Game)))
         .add_systems(Update, (weapons::input, weapons::fly, pds::guns, railgun::fire, railgun::fly, weapons::split_wrecks, weapons::place, pds::show, railgun::show, railgun::status, weapons::status, weapons::weapons_line, weapons::cards, weapons::bay_arms, weapons::turret_icons, objects::damage, objects::services, modules::gate_buttons, target_view::proxy, target_view::update).chain().run_if(in_state(start::AppState::Game)).after(camera::place).after(world::spin).before(hud::update))
