@@ -132,9 +132,9 @@ pub fn update(
     } else if ship.hold.is_some() {
         if ship.hold_matched { "HOLDING STATION".to_string() } else { "MATCHING SPEED".to_string() }
     } else if ship.face {
-        "FACING THE TARGET".to_string()
+        "TURNING TO THE TARGET".to_string()
     } else if ship.face_away {
-        "FACING AWAY FROM THE TARGET".to_string()
+        "TURNING AWAY FROM THE TARGET".to_string()
     } else if ship.reverse.is_some() {
         "TURNING ROUND".to_string()
     } else if ship.push != bevy::math::DVec3::ZERO {

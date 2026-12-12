@@ -132,9 +132,9 @@ behind (no target picked, no camera turned).
 | right mouse drag | steer with the mouse |
 | B | rear view: look back past the engine, to line up a braking burn |
 | P | navigation computer: fly to the target (P again, or any flying by hand, to stop); with a Navigation computer Mk2, a ship or a container targeted: intercept it |
-| shift+P | (Navigation computer Mk2, a ship targeted; or Pursue in the Navigation computer window) pursue it: keep the distance it is at (400 m at the least) for good, on the line to it, its speed matched, turning and burning for big changes and pushing any way for small ones, backing off if it comes closer; the Navigation computer window shows how far off it is. If it is the faster (it out-accelerates the ship, or the gap keeps opening for 10 s however the navigation computer burns), a message says so ("PURSUIT: ... is faster than you") and the window warns. Again, or flying by hand, to stop |
-| T | navigation computer: keep the nose on the target (again: stop; turning by hand stops it) |
-| F | navigation computer: keep the tail on the target, the nose away from it (again: stop) |
+| shift+P | (Navigation computer Mk2, a ship targeted; or Pursue in the Navigation computer window) pursue it: keep the distance it is at (400 m at the least; further off than a lock reaches, it closes in to 270 km, within it) for good, on the line to it, its speed matched, turning and burning for big changes and pushing any way for small ones, backing off if it comes closer; the Navigation computer window shows how far off it is. If it is the faster (it out-accelerates the ship, or the gap keeps opening for 10 s however the navigation computer burns), a message says so ("PURSUIT: ... is faster than you") and the window warns. Again, or flying by hand, to stop |
+| T | navigation computer: turn the nose onto the target, then let go (again: call it off; turning by hand stops it) |
+| F | navigation computer: turn the tail onto the target, the nose away from it, then let go (again: call it off) |
 | V | navigation computer: match the target's speed (turning its tail into the ship's motion relative to it and burning it off, the engine's flame showing), then hold station on it where the ship is then, wherever it goes (again, or the engine by hand: stop) |
 | R | navigation computer: turn round (the nose to where the tail pointed) |
 | left click | select the body or ship under the pointer (its disc, marker or label) as target |
@@ -295,7 +295,7 @@ from a low orbit it goes round at the height it is at. The Navigation computer w
 what it is doing, how far there is to go and about how long, and warns
 in amber when it can't catch the target (it accelerates harder than the
 ship can) or is about to lose it from sensor range. Its orders that stay
-on (Fly to target, Pursue, Reverse while turning, Face, Face away, Match &
+on (Fly to target, Pursue, Reverse, Face and Face away while turning, Match &
 hold) are toggles: each button is lit while its order is on, and a second
 press turns it off. Holding station, and pursuing or closing in on the
 thrusters, the thrusters are seen puffing as they push.
@@ -345,7 +345,7 @@ lumpy; a star: a few radii out) without turning: the nose stays facing
 away from the body as it came in braking, the main engine holding the
 ship up against the body's pull and the thrusters pushing it sideways
 up to orbital speed. In orbit it keeps facing away from the body as it
-goes round (Face away, F, on the body: flying by hand ends it). It leaves the time rate as you set
+goes round. It leaves the time rate as you set
 it (X speeds it up): flying itself, the ship turns and thrusts in the
 physics steps, so any rate is safe, and only being near a planet or
 station holds it down. The game never speeds time up by itself; it only
@@ -354,7 +354,7 @@ slides clear on the thrusters if the station is in the way; arriving at
 one, it hands over to the docking computer. The HUD shows what it is
 doing.
 
-A typical approach by hand: Tab to the station, T to face it, ] to speed time up,
+A typical approach by hand: Tab to the station, T to turn to it, ] to speed time up,
 W to burn towards it, then turn round until the green ring sits in the
 middle of the rear view (B) and burn to slow down (S only trims small speeds); close in, hold V until the relative speed is zero,
 and press L.

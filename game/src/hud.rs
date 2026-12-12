@@ -265,10 +265,10 @@ pub fn autopilot_window(
         wt.0 = w;
     }
     if ship.face {
-        lines.push(format!("FACING {name}"));
+        lines.push(format!("TURNING to face {name}"));
     }
     if ship.face_away {
-        lines.push(format!("FACING AWAY from {name}"));
+        lines.push(format!("TURNING AWAY from {name}"));
     }
     if ship.hold.is_some() {
         lines.push(if ship.hold_matched { format!("HOLDING station on {name}") } else { format!("MATCHING {name}'s speed") });
