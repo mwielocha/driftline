@@ -655,9 +655,14 @@ pub fn input(
     mut missiles: ResMut<Missiles>,
     mut msg: ResMut<Message>,
     mut request: ResMut<FireRequest>,
+    (mut rail, mut guns): (ResMut<crate::railgun::Rail>, ResMut<crate::pds::Guns>),
 ) {
     let dt = fx.time.delta_secs();
     missiles.since_fire += dt;
+    // 8: arm all (again: disarm all), as the Weapon control's ARM ALL
+    if keys.just_pressed(KeyCode::Digit8) && !ship.docked {
+        arm_all(&ship, &mut missiles, &mut rail, &mut guns, &mut msg);
+    }
     // the lock: it takes a moment, and goes if the target does
     // (it holds on its ship whatever else is targeted, a missile in
     // flight say, until that ship goes out of range)
@@ -1673,7 +1678,7 @@ pub fn window_body(b: &mut ChildSpawnerCommands, icons: &MissileIcons) {
         ArmAllButton,
     ))
     .with_children(|t| {
-        t.spawn((Text::new("ARM ALL"), text(15.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, ArmAllText));
+        t.spawn((Text::new("ARM ALL (8)"), text(15.0, Color::srgb(0.55, 1.0, 0.65)), bevy::picking::Pickable::IGNORE, ArmAllText));
     })
     .observe(|ev: On<bevy::picking::events::PointerClick>, ship: Res<Ship>, mut missiles: ResMut<Missiles>, mut rail: ResMut<crate::railgun::Rail>, mut guns: ResMut<crate::pds::Guns>, mut msg: ResMut<Message>| {
         if ev.button == bevy::picking::pointer::PointerButton::Primary {
@@ -1914,7 +1919,7 @@ pub fn bay_arms(
     // the big switch over them all: lit red while everything is armed
     let armed = all_armed(&ship, &missiles, &rail, &guns);
     let any = bays(&ship) > 0 || ship.fit.has(crate::modules::Kind::Railgun) || ship.fit.has(crate::modules::Kind::Pds);
-    let s = if armed { "DISARM ALL" } else { "ARM ALL" };
+    let s = if armed { "DISARM ALL (8)" } else { "ARM ALL (8)" };
     if all.0 != s {
         all.0 = s.into();
     }

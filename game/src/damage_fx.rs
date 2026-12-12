@@ -148,22 +148,65 @@ fn ship_spots(class: usize, seed: u64) -> Vec<Spot> {
                 let gap = if h(seed, i as u64 * 7 + 2) < 0.5 { -0.75 * PI } else { -0.25 * PI };
                 (k, a + 0.5 + (b - a - 1.0).max(0.0) * h(seed, i as u64 * 7 + 1), gap + (h(seed, i as u64 * 7 + 3) - 0.5) * 2.0 * (0.25 * PI - 0.45))
             });
-            let (_, _, rad) = spec.body_seg(k);
-            let size = rad * match ORDER[i] {
-                Wound::Scorch => 1.35,
-                Wound::Scratches => 0.95,
-                Wound::Breach => 0.75,
-            };
-            let r = rad + 0.025 + 0.002 * i as f32;
+            let (a, b, rad) = spec.body_seg(k);
+            // (no longer than its section, nor over its ends: a mark
+            // hanging off a section's end stood out in space past a
+            // narrower one)
+            let size = (rad * match ORDER[i] {
+                Wound::Scorch => 1.1,
+                Wound::Scratches => 0.85,
+                Wound::Breach => 0.5,
+            })
+            .min((b - a) * 0.9);
+            let z = z.clamp(a + size * 0.5, (b - size * 0.5).max(a + size * 0.5));
+            let r = rad + 0.03 + 0.002 * i as f32;
             let out = Vec3::new(ang.cos(), ang.sin(), 0.0);
             Spot {
-                mesh: models::decals::curved_patch(r, size, size),
-                tr: Transform::from_xyz(0.0, 0.0, z).with_rotation(Quat::from_rotation_z(ang - FRAC_PI_2) * Quat::from_rotation_y(h(seed, i as u64 * 7 + 5) * 6.28)),
+                // (turned its own way on the hull by its picture, the patch
+                // itself kept round the hull's axis, lying on it)
+                mesh: hull_patch(r, size, h(seed, i as u64 * 7 + 5) * std::f32::consts::TAU),
+                tr: Transform::from_xyz(0.0, 0.0, z).with_rotation(Quat::from_rotation_z(ang - FRAC_PI_2)),
                 at: out * r + Vec3::Z * z,
                 out,
             }
         })
         .collect()
+}
+
+/// A mark's patch, `size` square, wrapped round a hull `r` round (as
+/// decals::curved_patch, finer), its picture turned `turn` on it (what
+/// falls outside the picture is its clear edge).
+fn hull_patch(r: f32, size: f32, turn: f32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let n = 16usize;
+    let span = size / r;
+    let (c, s) = (turn.cos(), turn.sin());
+    let (mut pos, mut nrm, mut uv, mut idx) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for i in 0..=n {
+        let u = i as f32 / n as f32;
+        let a = (u - 0.5) * span;
+        let out = Vec3::new(a.sin(), a.cos(), 0.0);
+        for j in 0..=n {
+            let v = j as f32 / n as f32;
+            pos.push((out * r + Vec3::Z * (v - 0.5) * size).to_array());
+            nrm.push(out.to_array());
+            let (x, y) = (u - 0.5, v - 0.5);
+            uv.push([0.5 + x * c - y * s, 0.5 + x * s + y * c]);
+        }
+    }
+    let m = (n + 1) as u32;
+    for i in 0..n as u32 {
+        for j in 0..n as u32 {
+            let b = i * m + j;
+            idx.extend([b, b + m, b + 1, b + 1, b + m, b + m + 1]);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 /// An object's marks: flat on its body's faces round its sides.
