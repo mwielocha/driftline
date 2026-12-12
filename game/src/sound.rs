@@ -387,7 +387,6 @@ pub fn launches(
     playing: Query<(), With<OneShot>>,
     time: Res<Time>,
     jump: Res<crate::jump_fx::JumpSeq>,
-    clock: Res<crate::player::SimClock>,
     mut seen: Local<Vec<u32>>,
     mut hit: Local<(f64, f32)>,
     mut arriving: Local<bool>,
@@ -408,13 +407,11 @@ pub fn launches(
     let arrive = jump.stage == crate::jump_fx::Stage::Arrive;
     let gong = usize::from(arrive && !*arriving);
     *arriving = arrive;
-    // (the wind-up started while the drive is still warming, so its peak
-    // comes as the screen whites out at the fall's end: the warm-up's last
-    // seconds, real time, then the fall's; once a jump)
+    // (the wind-up timed to end as the screen whites out at the fall's
+    // end: started its length before it, real time; once a jump)
     let falling = matches!(jump.stage, crate::jump_fx::Stage::Collapse(_));
-    let lead = (crate::jump_fx::COLLAPSE_SECS - crate::sfx::JUMP_PEAK) as f64;
-    let warm_end = ship.jump_warm.is_some_and(|(_, ready, _)| (ready - clock.t) / clock.accel.max(1.0) <= lead);
-    let wind_up = usize::from((warm_end || falling) && !*wound);
+    let warm_end = falling && jump.t >= crate::jump_fx::COLLAPSE_SECS - crate::sfx::JUMP_SECS;
+    let wind_up = usize::from(warm_end && !*wound);
     if wind_up > 0 {
         *wound = true;
     }

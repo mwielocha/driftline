@@ -92,7 +92,7 @@ impl Sfx {
             Sfx::Alarm => alarm(),
             // (its rise, its peak (played slow and speeding up through
             // the fall, to reach it at the flash) and a second after)
-            Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, JUMP_SECS, 0.08),
+            Sfx::Jump => once(include_bytes!("../assets/audio/jump.wav"), 0.0, JUMP_SECS, 0.3),
         };
         normalise(&mut b, 0.9);
         b
@@ -132,10 +132,9 @@ fn alarm() -> Buf {
 /// near silence before the next)
 const IMPACTS: [(f32, f32); 7] = [(0.13, 0.16), (0.43, 0.22), (0.79, 0.24), (1.2, 0.16), (1.51, 0.2), (1.92, 0.12), (2.24, 0.25)];
 
-/// how long the jump's sound runs: started this long before the flash
-pub const JUMP_SECS: f32 = 3.0;
-/// where in it its peak is, s
-pub const JUMP_PEAK: f32 = 1.9;
+/// how long the jump's sound runs: started this long before the flash,
+/// cut off just past its peak (its roar dying as the screen whites out)
+pub const JUMP_SECS: f32 = 2.2;
 
 /// `b` driven `k` times harder into a soft limit: its peaks rounded off,
 /// the whole of it the louder for it
